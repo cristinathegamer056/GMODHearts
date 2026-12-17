@@ -1,0 +1,35 @@
+-- sh_crown.lua on the client: off, on again (decided s9: it did not come back), leaving Sora. GMod's client never tells a sub material
+-- that was set there: GetSubMaterial answers "" (live g5)
+local check = require("lib.check")
+local hooks, players = {}, {}
+_G.SERVER, _G.CLIENT = false, true
+local default
+_G.CreateClientConVar, _G.CreateMaterial = function(_, d) default = d end, function() end
+_G.hook = { Add = function(ev, _, fn) hooks[ev] = fn end }
+_G.player = { GetAll = function() return players end }
+_G.IsValid = function(e) return e ~= nil and not e.gone end
+local function ent(mdl)
+	local e = { mdl = mdl, subs = {}, calls = 0 }
+	function e:GetModel() return self.mdl end
+	function e:GetMaterials() return self.mdl == "gman" and { "a", "b", "c" } or { "models/kh2sora/sora_t0", "models/kh2sora/sora_t2_a" } end
+	function e:GetSubMaterial() return "" end
+	function e:SetSubMaterial(i, m) self.subs[i] = m; self.calls = self.calls + 1 end
+	return e
+end
+local body
+_G.KH2Sora = { IsSora = function(p) return p.sora end, PartEnt = function() return body end }
+dofile("addon/kh2sora/lua/kh2sora/sh_crown.lua")
+local think = hooks.Think
+
+check.run("a_new_player_starts_without_it", function() check.eq(default, "0", "as KH2 (user 2026-12-16)") end)
+
+check.run("crown_off_and_on_again", function()
+	local p = ent("sora"); p.sora = true; body = ent("valor"); players = { p }
+	function p:GetNW2Bool() return self.off end
+	function p:Alive() return true end
+	think(); check.eq(p.calls, 0, "never touched")
+	p.off = true; think(); think(); check.eq(p.subs[1], "!kh2sora_nocrown"); check.eq(body.subs[1], "!kh2sora_nocrown")
+	p.off = false; think(); check.eq(p.subs[1], nil, "back"); check.eq(body.subs[1], nil, "on a form's body too")
+	local n = p.calls; think(); check.eq(p.calls, n, "once")
+	p.off = true; think(); p.sora, p.mdl, body = false, "gman", nil; think(); check.eq(p.subs[1], nil, "no hole in the next model")
+end)

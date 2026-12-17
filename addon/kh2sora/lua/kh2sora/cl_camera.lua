@@ -1,0 +1,496 @@
+-- KH2 field camera glue (Task 14). Client. Drives the view with core/fieldcam.lua (KH2 camera mode 0) while
+-- kh2sora_feature_camera is 1 AND KH2Sora.IsSora(LocalPlayer()).
+--   CalcView:              runs FieldCam.step at 60 steps/s (core/clock.lua) and shows the eye / look interpolated
+--                          between the last two steps; fov = KH2's 1.5 rad horizontal on a 4:3 frame (GMod's fov is
+--                          also defined on 4:3, so the vertical angle is KH2's 69.9 deg).
+--   ShouldDrawLocalPlayer: true (third person).
+--   Input:  right stick from KH2Sora.Pad.Read() (x: turn 3 deg/frame x |stick|, y: zoom 8 cm/frame, KH2 axes with the
+--           60/127.5 per-axis dead zone); R3 = KH2's camera reset; R2 held = no auto turn. Mouse: InputMouseApply
+--           deltas (GMod's m_yaw / m_pitch / sensitivity) turn the camera and zoom (GUESS, see core/fieldcam.lua).
+--           Left stick (or WASD, full tilt: GUESS) feeds KH2's auto turn behind Sora.
+--   CreateMove: the player's view angles = the camera's, so GMod's own movement is camera-relative (KH2 reads the
+--           stick through the live camera every frame, EXE, ref 15.3).
+--   Walls:  KH2's two collision passes against GMod's world and props (KH2 only collides with the map's camera mesh,
+--           which GMod maps do not have: our notes): pass 1 (EXE, on the target) with a
+--           hull (Params.camHull) pulls the TARGET in and KH2's follow spring eases the eye there at KH2's rate;
+--           pass 2 (EXE case 0, on the followed eye) is KH2's line check and only acts when the shown eye
+--           itself is behind geometry.
+--   Substeps: the input (moved, sticks) is sampled once per rendered frame and shared by its n KH2 frames.
+-- Units: core in KH cm / rad; GMod units only through core/units.lua. Axes: core/movemath.lua's mapping, the same as
+-- the move glue (project decision): GMod (x, y, z) = KH (z, -x, y), KH yaw = -rad(GMod yaw) (KH2 yaw turns clockwise seen
+-- from above, GMod's counter-clockwise). Camera yaw + = view turns right; mouse right = view right (GMod's convention).
+-- Logs (kh2sora_debug_camera 1, replicated): "kh2sora: CAM ..." every 30 steps, "kh2sora: CAM on/off", spot changes.
+-- Lock mode (phase 3 task 11): while kh2sora_feature_lockon 1 and LockTarget (sh_move.lua) is valid, the steps run
+--   core/lockcam.lua (KH2 camera mode 2) instead: it starts from the field camera's eye / look (KH2 keeps yaw and
+--   distance), target = the lock entity's world OBB centre (the candidate centre core/target.lua uses), the screen test
+--   on GMod's real aspect (ScrW / ScrH) with KH2's 69.9 deg vertical fov, collision = the chest -> eye line (pass 2's
+--   line check). Right stick x turns (3 deg / GFR), y zooms (stick up = closer, GUESS as the field camera), R3 resets;
+--   R2 held (the switch chord) and mouse 2 held (the sweep switch) leave the stick / mouse to the switch (GUESS). A
+--   switch keeps the camera running. At the lock's end the field camera restarts from the lock camera's eye / look
+--   with its hand-over distance (handDist). Weapons task 10: any weapon can lock (sh_move.lua); the mouse-2 freeze is the
+--   Keyblade's only (W6); a gun's lock turns the shoulder camera off (SC.wanted: no lock) and runs this camera.
+--   Logs: "kh2sora: LCAM on ent=..", "LCAM switch ent=..", every 30 steps "LCAM t=.. yaw yawT dist hand fT fS framing
+--   view tgt=x,y" (tgt = the target's screen position 0..1, last drawn frame), "LCAM off hand=..".
+-- Shoulder camera (weapons plan task 9, spec 6.5, G11): while KH2Sora.ShoulderCamOn(LocalPlayer()) (sh_weapons.lua:
+--   kh2sora_feature_weapons 1 and a gun out, alive, no vehicle / noclip / ladder / water, no lock) the view blends over
+--   SC.BLEND s (weight w, core/shouldercam.lua) to an over-the-shoulder eye SC.eye(feet, view yaw, view pitch), angles
+--   = the player's own view angles, fov SC.FOV. Mode order lock > shoulder > field: the field (or lock) camera keeps
+--   stepping underneath and the shown view is the lerp of the two by w. With kh2sora_feature_camera 0 the blend is from
+--   GMod's own view. While w > 0 GMod's mouse aim drives the view angles (this file's InputMouseApply / CreateMove
+--   overrides are off), so EyeAngles, the move angles (sh_move.lua aim_yaw -> KS_gun_face / DrawYaw) and the gun pose
+--   (cl_gunpose.lua aimOf) all follow the crosshair, for this client and (networked eye angles, KS_gun_face) for others.
+--   Walls: a hull trace (Params.camHull, the field camera's target pass) from the shoulder pivot's foot point (feet +
+--   SC.UP) to the eye. GMod's CHudCrosshair is drawn only at w = 1. Entering levels the view pitch; leaving resets the
+--   field camera behind Sora (KH2's R3 reset, toward KH2Sora.DrawYaw). kh2sora_debug_anim_view 1 (cl_parts.lua) wins
+--   over it. With kh2sora_feature_weapons 0 nothing here runs differently from before (w stays 0).
+--   Logs (kh2sora_debug_weapons 1): "kh2sora: WPN cam shoulder on|off w=..", every 0.5 s while w > 0 "WPN cam w=..
+--   view=p,y eye=x,y,z wall=0|1 aim=<ent the crosshair is on> aimpt=x,y,z (task 11) bullet=<ent the shot line is on> gap=<u between them>".
+-- Fix round 1: dead or in a vehicle cuts w to 0 at once (SC.step: no blend tail between the engine's raw view and a
+--   vehicle-local shoulder eye). The eye is sh_weapons.lua's shared KH2Sora.ShoulderEye (the server builds the same
+--   one for "aim at the crosshair": KH2Sora.ShoulderAim). wish "right stick aims": while the shoulder camera is on, the
+--   right stick (pad, or kh2sora_test_rx / kh2sora_test_ry while a live input runs; KH2's dead zone) turns GMod's view
+--   angles (SC.pad_turn, GUESS rates) as the mouse does; with the Keyblade it goes back to the KH2 camera.
+KH2Sora = KH2Sora or {}
+
+local FieldCam = include("kh2sora/core/fieldcam.lua")
+assert(FieldCam, "kh2sora: fieldcam.lua failed to load")
+local Units = include("kh2sora/core/units.lua")
+assert(Units, "kh2sora: units.lua failed to load")
+local Clock = include("kh2sora/core/clock.lua")
+assert(Clock, "kh2sora: clock.lua failed to load")
+local Params = include("kh2sora/core/params.lua")
+assert(Params, "kh2sora: params.lua failed to load")
+local MM = include("kh2sora/core/movemath.lua")
+assert(MM, "kh2sora: movemath.lua failed to load")
+local LockCam = include("kh2sora/core/lockcam.lua")
+assert(LockCam, "kh2sora: lockcam.lua failed to load")
+local cvLockon = GetConVar("kh2sora_feature_lockon")
+local SC = include("kh2sora/core/shouldercam.lua")
+assert(SC, "kh2sora: shouldercam.lua failed to load")
+
+local cvFeature = GetConVar("kh2sora_feature_camera")
+local cvDebug = GetConVar("kh2sora_debug_camera")
+local cvAuto = CreateClientConVar("kh2sora_camera_auto", "1", true, false,
+	"KH2 option Field Camera: 1 = Auto (turns behind Sora while he runs), 0 = Manual", 0, 1)
+
+local DEG = math.pi / 180
+local MAX_STEPS = 8 -- at most this many KH2 frames per rendered frame (a hitch does not fast-forward the camera)
+-- GMod-side hull for the target pass (Params.camHull, GUESS: KH2 traces a line; a hull keeps GMod's near plane out
+-- of walls). The followed-eye pass is KH2's line check.
+local HULL = Units.khcm_to_u(Params.camHull.value)
+
+local function isSora(ply)
+	if not (cvFeature and cvFeature:GetBool()) then return false end
+	local f = KH2Sora.IsSora or function() return cvFeature:GetBool() end
+	return f(ply) and true or false
+end
+
+-- KH cm <-> GMod, core/movemath.lua's mapping (the move glue's frame)
+local function toG(v)
+	return Vector(MM.to_gmod(v))
+end
+local function toKH(g)
+	local k = MM.from_gmod(g.x, g.y, g.z)
+	return FieldCam.v3(k.x, k.y, k.z)
+end
+
+local S = nil -- state while active
+local mouseX, mouseY = 0, 0
+local lastFrame = -1
+local lastR3 = false
+
+local function log(fmt, ...)
+	if cvDebug and cvDebug:GetBool() then KH2Sora.Log(fmt, ...) end
+end
+
+local function traceFilter(ent)
+	-- the camera ignores characters (players, NPCs, NextBots); the world and props block it
+	return not (ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot())
+end
+
+local HULL_MINS, HULL_MAXS = Vector(-HULL, -HULL, -HULL), Vector(HULL, HULL, HULL)
+-- GMod-space wall trace (gf -> gt): the hull when asked; a line when not, or when the hull starts in solid (pass 2, or
+-- the start within the hull size of a wall: Sora pressed against it). nil = the start point itself is in solid.
+local function wallTrace(gf, gt, hull)
+	local tr
+	if hull then
+		tr = util.TraceHull({ start = gf, endpos = gt, mins = HULL_MINS, maxs = HULL_MAXS, mask = MASK_SOLID,
+			filter = traceFilter })
+	end
+	if not tr or tr.StartSolid then
+		tr = util.TraceLine({ start = gf, endpos = gt, mask = MASK_SOLID, filter = traceFilter })
+		if tr.StartSolid then return nil end
+	end
+	return tr
+end
+
+local function makeCollide(margin)
+	-- pass 1 (EXE, look target -> eye target): the hull. pass 2 (EXE case 0, look -> followed eye):
+	-- KH2's line check.
+	return function(from, to, pass)
+		local gf, gt = toG(from), toG(to)
+		S.traces = S.traces + 1
+		local tr = wallTrace(gf, gt, pass == 1)
+		if not tr then
+			-- the look point itself is in solid: no usable hit point. Keep the last shown eye (never the look
+			-- point: eye == look has no view direction)
+			if S.lastEyeKH then return true, FieldCam.v3(S.lastEyeKH.x, S.lastEyeKH.y, S.lastEyeKH.z) end
+			return false
+		end
+		if not tr.Hit then return false end
+		return true, toKH(tr.HitPos + tr.HitNormal * margin)
+	end
+end
+
+-- ---- shoulder camera state (task 9): w = blend weight, on = KH2Sora.ShoulderCamOn last frame
+local SH = { w = 0, on = false, frame = -1, logT = 0 }
+local cvTestRy = CreateClientConVar("kh2sora_test_ry", "0", false, false,
+	"TEST ONLY: right stick y (+ = up) while a live input runs (the shoulder camera's right-stick aim)", -1, 1)
+local cvBlendSlow = CreateClientConVar("kh2sora_debug_cam_blend_slow", "1", false, false,
+	"test only: the shoulder camera blend runs this many times slower (contact-sheet stills of a 0.25 s blend)", 1, 50)
+
+local function wlog(fmt, ...)
+	if KH2Sora.WeaponDebug and KH2Sora.WeaponDebug() then KH2Sora.Log(fmt, ...) end
+end
+
+-- once per frame (Think, so it also runs while the debug view has the CalcView)
+local function shoulderStep(ply)
+	local f = FrameNumber()
+	if f == SH.frame then return end
+	SH.frame = f
+	local on = KH2Sora.ShoulderCamOn ~= nil and KH2Sora.ShoulderCamOn(ply) or false
+	local changed = on ~= SH.on
+	if changed then
+		SH.on = on
+		if on then
+			ply:SetEyeAngles(Angle(0, ply:EyeAngles().y, 0)) -- G11: entering levels the view pitch
+		elseif S then
+			S.resetPending = true -- G11: leaving resets the field camera behind Sora (KH2's R3 reset)
+		end
+	end
+	-- fix round 1: dead / in a vehicle = 0 at once (the gamemode's death / vehicle view takes over without a blend tail)
+	local cut = not ply:Alive() or ply:InVehicle()
+	if cut and SH.w > 0 then wlog("WPN cam shoulder cut w=%.2f why=%s", SH.w, ply:Alive() and "vehicle" or "dead") end
+	SH.w = SC.step(SH.w, on, FrameTime() / math.max(cvBlendSlow:GetFloat(), 1), cut)
+	if changed then wlog("WPN cam shoulder %s w=%.2f", on and "on" or "off", SH.w) end -- w after this frame's step
+	if on and SH.w > 0 then -- wish "right stick aims": the stick turns GMod's view angles, as the mouse does
+		local rx, ry = 0, 0
+		local cvTestRx, cvNoPad = GetConVar("kh2sora_test_rx"), GetConVar("kh2sora_debug_nopad") -- cl_input.lua (loads later)
+		if KH2Sora.GetLiveInput and KH2Sora.GetLiveInput() then
+			rx, ry = cvTestRx and cvTestRx:GetFloat() or 0, cvTestRy:GetFloat()
+		elseif not (cvNoPad and cvNoPad:GetBool()) and KH2Sora.Pad and KH2Sora.Pad.Read then
+			local pad = KH2Sora.Pad.Read()
+			if pad then rx, ry = pad.rx or 0, pad.ry or 0 end
+		end
+		rx, ry = FieldCam.kh2_axis(rx), FieldCam.kh2_axis(ry)
+		if rx ~= 0 or ry ~= 0 then
+			local a = ply:EyeAngles()
+			local p, y = SC.pad_turn(math.NormalizeAngle(a.p), a.y, rx, ry, FrameTime())
+			ply:SetEyeAngles(Angle(p, math.NormalizeAngle(y), 0))
+			if RealTime() >= (SH.padLogT or 0) then
+				SH.padLogT = RealTime() + 0.5
+				wlog("WPN cam pad rx=%.2f ry=%.2f view=%.1f,%.1f", rx, ry, p, math.NormalizeAngle(y))
+			end
+		end
+	end
+end
+
+-- the shoulder view: eye from the feet and the view angles, pulled in by a hull trace from the pivot's foot point
+local function shoulderView(ply)
+	local a = ply:EyeAngles()
+	local eye, wall = KH2Sora.ShoulderEye(ply)
+	return { pos = { eye.x, eye.y, eye.z }, ang = { a.p, a.y, 0 }, fov = SC.FOV }, wall
+end
+
+local function entName(tr)
+	if not tr.Hit then return "none" end
+	if tr.HitWorld then return "world" end
+	return IsValid(tr.Entity) and (tr.Entity:GetClass() .. "#" .. tr.Entity:EntIndex()) or "?"
+end
+
+local function begin(ply)
+	S = {
+		cam = FieldCam.new(), clock = Clock.new(), p = FieldCam.preset(0),
+		prev = nil, cur = nil, lastFeet = nil, face = MM.cam_yaw(ply:EyeAngles().y), steps = 0, traces = 0,
+		hitsT = 0, hits = 0, maxJump = 0, spot = ply:GetNW2Int("kh2sora_camspot", 0),
+	}
+	S.collide = makeCollide(Units.khcm_to_u(S.p.wallMargin))
+	S.lp = LockCam.params(S.p)
+	-- the lock camera's chest -> eye line (EXE): pass 2's line check
+	S.lockCollide = function(from, to) return S.collide(from, to, 2) end
+	log("CAM on (preset 0: dist %.0f [%.0f, %.0f] cm, fov %.2f rad, fovy %.1f deg)", S.p.distDef, S.p.distMin,
+		S.p.distMax, S.p.fovH, FieldCam.fovy_deg(S.p))
+end
+
+local function stop()
+	if S then log("CAM off after %d steps", S.steps) end
+	S = nil
+end
+
+-- the input of one rendered frame (sampled once; every KH2 substep of this frame sees the same values)
+local function sampleInput(ply, pad, mdx, mdy)
+	-- combofix fix (b): the feet where Sora is drawn (kh2sora_feature_draworigin 1: our drawn origin, else the engine's)
+	local feet = toKH(KH2Sora.DrawOrigin and KH2Sora.DrawOrigin(ply) or ply:GetPos())
+	-- EXE: position != last position. Sampled per rendered frame, so all n substeps get the same answer
+	local moved = S.lastFeet ~= nil and (feet.x ~= S.lastFeet.x or feet.z ~= S.lastFeet.z)
+	S.lastFeet = feet
+	local vel = ply:GetVelocity()
+	if vel:Length2DSqr() > 1 then S.face = MM.cam_yaw(math.deg(math.atan2(vel.y, vel.x))) end
+	local spotYaw = ply:GetNW2Float("kh2sora_camspot_yaw", 0)
+	if S.spot ~= 0 then S.face = MM.cam_yaw(spotYaw) end
+
+	local lx, ly, rx, ry, reset, autoOn = 0, 0, 0, 0, false, cvAuto:GetBool()
+	if pad then
+		lx, ly = FieldCam.kh2_axis(pad.lx), -FieldCam.kh2_axis(pad.ly) -- KH2 left y: + = down
+		rx, ry = FieldCam.kh2_axis(pad.rx), FieldCam.kh2_axis(pad.ry)
+		local r3 = bit.band(pad.buttons or 0, KH2Sora.Pad.BTN.R3) ~= 0
+		reset = r3 and not lastR3
+		lastR3 = r3
+		if (pad.r2 or 0) > Params.camR2Held.value then autoOn = false end -- KH2: R2 held (pad bit 32) = no auto turn
+		-- task 9 re-review minor: while the shoulder camera has any weight the right stick aims (shoulderStep), so the
+		-- hidden field camera does not turn or zoom with it
+		if SH.w > 0 then rx, ry = 0, 0 end
+	end
+	if lx == 0 and ly == 0 then -- keyboard: full tilt (GUESS: KH2 PC's keyboard mapping not traced)
+		if ply:KeyDown(IN_FORWARD) then ly = ly - 1 end
+		if ply:KeyDown(IN_BACK) then ly = ly + 1 end
+		if ply:KeyDown(IN_MOVERIGHT) then lx = lx + 1 end
+		if ply:KeyDown(IN_MOVELEFT) then lx = lx - 1 end
+	end
+	if S.spot ~= 0 then -- test spot list (server, gated by kh2sora_test_camspots): injected right stick
+		local srx, sry = ply:GetNW2Float("kh2sora_camspot_rx", 0), ply:GetNW2Float("kh2sora_camspot_ry", 0)
+		if srx ~= 0 or sry ~= 0 then rx, ry = FieldCam.kh2_axis(srx), FieldCam.kh2_axis(sry) end
+	end
+	-- turn sign (project decision, in movemath's frame per project decision): the straight Dusklight port, yaw_in = +rx in KH2's own
+	-- frame = stick right turns the view right (EXE, option Normal: see MM.cam_stick). Stick up = closer
+	-- (pitch_in + = up), GUESS.
+	local yawIn, pitchIn = MM.cam_stick(rx, ry)
+	local r2held = pad ~= nil and (pad.r2 or 0) > Params.camR2Held.value
+	return {
+		r2held = r2held, feet = feet,
+		target = feet, face_yaw = S.face, moved = moved, lx = lx, ly = ly, yaw_in = yawIn, pitch_in = pitchIn,
+		mouse_dx = mdx, mouse_dy = mdy, reset = reset, auto_on = autoOn,
+		stick_ok = ply:Alive() and not ply:InVehicle(), run = Params.runSpeed.value, collide = S.collide, p = S.p,
+	}
+end
+
+-- bookkeeping after one KH2 frame
+local function afterStep(r, lockMode)
+	if r.out.eyeTHit then S.hitsT = S.hitsT + 1 end
+	if r.out.eyeHit then S.hits = S.hits + 1 end
+	S.lastEyeKH = r.pos
+	local g = { eye = toG(r.pos), look = toG(r.look), fov = r.fov }
+	if S.cur then
+		local j = Units.u_to_khcm(g.eye:Distance(S.cur.eye))
+		if j > S.maxJump then S.maxJump = j end
+	end
+	S.prev, S.cur = S.cur or g, g
+	S.steps = S.steps + 1
+	if S.steps % 30 == 0 and not lockMode then
+		local c = S.cam
+		log("CAM t=%d yaw=%.1f view=%.1f dist=%.0f shown=%.1f pitch=%.1f fov=%.3f hitT=%d hit=%d maxjump=%.2fcm spot=%d",
+			S.steps, c.yaw / DEG, MM.view_gmod_yaw(r.pos, r.look), c.dist, FieldCam.shown_dist(c.look, c.eye), FieldCam.pitch_deg(c), c.fov, S.hitsT,
+			S.hits, S.maxJump, S.spot)
+		S.hitsT, S.hits, S.maxJump = 0, 0, 0
+	end
+end
+
+local function update(ply)
+	local f = FrameNumber()
+	if f == lastFrame then return end
+	lastFrame = f
+	local spot = ply:GetNW2Int("kh2sora_camspot", 0)
+	if spot ~= S.spot then -- the test moved the player: restart behind him (as KH2 does at player spawn)
+		S.spot = spot
+		S.cam, S.prev, S.cur, S.lastFeet = FieldCam.new(), nil, nil, nil
+		S.lock, S.lockEnt = nil, nil
+		log("CAM spot %d yaw %.0f: camera restarted behind", spot, ply:GetNW2Float("kh2sora_camspot_yaw", 0))
+	end
+	local n = Clock.advance(S.clock, FrameTime())
+	if not S.cur then n = math.max(n, 1) end
+	if n > MAX_STEPS then n = MAX_STEPS end
+	if n == 0 then return end
+	local pad = KH2Sora.Pad and KH2Sora.Pad.Read and KH2Sora.Pad.Read() or nil
+	-- the mouse: GMod's own scale (m_yaw / m_pitch deg per count x sensitivity), consumed on the first step
+	-- mouse right = view right (GMod's convention, project decision); mouse down = farther (GUESS)
+	local mdx, mdy = MM.cam_mouse(mouseX, mouseY, GetConVarNumber("m_yaw"), GetConVarNumber("m_pitch"),
+		GetConVarNumber("sensitivity"))
+	mouseX, mouseY = 0, 0
+	-- one input for all n substeps (as FieldCam.run: the mouse and the R3 edge only on the first)
+	local s = sampleInput(ply, pad, mdx, mdy)
+	local resetBehind = S.resetPending
+	S.resetPending = nil
+	-- lock mode (phase 3 task 11): KH2 camera mode 2 while the lock holds
+	local le = ply.GetLockTarget and ply:GetLockTarget() or NULL
+	local lockOn = cvLockon and cvLockon:GetBool() and IsValid(le) and S.cur ~= nil
+	if lockOn and (not S.lock or S.lockEnt ~= le) then
+		if not S.lock then
+			S.lock = LockCam.new()
+			LockCam.start(S.lock, S.cam.eye, S.cam.look, s.feet, S.lp)
+			log("LCAM on ent=%s yaw=%.1f dist=%.0f", tostring(le), S.lock.yaw / DEG, S.lock.dist)
+		else
+			log("LCAM switch ent=%s", tostring(le)) -- KH2 keeps the camera running across a switch
+		end
+		S.lockEnt, S.lockSteps = le, 0
+	elseif not lockOn and S.lock then
+		-- back to the field camera: from the lock camera's eye / look and its hand-over distance
+		local L = S.lock
+		FieldCam.start(S.cam, L.eye, L.look, S.cam.fov > 0 and S.cam.fov or S.p.fovH, L.handDist, S.p)
+		log("LCAM off hand=%.0f dist=%.0f after %d steps", L.handDist, L.dist, S.lockSteps)
+		S.lock, S.lockEnt = nil, nil
+	end
+	if S.lock then
+		local c = le:LocalToWorld(le:OBBCenter())
+		local tgt = toKH(c)
+		-- W6 (weapons task 10): only the Keyblade's mouse 2 is the lock sweep; another weapon's mouse 2 is
+		-- its secondary and leaves the camera's mouse turn alone
+		local mouse2 = KH2Sora.HasKeyblade(ply) and input.IsMouseDown(MOUSE_RIGHT)
+		local stick = {
+			-- R2 held = the switch chord: the flick switches, the camera does not turn (GUESS); stick up = closer (GUESS)
+			x = s.r2held and 0 or s.yaw_in, y = s.r2held and 0 or -s.pitch_in,
+			ok = s.stick_ok, reset = s.reset,
+			mouse_dx = mouse2 and 0 or s.mouse_dx, -- mouse 2 held: a sweep is the switch (cl_input.lua)
+		}
+		local opts = {
+			p = S.lp, run = s.run, fovyDeg = FieldCam.fovy_deg(S.p), aspect = ScrW() / math.max(ScrH(), 1),
+			collide = S.lockCollide,
+		}
+		for i = 1, n do
+			if i == 2 then stick.mouse_dx, stick.reset = 0, false end
+			local L = LockCam.step(S.lock, s.feet, tgt, stick, nil, opts)
+			afterStep({ pos = L.view.pos, look = L.view.look, fov = S.cur.fov, out = { eyeHit = L.out.eyeHit } }, true)
+			S.lockSteps = S.lockSteps + 1
+			if S.lockSteps % 30 == 0 then
+				local sc = c:ToScreen()
+				log("LCAM t=%d yaw=%.1f yawT=%.1f dist=%.0f hand=%.0f fT=%d fS=%d framing=%d view=%.1f tgt=%.2f,%.2f",
+					S.lockSteps, L.yaw / DEG, L.yawT / DEG, L.dist, L.handDist, L.out.flagsT, L.out.flagsS,
+					L.out.framing and 1 or 0, MM.view_gmod_yaw(L.view.pos, L.view.look), sc.x / ScrW(), sc.y / ScrH())
+			end
+		end
+		return
+	end
+	if resetBehind then -- task 9: the shoulder camera ended: behind Sora's drawn facing, as R3 (first step only)
+		s.reset = true
+		if KH2Sora.DrawYaw then
+			S.face = MM.cam_yaw(KH2Sora.DrawYaw(ply))
+			s.face_yaw = S.face
+		end
+		log("CAM reset behind (shoulder off) face=%.1f", KH2Sora.DrawYaw and KH2Sora.DrawYaw(ply) or 0)
+	end
+	for i = 1, n do
+		local si = s
+		if i == 2 then
+			si = table.Copy(s)
+			si.mouse_dx, si.mouse_dy, si.reset = 0, 0, false
+			s = si
+		end
+		afterStep(FieldCam.step(S.cam, si))
+	end
+end
+
+local function active(ply)
+	return IsValid(ply) and ply:Alive() and not ply:InVehicle() and isSora(ply)
+end
+
+hook.Add("Think", "kh2sora_shouldercam", function()
+	local ply = LocalPlayer()
+	if IsValid(ply) then shoulderStep(ply) end
+end)
+
+local function shoulderLog(ply, eye, ang, wall)
+	local now = RealTime()
+	if now < SH.logT or not (KH2Sora.WeaponDebug and KH2Sora.WeaponDebug()) then return end
+	SH.logT = now + 0.5
+	local fwd = ang:Forward()
+	local cam = util.TraceLine({ start = eye, endpos = eye + fwd * 8192, mask = MASK_SHOT, filter = ply })
+	local _, dir = KH2Sora.ShoulderAim(ply) -- the shot's line (fix round 1: toward the crosshair point)
+	local src = ply:GetShootPos()
+	local bul = util.TraceLine({ start = src, endpos = src + (dir or ply:GetAimVector()) * 8192,
+		mask = MASK_SHOT, filter = { ply, ply:GetActiveWeapon() } })
+	KH2Sora.Log("WPN cam w=%.2f view=%.1f,%.1f eye=%.1f,%.1f,%.1f wall=%d aim=%s aimpt=%.1f,%.1f,%.1f bullet=%s gap=%.1f",
+		SH.w, ang.p,
+		ang.y, eye.x, eye.y, eye.z, wall and 1 or 0, entName(cam), cam.HitPos.x, cam.HitPos.y, cam.HitPos.z, entName(bul),
+		cam.HitPos:Distance(bul.HitPos))
+end
+
+hook.Add("CalcView", "kh2sora_camera", function(ply, origin, angles, fov)
+	if ply ~= LocalPlayer() then return end
+	shoulderStep(ply) -- normally already run by Think this frame
+	local w = SH.w
+	local base
+	if not active(ply) then
+		if S then stop() end
+		if w <= 0 then return end
+	else
+		if not S then begin(ply) end
+		update(ply)
+		if S.cur then
+			local a = S.clock.frac
+			local eye = LerpVector(a, S.prev.eye, S.cur.eye)
+			local look = LerpVector(a, S.prev.look, S.cur.look)
+			local f = Lerp(a, S.prev.fov, S.cur.fov)
+			local d = look - eye
+			local ang
+			if d:LengthSqr() < 1e-4 and S.viewAng then
+				ang = S.viewAng -- eye on the look point: no direction, keep the last good angle
+			else
+				ang = d:Angle()
+				S.viewAng = ang
+			end
+			KH2Sora.LastEye = eye -- cl_framelog.lua (debug)
+			if w <= 0 then return { origin = eye, angles = ang, fov = f / DEG, drawviewer = true } end
+			base = { pos = { eye.x, eye.y, eye.z }, ang = { ang.p, ang.y, ang.r }, fov = f / DEG }
+		elseif w <= 0 then
+			return
+		end
+	end
+	-- task 9: blend toward the shoulder view (lock > shoulder > field: ShoulderCamOn is false while locked)
+	base = base or { pos = { origin.x, origin.y, origin.z }, ang = { angles.p, angles.y, angles.r }, fov = fov }
+	local sv, wall = shoulderView(ply)
+	local m = SC.mix(base, sv, w)
+	local eye, ang = Vector(m.pos[1], m.pos[2], m.pos[3]), Angle(m.ang[1], m.ang[2], m.ang[3])
+	KH2Sora.LastEye = eye
+	shoulderLog(ply, eye, ang, wall)
+	if KH2Sora.DebugViewOn and KH2Sora.DebugViewOn(ply) then return end -- G11: the debug test view wins
+	return { origin = eye, angles = ang, fov = m.fov, drawviewer = true }
+end)
+
+-- cl_parts.lua's debug test view steps aside while this camera runs (not while the shoulder camera blends: G11, the
+-- debug view wins over it)
+function KH2Sora.CameraActive()
+	return S ~= nil and active(LocalPlayer()) and SH.w <= 0
+end
+
+-- task 9: the shoulder camera's blend weight (0 = off)
+function KH2Sora.ShoulderW()
+	return SH.w
+end
+
+hook.Add("ShouldDrawLocalPlayer", "kh2sora_camera", function(ply)
+	if S and active(ply) then return true end
+	if SH.w > 0 and ply == LocalPlayer() then return true end
+end)
+
+-- s3: KH2's field view has no crosshair; GMod's centre dot stayed on screen under this camera.
+-- task 9: the shoulder camera shows GMod's own crosshair once fully blended in (w = 1), hides it while blending.
+hook.Add("HUDShouldDraw", "kh2sora_camera", function(name)
+	if name ~= "CHudCrosshair" then return end
+	if SH.w > 0 then
+		if not SC.crosshair(SH.w) then return false end
+		return
+	end
+	if S and active(LocalPlayer()) then return false end
+end)
+
+-- task 9: while the shoulder camera has any weight, GMod's own mouse aim drives the view angles
+hook.Add("InputMouseApply", "kh2sora_camera", function(cmd, x, y, ang)
+	if SH.w > 0 or not (S and active(LocalPlayer())) then return end
+	mouseX, mouseY = mouseX + x, mouseY + y
+	if S.viewAng then cmd:SetViewAngles(Angle(S.viewAng.p, S.viewAng.y, 0)) end
+	return true
+end)
+
+hook.Add("CreateMove", "kh2sora_camera", function(cmd)
+	if SH.w > 0 or not (S and S.viewAng and active(LocalPlayer())) then return end
+	cmd:SetViewAngles(Angle(S.viewAng.p, S.viewAng.y, 0))
+end)

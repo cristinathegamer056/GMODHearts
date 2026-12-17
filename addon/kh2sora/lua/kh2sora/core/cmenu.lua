@@ -1,0 +1,157 @@
+-- KH2's command menu as pure state (HUD plan H2 task 10; spec G4 / G5). No GMod globals.
+-- Under GMod: local CMenu = include("kh2sora/core/cmenu.lua"). cl_cmenu.lua draws it and runs its actions,
+-- core/cmenuinput.lua routes the presses.
+--   st = { form = KS_form (0 = base), drive_on = kh2sora_feature_drive, drive_rows = core/drivemenu.lua rows(st),
+--     items_rows = core/items.lua rows (cl_items.lua) | nil = kh2sora_feature_items 0, items_why = the top row is greyed: "empty" (no row) | "anti",
+--     items_dim = every row is greyed or used up;
+--     magic_rows = { { id = spell, state = 0 | 2 | 5, why } } (cl_magic.lua) | nil = kh2sora_feature_magic 0,
+--     magic_charge = MP Charge runs (the top row greys: EXE Execute 2, EXE) }
+--     limit = he is in Limit Form (limit task 11; drive_rows then = the four Limit commands + Revert), mp_charge = MP Charge runs
+--   Limit Form: the Magic row is KH2's "Limit" (DATA 03system cmd 707 in Magic's slot, its icon 7), its page the four
+--     commands: a pick = { kind = "limit", cmd = key } (state 2 = below cost too), CMenu.go_drive opens it
+--   CMenu.new() -> m { page = "top" | "drive" | "items" | "magic" | "limit", cur = top row 1..4, sub = the page's row }
+--   CMenu.rows(m, st) -> the four top rows { id = "attack" | "magic" | "limit" | "items" | "drive" | "revert", state, icon }
+--     state 0 usable / 2 below cost / 5 greyed (EXE via CONTROLLER_REF C) / 1 nothing usable inside, but it opens (EXE) / 6 used up
+--     (EXE). Magic 5 while its feature is off, in a form (a later stage) or while
+--     MP Charge runs, Items while its feature is off or it has no row; Drive reads Revert in a form (DATA 03system cmd rows), 5 while the Drive
+--     feature is off
+--   CMenu.page_rows(m, st) -> the open page's rows { id, state = 0 | 2 | 5 | 6, why, label = the text | nil } (the Drive page's on the top page)
+--     (both lists are m's own, refilled on each call: drawn every frame without new tables)
+--   CMenu.move(m, d, st): the cursor of the open page, wrapping both ways (GUESS: KH2 wraps)
+--   CMenu.confirm(m, st) -> action { kind, id = the row, .. }:
+--     "attack" | "open" (id = the page) | "drive" + form | "item" + slot | "magic" + spell (state 2 too: KH2 casts it) | "revert" | "error" + why ("grey", "norow" or DriveMenu's
+--     "bars" / "air" / "nobuild"). No dead time: KH2's confirm and execute set no timer (EXE); how
+--     soon a press counts is the game's command gate (core/loco.lua cmd_lock)
+--   CMenu.picked(m): a drive / item / magic / revert action went through: the page closes, the cursor goes to Attack (GUESS for Revert:
+--     else the next attack press in Valor would Revert him). Refused = not called: the page stays open
+--   CMenu.go_drive(m, st) -> action: the cursor to the Drive row and its page opened ("open" | "error"); in a form there
+--     is no page: { kind = "row" }, the cursor waits on Revert
+--   CMenu.back(m) -> bool: closes the page, the cursor goes to Attack (EXE); false on the top page
+--   CMenu.reset(m) -> bool: the page closed by the game (hit, death, weapon, form ...): KH2's close is that one function, so
+--     the same: the next confirm attacks. With only the top page open the cursor stays
+local Params
+if include then
+	Params = include("kh2sora/core/params.lua")
+else
+	Params = require("kh2sora.core.params")
+end
+
+local CMenu = {}
+
+local ICONS = Params.cmenuIcons.value
+local DRIVE = 4 -- the Drive / Revert row
+local NONE = {}
+
+-- limit task 11: the Limit page = the Limit commands of the Drive rows (Revert is the Drive row itself)
+local function limitRows(m, st)
+	local out, n = m.lim, 0
+	for _, r in ipairs(st.limit and st.drive_rows or NONE) do
+		if r.id ~= "revert" then
+			n = n + 1
+			out[n] = r
+		end
+	end
+	for i = #out, n + 1, -1 do out[i] = nil end
+	return out
+end
+local function src(m, st)
+	if m.page == "items" then return st.items_rows or NONE elseif m.page == "magic" then return st.magic_rows or NONE
+	elseif m.page == "limit" then return limitRows(m, st) end
+	return st.drive_rows or NONE
+end
+
+function CMenu.new()
+	return { page = "top", cur = 1, sub = 1,
+		top = { { id = "attack" }, { id = "magic" }, { id = "items" }, { id = "drive" } }, list = {}, pool = {}, lim = {} }
+end
+
+local LIMIT_TEXT = "Limit" -- DATA 03system cmd 707 MessageId 0xCF0B = sys.bar 20235 (the form's own name is 20095)
+function CMenu.rows(m, st)
+	local r = m.top
+	r[1].state = 0
+	local no = not st.magic_rows and "grey" or (st.form or 0) ~= 0 and not st.magic_form and "form" or st.magic_charge and "charge" or nil
+	if st.limit then no = st.mp_charge and "charge" or nil end
+	r[2].id, r[2].state, r[2].why = st.limit and "limit" or "magic", no and 5 or 0, no
+	no = not st.items_rows and "grey" or st.items_why
+	r[3].state, r[3].why = no and 5 or st.items_dim and 1 or 0, no
+	r[DRIVE].id = (st.form or 0) ~= 0 and "revert" or "drive"
+	local grey = nil
+	for _, e in ipairs(r[DRIVE].id == "revert" and st.drive_rows or NONE) do
+		if e.id == "revert" and e.grey then grey = e.why or "grey" end
+	end
+	r[DRIVE].state, r[DRIVE].why = st.drive_on and not grey and 0 or 5, grey
+	for i = 1, #r do r[i].icon = ICONS[i] end
+	r[2].label = st.limit and LIMIT_TEXT or nil
+	if st.limit then r[2].icon = Params.cmenuLimitIcon.value end
+	return r
+end
+
+function CMenu.page_rows(m, st)
+	local out, rows = m.list, src(m, st)
+	for i = 1, #rows do
+		local e = m.pool[i]
+		if not e then e = {}; m.pool[i] = e end
+		e.id, e.state, e.why = rows[i].id, rows[i].state or (rows[i].grey and 5 or rows[i].below and 2 or 0), rows[i].why
+		e.label = rows[i].label
+		out[i] = e
+	end
+	for i = #out, #rows + 1, -1 do out[i] = nil end
+	return out
+end
+
+local function wrap(i, n) return (i - 1) % n + 1 end
+
+function CMenu.move(m, d, st)
+	if m.page ~= "top" then
+		m.sub = wrap(m.sub + d, math.max(1, #src(m, st)))
+	else
+		m.cur = wrap(m.cur + d, #m.top)
+	end
+end
+
+function CMenu.confirm(m, st)
+	local onPage = m.page ~= "top"
+	local rows = onPage and CMenu.page_rows(m, st) or CMenu.rows(m, st)
+	if onPage and m.sub > #rows then m.sub = math.max(1, #rows) end
+	local r = rows[onPage and m.sub or m.cur]
+	local id = r and r.id or "none"
+	if not r then return { kind = "error", id = id, why = "norow" } end
+	if r.state == 5 or r.state == 6 then return { kind = "error", id = id, why = r.why or "grey" } end
+	if m.page == "items" then return { kind = "item", id = "slot" .. id, slot = id } end
+	if m.page == "magic" then return { kind = "magic", id = id, spell = id } end
+	if m.page == "limit" then return { kind = "limit", id = id, cmd = id } end
+	if id == "attack" or id == "revert" then return { kind = id, id = id } end
+	if id == "limit" and not onPage then -- the top row; on the Drive page it is the Limit Form
+		if #limitRows(m, st) == 0 then return { kind = "error", id = id, why = "norow" } end
+		m.page, m.sub = id, 1
+		return { kind = "open", id = id }
+	end
+	if id == "drive" or id == "items" or id == "magic" then
+		if #(st[id .. "_rows"] or NONE) == 0 then return { kind = "error", id = id, why = "norow" } end
+		m.page, m.sub = id, 1
+		return { kind = "open", id = id }
+	end
+	return { kind = "drive", id = id, form = id }
+end
+
+function CMenu.picked(m) m.page, m.cur = "top", 1 end
+
+function CMenu.go_drive(m, st)
+	local was = m.cur
+	m.page, m.cur = "top", st.limit and 2 or DRIVE
+	local r = CMenu.rows(m, st)[DRIVE]
+	if r.id == "revert" and not st.limit then return { kind = "row", id = r.id } end
+	local a = CMenu.confirm(m, st)
+	if a.kind ~= "open" then m.cur = was end
+	return a
+end
+
+function CMenu.back(m)
+	if m.page == "top" then return false end
+	m.page, m.cur = "top", 1
+	return true
+end
+
+CMenu.reset = CMenu.back
+
+return CMenu

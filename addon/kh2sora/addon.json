@@ -1,0 +1,6 @@
+{
+	"title": "GMODHearts",
+	"type": "entity",
+	"tags": ["fun", "roleplay"],
+	"ignore": ["*.psd", "*.vcproj", "*.svn*"]
+}

@@ -1,0 +1,68 @@
+# Allowlist for tools/Lint-LuaGlobals.ps1: every global name our addon Lua may READ (GGET) or WRITE (GSET).
+# A name not listed fails the lint: usually a local used before its "local" line (weapons T7: cupN), or a typo.
+# Add a new GMod API name here when the code starts using it (one name per line; "#" starts a comment).
+# ---- Lua 5.1 / LuaJIT base
+_G _VERSION assert collectgarbage dofile error getfenv getmetatable ipairs load loadfile loadstring module next pairs
+pcall print rawequal rawget rawlen rawset require select setfenv setmetatable tonumber tostring type unpack xpcall
+bit coroutine debug io jit math os package string table
+# ---- GMod API (in use)
+CHAN_AUTO CHAN_VOICE CHAN_WEAPON SoundDuration isvector sound
+ACT_INVALID ACT_MP_STAND_IDLE AddCSLuaFile Angle CLIENT COLLISION_GROUP_PLAYER_MOVEMENT ClientsideModel Color 
+CreateClientConVar CreateConVar CurTime DMG_BLAST DMG_CLUB DMG_CRUSH DMG_DROWN DMG_GENERIC D_HT D_LI D_NU DamageInfo EF_BONEMERGE ErrorNoHalt EyePos FCVAR_NONE 
+CreateSound
+FCVAR_REPLICATED FrameNumber FrameTime GAMEMODE FindMetaTable GetConVar GetConVarNumber IN_ATTACK IN_ATTACK2 IN_BACK IN_BULLRUSH 
+IN_FORWARD IN_JUMP IN_MOVELEFT IN_MOVERIGHT IN_RELOAD IN_SPEED IN_USE IN_WALK IN_WEAPON1 IN_WEAPON2 
+IsFirstTimePredicted IsValid Lerp LerpVector LocalPlayer LocalToWorld RealFrameTime MASK_NPCSOLID MASK_PLAYERSOLID MASK_SHOT MASK_SOLID 
+MASK_SOLID_BRUSHONLY COLLISION_GROUP_DEBRIS COLLISION_GROUP_DEBRIS_TRIGGER COLLISION_GROUP_WEAPON MOUSE_RIGHT MOVETYPE_NOCLIP MOVETYPE_NONE MOVETYPE_VPHYSICS MOVETYPE_WALK Matrix NULL 
+PLAYERANIMEVENT_ATTACK_PRIMARY PLAYERANIMEVENT_ATTACK_SECONDARY PLAYERANIMEVENT_RELOAD Player RENDERGROUP_OPAQUE 
+RENDERGROUP_OTHER RealTime RunConsoleCommand SERVER SOLID_VPHYSICS SWEP ScrH ScrW SysTime TEXT_ALIGN_CENTER 
+TEXT_ALIGN_LEFT UnPredictedCurTime Vector angle_zero chat color_white concommand constraint cvars draw engine ents file game 
+# prop protection addons (asked with a nil check)
+CPPI
+cam hook input isfunction istable kh2pad killicon net physenv player player_manager render scripted_ents surface timer util 
+spawnmenu vector_origin SCHED_FLINCH_PHYSICS SCHED_FORCED_GO_RUN
+CreateMaterial EyeAngles MATERIAL_QUADS MATERIAL_TRIANGLES mesh
+include
+system
+# ---- ours (globals the addon defines on purpose)
+KH2Sora KH2SoraWpEnts KH2SoraWpHold KH2SoraWpPose
+# ---- weapons task 10 (lock with any weapon: IN_ALT1 toggle, mouse 3)
+IN_ALT1 MOUSE_MIDDLE vgui
+# pre-flip (I2): the server networks whether it has gen/combat.lua
+GetGlobalBool SetGlobalBool
+# sound plan task 6: the hit SE / KO net events go to the PAS of the hit point
+RecipientFilter
+# sound fix wave I1: cl_sound.lua compiles the client's own gen/sounds.lua (a table literal) with an empty environment
+CompileString
+# P2 actor push-out (sh_move.lua pushBody / shove)
+MOVETYPE_STEP MOVETYPE_FLY MOVETYPE_FLYGRAVITY MOVETYPE_CUSTOM MOVETYPE_PUSH MASK_NPCSOLID_BRUSHONLY NPC_STATE_SCRIPT
+# P2 fix round 1 (sh_move.lua pushBody)
+OBS_MODE_NONE
+# side job c (s8): weapons.GetStored (is a SWEP class registered: spike_club from Spike for GMod)
+weapons
+# drive task 8 (R12): the Drive orb scripted entity (entities/kh2sora_driveorb.lua)
+ENT Material RENDERGROUP_TRANSLUCENT SOLID_NONE SOLID_BSP DMG_SHOCK DMG_GENERIC
+# drive task 10 (R12): the Drive gauge piece text alignment
+TEXT_ALIGN_TOP TEXT_ALIGN_RIGHT FILL TOP
+# drive task 11 fix 1: the debug NextBot stands idle
+ACT_IDLE
+# release task 1: GenLoad hashes / the server mode (sh_gen.lua)
+GetGlobal2String SetGlobal2String FCVAR_ARCHIVE
+# HUD H1 task 7: KH2 additive / subtractive sprite blends (cl_hud.lua render.OverrideBlend)
+BLEND_SRC_ALPHA BLEND_ONE BLENDFUNC_ADD BLENDFUNC_REVERSE_SUBTRACT
+# ---- wisdom tasks 8 / 9: the map (a bullet stops at it), the bullets' damage type
+DMG_GENERIC SOLID_BSP SOLID_BBOX
+# HUD cost: polygons as meshes (cl_hudmesh.lua), their check (cl_hudcmp.lua)
+Mesh MATERIAL_QUADS GetRenderTarget
+
+# ---- limit task 9 (the follow-up press of a Limit command; a GMod IN_ enum)
+IN_GRENADE1 IN_GRENADE2
+# items plan task 5: the slot editor (cl_items.lua)
+KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT KEY_W KEY_A KEY_S KEY_D KEY_ENTER KEY_PAD_ENTER KEY_SPACE KEY_BACKSPACE MOUSE_LEFT
+# HUD H4: the ability screen (cl_abilmenu.lua); the rest above
+KEY_Q KEY_E KEY_R gui
+GetRenderTargetEx
+RT_SIZE_NO_CHANGE
+MATERIAL_RT_DEPTH_NONE
+IMAGE_FORMAT_BGRA8888
+TEXFILTER

@@ -1,0 +1,755 @@
+-- Client: the extra parts (fingers, hair, coat) and the Keyblade on every Sora player (Task 13; replaces the Task 7
+-- spike_model.lua). Works for the local player (third person) and for other players alike.
+--   While KH2Sora.AnimActive(ply) (kh2sora_feature_anim 1, class player_kh2sora, model sora_body): one clientside model
+--   per part, parented to the player with EF_BONEMERGE (the shared bones follow the body by name; the part's own
+--   sequence animates its owned bones). They are drawn from PostPlayerDraw, so they show exactly when the body does
+--   (not in first person, not when the player is hidden or dead: on death they are hidden, not removed), each time with
+--   the body's sequence and cycle.
+--   Death (phase 3 task 12, a project decision s5: GMod's engine ragdoll): GMod's ragdoll is the body model only, so the
+--   parts but the Keyblade (fingers, hair, coat) get their own bonemerged copies on ply:GetRagdollEntity(), posed with
+--   the body's last drawn sequence and cycle; they go with the ragdoll (removed when it is gone or replaced).
+--   The default build (since s6) has sora_body.phy (15 solids) and the ragdoll falls; a Convert-Sora.ps1 -NoPhys build has
+--   no physics model and GMod's ragdoll cannot simulate: it stays in the pose he died in (our notes "death ragdoll"). Log (kh2sora_debug_anim 1 only): "kh2sora: PARTS ragdoll n=<count> ply=<entindex> rag=<entindex> physobjs=<n>
+--   pose=<sequence> <cycle>", "kh2sora: PARTS ragdoll remove ply=<entindex>".
+--   The Keyblade part (spec 7, project decision fix 1): with kh2sora_feature_combat 0 it is always drawn (as in phase 2); with
+--   combat 1 it is hidden while another weapon than the Keyblade is active (kh2sora_debug_anim 1: "kh2sora: PARTS keyblade drawn=0|1").
+--   Weapons task 6 fix 1: with kh2sora_feature_weapons 1 it is also hidden (any combat setting) while GMod's weapon is
+--   drawn in his hand (a held kind), so he never holds two weapons.
+--   KH2's animated bone scale (our notes): lua/kh2sora/gen/scalekeys.lua (built by builder/gmod, KH2-derived,
+--   gitignored) holds per-frame ManipulateBoneScale factors; applied in PrePlayerDraw on whichever model has the bone
+--   (the body if it has it, else the part). Missing file: no scale (logged once).
+--   Not active any more (feature off, kh2sora_become 0, another model, player gone): the parts are removed and the
+--   scale manipulations reset.
+--   s3: the held GMod weapon's world model is hidden by sh_anim.lua (server, ply:DrawWorldModel) while AnimActive;
+--   weapons task 6: not with kh2sora_feature_weapons 1 and a held kind (cl_weapons.lua draws it in his hand).
+--   KH2Sora.PartEnt(ply, "fingers"|"keyblade") -> the part's clientside model or nil (weapons task 6: finger grips,
+--   the Keyblade's blade line).
+--   Logs: "kh2sora: PARTS attach n=<count> ply=<entindex> scalebones=<n>", "kh2sora: PARTS remove ply=<entindex>
+--   why=<reason>"; with kh2sora_debug_anim 1, once a second per scaled bone of the local player:
+--   "kh2sora: SCALE <motion> <bone> on=<model> want=x,y,z matrix=<the bone matrix scale, previous frame>".
+--   Drive Forms (drive task 9, kh2sora_feature_drive 1 only; 0 = everything above exactly as before, no form file read):
+--   while a Sora is in a form (KS_form ~= 0: set at the drive-in's swap, so the entry A121 is the form's too) this client
+--   draws, from PrePlayerDraw (which then returns true: the player's own body and the base parts are not drawn), the
+--   form's body models/kh2sora/<form>_body.mdl (a clientside model at his drawn origin / render angles, the sequence of
+--   KH2Sora.Anim(ply): pick.seq, else pick.base, else idle (R17), cycle pick.cycle; KH2 bone scale from
+--   gen/<form>_scalekeys.lua), <form>_fingers / _hair / _coat bonemerged to it, the right Keyblade (the Kingdom Key; with
+--   kh2sora_feature_keyblades 1 the held one, log "kb_r=<set>") and the left one (Forms.draw_plan:
+--   kb/<set>_<form>_<hand>.mdl; the form row's kbCvar, e.g. kh2sora_valor_keyblade; master task 1) bonemerged to it
+--   (both play the body's sequence / cycle; hidden by the
+--   same rule as the base Keyblade part). Fallback (Review Focus 3, Forms.draw_plan): no form body in this client's build
+--   -> base Sora drawn as usual (his model plays the form's motions by name, idle where it lacks one); no model for the
+--   chosen left set -> the right blade only. The models are made in Think when KS_form / the set changes, removed when
+--   the form ends, the feature goes 0 or the Sora's parts go. The drawn origin (sh_anim.lua KH2Sora.ApplyDrawOrigin) and
+--   cl_fx.lua's drawn stamp (KH2Sora.FX.stamp) are called from the form draw, as the hooks it stops would.
+--   KH2Sora.PartEnt(ply, "body" | "keyblade_l") -> the form's body / left Keyblade while the form is drawn; "keyblade" ->
+--   the form's right Keyblade then (cl_fx.lua's trail basis), else the base part. KH2Sora.FormDrawn(ply) -> form key | nil.
+--   Logs: "kh2sora: PARTS form ply=<entindex> form=<key|base> body=1|0 kb_l=<set>|none" on each change, "kh2sora: PARTS
+--   fallback ply=<entindex> why=nomodel|noset", "kh2sora: PARTS form no <file>" (a missing form part, once per file).
+KH2Sora = KH2Sora or {}
+
+local WepDraw = include("kh2sora/core/wepdraw.lua") -- weapons task 6 fix 1: the Keyblade part's draw rule
+assert(WepDraw, "kh2sora: wepdraw.lua failed to load")
+
+local PARTS = {
+	"models/kh2sora/sora_fingers.mdl", "models/kh2sora/sora_hair.mdl", "models/kh2sora/sora_coat.mdl",
+	"models/kh2sora/keyblade_kingdomkey.mdl", -- its root bone b178 = Sora's palm (DATA bake, builder/gmod/split.py)
+}
+
+local SCALEKEYS = "kh2sora/gen/scalekeys.lua"
+local keys
+-- release task 1: KH2Sora.GenLoad (sh_gen.lua): main's path = the server's file; kh2sora_feature_ownbuild 1 = this PC's
+-- own build (a drawn table: used whenever this PC has it); a remote client may get it a few ticks after load
+KH2Sora.GenLoad:when(SCALEKEYS, { once = true }, function(t)
+	keys = t
+	if not keys then
+		KH2Sora.Log("PARTS no %s: KH2 bone scale off (run tools\\Convert-Sora.ps1)", SCALEKEYS)
+	end
+end)
+local ONE = Vector(1, 1, 1)
+
+local kids = {} -- player -> { list = { clientside models }, scale = { bone name -> { ent, id } } [, form = form draw] }
+local rags = {} -- player -> { rag = ragdoll entity, list = { clientside models } } (phase 3 task 12)
+
+local cvDebugAnim = nil -- kh2sora_debug_anim (sh_anim.lua), looked up once it exists
+local function debugAnim()
+	cvDebugAnim = cvDebugAnim or GetConVar("kh2sora_debug_anim")
+	return cvDebugAnim ~= nil and cvDebugAnim:GetBool()
+end
+
+local function ragRemove(ply)
+	local r = rags[ply]
+	if not r then return end
+	rags[ply] = nil
+	for _, c in ipairs(r.list) do
+		if IsValid(c) then c:Remove() end
+	end
+	if debugAnim() then KH2Sora.Log("PARTS ragdoll remove ply=%s", IsValid(ply) and ply:EntIndex() or "?") end
+end
+
+-- ragdoll task 4 (debug, kh2sora_debug_anim 1): "kh2sora: RAGFALL rag=<idx> t=<0|1> head_z=<u> pelvis_z=<u> speed=<u/s>"
+-- at attach (t=0) and 1 s later (t=1): world z of b140 (head) and b000 (root/pelvis) bones, speed = the fastest
+-- physics object's speed (0 when the ragdoll has no physics). Proves the .phy ragdoll falls (head_z drops).
+local function boneZ(ent, bone)
+	local id = ent:LookupBone(bone)
+	local pos = id and ent:GetBonePosition(id)
+	return pos and pos.z or 0
+end
+local function ragFall(rag, t, ref)
+	local speed = 0
+	for i = 0, rag:GetPhysicsObjectCount() - 1 do
+		local po = rag:GetPhysicsObjectNum(i)
+		if IsValid(po) then speed = math.max(speed, po:GetVelocity():Length()) end
+	end
+	local head, pelvis = "b140", "b000"
+	if ref then head, pelvis = "ValveBiped.Bip01_Head1", "ValveBiped.Bip01_Pelvis" end
+	KH2Sora.Log("RAGFALL%s rag=%d t=%d head_z=%.1f pelvis_z=%.1f speed=%.1f", ref and " ref" or "", rag:EntIndex(), t,
+		boneZ(rag, head), boneZ(rag, pelvis), speed)
+end
+
+-- ragdoll tune (s6, debug, kh2sora_debug_anim 1): a NON-Sora player's death ragdoll (a GMod player model) gets the
+-- same lines as "RAGFALL ref" (head/pelvis = ValveBiped bones), so its fall can be compared from the same spot
+-- (tests/live/ragdoll_ref.live). The test view below follows it too.
+local refRags = {}
+local function refWatch(ply)
+	if not debugAnim() or kids[ply] or ply:Alive() then return end
+	local rag = ply:GetRagdollEntity()
+	if not IsValid(rag) or refRags[ply] == rag then return end
+	refRags[ply] = rag
+	ragFall(rag, 0, true)
+	local ri = rag:EntIndex()
+	timer.Simple(1, function()
+		if IsValid(rag) then ragFall(rag, 1, true) else KH2Sora.Log("RAGFALL ref rag=%d t=1 gone", ri) end
+	end)
+end
+
+-- the parts but the Keyblade on his death ragdoll, posed as the body was last drawn (k.lastName / k.lastCyc)
+local function ragAttach(ply, rag, k)
+	local list = {}
+	local name, cyc = k and k.lastName, k and k.lastCyc or 0
+	for i, mdl in ipairs(PARTS) do
+		if i ~= #PARTS then -- not the Keyblade (PARTS' last)
+			local c = ClientsideModel(mdl, RENDERGROUP_OPAQUE)
+			if IsValid(c) then
+				c:SetParent(rag)
+				c:SetPos(rag:GetPos())
+				c:SetAngles(rag:GetAngles())
+				c:AddEffects(EF_BONEMERGE)
+				if name then
+					local id = c:LookupSequence(name)
+					if id and id >= 0 then c:ResetSequence(id) end
+				end
+				c:SetPlaybackRate(0)
+				c:SetCycle(cyc)
+				list[#list + 1] = c
+			end
+		end
+	end
+	rags[ply] = { rag = rag, list = list }
+	if debugAnim() then
+		KH2Sora.Log("PARTS ragdoll n=%d ply=%d rag=%d physobjs=%d pose=%s %.3f", #list, ply:EntIndex(), rag:EntIndex(),
+			rag:GetPhysicsObjectCount(), name or "?", cyc)
+		ragFall(rag, 0)
+		local ri = rag:EntIndex()
+		timer.Simple(1, function()
+			if IsValid(rag) and debugAnim() then ragFall(rag, 1) else KH2Sora.Log("RAGFALL rag=%d t=1 gone", ri) end
+		end)
+	end
+end
+
+local function scaleTargets(ply, list)
+	local out = {}
+	if not keys then return out end
+	local names = {}
+	for _, bones in pairs(keys) do
+		for b in pairs(bones) do names[b] = true end
+	end
+	for b in pairs(names) do
+		local id = ply:LookupBone(b)
+		if id then
+			out[b] = { ply, id }
+		else
+			for _, c in ipairs(list) do
+				local cid = c:LookupBone(b)
+				if cid then
+					out[b] = { c, cid }
+					break
+				end
+			end
+		end
+	end
+	return out
+end
+
+local formRemove -- drive task 9 (below)
+
+local function remove(ply, why)
+	local k = kids[ply]
+	if not k then return end
+	kids[ply] = nil
+	formRemove(k)
+	for _, c in ipairs(k.list) do
+		if IsValid(c) then c:Remove() end
+	end
+	if IsValid(ply) then
+		for _, t in pairs(k.scale) do
+			if t[1] == ply then ply:ManipulateBoneScale(t[2], ONE) end
+		end
+	end
+	KH2Sora.KbDrop(k)
+	KH2Sora.Log("PARTS remove ply=%s why=%s", IsValid(ply) and ply:EntIndex() or "?", why)
+end
+
+local function attach(ply)
+	local list = {}
+	for _, mdl in ipairs(PARTS) do
+		local c = ClientsideModel(mdl, RENDERGROUP_OPAQUE)
+		if IsValid(c) then
+			c:SetNoDraw(true) -- drawn from PostPlayerDraw only
+			c:SetParent(ply)
+			c:SetPos(ply:GetPos())
+			c:SetAngles(ply:GetAngles())
+			c:AddEffects(EF_BONEMERGE)
+			c:SetPlaybackRate(0)
+			list[#list + 1] = c
+		else
+			KH2Sora.Log("PARTS could not create %s", mdl)
+		end
+	end
+	local bladeIdx = nil
+	for i, c in ipairs(list) do
+		if c:GetModel() == PARTS[#PARTS] then bladeIdx = i end
+	end
+	kids[ply] = { list = list, scale = scaleTargets(ply, list), scaleKeys = keys ~= nil, bladeIdx = bladeIdx }
+	KH2Sora.Log("PARTS attach n=%d ply=%d scalebones=%d", #list, ply:EntIndex(), table.Count(kids[ply].scale))
+end
+
+local PART_MODEL = { fingers = PARTS[1], hair = PARTS[2], coat = PARTS[3], keyblade = PARTS[4], keyblade_kk = PARTS[4] }
+function KH2Sora.PartEnt(ply, name)
+	local k = kids[ply]
+	if not k then return nil end
+	if name == "keyblade" and KH2Sora.KbThrown and KH2Sora.KbThrown(ply) then return nil end -- limit task 10: it is in the air
+	-- drive task 9: the form's models while the form is drawn
+	local f = k.formDrawn and k.form
+	if f then
+		if name == "body" then return f.body end
+		if name == "keyblade" or name == "keyblade_kk" then return IsValid(f.kb_r) and f.kb_r or nil end
+		if name == "keyblade_l" then return IsValid(f.kb_l) and f.kb_l or nil end
+	end
+	if name == "keyblade" and k.kb and IsValid(k.kb.ent) then return k.kb.ent end -- keyblades task 8
+	local mdl = PART_MODEL[name]
+	if not mdl then return nil end
+	for _, c in ipairs(k.list) do
+		if IsValid(c) and c:GetModel() == mdl then return c end
+	end
+	return nil
+end
+
+-- fx plan task 5: is the Keyblade part drawn on this Sora (the last draw's rule above)? cl_fx.lua draws no trail
+-- without it (KH2 ends the trail when the weapon is hidden, EXE with EXE)
+function KH2Sora.BladeDrawn(ply)
+	local k = kids[ply]
+	return k ~= nil and k.blade == true
+end
+
+-- release task 2: a Sora drawn as the stand-in model (cl_standin.lua: no build on this PC) gets no parts
+local function standIn(ply) return KH2Sora.StandIn ~= nil and KH2Sora.StandIn(ply) end
+
+hook.Add("Think", "kh2sora_parts", function()
+	for ply, r in pairs(rags) do
+		if not IsValid(ply) or not IsValid(r.rag) or ply:GetRagdollEntity() ~= r.rag then ragRemove(ply) end
+	end
+	for ply, k in pairs(kids) do
+		if IsValid(ply) and not ply:Alive() and not rags[ply] then
+			local rag = ply:GetRagdollEntity()
+			if IsValid(rag) then ragAttach(ply, rag, k) end
+		end
+	end
+	for ply in pairs(kids) do
+		if not IsValid(ply) then
+			remove(ply, "gone")
+		elseif not KH2Sora.AnimActive(ply) then
+			remove(ply, "inactive")
+		elseif standIn(ply) then
+			remove(ply, "standin")
+		end
+	end
+	for _, ply in ipairs(player.GetAll()) do
+		if not kids[ply] and KH2Sora.AnimActive(ply) and not standIn(ply) then attach(ply) end
+		refWatch(ply)
+	end
+	for ply, k in pairs(kids) do
+		if IsValid(ply) then
+			KH2Sora.FormEnsure(ply, k)
+			KH2Sora.KbEnsure(ply, k)
+		end
+	end
+end)
+
+hook.Add("EntityRemoved", "kh2sora_parts", function(ent)
+	if kids[ent] then remove(ent, "removed") end
+	if rags[ent] then ragRemove(ent) end
+end)
+
+-- KH2 bone scale for this frame (lerp between the two baked frames around p.frame)
+local drawing = false -- a bonemerged part's DrawModel runs the player's draw hooks again: no re-entry
+
+-- one model's KH2 bone scale at frame p.frame of motion keys (seq -> bone -> flat x,y,z per frame), targets bone -> {ent, id}
+local function applyScale(ply, k, targets, allKeys, p)
+	local seqKeys = allKeys[p.base]
+	local probe = debugAnim()
+	local f0 = math.floor(p.frame)
+	local w = p.frame - f0
+	for b, t in pairs(targets) do
+		local a = seqKeys and seqKeys[b]
+		local ent = t[1]
+		if IsValid(ent) then
+			if a then
+				local i0 = 3 * f0
+				-- drive task 9: a frame past the keys (the base model drawing a form's longer motion: fallback) holds the
+				-- last frame (main never asks past them)
+				if i0 + 3 > #a then i0 = math.max(0, 3 * (math.floor(#a / 3) - 1)) end
+				local i1 = (3 * (f0 + 1) < #a) and 3 * (f0 + 1) or i0
+				local v = Vector(Lerp(w, a[i0 + 1], a[i1 + 1]), Lerp(w, a[i0 + 2], a[i1 + 2]), Lerp(w, a[i0 + 3], a[i1 + 3]))
+				ent:ManipulateBoneScale(t[2], v)
+				if probe and ply == LocalPlayer() and RealTime() >= (k.probeAt or 0) then
+					-- the bone matrix is from the last bone setup (the previous frame)
+					local m = ent:GetBoneMatrix(t[2])
+					KH2Sora.Log("SCALE %s %s on=%s want=%.3f,%.3f,%.3f matrix=%s", p.base, b,
+						string.GetFileFromFilename(ent:GetModel()), v.x, v.y, v.z, m and tostring(m:GetScale()) or "?")
+				end
+			else
+				ent:ManipulateBoneScale(t[2], ONE)
+			end
+		end
+	end
+	if probe and ply == LocalPlayer() and RealTime() >= (k.probeAt or 0) then k.probeAt = RealTime() + 1 end
+end
+
+local cvCombat = nil -- kh2sora_feature_combat (replicated), looked up once it exists
+
+-- ---- drive task 9: the form body (header) ----
+local Forms = include("kh2sora/core/forms.lua")
+assert(Forms, "kh2sora: forms.lua failed to load")
+local cvDrive = GetConVar("kh2sora_feature_drive")
+local fallbackSaid = {} -- "ply:form:why" -> true (the PARTS fallback line, once)
+local cvFormKb = {} -- master task 1: form id -> its kbCvar ConVar | false (a one-Keyblade form)
+local function formKbSet(id)
+	local cv = cvFormKb[id]
+	if cv == nil then
+		local d = Forms.DEFS[id]
+		cv = d and d.kbCvar and GetConVar(d.kbCvar) or false
+		cvFormKb[id] = cv
+	end
+	return cv and string.lower(cv:GetString()) or ""
+end
+local function driveOn() return cvDrive ~= nil and cvDrive:GetBool() end
+
+local hasCache = {} -- model path -> bool (this client's build; fixed for the session)
+local function hasModel(path)
+	local v = hasCache[path]
+	if v == nil then
+		v = file.Exists(path, "GAME")
+		hasCache[path] = v
+	end
+	return v
+end
+
+local formKeys = {} -- form key -> gen/<form>_scalekeys.lua table | false (read on the first form draw only)
+local function formScaleKeys(key)
+	local t = formKeys[key]
+	if t == nil then
+		local rel = "kh2sora/gen/" .. key .. "_scalekeys.lua"
+		local r, why = KH2Sora.GenLoad:read(rel, { once = true })
+		if why == "pending" then return nil end -- the server's mode not known yet: ask again next draw
+		t = r or false
+		if not t then KH2Sora.Log("PARTS no %s: the form's KH2 bone scale off (run tools\\Convert-Sora.ps1)", rel) end
+		formKeys[key] = t
+	end
+	return t or nil
+end
+
+local missingLogged = {}
+local function formModel(path, parent)
+	if not hasModel(path) then
+		if not missingLogged[path] then
+			missingLogged[path] = true
+			KH2Sora.Log("PARTS form no %s", path)
+		end
+		return nil
+	end
+	local c = ClientsideModel(path, RENDERGROUP_OPAQUE)
+	if not IsValid(c) then
+		KH2Sora.Log("PARTS could not create %s", path)
+		return nil
+	end
+	c:SetNoDraw(true) -- drawn from PrePlayerDraw only
+	if parent then
+		c:SetParent(parent)
+		c:SetPos(parent:GetPos())
+		c:SetAngles(parent:GetAngles())
+		c:AddEffects(EF_BONEMERGE)
+	end
+	c:SetPlaybackRate(0)
+	return c
+end
+
+-- ---- keyblades task 8: the held Keyblade drawn in the Keyblade part's place (kh2sora_feature_keyblades 1) ----
+-- k.kb = { ent, set } while he holds another Keyblade than the Kingdom Key and this client's build has its model
+-- (Keyblades.mesh; the animation comes from its $includemodel). Else nil: the Kingdom Key part itself is drawn. That part stays
+-- in k.list, undrawn while k.kb is (cl_weapons.lua measures its blade line for other melee weapons: PartEnt "keyblade_kk").
+-- Log "PARTS kb ply=%d set=%s mesh=%s" on each change; a missing model: "KB fallback why=nomodel set=%s" once per set.
+local Keyblades = include("kh2sora/core/keyblades.lua")
+assert(Keyblades, "kh2sora: keyblades.lua failed to load")
+function KH2Sora.KbDrop(k)
+	local b = k.kb
+	k.kb, k.kbSet = nil, nil
+	if b and IsValid(b.ent) then b.ent:Remove() end
+end
+function KH2Sora.KbEnsure(ply, k)
+	local set = KH2Sora.KbOn and KH2Sora.KbOn() and KH2Sora.HeldKeyblade(ply) or nil
+	if set == k.kbSet then return end
+	KH2Sora.KbDrop(k)
+	k.kbSet = set
+	if not set then return end
+	local path = set ~= "00" and Keyblades.mesh(set, "sora", "r", hasModel) or nil
+	local c = path and formModel(path, ply) or nil
+	if c then
+		k.kb = { ent = c, set = set }
+	elseif set ~= "00" then
+		KH2Sora.KbFallback("nomodel", set)
+	end
+	KH2Sora.Log("PARTS kb ply=%d set=%s mesh=%s", ply:EntIndex(), set, c and path or PARTS[#PARTS])
+end
+-- the set code of the Keyblade this client draws in his right (left = true: left) hand; "00" while it draws the Kingdom Key
+-- for one it lacks (the trail then has the Kingdom Key's span too)
+function KH2Sora.DrawnKb(ply, left)
+	local k = kids[ply]
+	if not k then return "00" end
+	local f = k.formDrawn and k.form
+	if f then return left and f.set_l or f.set_r or "00" end
+	return k.kb and IsValid(k.kb.ent) and k.kb.set or "00"
+end
+
+formRemove = function(k)
+	local f = k.form
+	if not f then return end
+	k.form, k.formDrawn = nil, false
+	for _, c in ipairs(f.list) do
+		if IsValid(c) then c:Remove() end
+	end
+end
+
+-- Think: make / drop the form's models when the wanted form or the left set changes (no file read with the feature 0)
+function KH2Sora.FormEnsure(ply, k)
+	local want = driveOn() and ply.GetKS_form and ply:GetKS_form() or 0
+	local set = want ~= 0 and formKbSet(want) or ""
+	-- keyblades task 10: the held Keyblade is in the form's right hand (nil = feature 0: the Kingdom Key)
+	local main = want ~= 0 and KH2Sora.KbOn and KH2Sora.KbOn() and KH2Sora.HeldKeyblade(ply) or nil
+	local sig = want ~= 0 and (want .. ":" .. set .. (main and ":" .. main or "")) or nil
+	if sig == k.formSig then return end
+	local was = k.formSig
+	k.formSig = sig
+	formRemove(k)
+	if not sig then
+		if was then KH2Sora.Log("PARTS form ply=%d form=base body=0 kb_l=none", ply:EntIndex()) end
+		return
+	end
+	local key = Forms.name(want)
+	local bodyPath = key and ("models/kh2sora/" .. key .. "_body.mdl")
+	local plan = Forms.draw_plan(want, bodyPath ~= nil and hasModel(bodyPath), set, hasModel, main)
+	local f = { id = want, key = key, list = {}, parts = {} }
+	if plan.body then
+		f.body = formModel(bodyPath)
+		if not f.body then plan = Forms.draw_plan(want, false, set, hasModel, main) end
+	end
+	if f.body then
+		f.list[1] = f.body
+		for _, part in ipairs({ "fingers", "hair", "coat" }) do
+			local c = formModel("models/kh2sora/" .. key .. "_" .. part .. ".mdl", f.body)
+			if c then
+				f.list[#f.list + 1] = c
+				f.parts[#f.parts + 1] = c
+			end
+		end
+		-- anti task 6: a form without Keyblades (DEFS noKeyblade) has none here either
+		local noKb = Forms.DEFS[want].noKeyblade
+		f.kb_r = not noKb and formModel(plan.kb_r or "models/kh2sora/kb/00_" .. key .. "_r.mdl", f.body) or nil
+		if f.kb_r then f.list[#f.list + 1] = f.kb_r end
+		f.kb_l = plan.kb_l and formModel(plan.kb_l, f.body) or nil
+		if f.kb_l then f.list[#f.list + 1] = f.kb_l end
+		f.set_r, f.set_l = plan.set_r, f.kb_l and plan.set_l or nil -- keyblades task 8: DrawnKb
+		if main and not noKb and f.set_r ~= main then KH2Sora.KbFallback("nomodel", main) end
+		local sk = formScaleKeys(key)
+		f.scale = {}
+		if sk then
+			local names = {}
+			for _, bones in pairs(sk) do
+				for b in pairs(bones) do names[b] = true end
+			end
+			for b in pairs(names) do
+				for _, c in ipairs(f.list) do
+					local id = c:LookupBone(b)
+					if id then
+						f.scale[b] = { c, id }
+						break
+					end
+				end
+			end
+		end
+		f.keys = sk
+	end
+	k.form = f
+	KH2Sora.Log("PARTS form ply=%d form=%s body=%d kb_l=%s%s", ply:EntIndex(), tostring(key), f.body and 1 or 0,
+		f.kb_l and plan.set_l or "none", main and f.body and plan.set_r and " kb_r=" .. plan.set_r or "")
+	-- master1 review: once per player, form and why (not every Drive)
+	local fk = plan.why and (ply:EntIndex() .. ":" .. tostring(key) .. ":" .. plan.why)
+	if fk and not fallbackSaid[fk] then
+		fallbackSaid[fk] = true
+		KH2Sora.Log("PARTS fallback ply=%d why=%s", ply:EntIndex(), plan.why)
+	end
+end
+
+function KH2Sora.FormDrawn(ply)
+	local k = kids[ply]
+	return k ~= nil and k.formDrawn and k.form and k.form.key or nil
+end
+
+-- the pick's sequence on a form model (R17: idle where it lacks the motion; said once per model and motion)
+local function formSeq(c, p)
+	if c.kh2sora_seqName == p.seq then return end
+	c.kh2sora_seqName = p.seq
+	local id = c:LookupSequence(p.seq)
+	if not id or id < 0 then id = c:LookupSequence(p.base) end
+	if not id or id < 0 then
+		c.kh2sora_missing = c.kh2sora_missing or {}
+		if not c.kh2sora_missing[p.base] then
+			c.kh2sora_missing[p.base] = true
+			KH2Sora.Log("PARTS no sequence %s on %s: idle", p.base, string.GetFileFromFilename(c:GetModel() or "?"))
+		end
+		id = c:LookupSequence("idle")
+	end
+	if id and id >= 0 then c:ResetSequence(id) end
+end
+
+local function away(ply) return KH2Sora.KbAway ~= nil and KH2Sora.KbAway(ply) end -- L3 (sh_sheath.lua)
+local function drawForm(ply, k, f, p, flags)
+	if KH2Sora.ApplyDrawOrigin then KH2Sora.ApplyDrawOrigin(ply) end
+	local body = f.body
+	body:SetPos(ply:GetPos())
+	body:SetAngles(ply:GetRenderAngles())
+	-- the Keyblades: the base Keyblade part's rule (drawParts)
+	cvCombat = cvCombat or GetConVar("kh2sora_feature_combat")
+	local held = KH2Sora.WeaponsOn ~= nil and KH2Sora.WeaponsOn() and WepDraw.held(KH2Sora.WeaponKind(ply))
+	local blade = WepDraw.blade_drawn(cvCombat ~= nil and cvCombat:GetBool(), KH2Sora.HasKeyblade == nil or
+		KH2Sora.HasKeyblade(ply), held) and not away(ply) and not Forms.DEFS[f.id].noKeyblade -- (cl_fx.lua: no trail either)
+	if k.blade ~= blade then
+		k.blade = blade
+		if debugAnim() then KH2Sora.Log("PARTS keyblade drawn=%d ply=%d", blade and 1 or 0, ply:EntIndex()) end
+	end
+	for _, c in ipairs(f.list) do
+		if IsValid(c) then
+			formSeq(c, p)
+			c:SetPlaybackRate(0)
+			c:SetCycle(p.cycle)
+		end
+	end
+	if f.keys then applyScale(ply, k, f.scale, f.keys, p) end
+	local thrown = KH2Sora.KbThrown ~= nil and KH2Sora.KbThrown(ply) -- limit task 10: Strike Raid's Keyblade is in the air
+	for _, c in ipairs(f.list) do
+		if IsValid(c) and (blade or (c ~= f.kb_r and c ~= f.kb_l)) and not (thrown and c == f.kb_r) then
+			c:InvalidateBoneCache()
+			c:DrawModel(flags)
+		end
+	end
+	if KH2Sora.FX and KH2Sora.FX.stamp then KH2Sora.FX.stamp(ply) end
+end
+
+local formErr = {}
+hook.Add("PrePlayerDraw", "kh2sora_parts", function(ply, flags)
+	local k = kids[ply]
+	if drawing or not k then return end
+	-- drive task 9: the form drawn instead of the player (only with kh2sora_feature_drive 1: k.form exists only then)
+	local f = k.form
+	if f and IsValid(f.body) and driveOn() then
+		local p = KH2Sora.Anim(ply)
+		if p and p.form == f.id then
+			drawing = true
+			local ok, err = pcall(drawForm, ply, k, f, p, flags)
+			drawing = false
+			if ok then
+				k.formDrawn = true
+				return true
+			end
+			local msg = tostring(err)
+			if not formErr[msg] then
+				formErr[msg] = true
+				ErrorNoHalt("kh2sora: PARTS form draw error: " .. msg .. "\n")
+			end
+		end
+	end
+	k.formDrawn = false
+	if not keys then return end
+	local p = KH2Sora.Anim(ply)
+	if not p then return end
+	if not k.scaleKeys then -- release task 1: keys that arrived after this player's parts were made (a late remote client)
+		k.scale, k.scaleKeys = scaleTargets(ply, k.list), true
+	end
+	applyScale(ply, k, k.scale, keys, p)
+end)
+
+-- the parts: the body's sequence (by name: the same variant, so the same KH2 fade) and cycle, then drawn
+
+-- P5 (fx plan): the water passes (reflection, refraction) are drawn before the main view, with the parts' bones still last
+-- frame's: only those two targets get the bone refresh (not mirrors / cameras / other addons' RT views)
+-- fx final review I2: only with kh2sora_feature_fx 1 (feature 0 = main: no render-target query, no extra SetupBones)
+local cvFx = nil
+local function fxOn()
+	cvFx = cvFx or GetConVar("kh2sora_feature_fx")
+	return cvFx ~= nil and cvFx:GetBool()
+end
+local function waterPass()
+	local rt = render.GetRenderTarget()
+	if not rt then return false end
+	local n = string.lower(rt:GetName() or "")
+	return n == "_rt_waterreflection" or n == "_rt_waterrefraction"
+end
+
+-- cost of that refresh (kh2sora_debug_fx_cost 1, client): ms per frame that drew a water pass, one line per 300 frames
+local cvCost, refl = nil, { frame = -1, ms = 0, n = 0, sum = 0, max = 0, draws = 0 }
+local function reflCost(ms)
+	cvCost = cvCost or GetConVar("kh2sora_debug_fx_cost")
+	if not (cvCost and cvCost:GetBool()) then return end
+	local fn = FrameNumber()
+	if refl.frame ~= fn then
+		if refl.frame >= 0 then
+			refl.n, refl.sum, refl.max = refl.n + 1, refl.sum + refl.ms, math.max(refl.max, refl.ms)
+		end
+		refl.frame, refl.ms = fn, 0
+		if refl.n >= 300 then
+			KH2Sora.Log("PARTS water refresh cost frames=%d mean=%.3f ms max=%.3f ms sora_draws=%d", refl.n, refl.sum / refl.n,
+				refl.max, refl.draws)
+			refl.n, refl.sum, refl.max, refl.draws = 0, 0, 0, 0
+		end
+	end
+	refl.ms = refl.ms + ms
+	refl.draws = refl.draws + 1
+end
+
+local function drawParts(ply, k, flags)
+	local seq, cyc = ply:GetSequence(), ply:GetCycle()
+	local name = ply:GetSequenceName(seq)
+	k.lastName, k.lastCyc = name, cyc -- the death ragdoll's parts take this pose (ragAttach)
+	if ply == LocalPlayer() and debugAnim() then
+		-- what is drawn this frame vs the pick of this frame (and the Loco clock it came from)
+		local p = KH2Sora.Anim(ply)
+		if p and (p.seq ~= k.drawSeq or math.floor(p.t / 10) ~= k.drawTick) then
+			k.drawSeq, k.drawTick = p.seq, math.floor(p.t / 10)
+			-- kb= the Keyblade part's own sequence / cycle (set on the previous frame): phase 3 Task 10, the Keyblade
+			-- bones (228+) are animated by its sequence, not by the bonemerge, so it must play the body's swing and frame
+			local kb = k.kb and IsValid(k.kb.ent) and k.kb.ent or k.list[#k.list]
+			local kbs = IsValid(kb) and string.format("%s %.3f", kb:GetSequenceName(kb:GetSequence()), kb:GetCycle()) or "-"
+			KH2Sora.Log("DRAW seq=%s cycle=%.3f want=%s %.3f frame=%.2f modegfr=%d clockfrac=%.2f kb=%s", name, cyc, p.seq,
+				p.cycle, p.frame, ply.GetModeGFR and ply:GetModeGFR() or -1, ply.GetClockFrac and ply:GetClockFrac() or -1,
+				kbs)
+		end
+	end
+	-- phase 3 task 12 (spec 7, project decision fix 1): combat 0 = always drawn (phase 2; the SWEP is only given with combat 1);
+	-- combat 1 = drawn only while the Keyblade is the active weapon (logged on each change: "kh2sora: PARTS keyblade
+	-- drawn=0|1 ply=<entindex>")
+	cvCombat = cvCombat or GetConVar("kh2sora_feature_combat")
+	-- weapons task 6 fix 1 (project decision): hidden whenever another weapon is drawn in his hand
+	-- (kh2sora_feature_weapons 1 and a held kind, core/wepdraw.lua), whatever combat is: never two weapons in one hand
+	local held = KH2Sora.WeaponsOn ~= nil and KH2Sora.WeaponsOn() and WepDraw.held(KH2Sora.WeaponKind(ply))
+	local blade = WepDraw.blade_drawn(cvCombat ~= nil and cvCombat:GetBool(), KH2Sora.HasKeyblade == nil or
+		KH2Sora.HasKeyblade(ply), held) and not away(ply)
+	if k.blade ~= blade then
+		k.blade = blade
+		if debugAnim() then KH2Sora.Log("PARTS keyblade drawn=%d ply=%d", blade and 1 or 0, ply:EntIndex()) end
+	end
+	local thrown = KH2Sora.KbThrown ~= nil and KH2Sora.KbThrown(ply) -- limit task 10: Strike Raid's Keyblade is in the air
+	local rtPass = fxOn() and waterPass()
+	local t0 = rtPass and SysTime() or 0
+	if rtPass then ply:SetupBones() end
+	local setup = rtPass and (SysTime() - t0) or 0
+	for i, c in ipairs(k.list) do
+		if i == k.bladeIdx and k.kb and IsValid(k.kb.ent) then c = k.kb.ent end -- keyblades task 8
+		if IsValid(c) and (blade and not thrown or i ~= k.bladeIdx) then
+			if c.kh2sora_seqName ~= name then
+				local id = c:LookupSequence(name)
+				if id and id >= 0 then
+					c:ResetSequence(id)
+				else
+					-- the part keeps its last sequence (an older model build without this motion): say so once
+					c.kh2sora_missing = c.kh2sora_missing or {}
+					if not c.kh2sora_missing[name] then
+						c.kh2sora_missing[name] = true
+						KH2Sora.Log("PARTS no sequence %s on %s", name, string.GetFileFromFilename(c:GetModel() or "?"))
+					end
+				end
+				c.kh2sora_seqName = name
+			end
+			c:SetPlaybackRate(0)
+			c:SetCycle(cyc)
+			-- P5 (fx plan): in a water pass (the reflection is drawn before the main view) the part's bone
+			-- cache is still last frame's: set the bones up from the cycle just set, after the body's own
+			if rtPass then
+				local t1 = SysTime()
+				c:SetupBones()
+				setup = setup + (SysTime() - t1)
+			end
+			-- keyblades task 2 (kh2sora_dbg_kb_spike only): the shared-animation blade drawn in place of the Keyblade part
+			if i == k.bladeIdx and KH2Sora.KbSpike and ply == LocalPlayer() then
+				KH2Sora.KbSpike(ply, c, name, cyc, flags)
+			else
+				c:DrawModel(flags)
+			end
+		end
+	end
+	if rtPass then reflCost(setup * 1000) end
+end
+
+hook.Add("PostPlayerDraw", "kh2sora_parts", function(ply, flags)
+	local k = kids[ply]
+	if drawing or not k then return end
+	drawing = true
+	local ok, err = pcall(drawParts, ply, k, flags)
+	drawing = false
+	if not ok then ErrorNoHalt("kh2sora: PARTS draw error: " .. tostring(err) .. "\n") end
+end)
+
+-- Test view (screenshots of the local Sora; tests/live/anim.live): kh2sora_debug_anim_view 1 = a camera
+-- kh2sora_debug_anim_dist units in front of the player (yaw kh2sora_debug_anim_yaw from his facing), looking at him.
+-- Weapons task 6: kh2sora_debug_anim_focus rhand|lhand centres it on his right / left hand bone (b172 / b080) for
+-- close-ups (tests/live/weapons_hold.live); "" = his body as before.
+local cvView = CreateClientConVar("kh2sora_debug_anim_view", "0", false, false, "1 = test camera on the local Sora", 0, 1)
+local cvDist = CreateClientConVar("kh2sora_debug_anim_dist", "110", false, false, "test camera distance (units)")
+local cvYaw = CreateClientConVar("kh2sora_debug_anim_yaw", "0", false, false, "test camera yaw from his facing (deg)")
+local cvFocus = CreateClientConVar("kh2sora_debug_anim_focus", "", false, false,
+	"test camera centre: rhand = right hand (b172), lhand = left hand (b080), head (neck b136), anything else (\"\", body) = his body")
+-- Weapons T11 arm follow-up 2: kh2sora_debug_anim_ref eye = the yaw is from his aim (eye yaw), not his drawn facing
+local cvRef = CreateClientConVar("kh2sora_debug_anim_ref", "", false, false, "test camera yaw from: eye = his aim, else facing")
+local FOCUS_BONE = { head = "b136", rhand = "b172", lhand = "b080" }
+-- Weapons task 9 (G11): the test view also wins over the shoulder camera (cl_camera.lua asks KH2Sora.DebugViewOn and
+-- steps aside; KH2Sora.CameraActive is false while the shoulder camera has any weight).
+function KH2Sora.DebugViewOn(ply)
+	return cvView:GetBool() and (kids[ply] ~= nil or debugAnim()) and true or false
+end
+hook.Add("CalcView", "kh2sora_anim_view", function(ply, origin, angles, fov)
+	if not cvView:GetBool() then return end
+	if not kids[ply] and not debugAnim() then return end -- a non-Sora player only for the ragdoll_ref test
+	if KH2Sora.CameraActive and KH2Sora.CameraActive() then return end -- the KH2 camera has the view
+	local center = ply:GetPos() + Vector(0, 0, 36)
+	local fb = FOCUS_BONE[cvFocus:GetString()]
+	local fid = fb and ply:Alive() and ply:LookupBone(fb)
+	local fm = fid and ply:GetBoneMatrix(fid) or nil -- task 11: fid false (dead / no bone) gave fm = false, then focus = true
+	local focus = fm ~= nil
+	if focus then center = fm:GetTranslation() end -- eye 3 u above a hand, 8 u above the body centre (GUESS, test camera)
+	local r = rags[ply] -- dead: look at the ragdoll's root (ragdoll task 4 side shots)
+	if not ply:Alive() and r and IsValid(r.rag) then center = r.rag:GetPos() + Vector(0, 0, 12) end
+	local rr = refRags[ply]
+	if not kids[ply] and not ply:Alive() and IsValid(rr) then center = rr:GetPos() + Vector(0, 0, 12) end
+	local ry = cvRef:GetString() == "eye" and ply:EyeAngles().y or ply:GetRenderAngles().y
+	local dir = Angle(0, ry + cvYaw:GetFloat(), 0):Forward()
+	local eye = center + dir * cvDist:GetFloat() + Vector(0, 0, focus and 3 or 8)
+	return { origin = eye, angles = (center - eye):Angle(), fov = fov, drawviewer = true }
+end)

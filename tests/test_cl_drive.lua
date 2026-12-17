@@ -1,0 +1,55 @@
+-- cl_drive.lua's picker in Limit Form (limit task 11) under small GMod stubs: what a pick sends, and that it stays shut during a Limit.
+local check = require("lib.check")
+local sent, logs, cmds, texts, hooks = {}, {}, {}, {}, {}
+local cvars = { kh2sora_feature_drive = 1, kh2sora_feature_limit = 1 }
+local function cv(n)
+	return { GetBool = function() return (cvars[n] or 0) ~= 0 end, GetInt = function() return cvars[n] or 0 end }
+end
+_G.CLIENT, _G.GetConVar = true, cv
+_G.IsValid = function(e) return e ~= nil end
+_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
+_G.hook = { Add = function(ev, n, fn) hooks[ev .. "/" .. n] = fn end }
+_G.concommand = { Add = function(n, fn) cmds[n] = fn end }
+_G.file = { Exists = function() return true end }
+_G.Color = function(...) return { ... } end
+_G.ScrW, _G.ScrH, _G.RealTime = function() return 1920 end, function() return 1080 end, function() return 0 end
+_G.TEXT_ALIGN_LEFT, _G.TEXT_ALIGN_CENTER, _G.TEXT_ALIGN_RIGHT, _G.TEXT_ALIGN_TOP = 0, 1, 2, 3
+_G.math.Clamp = function(v, a, b) return math.max(a, math.min(b, v)) end
+_G.surface = setmetatable({}, { __index = function() return function() end end })
+_G.draw = { SimpleText = function(t) texts[#texts + 1] = t end }
+_G.net = { Start = function(n) sent[#sent + 1] = n end, WriteUInt = function(v, b) sent[#sent] = sent[#sent] .. " " .. v .. "/" .. b end,
+	SendToServer = function() end }
+local me = { form = 3, mode = "idle", mp = 70, charge = 0 }
+function me:Alive() return true end
+function me:GetKS_form() return self.form end
+function me:GetDrivePts() return 400 end
+function me:GetFormLeft() return 1 end
+function me:GetFormTotal() return 2 end
+function me:GetMode() return self.mode end
+function me:GetNW2Int() return self.mp end
+function me:GetNW2Float() return self.charge end
+_G.LocalPlayer = function() return me end
+local ds = { grounded = true, free = true, cmd = true }
+_G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end, IsSora = function() return true end,
+	AnimPick = { mode_name = function(m) return m end }, DriveState = function() return ds end, FormData = { [3] = true } }
+dofile("addon/kh2sora/lua/kh2sora/cl_drive.lua")
+local pick = cmds.kh2sora_drive_menu_pick
+
+check.run("cl_drive_limit_pick", function()
+	pick(nil, nil, { "ragnarok" }); check.eq(sent[1], "kh2sora_drive 3/2 4/4"); check.eq(logs[#logs], "DMENU pick ragnarok ok=1 why=-")
+	pick(nil, nil, { "revert" }); check.eq(sent[2], "kh2sora_drive 2/2")
+	me.charge = 0.5; pick(nil, nil, { "sonic_rave" }); check.eq(#sent, 2); check.eq(logs[#logs], "DMENU pick sonic_rave ok=0 why=charge"); me.charge = 0
+	ds.free = false; pick(nil, nil, { "sonic_rave" }); check.eq(logs[#logs], "DMENU pick sonic_rave ok=0 why=busy"); ds.free = true
+	me.form = 0; pick(nil, nil, { "sonic_rave" }); check.eq(logs[#logs], "DMENU pick sonic_rave ok=0 why=norow"); check.eq(#sent, 2)
+	pick(nil, nil, { "limit" }); check.eq(sent[3], "kh2sora_drive 1/2 3/4", "the Drive itself"); me.form = 3
+	pick(nil, nil, { "nothing" }); check.eq(logs[#logs]:find("^ERROR usage") ~= nil, true)
+end)
+
+check.run("cl_drive_limit_picker", function()
+	KH2Sora.DriveMenuToggle("pad"); check.eq(KH2Sora.DriveMenuOpen(), true)
+	texts = {}; hooks["HUDPaint/kh2sora_drive"]()
+	local t = table.concat(texts, "|")
+	for _, w in ipairs({ "Sonic Rave|MP 60", "Last Arcanum|MP 75", "Strike Raid|MP 65", "Infinity|MP 80", "Revert" }) do check.eq(t:find(w, 1, true) ~= nil, true, w) end
+	KH2Sora.DriveMenuMove(1); KH2Sora.DriveMenuConfirm(); check.eq(sent[#sent], "kh2sora_drive 3/2 2/4"); check.eq(KH2Sora.DriveMenuOpen(), false)
+	me.mode = "airlimit"; KH2Sora.DriveMenuToggle("pad"); check.eq(KH2Sora.DriveMenuOpen(), false); check.eq(logs[#logs], "DMENU open refused src=pad why=limit")
+end)

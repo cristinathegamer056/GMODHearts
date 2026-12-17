@@ -1,0 +1,59 @@
+builder/sorabuild: a trimmed COPY of Dusklight Hearts' standalone builder (itself a trimmed copy of Legend of Kairi's sorabuild).
+
+Source: Dusklight Hearts, builder/sorabuild, HEAD 0bbe47ed4955a65b19831a7dd828456b886b5189
+        (builder/sorabuild last changed in e0d495fc9040d3ba774d68c3b6a6d605b2c0d1d5). Copied 2026-12-08 (GmodSora Task 6).
+Run by tools/Build-KH2.ps1 only (steps sora_model sora_mp sora_hits sounds_build gmod_skel form_valor + their deps), with the kit
+kit = GMODHearts' own kit (aircombo1 task 4 fix, s7: a copy of Dusklight Hearts' kit made and kept fitting by
+tools/Update-Kit.ps1; prebuilt sorabake / partybake / kh2pick / trigjson; kit.json's source hashes must fit, see below).
+
+Copied byte-identical (only what the steps above need):
+  sb.py sorabuild.py setupguard.py pesig.py
+  cs/sorabake cs/partybake cs/kh2pick           C# sources: sb.src_hash of these = kit.json "src" (the kit's prebuilt tools
+  fx/trigjson                                   are accepted only then; builder/tests/test_tree.py checks it). Never edit
+                                                without tools/Update-Kit.ps1 after. Diverged: cs/sorabake/Program.cs (aircombo1
+                                                task 4: yaw-only root block), so our kit's sorabake is rebuilt from it.
+  kit/kh2_files.json                            kh2pick's list (KH2 file names + sha256, no KH2 bytes). The kit's licence
+                                                texts are in release/kit (LICENSES.md + licenses/) since release task 5
+  bakes/{barls,chestmset,flatten_summon_mset,flatten_summon_mset2,genie_alt,merge_hits,mergebake,mkmset}.py
+  steps/sounds.py sounds/build_sounds.py sounds/mine/{kh2bin,kh2snd,mine_actors,mine_effects,mine_misc,mine_recipe,mine_sounds}.py
+  fx/{mkextra,sndsrc,fxbake,sfxpack,sfxadd_s98,sfxadd_s107,sfxroxas,sfxmickey,chickfx,stitchfx,sumsfx,sumcommon,kh2bar,ksse,
+      dfse,sfxparty2,kbhitse,kbswingse}.py   the sfx tools the sound miner (sounds_mine) traces on silent wavs to pick the
+                                            sounds, + their imports
+  fxrec/files82.txt                         the effect file list mine_effects reads (names only)
+
+Changed here:
+  sb.py setupguard.py   messages name GMODHearts; src_hash reads kit/public_src.json when a public tree has one (release
+                   task 10: stripped C# comments, same prebuilt tools).
+  steps/bakes.py   CS_TOOLS without gobake; steps dusk_kh2mot and gameover dropped (no skkm / game-over pose in GMod).
+                   GMODHearts drive task 1 (2026-12-14): step form_valor registered in STEPS (the copied _form("valor", "lr") /
+                   form_outputs, unchanged) -> forms/valor_{model,pose,motion,hits_r,hits_l}.bin; Build-KH2.ps1 asks for it.
+                   GMODHearts master task 2 (2026-12-14): hits mode "lr_fbody" (right file with SORABAKE_HIT_FBODY, no RADIUS) and step
+                   form_master -> forms/master_{model,pose,motion,hits_r,hits_l}.bin; Build-KH2.ps1 asks for it.
+                   GMODHearts limit task 1 (2026-12-15): step form_limit (the copied _form("limit", "single"), unchanged) ->
+                   forms/limit_{model,pose,motion,hits}.bin; Build-KH2.ps1 asks for it last, its failure is only a WARNING.
+                   GMODHearts final task 1 (2026-12-15): step form_final = _form("final", "lr_fbody") ->
+                   forms/final_{model,pose,motion,hits_r,hits_l}.bin (not the copied _final); Build-KH2.ps1 asks for it last, its failure is
+                   only a WARNING.
+                   GMODHearts anti task 1b (2026-12-15): step form_anti = _form("anti", None) + builder/gmod/bodyvol.py --raw ->
+                   forms/anti_{model,pose,motion}.bin, forms/anti_bodyvol.json; Build-KH2.ps1 asks for it last, its failure is only a WARNING.
+                   FORMS["wisdom"] gets plrp="0x82", its own plrp row (combo limits; the copy fell back to Valor's 0x81).
+                   GMODHearts wisdom task 1 (2026-12-15): step form_wisdom (the copied _form("wisdom", None), unchanged) ->
+                   forms/wisdom_{model,pose,motion}.bin; Build-KH2.ps1 asks for it last, its failure is only a WARNING.
+  steps/fx.py      only step fx_trigjson kept (sounds_mine needs its trig_*.json); the fx.bin / sfx.bin chain is dropped.
+  ours/kb/alt_main.txt, alt_valor_left.txt   the four "ours:<name>.skkb" entries (Legend of Kairi's own BotW-motif Keyblades,
+                   binary .skkb/.png files) removed, so no binary is copied (project decision); the 23 KH2 Keyblade names stay.
+Ours (not copied):
+  steps/gmod.py    step gmod_skel: out skel.txt = `sorabake skel P_EX100` (Sora's body bones).
+
+Not copied: dusk/, fxrec/ (except files82.txt), hud/, ragmap/, ours/hud, ours/kb binaries, cs/gobake, the fx chain tools
+(fxbake chain, prize/magic/limit/party/kbown fx), bakes/{remap_mset,tunic}.py + rebind_*.txt, steps/{fxrec,hud,ours,ragmap}.py,
+verify.py, targets.txt, sounds/fetch_vgmstream.py (the kit has the pinned vgmstream-cli), sounds/mine/cmp_part.py.
+
+fx plan Task 1 (2026-12-12): effect recorder added. Source: Dusklight Hearts, HEAD 6274f5ca2feb6031431a4a43948de9a9e73e3e26.
+  fxrec/{runfile.sh,fxsolve.py,fxvbin.py,hdtab.py,loopend.py,phf2write.py}   byte-identical (runfile.sh with LF line ends: .gitattributes)
+  fxrec/recordall.py   one change: CODE (the signature of a recording) no longer lists Dusklight's C sources (fxrec_boot.c ...): the
+                       recorder is the kit's prebuilt tools/fxrec_boot/fxrec_boot.exe; marked GMODHEARTS CHANGE.
+  Not copied: fxrec/{*.c,*.h,build.sh,README.md,files_party.txt,test_recordall_gate.py} (no clang build here).
+  steps/fxrec.py       OURS, not a copy: Dusklight's steps/fxrec.py is a sorabuild Step over all 82 files and needs sb; this one
+                       is a small standalone module that runs recordall.py over only W_EX010.a.us (1 2 3 10) and 00effect.bar
+                       system (11 12 13). Called by tools/Convert-Sora.ps1. Test: builder/tests/test_gmod_fxrec.py.

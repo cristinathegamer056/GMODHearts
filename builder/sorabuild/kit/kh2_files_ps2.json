@@ -1,0 +1,4035 @@
+{
+ "what": "PS2 KH2 FM files (names, sizes, sha256 of the PS2 bytes) read by sorabuild: the PS2 counterparts of kit/kh2_files.json 'original/' rows (not .win32.scd); pc_path = PC layout, ps2_path = Kh2Img form; built by builder/ps2/mklist.py, unpacked by builder/ps2/unpack.py; sources/banks filled by plan Task 5",
+ "disc": {
+  "boot": "SLPM_666.75",
+  "ver": "1.01",
+  "slpm_sha1": "03c3a96848b6c96d10cc0f92da58552ae215a2c4",
+  "idx_sha1": "c748c4a2ed013179b22eb6178c3ad6dbc8a71641",
+  "iso_sha1": "81c177a374e1bddf8453c8c96493d4e715a19236"
+ },
+ "files": [
+  [
+   "kh2_fifth/original/limit/fm/donald.bar",
+   "KH2/limit/fm/donald.bar",
+   351168,
+   "89cda69a6fa737eb4475ca25813725573a265d01c40a5f066a780bb746ddb5bb"
+  ],
+  [
+   "kh2_fifth/original/limit/fm/donald2.bar",
+   "KH2/limit/fm/donald2.bar",
+   352624,
+   "ff9d5c056be3d2a9b2c7c7c237bb9810d9e3b4abe047f381527ac63c0afc65ea"
+  ],
+  [
+   "kh2_fifth/original/limit/fm/goofy.bar",
+   "KH2/limit/fm/goofy.bar",
+   390496,
+   "ab91a95dac7f1907965cffb339a75f4a8a1b7f6ef98d6760943b1426efb77e7d"
+  ],
+  [
+   "kh2_fifth/original/limit/fm/goofy2.bar",
+   "KH2/limit/fm/goofy2.bar",
+   727072,
+   "45bf390f9607ef08be736f18022cb75a882ab18a6fa55be48087a3aaa8c43c01"
+  ],
+  [
+   "kh2_fifth/original/limit/fm/trinity.bar",
+   "KH2/limit/fm/trinity.bar",
+   1259616,
+   "e22b3b71ecae2f81339b3c39412f641954966bc6ade05cf46d15197363ca8903"
+  ],
+  [
+   "kh2_fifth/original/magic/BLIZZARD_1.mag",
+   "KH2/magic/BLIZZARD_1.mag",
+   82528,
+   "6bf398cfd38b0351417f1a86385921687470284b446ea6396446ae5646592f1e"
+  ],
+  [
+   "kh2_fifth/original/magic/BLIZZARD_2.mag",
+   "KH2/magic/BLIZZARD_2.mag",
+   94496,
+   "30e9aeca7920438a40eb4051d63e5de343e86d60229b5425f93b2ef30ff20524"
+  ],
+  [
+   "kh2_fifth/original/magic/BLIZZARD_3.mag",
+   "KH2/magic/BLIZZARD_3.mag",
+   110272,
+   "260935af2553605174f166c93690dfd4dc151191d65b6e8f66cd9de2ac31396c"
+  ],
+  [
+   "kh2_fifth/original/magic/CURE_1.mag",
+   "KH2/magic/CURE_1.mag",
+   79900,
+   "ff7a89fec0963b0f2cabdcc813b31596edb2021ca317f0b819726ab6533f1827"
+  ],
+  [
+   "kh2_fifth/original/magic/CURE_2.mag",
+   "KH2/magic/CURE_2.mag",
+   60316,
+   "250c0e5d748224dacdc67db511d0f8187505db0c62f8cfcbd070909b6375530b"
+  ],
+  [
+   "kh2_fifth/original/magic/CURE_3.mag",
+   "KH2/magic/CURE_3.mag",
+   99532,
+   "ebc27d56cc4b806ed81498d9d40a4655477543aecce1c3f45ea68c08cdce1b46"
+  ],
+  [
+   "kh2_fifth/original/magic/FIRE_1.mag",
+   "KH2/magic/FIRE_1.mag",
+   88364,
+   "f9d5742addd79f5e876d9ef7c9c85ae1f76d453909cb346b46f9e07a69686d6e"
+  ],
+  [
+   "kh2_fifth/original/magic/FIRE_2.mag",
+   "KH2/magic/FIRE_2.mag",
+   71420,
+   "cda44d0f0a6aa867505ca41db4bd4446ad3b07c17791a43c9038c6c57d79cc2c"
+  ],
+  [
+   "kh2_fifth/original/magic/FIRE_3.mag",
+   "KH2/magic/FIRE_3.mag",
+   75676,
+   "1dd8fb7ed7fea0f518df27054cf18441dc2c0597a557815e322d547f79bff954"
+  ],
+  [
+   "kh2_fifth/original/magic/MAGNET_1.mag",
+   "KH2/magic/MAGNET_1.mag",
+   96514,
+   "29729a9501b5372ba821cff04b7ecbe0d489a4fdddeefb030578889d36c0caac"
+  ],
+  [
+   "kh2_fifth/original/magic/MAGNET_2.mag",
+   "KH2/magic/MAGNET_2.mag",
+   97810,
+   "4177679aac9ad50c9321e17e9aa549f2d84e6747ed116a8efafa48e61aa190d1"
+  ],
+  [
+   "kh2_fifth/original/magic/MAGNET_3.mag",
+   "KH2/magic/MAGNET_3.mag",
+   122786,
+   "179a899877aed6ed94bdabecc54f936a7edfad92ccc8b4b08f60bb7fa2bce468"
+  ],
+  [
+   "kh2_fifth/original/magic/REFLECT_1.mag",
+   "KH2/magic/REFLECT_1.mag",
+   141988,
+   "d3045d5f00ede249ead5ec48bbf703c6371075dea0b2eb8db45f6052d03e819a"
+  ],
+  [
+   "kh2_fifth/original/magic/REFLECT_2.mag",
+   "KH2/magic/REFLECT_2.mag",
+   187348,
+   "1225bbce8f1cdd94014ff8648585a4a61718586f32911bd6e7bb63b5493ce8c9"
+  ],
+  [
+   "kh2_fifth/original/magic/REFLECT_3.mag",
+   "KH2/magic/REFLECT_3.mag",
+   197908,
+   "6da47e30da6d5a025f95e71c3757ae6a2229e11bb8cbbda42ef866268da4cabd"
+  ],
+  [
+   "kh2_fifth/original/magic/THUNDER_1.mag",
+   "KH2/magic/THUNDER_1.mag",
+   107066,
+   "35ec840daefd4e7068e2e8b514bc4b0a8563a404cee6dfae3bf7ad149b388658"
+  ],
+  [
+   "kh2_fifth/original/magic/THUNDER_2.mag",
+   "KH2/magic/THUNDER_2.mag",
+   124938,
+   "812a40438f86379dca94db5ea1205c3b4361743059e97eb4e76063cfb8f1fadb"
+  ],
+  [
+   "kh2_fifth/original/magic/THUNDER_3.mag",
+   "KH2/magic/THUNDER_3.mag",
+   237802,
+   "c7813f01d616257755ad60b4426e9aa5db396ec14593f2ea50ffc7af38121bc6"
+  ],
+  [
+   "kh2_fifth/original/menu/us/camp.2ld",
+   "KH2/menu/fm/camp.2ld",
+   263604,
+   "10cecd194535b8a3071ae9e2e8d786914f6f1a0ce106263690af59fce2e17a68"
+  ],
+  [
+   "kh2_fifth/original/msg/us/al.bar",
+   "000al/msg/jp/al.bar",
+   51584,
+   "9a9b7179523ba03c8bfc503cc250f19c48a73f2603e5dea64da733ec5e4bf2d3"
+  ],
+  [
+   "kh2_fifth/original/msg/us/bb.bar",
+   "000bb/msg/jp/bb.bar",
+   55440,
+   "04409c165263fa676b5fe75713ea1742bc388abf09163dc26158c30354cc2384"
+  ],
+  [
+   "kh2_fifth/original/msg/us/ca.bar",
+   "000ca/msg/jp/ca.bar",
+   55584,
+   "ccf781adff0f3fbdd079cb0b61201a9c1aa71362c1f7caa5d28fb85abd42bd73"
+  ],
+  [
+   "kh2_fifth/original/msg/us/dc.bar",
+   "000dc/msg/jp/dc.bar",
+   41728,
+   "1611f8ae2d487a734c7459af0b82d83d977a9a77faac79cace753e05b00910a8"
+  ],
+  [
+   "kh2_fifth/original/msg/us/di.bar",
+   "000di/msg/jp/di.bar",
+   35024,
+   "ca1270b596bd7dd140b7f1110d7ae310d079a276b3ea4ce0e9d60046c6531583"
+  ],
+  [
+   "kh2_fifth/original/msg/us/eh.bar",
+   "000eh/msg/jp/eh.bar",
+   56288,
+   "994a96aa09701014ce1f021a4d1ab614ad9c592bab5000afca087f2c2eeb7985"
+  ],
+  [
+   "kh2_fifth/original/msg/us/gumi.bar",
+   "KH2/msg/jp/gumi.bar",
+   30208,
+   "f8cf5a8d0b0c366150827c3121653dca09f3c478e602120e5e589421649f3377"
+  ],
+  [
+   "kh2_fifth/original/msg/us/hb.bar",
+   "000hb/msg/jp/hb.bar",
+   70768,
+   "270b1ec49d7775accbc79ddd2743dcd71da41bd1844277e42195dbd1ce6d4c7a"
+  ],
+  [
+   "kh2_fifth/original/msg/us/he.bar",
+   "000he/msg/jp/he.bar",
+   60160,
+   "0480cc55dd0dc896ec98abedafbf2367510a121eb5cc5c5bfbf9fda13cd2ba91"
+  ],
+  [
+   "kh2_fifth/original/msg/us/jm.bar",
+   "KH2/msg/jp/jm.bar",
+   139440,
+   "c101980ef5e531ba35f7690ece5065052919a039b7d4036931a4a3fc1ec2c02d"
+  ],
+  [
+   "kh2_fifth/original/msg/us/lk.bar",
+   "000lk/msg/jp/lk.bar",
+   51792,
+   "80b813bb24c9ad30ad7a8abd7ff740ba2d0bb82a3ce861bad35e572033293f7e"
+  ],
+  [
+   "kh2_fifth/original/msg/us/lm.bar",
+   "000lm/msg/jp/lm.bar",
+   55776,
+   "b8d88600da0922f7cb7826f3361d30b35f099a0450cc34ad75b269bef988b4e1"
+  ],
+  [
+   "kh2_fifth/original/msg/us/mu.bar",
+   "000mu/msg/jp/mu.bar",
+   53072,
+   "f69e9a4992113013d1ab5d1705ae46a4a01195ec7a248033e07e4405f6020dcb"
+  ],
+  [
+   "kh2_fifth/original/msg/us/nm.bar",
+   "000nm/msg/jp/nm.bar",
+   56224,
+   "f306e4357f209243f1c108c7e756e94fa5d35d350bdaef71ceeb349255877580"
+  ],
+  [
+   "kh2_fifth/original/msg/us/po.bar",
+   "000po/msg/jp/po.bar",
+   47440,
+   "f4b7c81459220fb41f04a49f5a86dbe86caa594866b6eb5b4f383d41a66a45c3"
+  ],
+  [
+   "kh2_fifth/original/msg/us/tr.bar",
+   "000tr/msg/jp/tr.bar",
+   46384,
+   "486d547187e7f46cfc758060eb240ec59963dd111f90f76749fa9ad38bee46a9"
+  ],
+  [
+   "kh2_fifth/original/msg/us/wi.bar",
+   "000wi/msg/jp/wi.bar",
+   43824,
+   "ae4182b3ce2173a24b9e5d32cda977fb6e2c7039ea6fba7ba3326cc290c5222b"
+  ],
+  [
+   "kh2_fifth/original/msg/us/wm.bar",
+   "000wm/msg/jp/wm.bar",
+   41072,
+   "b5eabf9932cbc66f271b8d764f373c4ef20365c2e8c4aff584187f6588d3e9a5"
+  ],
+  [
+   "kh2_fifth/original/obj/B_CA040.a.us",
+   "KH2/obj/B_CA040.a.fm",
+   346032,
+   "53b443dddb7f597c7119fb3f79aa7297b20b40162a37e01458becaccd7d81c1c"
+  ],
+  [
+   "kh2_fifth/original/obj/B_CA040.mdlx",
+   "KH2/obj/B_CA040.mdlx",
+   332172,
+   "44fd82efaabb70c9182c0d7a3038c854f9b253fdb048da788a10c7d4a0657178"
+  ],
+  [
+   "kh2_fifth/original/obj/B_CA040.mset",
+   "KH2/obj/B_CA040.mset",
+   773520,
+   "c434706d5373d2f16df44c7615fca9e414adcb6ed395a79634201edcca429053"
+  ],
+  [
+   "kh2_fifth/original/obj/F_EX030.mset",
+   "KH2/obj/F_EX030.mset",
+   37456,
+   "66e00b941ae0491fde0a9a88c488e68b4ecb07fc490281d0dbdd7ac34b4ab367"
+  ],
+  [
+   "kh2_fifth/original/obj/F_EX040.mset",
+   "KH2/obj/F_EX040.mset",
+   66752,
+   "612d518e1b60ea65cc887a3e880ce32c3d15ba699534fb2e684ecaf8b1a181c5"
+  ],
+  [
+   "kh2_fifth/original/obj/GAMEOVER.mset",
+   "KH2/obj/GAMEOVER.mset",
+   107952,
+   "78c2b8dd1923fa23d3e5db4b51c93018396a4fd27ada9f7510e6649fc063523a"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX050.a.us",
+   "KH2/obj/M_EX050.a.fm",
+   337705,
+   "78bca8a9e9f5f956c83bf72f348daa041199148552ebccf3c1ef7897d4db967c"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX050.mset",
+   "KH2/obj/M_EX050.mset",
+   720704,
+   "bf010436389134cf2b79687ff33d67c4ffe287f4e2159c4101e398d18df90b01"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX060.a.us",
+   "KH2/obj/M_EX060.a.fm",
+   364506,
+   "6302900e09c93eb69d1acb5ab93e610fd7322c1573fc5b3ec3349c5fdd5e8a5d"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX060.mset",
+   "KH2/obj/M_EX060.mset",
+   336912,
+   "8c4c5015dc780f14cd7527bbdbc6a36fa0ebadfa22c8b50db76603a627968c9a"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX760.a.us",
+   "KH2/obj/M_EX760.a.fm",
+   196120,
+   "00de769167f13f9da43ce711442063232db2cf87d55dcd150ea392faea287cf6"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX760.mset",
+   "KH2/obj/M_EX760.mset",
+   321328,
+   "516e3155cbc5f62c0dcf67cb5dc2ee6bb930af373a216b858265dda09981b9d1"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX770.a.us",
+   "KH2/obj/M_EX770.a.fm",
+   373448,
+   "97a90d8c6d24bf9aa94adb4fdc425cb242fce23d8927f614149c1cdb029b2f93"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX770.mset",
+   "KH2/obj/M_EX770.mset",
+   275568,
+   "e770f106568904c154322222585c3a0e6a10d9abead60b32ef160ceec3cc6411"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX890.mset",
+   "KH2/obj/M_EX890.mset",
+   925488,
+   "16f2f593ef82f4045d80c7e4bd7ebaf5f9d71ab4d303029dc0fd6dfbb63a96d7"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX900.a.us",
+   "KH2/obj/M_EX900.a.fm",
+   381652,
+   "982664bf3473ed2c7fe30417ca465600e443caf9b3206daa425381dcd143c935"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX900.mset",
+   "KH2/obj/M_EX900.mset",
+   1331408,
+   "a5b431b7284559035237a6e3b593b0ed6912a5530dd0ceec4d94da750b325184"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX910.a.us",
+   "KH2/obj/M_EX910.a.fm",
+   364345,
+   "0f9589d5735cdbe73225de7f3ad16954284864a2377885e71168efb82e85fe7c"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX910.mset",
+   "KH2/obj/M_EX910.mset",
+   557152,
+   "df67aa84f91b7d04d2c057ee6d6e79d24d919a64ddc51e12c4f75ddc46f05430"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX920.a.us",
+   "KH2/obj/M_EX920.a.fm",
+   572048,
+   "39da9f63fe5dad5a88a692381888e3fbe04ab59ab74e1031f8b295181cc942e2"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX920.mset",
+   "KH2/obj/M_EX920.mset",
+   257552,
+   "5609a6dcc53d7d0d1c19494402ca54e942e59dc414c4d3f027e9f07fb666abd4"
+  ],
+  [
+   "kh2_fifth/original/obj/N_EX560.mdlx",
+   "KH2/obj/N_EX560.mdlx",
+   407964,
+   "a85772d2a5c15a3f31ebee892df7d850c9d77a923cce049a420e6274e6edd63b"
+  ],
+  [
+   "kh2_fifth/original/obj/N_HB040_BTL.a.us",
+   "KH2/obj/N_HB040_BTL.a.fm",
+   1222140,
+   "7c8bd6e7a599cc17b00fcf116be39953faf15d4044875e65a04ec9eecab9b7a2"
+  ],
+  [
+   "kh2_fifth/original/obj/N_HB040_BTL.mdlx",
+   "KH2/obj/N_HB040_BTL.mdlx",
+   401564,
+   "405ce3f4808d550485b00bb28d2c47c9e677dcc22b03e53bad832ba4f18eb426"
+  ],
+  [
+   "kh2_fifth/original/obj/N_HB040_BTL.mset",
+   "KH2/obj/N_HB040_BTL.mset",
+   1365072,
+   "18cb99717cbde9126da3f25edf51a12f953181923467569c95fcc1015d43f135"
+  ],
+  [
+   "kh2_fifth/original/obj/N_HB550_BTL.a.us",
+   "KH2/obj/N_HB550_BTL.a.fm",
+   657498,
+   "107d961b0c88106dd488e7c31f32dadcc77ed6606f20d50b10073895e53a5f37"
+  ],
+  [
+   "kh2_fifth/original/obj/N_HB550_BTL.mdlx",
+   "KH2/obj/N_HB550_BTL.mdlx",
+   500476,
+   "d9826b06c36fc3c03cce5ffed3bd71bb6a2e91e81f620c9cc771cf1037aed0f5"
+  ],
+  [
+   "kh2_fifth/original/obj/N_HB550_BTL.mset",
+   "KH2/obj/N_HB550_BTL.mset",
+   1141138,
+   "f39d228f16e3908000e2ddd530ecb0a687817cea3817966320994c6d99c1e8d0"
+  ],
+  [
+   "kh2_fifth/original/obj/N_HB550_RTN.mset",
+   "KH2/obj/N_HB550_RTN.mset",
+   183842,
+   "829e91f683fb76815ba1c7a8a008068d8e62d3595ac5c204211c12449ec1ce9b"
+  ],
+  [
+   "kh2_first/original/00battle.bin",
+   "KH2/00battle.bin",
+   218320,
+   "1968de0b23e8883a133982c755ac2a6c97fa9514a92f287f537d1eb0d8d3b200"
+  ],
+  [
+   "kh2_first/original/00effect.bar",
+   "KH2/00effect.bar",
+   281936,
+   "d90059da299683225923857046519b88b0bfba79c37bc0c6a3628b6dc0c23caf"
+  ],
+  [
+   "kh2_first/original/03system.bin",
+   "KH2/03system.bin",
+   109160,
+   "9cac75d6374d33042e4c5c66bcefb12678241813144619c65a2761130a0826a4"
+  ],
+  [
+   "kh2_first/original/12soundinfo.bar",
+   "KH2/12soundinfo.bar",
+   8196,
+   "083283e1500647a3253b308e04df93b7cf450c08659f4e032816bf12745ef8d4"
+  ],
+  [
+   "kh2_first/original/effect/texcommon.dpd",
+   "KH2/effect/texcommon.dpd",
+   270976,
+   "a7b0702bc13806bce32f5aba754abf19c43c181632439966f0979b19b6ca88e4"
+  ],
+  [
+   "kh2_first/original/field2d/us/es0field.2dd",
+   "000es/field2d/jp/es0field.2dd",
+   393916,
+   "d16da8094e4f2aa39a8c08eecfbc1d977c50e7844f52282fd3c3344179f2d162"
+  ],
+  [
+   "kh2_first/original/field2d/us/tt0command.2dd",
+   "000tt/field2d/jp/tt0command.2dd",
+   210536,
+   "d57f5fbfc32280dcd11ef5cd5b89d09d92de256b5ad3c4cfbca250874c5a2599"
+  ],
+  [
+   "kh2_first/original/field2d/us/tt0field.2dd",
+   "000tt/field2d/jp/tt0field.2dd",
+   393916,
+   "d16da8094e4f2aa39a8c08eecfbc1d977c50e7844f52282fd3c3344179f2d162"
+  ],
+  [
+   "kh2_first/original/msg/us/es.bar",
+   "000es/msg/jp/es.bar",
+   36128,
+   "c26d3ab46ea16aabbba60f3e296056f9369131112782df2bdb603c2cc283ebf9"
+  ],
+  [
+   "kh2_first/original/msg/us/fontimage.bar",
+   "KH2/msg/jp/fontimage.bar",
+   435328,
+   "d5b0b8bf591e2e4e356f727aebbc7a37ae6dce6823d35243b2fafd8a75df3f96"
+  ],
+  [
+   "kh2_first/original/msg/us/fontinfo.bar",
+   "KH2/msg/jp/fontinfo.bar",
+   44812,
+   "a9a42489a6be57439163c800741eb6a7edfc9cf8c2fe200e2e92154200760fea"
+  ],
+  [
+   "kh2_first/original/msg/us/sys.bar",
+   "KH2/msg/jp/sys.bar",
+   91360,
+   "d4bf0077d1cb13c6f5afce0d11a13974bb3a1939e4b476e186ae9604dcd67cf4"
+  ],
+  [
+   "kh2_first/original/msg/us/title.bar",
+   "KH2/msg/jp/title.bar",
+   14240,
+   "4bd490316d65e73792c86797ccb66d1ba58ad813398595825d87ccdc87514fb5"
+  ],
+  [
+   "kh2_first/original/msg/us/tt.bar",
+   "000tt/msg/jp/tt.bar",
+   102944,
+   "4e87b8834866a767b4ea4f5903c89c8cb6ccf8e30368e705903f3893a2dd6d5d"
+  ],
+  [
+   "kh2_first/original/obj/F_TT010.mdlx",
+   "KH2/obj/F_TT010.mdlx",
+   60172,
+   "c7dea6a529f6e9c95f8decbdd499a23092f8bf7fd6781fff0177410d34497c2d"
+  ],
+  [
+   "kh2_first/original/obj/F_TT010.mset",
+   "KH2/obj/F_TT010.mset",
+   413136,
+   "d70304cdfe18d21d6138bfca9bada021c39b4d08ef542cab7aeb3d005f5e8edd"
+  ],
+  [
+   "kh2_first/original/obj/F_TT010_SORA.mset",
+   "KH2/obj/F_TT010_SORA.mset",
+   390160,
+   "a09166f1787e7e0b91888947c2e94815024abbc89de0f75e884ea52a162adde3"
+  ],
+  [
+   "kh2_first/original/obj/M_EX990.a.us",
+   "KH2/obj/M_EX990.a.fm",
+   174712,
+   "db0015d16fc831c8ff616cc15fb421915a09ff188f57a9e4afa0c506c964ca43"
+  ],
+  [
+   "kh2_first/original/obj/M_EX990.mset",
+   "KH2/obj/M_EX990.mset",
+   855952,
+   "5afa95fe30d4cf476ee82414edb09149e4f4a97febbdc0a0d3f16ca486b81743"
+  ],
+  [
+   "kh2_first/original/obj/PRIZE.mdlx",
+   "KH2/obj/PRIZE.mdlx",
+   25744,
+   "020ddb9bb7331cb6ee017eb36b388062d3c54f889d58c2c0fdc4166927fcb0fb"
+  ],
+  [
+   "kh2_first/original/obj/P_EX110.mdlx",
+   "KH2/obj/P_EX110.mdlx",
+   405632,
+   "ab4d94fcebe2d745b4ed731232c7f9ba811489de6ca27c8b299747d529f54c2f"
+  ],
+  [
+   "kh2_first/original/obj/P_EX110.mset",
+   "KH2/obj/P_EX110.mset",
+   1094142,
+   "cb0f2b7f27cac7b39b8d884b749b156ebf47996a5d88bee677bccdf3a0f1bc7e"
+  ],
+  [
+   "kh2_first/original/obj/W_EX010.a.us",
+   "KH2/obj/W_EX010.a.fm",
+   84533,
+   "a65b49fb6315b3c20fe57e8d3b875621996f61924470818238f264b6fe40b407"
+  ],
+  [
+   "kh2_first/original/obj/W_EX010.mdlx",
+   "KH2/obj/W_EX010.mdlx",
+   55668,
+   "535df6bd1f4c9f5b0162bb70f59337aa7eb765a9dd90b8b857171909deb9c6ee"
+  ],
+  [
+   "kh2_first/original/obj/W_EX010_RX.mset",
+   "KH2/obj/W_EX010_RX.mset",
+   187824,
+   "d397095f02751ef04c080cf0ceb8ac32ca748fe674cc8130d0a9d4c123913773"
+  ],
+  [
+   "kh2_first/original/obj/W_EX010_U0.a.us",
+   "KH2/obj/W_EX010_U0.a.fm",
+   83162,
+   "1e379dbc1339bcbcf24cd6e28a745f764e2b6e1263c307cf881613a33046e5c5"
+  ],
+  [
+   "kh2_first/original/obj/W_EX010_U0.mdlx",
+   "KH2/obj/W_EX010_U0.mdlx",
+   29784,
+   "6aea66e02b505d392e9a011cacfefc206cf4143a19a82f3438f5b7d744580142"
+  ],
+  [
+   "kh2_first/original/obj/W_EX010_V0.a.us",
+   "KH2/obj/W_EX010_V0.a.fm",
+   142112,
+   "4e6bd51f8e4d59dd18f39e14e589695ccea81672e00d365f5ab023d508b1ce6e"
+  ],
+  [
+   "kh2_first/original/obj/W_EX010_V0.mdlx",
+   "KH2/obj/W_EX010_V0.mdlx",
+   30424,
+   "ca93f693b953f45fb1ab04dbc7aa03ec06c4b3066a13ebccfd02c161c879e871"
+  ],
+  [
+   "kh2_first/original/obj/W_EX010_W0.a.us",
+   "KH2/obj/W_EX010_W0.a.fm",
+   82130,
+   "f7b636e30929df37f55b1b9b022ccc368c4b124682dc45ffc555e69b9d742b77"
+  ],
+  [
+   "kh2_first/original/obj/W_EX010_W0.mdlx",
+   "KH2/obj/W_EX010_W0.mdlx",
+   29784,
+   "f5bbfc605ce7a763c74d2833f2b2cebb7002e3566d70c75f8d262900003bcea6"
+  ],
+  [
+   "kh2_sixth/original/obj/P_AL000.a.us",
+   "KH2/obj/P_AL000.a.fm",
+   55932,
+   "1f71a934a22f2d99635faef57f85abf3720a3ebe78122b289acda5a31f7e9d34"
+  ],
+  [
+   "kh2_sixth/original/obj/P_AL000.mdlx",
+   "KH2/obj/P_AL000.mdlx",
+   532376,
+   "adc64058b5d834380c189fee98a5db7719daa6d2e682357b9cb1475833d703ba"
+  ],
+  [
+   "kh2_sixth/original/obj/P_AL000.mset",
+   "KH2/obj/P_AL000.mset",
+   798474,
+   "f2a3dc03dbc3f7344075e4ffb2fa56fd8d2c0e23bee624527355bc866968d88d"
+  ],
+  [
+   "kh2_sixth/original/obj/P_AL010.a.us",
+   "KH2/obj/P_AL010.a.fm",
+   1026674,
+   "efc9f359f6354e79e89871a9dd55bd8ef571e590f82555308ef08f9eb653bfec"
+  ],
+  [
+   "kh2_sixth/original/obj/P_AL010.mdlx",
+   "KH2/obj/P_AL010.mdlx",
+   814900,
+   "cf58d85f026c4858ceda8fddf7f7910d13afad001ec516f4a1acc43e905f5b8b"
+  ],
+  [
+   "kh2_sixth/original/obj/P_AL010.mset",
+   "KH2/obj/P_AL010.mset",
+   867040,
+   "8555c893cdb1a1a6529c147ba2b7024200cdc0d594a2ffec18e3e31ba2f1483f"
+  ],
+  [
+   "kh2_sixth/original/obj/P_CA000.a.us",
+   "KH2/obj/P_CA000.a.fm",
+   4700,
+   "3e056ecb97ede29d690458d7e3e4463f182395d6eb7ab95c5ce392c8f888af4b"
+  ],
+  [
+   "kh2_sixth/original/obj/P_CA000.mdlx",
+   "KH2/obj/P_CA000.mdlx",
+   1274284,
+   "4cfffb92cdc4e0106eaf28edd9c080787ab3ba8dde55257f29dde100da66d82d"
+  ],
+  [
+   "kh2_sixth/original/obj/P_CA000.mset",
+   "KH2/obj/P_CA000.mset",
+   1432318,
+   "ded805144b30ffbbbfa53ee4ecd8d99b7ff57292ea226de714eaf883eeea6471"
+  ],
+  [
+   "kh2_sixth/original/obj/P_CA000_HUMAN.a.us",
+   "KH2/obj/P_CA000_HUMAN.a.fm",
+   4700,
+   "3e056ecb97ede29d690458d7e3e4463f182395d6eb7ab95c5ce392c8f888af4b"
+  ],
+  [
+   "kh2_sixth/original/obj/P_CA000_HUMAN.mdlx",
+   "KH2/obj/P_CA000_HUMAN.mdlx",
+   748588,
+   "bd1fbff7e6928c179804da8c2f1299a768d9cc6c0a3058d9df9496e7370e0154"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EH000.a.us",
+   "KH2/obj/P_EH000.a.fm",
+   289116,
+   "b1a6ebaf982b246f4d870594b13c33c6b448175aa1877d3c326fabeb30a9f904"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EH000.mdlx",
+   "KH2/obj/P_EH000.mdlx",
+   386072,
+   "c6604dad5656086dbdb2abee67f158b11e1595ccc94cd250059cb9eadc597e2e"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EH000.mset",
+   "KH2/obj/P_EH000.mset",
+   803824,
+   "2adb85c9fe4168722c6474d0851a5a8a7c21bb42c28a777f73357e1d82a8332f"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX020.a.us",
+   "KH2/obj/P_EX020.a.fm",
+   258764,
+   "ebb1c4717c0760804079d0a71ffebe3b8561cbbe00d9aced0a3016c485a36bb3"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX020.mdlx",
+   "KH2/obj/P_EX020.mdlx",
+   377948,
+   "8619de98e03f12c45dfb346163d3a2b014acaa7d89147dbdd933d0fc9ad6337e"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX020.mset",
+   "KH2/obj/P_EX020.mset",
+   738736,
+   "7ecfcb45ee2e8c4c5a3ad9dfd617bfb5531f3decfc1cc1f699adc08fd6d30051"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX030.a.us",
+   "KH2/obj/P_EX030.a.fm",
+   68988,
+   "2b65aa2ff4266ff4046b6edef4bf08465aea3417b0c572463c48c946a8e8a1bb"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX030.mdlx",
+   "KH2/obj/P_EX030.mdlx",
+   399976,
+   "9aeb4bf769ab6ad95e81c003ee94c908ba7d4b0327954bff0e3f812a95502db6"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX030.mset",
+   "KH2/obj/P_EX030.mset",
+   922072,
+   "9bb431d9f0031c42652eff7b5fba3a3406dcd12bb8916586acea9b1ea5da8b07"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100.a.us",
+   "KH2/obj/P_EX100.a.fm",
+   544476,
+   "649f55d37746385740139b08a31004295b6e2baa15039e18d6ea26191345f26e"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100.mdlx",
+   "KH2/obj/P_EX100.mdlx",
+   437004,
+   "d6d292c720bffb8af11f7e10d06d66e5a0ca3e37ba113585ebc6dcf47ef01388"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100.mset",
+   "KH2/obj/P_EX100.mset",
+   2611760,
+   "a99e71894444e1089430d8bdf94150392d65724ba7fd9610e53947ee7da1e62a"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_BTLF.a.us",
+   "KH2/obj/P_EX100_BTLF.a.fm",
+   242604,
+   "359f9ba06a2250f28fd4308821df2d3afbb130466c05d12978fe23b3436f8a6a"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_BTLF.mdlx",
+   "KH2/obj/P_EX100_BTLF.mdlx",
+   437004,
+   "b6e8e705e8fc988beff1d4c5a952e99c1895b8c2978e48a910ad090ca4397f29"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_BTLF.mset",
+   "KH2/obj/P_EX100_BTLF.mset",
+   1161520,
+   "78a13aad9f6bf29a317bb09f1b05b682df70b15119befefafaeb6cce70d33323"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_HTLF.a.us",
+   "KH2/obj/P_EX100_HTLF.a.fm",
+   256684,
+   "67a41f12f5b2cba940c8eb10a725b6c16d998e08087eb41671ee1d80fd0ccb65"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_HTLF.mdlx",
+   "KH2/obj/P_EX100_HTLF.mdlx",
+   308564,
+   "0028fa52143e032d1fda5594e4ef7e78c80c9d572fe87c7ce1d84411d41125f5"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_HTLF.mset",
+   "KH2/obj/P_EX100_HTLF.mset",
+   1305390,
+   "c3ca5e7f0490ae12cc2c7139c9668e73401f3eacd03615e15e3ee63f1f235949"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_KH1F.a.us",
+   "KH2/obj/P_EX100_KH1F.a.fm",
+   683132,
+   "d8bb401d4f012e52721332207864af6433a95daa725639b40fd6d63b272a2a5b"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_KH1F.mdlx",
+   "KH2/obj/P_EX100_KH1F.mdlx",
+   449152,
+   "8161ec9a3fe62bfcbbbbd96b11708a658a5a3fe3eadc4c7294dc2c44b4658d61"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_KH1F.mset",
+   "KH2/obj/P_EX100_KH1F.mset",
+   1815488,
+   "a576e868288c8d32eb35cc2bf99ff4137bfe22ce23c177a9105a9a76899fb1d7"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_MAGF.a.us",
+   "KH2/obj/P_EX100_MAGF.a.fm",
+   186604,
+   "870c5b1ddb36758f8715dfc6d341fed59bfc89ba7370958de924ec7095e5ed22"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_MAGF.mdlx",
+   "KH2/obj/P_EX100_MAGF.mdlx",
+   439756,
+   "a52302609dee95fdfee332fb364b028135eb01908600e0ae13aba23ef4f28488"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_MAGF.mset",
+   "KH2/obj/P_EX100_MAGF.mset",
+   1497554,
+   "b45dc229ef1c04806056eaa180b913dbc72a0bb464ef3d5d8fc17de4ac94cab4"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_NM.mdlx",
+   "KH2/obj/P_EX100_NM.mdlx",
+   438604,
+   "476bab63f5145a2494461fda98b1939d7c9a6253eb96703e5e1b102330f6934c"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_NM_BTLF.mdlx",
+   "KH2/obj/P_EX100_NM_BTLF.mdlx",
+   439244,
+   "b617f1a9d97991706556b285c66363043dfa149cc0501df771847d3eb2ab98d6"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_NM_HTLF.mdlx",
+   "KH2/obj/P_EX100_NM_HTLF.mdlx",
+   266924,
+   "e1d022946fa07536b10fe7c12ddd56db36fc64b84cfa8dcacc248076a0bab399"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_NM_KH1F.mdlx",
+   "KH2/obj/P_EX100_NM_KH1F.mdlx",
+   451264,
+   "e8aa4083903cb440f2a32901dd5d2f7819a65980cfaab5398fba8f6561ba2163"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_NM_MAGF.mdlx",
+   "KH2/obj/P_EX100_NM_MAGF.mdlx",
+   441228,
+   "4ac01da825d91552d020676ea994a3ee62c99b6e47407618396e8541a8a41a1b"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_NM_TRIF.mdlx",
+   "KH2/obj/P_EX100_NM_TRIF.mdlx",
+   439372,
+   "3da0b47deaf65e3bcbd0de7dc49badd078e77c12d21517732b517fb51b9cc9e6"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_NM_ULTF.mdlx",
+   "KH2/obj/P_EX100_NM_ULTF.mdlx",
+   438604,
+   "2774c928ca0677366d1f98ddb03886a503e79c2e14cbfd5d79f1c25fa090b5ad"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_TR.mdlx",
+   "KH2/obj/P_EX100_TR.mdlx",
+   418956,
+   "957739f8d871090a75fa7b30b95cd452c788a8a09b0464c7c3cdb0772b775965"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_TRIF.a.us",
+   "KH2/obj/P_EX100_TRIF.a.fm",
+   268172,
+   "6c40b2ad59b25be1d0c6c989ca34a352288e411c6ac1598d524a4e53caa71204"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_TRIF.mdlx",
+   "KH2/obj/P_EX100_TRIF.mdlx",
+   437004,
+   "165375116ccc47d5308ae79a4d3cbbdeeff0ebcab26887ca3e14e28004ac61d5"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_TRIF.mset",
+   "KH2/obj/P_EX100_TRIF.mset",
+   1236640,
+   "d6a3759fcc919507f6de4050c8f2ac5ce1d7dcedd2bc98e09bd0dc03144d09cb"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_TR_BTLF.mdlx",
+   "KH2/obj/P_EX100_TR_BTLF.mdlx",
+   418956,
+   "45c10b321858b3a5530b3726bedc500acd39a35b11cf76d33f230cba1765b8ea"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_TR_HTLF.mdlx",
+   "KH2/obj/P_EX100_TR_HTLF.mdlx",
+   302892,
+   "18c0f8ad48406dcf1d6fef212c7f570ba30e7624be0a7d82b6a0bcd0bb9c3967"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_TR_KH1F.mdlx",
+   "KH2/obj/P_EX100_TR_KH1F.mdlx",
+   431104,
+   "60db59ce53c10f0ea407941cc88e782027bd9185f1084105f636626469bad9e8"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_TR_MAGF.mdlx",
+   "KH2/obj/P_EX100_TR_MAGF.mdlx",
+   421708,
+   "f2e0fc15ea7436c73a2667fa4afc56d5467f0223361fa0f9f9029de5be164ac7"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_TR_TRIF.mdlx",
+   "KH2/obj/P_EX100_TR_TRIF.mdlx",
+   418956,
+   "9bc49df1341bda79538d75a92cfdb57e2508e7af9c8b77e319c6c7ec80ee2433"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_TR_ULTF.mdlx",
+   "KH2/obj/P_EX100_TR_ULTF.mdlx",
+   418956,
+   "b2c15b08da3ed847a81bba92008388016298c7a9782531250612705d9e3f8755"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_ULTF.a.us",
+   "KH2/obj/P_EX100_ULTF.a.fm",
+   545116,
+   "25f27d514928201cc09e946e754686e660ba8182b2a603c568927f5f7572f1f0"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_ULTF.mdlx",
+   "KH2/obj/P_EX100_ULTF.mdlx",
+   437004,
+   "e67baef563d7dc87efe96c92a592d1971b5340a386afae12145b624f4e956cf4"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_ULTF.mset",
+   "KH2/obj/P_EX100_ULTF.mset",
+   1110922,
+   "18f98f0d1a7458cbb219dfa58fc95d2c24dbf8569ef4456a0ae234ff673d53f2"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_WI.mdlx",
+   "KH2/obj/P_EX100_WI.mdlx",
+   410364,
+   "8031a2f6337d27d2383ccabb2884f79893140fdbada4e00d49a08179f4724555"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_WI_BTLF.mdlx",
+   "KH2/obj/P_EX100_WI_BTLF.mdlx",
+   410364,
+   "8031a2f6337d27d2383ccabb2884f79893140fdbada4e00d49a08179f4724555"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_WI_HTLF.mdlx",
+   "KH2/obj/P_EX100_WI_HTLF.mdlx",
+   287276,
+   "e134f5744699cf8131da62d5af17af95862dea57d9c9a0069cb9f0a09b9b73c6"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_WI_KH1F.mdlx",
+   "KH2/obj/P_EX100_WI_KH1F.mdlx",
+   422512,
+   "c9cef110550d132e7afaeb46b609d85f79ddc3f573600fa3c89851a933177df8"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_WI_MAGF.mdlx",
+   "KH2/obj/P_EX100_WI_MAGF.mdlx",
+   413116,
+   "56f3e602d8441a16500006e68dbefa86eaa8a25fd00fdaf6c5ec28158ace497f"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_WI_TRIF.mdlx",
+   "KH2/obj/P_EX100_WI_TRIF.mdlx",
+   410364,
+   "8031a2f6337d27d2383ccabb2884f79893140fdbada4e00d49a08179f4724555"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_WI_ULTF.mdlx",
+   "KH2/obj/P_EX100_WI_ULTF.mdlx",
+   410364,
+   "8031a2f6337d27d2383ccabb2884f79893140fdbada4e00d49a08179f4724555"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_XM.mdlx",
+   "KH2/obj/P_EX100_XM.mdlx",
+   430604,
+   "b060d1bd0592133d2e1d2deb9f4ccbcfd09138836e2cd9575c39fe918cdd7c56"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_XM_BTLF.mdlx",
+   "KH2/obj/P_EX100_XM_BTLF.mdlx",
+   430604,
+   "ce06f8984a1d1dcf00a8199992beebf5107d197b693bea196727617d37e1ea9a"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_XM_HTLF.mdlx",
+   "KH2/obj/P_EX100_XM_HTLF.mdlx",
+   279020,
+   "ffa8837d4542770971d3b684f848fe22239ed8243d13183c14e989575f5a30c9"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_XM_KH1F.mdlx",
+   "KH2/obj/P_EX100_XM_KH1F.mdlx",
+   442752,
+   "c0716ec28f644521fb06833ba1c867b38357e0927344191e96b901495824e59c"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_XM_MAGF.mdlx",
+   "KH2/obj/P_EX100_XM_MAGF.mdlx",
+   433356,
+   "0579341b86c00d0521b3c1c31b208dd6805a9a77ecec8ba4a748c6e37de461d2"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_XM_TRIF.mdlx",
+   "KH2/obj/P_EX100_XM_TRIF.mdlx",
+   430604,
+   "e56986daf1c936b265f25fc3e1f59cb28a7c6896ec6f1ba3a36c60ff39093d62"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX100_XM_ULTF.mdlx",
+   "KH2/obj/P_EX100_XM_ULTF.mdlx",
+   430604,
+   "dfef7c631299e5c0bb8837cc639d38ddd82936e2476e188872778199d4801012"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX110_BTLF.a.us",
+   "KH2/obj/P_EX110_BTLF.a.fm",
+   50060,
+   "995b397266a9d14f03a5df0c622b977b0389ed2dc38ca6ce2bb1feeed378d194"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX110_BTLF.mdlx",
+   "KH2/obj/P_EX110_BTLF.mdlx",
+   405632,
+   "ab4d94fcebe2d745b4ed731232c7f9ba811489de6ca27c8b299747d529f54c2f"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX110_BTLF.mset",
+   "KH2/obj/P_EX110_BTLF.mset",
+   664376,
+   "027c7b32e75aaa779fec15662d6bca582d4c15ed38979c003ad693b2848a1c18"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX200.a.us",
+   "KH2/obj/P_EX200.a.fm",
+   947404,
+   "963e2fdf2b4b3517d93ed8b72ecdbc9576e56ffd2327d272ee0247be56dd6e6c"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX200.mdlx",
+   "KH2/obj/P_EX200.mdlx",
+   314504,
+   "109c758c27cfc1bdbdbda23f68b11b6742d16d73c0710c24655fd612c353653b"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX200.mset",
+   "KH2/obj/P_EX200.mset",
+   1372240,
+   "1a15f18770bd0dcc50bcf0e1de4f405043bdd8544efa486afd9cfee01fe7b909"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX220.a.us",
+   "KH2/obj/P_EX220.a.fm",
+   949004,
+   "2aa5984f9ec574363cdf1e3067e1e6ef70ca96300967bbf21b81797fa9b480b9"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX220.mset",
+   "KH2/obj/P_EX220.mset",
+   1085984,
+   "8602cb62d3a0da182b4cbcd5da93b147176be1a3daf9650c35357032551ecff2"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX330.a.us",
+   "KH2/obj/P_EX330.a.fm",
+   1052488,
+   "f95984264e7d60448d349a74bb5854aac562a6eaedc51a1cbf9806c325d58d72"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX330.mdlx",
+   "KH2/obj/P_EX330.mdlx",
+   395860,
+   "73961896444c2cc6dcf1c88dcab5dd903a4e38b2048c0462febc1c2b03b01b58"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX330.mset",
+   "KH2/obj/P_EX330.mset",
+   610448,
+   "8aa1ddbf752550c91ef6750aa051c3bc2100a4b2b6996518e2d3a00482b4f5b8"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX340.mdlx",
+   "KH2/obj/P_EX340.mdlx",
+   278040,
+   "0c6306b63b9c56da82827414514bc5edae25582d627ce8f5312f4572ba8313c2"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX340.mset",
+   "KH2/obj/P_EX340.mset",
+   275904,
+   "4699470fc4adbf7028f6e20694ef5fd7837db15ba2d3c8f5c360c484164f0bbc"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX350.a.us",
+   "KH2/obj/P_EX350.a.fm",
+   953592,
+   "59e3dfc2ff1893f4c0f6dc720172d283a82149ef1f7488717dc142f9099a8916"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX350.mdlx",
+   "KH2/obj/P_EX350.mdlx",
+   314480,
+   "cb1d461f32a73cdd29b19f50bdf0e82a85e21265a3f9d9e058467c38175133ee"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX350.mset",
+   "KH2/obj/P_EX350.mset",
+   294464,
+   "b7d09dade1adce4b37c8cf8d9e07c3bceac72927006daafc1961891a75d5b884"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX360.a.us",
+   "KH2/obj/P_EX360.a.fm",
+   85888,
+   "7345d6d0d55de4c0f3b329dd244efa778606cd55b6e52fce928d888c609b25b1"
+  ],
+  [
+   "kh2_sixth/original/obj/P_EX360.mdlx",
+   "KH2/obj/P_EX360.mdlx",
+   7352,
+   "628e4d25be3459c1099817a1feb2c0f45edd4598f6ee542744021b4b35ef53ec"
+  ],
+  [
+   "kh2_sixth/original/obj/P_HE000.a.us",
+   "KH2/obj/P_HE000.a.fm",
+   87484,
+   "83095bdec9866a20306a692d46659332e11478ce1df068b8358a8738b30927de"
+  ],
+  [
+   "kh2_sixth/original/obj/P_HE000.mdlx",
+   "KH2/obj/P_HE000.mdlx",
+   363772,
+   "85daca06586624d2c16ba6f38c91f107c6515ec86b910bab23b1253dafc76a89"
+  ],
+  [
+   "kh2_sixth/original/obj/P_HE000.mset",
+   "KH2/obj/P_HE000.mset",
+   1427134,
+   "82b8b6d7b076e61269f7fa59413bfbefab0e80b4ba29793ed44e7283b1c30916"
+  ],
+  [
+   "kh2_sixth/original/obj/P_MU000.a.us",
+   "KH2/obj/P_MU000.a.fm",
+   205132,
+   "5424a93d5061502390e8ed70e88f5661b5a3994e7b980d2ce7772568eecfb7d5"
+  ],
+  [
+   "kh2_sixth/original/obj/P_MU000.mdlx",
+   "KH2/obj/P_MU000.mdlx",
+   371628,
+   "e9f9ac82b4e4bd2a46fcd47980f6ab4833bb9c0d9510bbcb1f4be88ef7f6a064"
+  ],
+  [
+   "kh2_sixth/original/obj/P_MU000.mset",
+   "KH2/obj/P_MU000.mset",
+   976150,
+   "1d5a964be8ddcae6919cbad01b1dbf15a8367227207797a0b1af5db96852cb9d"
+  ],
+  [
+   "kh2_sixth/original/obj/P_MU010.a.us",
+   "KH2/obj/P_MU010.a.fm",
+   4700,
+   "28edcf8857d5f9501d1268ff2087645d96bc5c695f7fdbf0b039a59287bc6c03"
+  ],
+  [
+   "kh2_sixth/original/obj/P_MU010.mdlx",
+   "KH2/obj/P_MU010.mdlx",
+   409240,
+   "29436c4abb88b2eaea3a38d6b0251e9f7458e62840b7ef096832cd1232883b6f"
+  ],
+  [
+   "kh2_sixth/original/obj/P_MU010.mset",
+   "KH2/obj/P_MU010.mset",
+   768776,
+   "c59898d02fbc59cea30d050d8dc9434d2babe660322094e63aa29fd70a39108e"
+  ],
+  [
+   "kh2_sixth/original/obj/W_AL000.a.us",
+   "KH2/obj/W_AL000.a.fm",
+   79067,
+   "85775f4bc1fb299156a65249c9a11910b5d2eb83bdced688b5c7afeacce35db2"
+  ],
+  [
+   "kh2_sixth/original/obj/W_AL000.mdlx",
+   "KH2/obj/W_AL000.mdlx",
+   41768,
+   "419460ea4f00e5a3925585dd4a5e8512efe42e4fb4f669c4752e51f8ab044d43"
+  ],
+  [
+   "kh2_sixth/original/obj/W_AL000.mset",
+   "KH2/obj/W_AL000.mset",
+   36624,
+   "07df7b9c5ef5fae414bf2fd870e1d703f8304770e4204312a403106ceb635135"
+  ],
+  [
+   "kh2_sixth/original/obj/W_CA000.a.us",
+   "KH2/obj/W_CA000.a.fm",
+   59361,
+   "5285c22f22ae16e02ddf3a97a8dc55e0532b0559f4ca359547383b0f26a5ca87"
+  ],
+  [
+   "kh2_sixth/original/obj/W_CA000.mdlx",
+   "KH2/obj/W_CA000.mdlx",
+   62900,
+   "05a56adfa87d32506bf22d48f3777dcbeb70e00abd51f422b48927116f8af572"
+  ],
+  [
+   "kh2_sixth/original/obj/W_CA000.mset",
+   "KH2/obj/W_CA000.mset",
+   32992,
+   "5747cb37d841585b215eb6dbb87ba3f2ac22e7cd756cccfbb78e120fab2a3a89"
+  ],
+  [
+   "kh2_sixth/original/obj/W_CA000_HUMAN.a.us",
+   "KH2/obj/W_CA000_HUMAN.a.fm",
+   59361,
+   "5285c22f22ae16e02ddf3a97a8dc55e0532b0559f4ca359547383b0f26a5ca87"
+  ],
+  [
+   "kh2_sixth/original/obj/W_CA000_HUMAN.mdlx",
+   "KH2/obj/W_CA000_HUMAN.mdlx",
+   60084,
+   "a6dcc67d9588ded497fb68949c10f6fef867622161dfe5064f95f85b6352dd3d"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EH000.a.us",
+   "KH2/obj/W_EH000.a.fm",
+   179293,
+   "ffd1b6a31db96bb2ce3e4b4fea44b4c957ed6d1ccec5ee3f3bb913b65d45f51e"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EH000.mdlx",
+   "KH2/obj/W_EH000.mdlx",
+   62696,
+   "a1bc333115100f2eaabf0eb2aec69e1c597da55f665d455e52a840937c333c82"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EH000.mset",
+   "KH2/obj/W_EH000.mset",
+   114784,
+   "cd58717fab6f12fdea3e2f724ab3c7cf984b757dcbc25ff5616326c9896e77f3"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010.mset",
+   "KH2/obj/W_EX010.mset",
+   270224,
+   "e103d0a031fc19b6f1d69987d6950ca47022ccc90eb742f3b715b6f377159610"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_10.a.us",
+   "KH2/obj/W_EX010_10.a.fm",
+   120426,
+   "7813f10b4793fe5a38e06eb61e46bc60e7257f8e5da605233127c7e83fd865d4"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_10.mdlx",
+   "KH2/obj/W_EX010_10.mdlx",
+   58072,
+   "4f19155cfa946d6c0c03eb58600a88518b3279d4acf05712dcac280443c5c2d4"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_20.a.us",
+   "KH2/obj/W_EX010_20.a.fm",
+   107980,
+   "0f387d5406a8dffdac85d3d63a6a16d29fc8cdf1c71b50fd331018ac519f65a3"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_20.mdlx",
+   "KH2/obj/W_EX010_20.mdlx",
+   58200,
+   "5575fa8a23d8725b2801b5be5771f3d0a69cde115081acdf602646fdaf6587be"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_30.a.us",
+   "KH2/obj/W_EX010_30.a.fm",
+   100763,
+   "08e292445a02a6eba055e1c68a3e27785b64030c6fbce3bfdf6d0a5ab546b647"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_30.mdlx",
+   "KH2/obj/W_EX010_30.mdlx",
+   59096,
+   "a8f2b30ab4cea3b215795e1e4be360e7b1fdc89e1d77e65820dd2532cc55c313"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_40.a.us",
+   "KH2/obj/W_EX010_40.a.fm",
+   150465,
+   "2c71b1437b5999d71be120751ddbd0cd42bdb0d36282cdb1cb62f240f519094c"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_40.mdlx",
+   "KH2/obj/W_EX010_40.mdlx",
+   64088,
+   "788ac75789709cdf5c37ffd9eab886df94f413407faa908f7b0b44c3f26324d8"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_50.a.us",
+   "KH2/obj/W_EX010_50.a.fm",
+   108432,
+   "c8cd92c82e2d966ee55da1bb26a7c4b46d0d0c62412a8a3a78155e1540a517f3"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_50.mdlx",
+   "KH2/obj/W_EX010_50.mdlx",
+   61016,
+   "1aaa948788a8ed362887b2eabc49215bfab7db60ef5cc0354855a50467612574"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_60.a.us",
+   "KH2/obj/W_EX010_60.a.fm",
+   173057,
+   "374a2e55def87e3b6fce393add5625d062f317eb0c8c1a246993f6804ae359f9"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_60.mdlx",
+   "KH2/obj/W_EX010_60.mdlx",
+   64472,
+   "067b718cad1b316a43c5c7b374e01a0b3473cc0f3054d2701a227301c07e76c1"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_70.a.us",
+   "KH2/obj/W_EX010_70.a.fm",
+   130781,
+   "b12ef49d199e66527bdfc398b252523431109846dd235e955f3defd62df7fc91"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_70.mdlx",
+   "KH2/obj/W_EX010_70.mdlx",
+   59864,
+   "54b0059f36e977d5116c8bf844f81ce2044e21f0b5b863c77d8191caed94e8f6"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_80.a.us",
+   "KH2/obj/W_EX010_80.a.fm",
+   147599,
+   "ea771177db5ce7d0588c65952759f35d09c66081002910711fce70962d0f4260"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_80.mdlx",
+   "KH2/obj/W_EX010_80.mdlx",
+   60120,
+   "9d748527354d1b638e7c26c5de35d76cc17c63a9c4e6d4845f6fba7d2f044f99"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_90.a.us",
+   "KH2/obj/W_EX010_90.a.fm",
+   168909,
+   "7d76f36da0b68b9bc36b58a880894155bba8771f254f207f1be022fcae78c083"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_90.mdlx",
+   "KH2/obj/W_EX010_90.mdlx",
+   56792,
+   "a31753a81d6a64289f652e8ed62dac6290025782e86fb900d539a98a4d9d8221"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_A0.a.us",
+   "KH2/obj/W_EX010_A0.a.fm",
+   126505,
+   "21f3fc53b35997a534889f62ef3331b877f827e6f14d68928c01867b6b97948c"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_A0.mdlx",
+   "KH2/obj/W_EX010_A0.mdlx",
+   61144,
+   "2c285d1b8b7c014a8d777307bbd83b7466db7cd0bb3b90912f234e5546ad27c6"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_B0.a.us",
+   "KH2/obj/W_EX010_B0.a.fm",
+   133362,
+   "03cb1c4e86c464461484bb21ab5c817335878aca65cc4b5366e0edbbbe596695"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_B0.mdlx",
+   "KH2/obj/W_EX010_B0.mdlx",
+   60632,
+   "2c60b4574feaef9f4cbbe7467a48139124a778d8e2bd09a3d3b5832bfa5e9727"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_BTLF_L.mset",
+   "KH2/obj/W_EX010_BTLF_L.mset",
+   102588,
+   "e253c6f25bece562841513d0372394b02b8936e460e9f165b4fc729759bc0d1b"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_BTLF_R.mset",
+   "KH2/obj/W_EX010_BTLF_R.mset",
+   123176,
+   "ace9ffdaea536e05ab403cc17a793c12102f82ce1a3c33f63c4ba5af9fcf6e88"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_C0.a.us",
+   "KH2/obj/W_EX010_C0.a.fm",
+   156637,
+   "b91f0672cffe05ae295676dda3dab39a9d44f17b4cb9f51b0d86e7c9ec45f366"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_C0.mdlx",
+   "KH2/obj/W_EX010_C0.mdlx",
+   58584,
+   "9990be6511155032304ff6723f8c273b0e0d1764377be0c72ea8404e5c8d905c"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_D0.a.us",
+   "KH2/obj/W_EX010_D0.a.fm",
+   147000,
+   "12cb033828791277ef911d9e60452ad769028d1e9beedcdc49b71baea9ba922f"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_D0.mdlx",
+   "KH2/obj/W_EX010_D0.mdlx",
+   59992,
+   "7d5ba1f07d3b0b202c751ecd62067fbdef0c3f2b82a0a7b415b47a1b3b04c999"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_E0.a.us",
+   "KH2/obj/W_EX010_E0.a.fm",
+   143181,
+   "5fc6c1f10562058998bfb813308cad1676a15f32f17f96d1efdd7d4d7ad08301"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_E0.mdlx",
+   "KH2/obj/W_EX010_E0.mdlx",
+   60376,
+   "6d52f8955ba06f27aac19c5872f1afce04a8ea4d47e67084face421022250d76"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_F0.a.us",
+   "KH2/obj/W_EX010_F0.a.fm",
+   138592,
+   "8793ac32061e0ad848f1feafe7ad6db0754858f185863c2483488ea12d2e6706"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_F0.mdlx",
+   "KH2/obj/W_EX010_F0.mdlx",
+   59480,
+   "f5a5e4b2b5c78118eeda3c328b54b429fded5c9c2339531a3ed289f2de486da8"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_G0.a.us",
+   "KH2/obj/W_EX010_G0.a.fm",
+   132039,
+   "b24712774b976910d3d661ed6127df267a4725c84ee73e8517804c4703631b77"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_G0.mdlx",
+   "KH2/obj/W_EX010_G0.mdlx",
+   59608,
+   "d236dba0ce97914a5174ea82052c316195b7f462b294b0ecd722e8d06f9db3f5"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_H0.a.us",
+   "KH2/obj/W_EX010_H0.a.fm",
+   151417,
+   "4f177661b1c8f5e3cd9a75c3345099a0d3baf7e145b09ea358d6d4a67237e3ca"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_H0.mdlx",
+   "KH2/obj/W_EX010_H0.mdlx",
+   59096,
+   "d0b9825af61f274f49670cbb0bfeefaf6bf0a6b85626fa854921641902fa688d"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_J0.a.us",
+   "KH2/obj/W_EX010_J0.a.fm",
+   132520,
+   "0011a4643de261c20ac43f1c4e324cc2d356e1b1f866a36e7f58bc1388f6cd9f"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_J0.mdlx",
+   "KH2/obj/W_EX010_J0.mdlx",
+   64856,
+   "37e3afac6da499bea0323748e761f9653a75fedd970b7508a0079319d24f0296"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_K0.a.us",
+   "KH2/obj/W_EX010_K0.a.fm",
+   155679,
+   "f0eec495df16b82144c25a997746b669bda81fb97359e6522ae02693c05ffa68"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_K0.mdlx",
+   "KH2/obj/W_EX010_K0.mdlx",
+   65112,
+   "05741c854c3f1cc727656bc9a1d17b36b3409f6c435e0455e3ad60922ac5538c"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_KH1F.mset",
+   "KH2/obj/W_EX010_KH1F.mset",
+   169840,
+   "d26e45f5790c07a08ca503a982b9f7b1d88c18d482b7025bb0b0cb32da8f2d0c"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_M0.a.us",
+   "KH2/obj/W_EX010_M0.a.fm",
+   164777,
+   "d76aae288875aa6f89d550694bcaabf9b146a5811b0123fa815985078230eb3b"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_M0.mdlx",
+   "KH2/obj/W_EX010_M0.mdlx",
+   60120,
+   "0766745c082c6bc71041d021483a26f5ad4854740b55a5e58ad60330589e9ae8"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_MAGF.mset",
+   "KH2/obj/W_EX010_MAGF.mset",
+   207584,
+   "a4ebcc81b1340aeea0f1cdf61a4a3c0ba4acb2c18c9e23b1f8a64cc1a186fe76"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_N0.a.us",
+   "KH2/obj/W_EX010_N0.a.fm",
+   180385,
+   "597f3f31ce5a674948ee92f6bb7a9765df1a6e827f329a1cc313942852236d45"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_N0.mdlx",
+   "KH2/obj/W_EX010_N0.mdlx",
+   67672,
+   "952ad94bc88c292f739d6350a19f1bdbc4319f89472fc9287d3b62007e8b93fc"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_P0.a.us",
+   "KH2/obj/W_EX010_P0.a.fm",
+   176347,
+   "50fc86b5b1c2fc40d55f8abd66c8e9ded708c4b8f68f19acf977005f898da288"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_P0.mdlx",
+   "KH2/obj/W_EX010_P0.mdlx",
+   62168,
+   "b021ae24c60d2094f9bcc3a44af55dae35aaed2acf652a631c0f3d79bcd62828"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_R0.a.us",
+   "KH2/obj/W_EX010_R0.a.fm",
+   142135,
+   "b8b22aa46f13c8cff329e0dc7873a5a3be147b0aede769eb2bf4e1f5d22f4002"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_R0.mdlx",
+   "KH2/obj/W_EX010_R0.mdlx",
+   60760,
+   "3e8c5f3f4c4a5298b8c365e812d82e887bd6bcf9a3117413ce80fadfb6141312"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_RX_BTLF_L.mset",
+   "KH2/obj/W_EX010_RX_BTLF_L.mset",
+   47526,
+   "0969ccab784766489a12db8f9d18c3f5508ca74e2a69ff388d5759a5c204d713"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_RX_BTLF_R.mset",
+   "KH2/obj/W_EX010_RX_BTLF_R.mset",
+   89318,
+   "3292e692608d894e4fe80fe051691201b64b10596d9c825fd49ed8d2422fdffd"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_TRIF_L.mset",
+   "KH2/obj/W_EX010_TRIF_L.mset",
+   146464,
+   "2ac41bb7a8dba0bbe9cdac18e77e44bf6487945c38a0ff4b7d5290d2f5459c10"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_TRIF_R.mset",
+   "KH2/obj/W_EX010_TRIF_R.mset",
+   141856,
+   "d9888a953a51b65310265d064a8e3f22c8e4e2c61d98eeed17a1409577082c9d"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_ULTF_L.mset",
+   "KH2/obj/W_EX010_ULTF_L.mset",
+   202964,
+   "5a6881dda943291fdfad39153971d3cfd521a37547b78410a82e383f9f4cf710"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_ULTF_R.mset",
+   "KH2/obj/W_EX010_ULTF_R.mset",
+   206484,
+   "eaa21bb4e010a408b20d4ba41719c5e9ce0f5b5d6ee8e276a8263d20197d7499"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_Y0.a.us",
+   "KH2/obj/W_EX010_Y0.a.fm",
+   107980,
+   "0f387d5406a8dffdac85d3d63a6a16d29fc8cdf1c71b50fd331018ac519f65a3"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_Y0.mdlx",
+   "KH2/obj/W_EX010_Y0.mdlx",
+   89816,
+   "cd6ce6d35ac52a573b616aa57ee3b1b4ece4e5c0a2abca6471275c3e9d0d663b"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_Z0.a.us",
+   "KH2/obj/W_EX010_Z0.a.fm",
+   107980,
+   "0f387d5406a8dffdac85d3d63a6a16d29fc8cdf1c71b50fd331018ac519f65a3"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_Z0.mdlx",
+   "KH2/obj/W_EX010_Z0.mdlx",
+   89944,
+   "c9183b82855b1a54f82d1eb0c3845cd44ab82a64c20586479389384fea8f5cc6"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX020.a.us",
+   "KH2/obj/W_EX020.a.fm",
+   26034,
+   "1b978e2b24710a424abb388de25eb77e3234618f0a1892fc50f2ae3bfdb6779b"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX020.mdlx",
+   "KH2/obj/W_EX020.mdlx",
+   46016,
+   "a7a86eefb0d95bed6efd51aa0bf799b56a42ef7c2250d0f37b519bc49a1b0d02"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX020.mset",
+   "KH2/obj/W_EX020.mset",
+   30704,
+   "a760d29b64319e363a1d1d43ab4a6962bf73d52e62659ea3d8b94d07508b04f3"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX030.a.us",
+   "KH2/obj/W_EX030.a.fm",
+   35373,
+   "f1abdb670ec06f45de4e2e2e8074012dfc3ce9388d1fcae4a9bf7b1ec569d9ed"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX030.mdlx",
+   "KH2/obj/W_EX030.mdlx",
+   44284,
+   "66106f8285f2a984620020f29e5ef1789ed1ba6de346b862bc73a944552c7f4b"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX030.mset",
+   "KH2/obj/W_EX030.mset",
+   64960,
+   "c13fd695c43d97043cc28a410882dca1875773f3fd5409be8f096a913859b293"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX200.a.us",
+   "KH2/obj/W_EX200.a.fm",
+   98464,
+   "cbf90e4c04e7cd9d56987e30588895c9343500cb9a3ae8822b2c41122ea3c7c3"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX200.mdlx",
+   "KH2/obj/W_EX200.mdlx",
+   51808,
+   "bce4b3b0351b9d915ea4c117b0a3aa4377d78dea0ba64e7f2a15e7cc42780510"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX200.mset",
+   "KH2/obj/W_EX200.mset",
+   139872,
+   "408ed398080360a89e17562a9f7d13ebaca87abd5e5ad4eb41e0eea3bd9f696c"
+  ],
+  [
+   "kh2_sixth/original/obj/W_HE000.a.us",
+   "KH2/obj/W_HE000.a.fm",
+   138155,
+   "e4e093797b7e9e871ba923f0d27263e6c618de59cc8138c5b8ba9ac52d44dfee"
+  ],
+  [
+   "kh2_sixth/original/obj/W_HE000.mdlx",
+   "KH2/obj/W_HE000.mdlx",
+   42040,
+   "7a98cd97ad1d58de6d380e3fa64c47e8600d61bf090f1e12c7f5c89d3a78824f"
+  ],
+  [
+   "kh2_sixth/original/obj/W_HE000.mset",
+   "KH2/obj/W_HE000.mset",
+   37554,
+   "4e5a54001e6307a16508ec25730c69b55724070b1a17631469f778a9ca1b42df"
+  ],
+  [
+   "kh2_sixth/original/obj/W_MU000.a.us",
+   "KH2/obj/W_MU000.a.fm",
+   91278,
+   "39b0a134500ae7e2b43a3063f2ac2a9425e1174cd9a372784c0c1b3cb78438c6"
+  ],
+  [
+   "kh2_sixth/original/obj/W_MU000.mdlx",
+   "KH2/obj/W_MU000.mdlx",
+   25960,
+   "3700bdb92df7b5d9c74d24eb37d1e6b5c6e66a1cb94aeb56c510f1b2e91dd73c"
+  ],
+  [
+   "kh2_sixth/original/obj/W_MU000.mset",
+   "KH2/obj/W_MU000.mset",
+   33476,
+   "596e0a418eb542cc26c6097f268973a5406c857ee55420cd26bb44793f42e6be"
+  ]
+ ],
+ "sources": [
+  [
+   "kh2_first/original/se/se000.seb",
+   "KH2/se/se000.seb",
+   19485,
+   "2c614232f62ba64c10ee25df3353e094a9daeb98585dbc34143481585abfe78d"
+  ],
+  [
+   "kh2_first/original/se/se729.seb",
+   "KH2/se/se729.seb",
+   1290,
+   "7d8d8aa4a7f42eeff2ad460c984aefce4fa5709e2e0890a1f49101cec4ee055f"
+  ],
+  [
+   "kh2_first/original/se/se999.seb",
+   "KH2/se/se999.seb",
+   11716,
+   "14fddebd1f121f5177e53fd7e6d2d64c6b1f33360a59df7b418b74149ba5fda5"
+  ],
+  [
+   "kh2_first/original/se/wave0000.wd",
+   "KH2/se/wave0000.wd",
+   242272,
+   "8085a24d0d976df0a815031e12408cffe7b55f7b9880240accaa561ab8312781"
+  ],
+  [
+   "kh2_first/original/se/wave0001.wd",
+   "KH2/se/wave0001.wd",
+   21136,
+   "38b1644344d2257e37dd5bba6086e8525b92542d99727adb234cb4de85dd5d09"
+  ],
+  [
+   "kh2_first/original/se/wave0601.wd",
+   "KH2/se/wave0601.wd",
+   167360,
+   "22ab8d5de269a60bfb9507c8a89a62457c394c3ec842adb6e00f8e55473dafdf"
+  ],
+  [
+   "kh2_first/original/voice/us/battle/tt0_roxas.vsb",
+   "000tt/voice/us/battle/tt0_roxas.vsb",
+   313200,
+   "7531ee5aaee44f4c10664f98260bd020bc1c7b1f0fc1a1e9091fb31564f0ff16"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX000.a.us",
+   "KH2/obj/W_EX000.a.fm",
+   44822,
+   "8645e7e1a247bce6d5d962737b57d45d7a342bce4169f8ce7fa24c41fa0cbe1d"
+  ],
+  [
+   "kh2_sixth/original/se/se705.seb",
+   "KH2/se/se705.seb",
+   7188,
+   "78b85c0eb1bcac2ee94a02e9c2848b72fcbcdd29270701a50f3b9290655c07cd"
+  ],
+  [
+   "kh2_sixth/original/se/se706.seb",
+   "KH2/se/se706.seb",
+   6895,
+   "12f4a6de07824444f38fa2b3f9aae2b29e041a8b47fc6932b7a3c99cd091d60d"
+  ],
+  [
+   "kh2_sixth/original/se/se707.seb",
+   "KH2/se/se707.seb",
+   6958,
+   "3d6f9c4039ea550bcccc4f4d9eb522b1028658a316ebaedf4a5568a211d600ab"
+  ],
+  [
+   "kh2_sixth/original/se/wave0000.wd",
+   "KH2/se/wave0000.wd",
+   242272,
+   "8085a24d0d976df0a815031e12408cffe7b55f7b9880240accaa561ab8312781"
+  ],
+  [
+   "kh2_sixth/original/se/wave0001.wd",
+   "KH2/se/wave0001.wd",
+   21136,
+   "38b1644344d2257e37dd5bba6086e8525b92542d99727adb234cb4de85dd5d09"
+  ],
+  [
+   "kh2_sixth/original/se/wave0628.wd",
+   "KH2/se/wave0628.wd",
+   195152,
+   "35cd69606dae57af717461c0f71d0ff21dfb82432e2607472eba53dcb358a263"
+  ],
+  [
+   "kh2_sixth/original/voice/us/battle/al0_aladdin.vsb",
+   "000al/voice/us/battle/al0_aladdin.vsb",
+   168720,
+   "823503535a0666fc3da5f7ef81805df1357574a504f5b4f9b50fa35b5ec975d2"
+  ],
+  [
+   "kh2_sixth/original/voice/us/battle/ca0_sparrow.vsb",
+   "000ca/voice/us/battle/ca0_sparrow.vsb",
+   182480,
+   "0933f80b0842c44a44d6a47c5348b5e26bf4d2fdf3a4a72f80324e1a4db5ec8c"
+  ],
+  [
+   "kh2_sixth/original/voice/us/battle/eh0_riku.vsb",
+   "000eh/voice/us/battle/eh0_riku.vsb",
+   199920,
+   "96d696c1a6524d7d9d2d144413369611483079478fdffa6d358d24f76449d0b7"
+  ],
+  [
+   "kh2_sixth/original/voice/us/battle/hb0_donald.vsb",
+   "000hb/voice/us/battle/hb0_donald.vsb",
+   176176,
+   "44c8e6d43c20f477fe48b49def62887f2f3090fb8b4a286fcd81e729d047743c"
+  ],
+  [
+   "kh2_sixth/original/voice/us/battle/hb0_goofy.vsb",
+   "000hb/voice/us/battle/hb0_goofy.vsb",
+   148032,
+   "47cc678d67936fb2e4c90f2c6e8b45be5f6869269f2e6418ffc20cb98b948017"
+  ],
+  [
+   "kh2_sixth/original/voice/us/battle/hb0_sora.vsb",
+   "000hb/voice/us/battle/hb0_sora.vsb",
+   297712,
+   "d3a1c9c75d86fafd5cd607305423b21f8639620c4e9ca8cd68eff76ed2c48642"
+  ],
+  [
+   "kh2_sixth/original/voice/us/battle/he0_auron.vsb",
+   "000he/voice/us/battle/he0_auron.vsb",
+   175472,
+   "6123885fb580d041a770225255d59748a9a1437dbb2f3e507420d55670a78365"
+  ],
+  [
+   "kh2_sixth/original/voice/us/battle/mu0_mulan.vsb",
+   "000mu/voice/us/battle/mu0_mulan.vsb",
+   198944,
+   "c8a54135918867850d8f047ae6c12500e2366991256d4c87aa0f32d07ae6d7ee"
+  ],
+  [
+   "kh2_sixth/original/voice/us/battle/tt0_roxas.vsb",
+   "000tt/voice/us/battle/tt0_roxas.vsb",
+   313200,
+   "7531ee5aaee44f4c10664f98260bd020bc1c7b1f0fc1a1e9091fb31564f0ff16"
+  ]
+ ],
+ "banks": {
+  "se/se000.win32.scd": {
+   "kind": "se",
+   "pc_count": 314,
+   "count": 314,
+   "proven": true,
+   "max_id": 314,
+   "used": 78,
+   "note": "excluded ids (patterns differ): [174]",
+   "seb": {
+    "file": "se/se000.seb",
+    "ps2": "KH2/se/se000.seb"
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 56
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 86
+    }
+   ],
+   "wd": {
+    "file": "se/wave0000.wd",
+    "ps2": "KH2/se/wave0000.wd",
+    "sounds": 136
+   },
+   "ps2_present": 136,
+   "excluded_ids": [
+    174
+   ],
+   "pattern_diff": 1,
+   "where": "same name"
+  },
+  "se/se729.win32.scd": {
+   "kind": "se",
+   "pc_count": 464,
+   "count": 60,
+   "proven": true,
+   "max_id": 60,
+   "used": 11,
+   "note": "count PC 464, PS2 60; proven only for ids < 60 (ids >= 60 are absent on the PS2 path)",
+   "seb": {
+    "file": "se/se729.seb",
+    "ps2": "KH2/se/se729.seb"
+   },
+   "wd": {
+    "file": "se/wave0601.wd",
+    "ps2": "KH2/se/wave0601.wd",
+    "sounds": 24
+   },
+   "ps2_present": 24,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "se/se999.win32.scd": {
+   "kind": "se",
+   "pc_count": 155,
+   "count": 155,
+   "proven": true,
+   "max_id": 155,
+   "used": 70,
+   "note": "",
+   "seb": {
+    "file": "se/se999.seb",
+    "ps2": "KH2/se/se999.seb"
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 94
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 38
+    }
+   ],
+   "wd": {
+    "file": "se/wave0001.wd",
+    "ps2": "KH2/se/wave0001.wd",
+    "sounds": 93
+   },
+   "wd_more": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 3
+    }
+   ],
+   "ps2_present": 96,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "voice/us/battle/tt0_roxas.win32.scd": {
+   "kind": "voice",
+   "pc_count": 40,
+   "count": 40,
+   "proven": true,
+   "max_id": 40,
+   "used": 21,
+   "note": "",
+   "vsb": {
+    "file": "voice/us/battle/tt0_roxas.vsb",
+    "ps2": "000tt/voice/us/battle/tt0_roxas.vsb"
+   },
+   "ps2_present": 35,
+   "rates": [
+    22050
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "se/se202.win32.scd": {
+   "kind": "se",
+   "pc_count": 35,
+   "count": 35,
+   "proven": true,
+   "max_id": 35,
+   "used": 0,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/M_EX050.a.us",
+    "ps2": "KH2/obj/M_EX050.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX050.a.us",
+    "ps2": "KH2/obj/M_EX050.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 19
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 12
+    }
+   ],
+   "ps2_present": 23,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se214.win32.scd": {
+   "kind": "se",
+   "pc_count": 26,
+   "count": 26,
+   "proven": true,
+   "max_id": 26,
+   "used": 0,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/M_EX990.a.us",
+    "ps2": "KH2/obj/M_EX990.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX990.a.us",
+    "ps2": "KH2/obj/M_EX990.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 9
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 14,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se250.win32.scd": {
+   "kind": "se",
+   "pc_count": 39,
+   "count": 39,
+   "proven": true,
+   "max_id": 39,
+   "used": 0,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/M_EX060.a.us",
+    "ps2": "KH2/obj/M_EX060.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX060.a.us",
+    "ps2": "KH2/obj/M_EX060.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 23
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 11
+    }
+   ],
+   "ps2_present": 25,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se257.win32.scd": {
+   "kind": "se",
+   "pc_count": 33,
+   "count": 33,
+   "proven": true,
+   "max_id": 33,
+   "used": 0,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/M_EX920.a.us",
+    "ps2": "KH2/obj/M_EX920.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX920.a.us",
+    "ps2": "KH2/obj/M_EX920.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 17
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 9
+    }
+   ],
+   "ps2_present": 21,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se267.win32.scd": {
+   "kind": "se",
+   "pc_count": 44,
+   "count": 44,
+   "proven": true,
+   "max_id": 44,
+   "used": 0,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries; excluded ids (patterns differ): [19, 20, 32]",
+   "seb": {
+    "file": "obj/M_EX900.a.us",
+    "ps2": "KH2/obj/M_EX900.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX900.a.us",
+    "ps2": "KH2/obj/M_EX900.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 23
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 3
+    }
+   ],
+   "ps2_present": 29,
+   "excluded_ids": [
+    19,
+    20,
+    32
+   ],
+   "pattern_diff": 3,
+   "where": "a.fm type 31"
+  },
+  "se/se268.win32.scd": {
+   "kind": "se",
+   "pc_count": 48,
+   "count": 48,
+   "proven": true,
+   "max_id": 48,
+   "used": 0,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/M_EX910.a.us",
+    "ps2": "KH2/obj/M_EX910.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX910.a.us",
+    "ps2": "KH2/obj/M_EX910.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 28
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 2
+    }
+   ],
+   "ps2_present": 32,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se282.win32.scd": {
+   "kind": "se",
+   "pc_count": 44,
+   "count": 44,
+   "proven": true,
+   "max_id": 44,
+   "used": 0,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries; excluded ids (patterns differ): [40, 41, 43]",
+   "seb": {
+    "file": "obj/M_EX760.a.us",
+    "ps2": "KH2/obj/M_EX760.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX760.a.us",
+    "ps2": "KH2/obj/M_EX760.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 19
+    }
+   ],
+   "ps2_present": 23,
+   "excluded_ids": [
+    40,
+    41,
+    43
+   ],
+   "pattern_diff": 3,
+   "where": "a.fm type 31"
+  },
+  "se/se283.win32.scd": {
+   "kind": "se",
+   "pc_count": 29,
+   "count": 29,
+   "proven": true,
+   "max_id": 29,
+   "used": 0,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries; excluded ids (patterns differ): [25]",
+   "seb": {
+    "file": "obj/M_EX770.a.us",
+    "ps2": "KH2/obj/M_EX770.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX770.a.us",
+    "ps2": "KH2/obj/M_EX770.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 13
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 2
+    }
+   ],
+   "ps2_present": 16,
+   "excluded_ids": [
+    25
+   ],
+   "pattern_diff": 1,
+   "where": "a.fm type 31"
+  },
+  "se/se409.win32.scd": {
+   "kind": "se",
+   "pc_count": 21,
+   "count": null,
+   "proven": false,
+   "max_id": null,
+   "used": 0,
+   "note": "no PS2 source found (same-name file, .a.fm type 31)",
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "unmapped"
+  },
+  "se/se500.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 36,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries; excluded ids (patterns differ): [15]",
+   "seb": {
+    "file": "obj/W_EX010.a.us",
+    "ps2": "KH2/obj/W_EX010.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010.a.us",
+    "ps2": "KH2/obj/W_EX010.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 45
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 2
+    }
+   ],
+   "ps2_present": 45,
+   "excluded_ids": [
+    15
+   ],
+   "pattern_diff": 1,
+   "where": "a.fm type 31"
+  },
+  "se/se501.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_10.a.us",
+    "ps2": "KH2/obj/W_EX010_10.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_10.a.us",
+    "ps2": "KH2/obj/W_EX010_10.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 28
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se502.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "3 .a.fm hold this bank, 3 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_20.a.us",
+    "ps2": "KH2/obj/W_EX010_20.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_20.a.us",
+    "ps2": "KH2/obj/W_EX010_20.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 31
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se503.win32.scd": {
+   "kind": "se",
+   "pc_count": 53,
+   "count": 53,
+   "proven": true,
+   "max_id": 53,
+   "used": 14,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX000.a.us",
+    "ps2": "KH2/obj/W_EX000.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX000.a.us",
+    "ps2": "KH2/obj/W_EX000.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 32
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 3
+    }
+   ],
+   "ps2_present": 36,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se504.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_W0.a.us",
+    "ps2": "KH2/obj/W_EX010_W0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_W0.a.us",
+    "ps2": "KH2/obj/W_EX010_W0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 28
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se505.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_V0.a.us",
+    "ps2": "KH2/obj/W_EX010_V0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_V0.a.us",
+    "ps2": "KH2/obj/W_EX010_V0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 28
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se506.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_U0.a.us",
+    "ps2": "KH2/obj/W_EX010_U0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_U0.a.us",
+    "ps2": "KH2/obj/W_EX010_U0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 28
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se507.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_30.a.us",
+    "ps2": "KH2/obj/W_EX010_30.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_30.a.us",
+    "ps2": "KH2/obj/W_EX010_30.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 36
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 12
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se508.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_40.a.us",
+    "ps2": "KH2/obj/W_EX010_40.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_40.a.us",
+    "ps2": "KH2/obj/W_EX010_40.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 32
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se509.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_50.a.us",
+    "ps2": "KH2/obj/W_EX010_50.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_50.a.us",
+    "ps2": "KH2/obj/W_EX010_50.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 32
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se510.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_60.a.us",
+    "ps2": "KH2/obj/W_EX010_60.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_60.a.us",
+    "ps2": "KH2/obj/W_EX010_60.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 32
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se511.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_70.a.us",
+    "ps2": "KH2/obj/W_EX010_70.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_70.a.us",
+    "ps2": "KH2/obj/W_EX010_70.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 32
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se512.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_80.a.us",
+    "ps2": "KH2/obj/W_EX010_80.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_80.a.us",
+    "ps2": "KH2/obj/W_EX010_80.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 31
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se513.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_90.a.us",
+    "ps2": "KH2/obj/W_EX010_90.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_90.a.us",
+    "ps2": "KH2/obj/W_EX010_90.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 32
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se514.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_A0.a.us",
+    "ps2": "KH2/obj/W_EX010_A0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_A0.a.us",
+    "ps2": "KH2/obj/W_EX010_A0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 34
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se515.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_B0.a.us",
+    "ps2": "KH2/obj/W_EX010_B0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_B0.a.us",
+    "ps2": "KH2/obj/W_EX010_B0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 29
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se516.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_C0.a.us",
+    "ps2": "KH2/obj/W_EX010_C0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_C0.a.us",
+    "ps2": "KH2/obj/W_EX010_C0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 30
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se517.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_D0.a.us",
+    "ps2": "KH2/obj/W_EX010_D0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_D0.a.us",
+    "ps2": "KH2/obj/W_EX010_D0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 33
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 12
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se518.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_E0.a.us",
+    "ps2": "KH2/obj/W_EX010_E0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_E0.a.us",
+    "ps2": "KH2/obj/W_EX010_E0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 33
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se519.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_F0.a.us",
+    "ps2": "KH2/obj/W_EX010_F0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_F0.a.us",
+    "ps2": "KH2/obj/W_EX010_F0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 30
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se520.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_G0.a.us",
+    "ps2": "KH2/obj/W_EX010_G0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_G0.a.us",
+    "ps2": "KH2/obj/W_EX010_G0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 31
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 4
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se521.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_H0.a.us",
+    "ps2": "KH2/obj/W_EX010_H0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_H0.a.us",
+    "ps2": "KH2/obj/W_EX010_H0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 33
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se522.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_J0.a.us",
+    "ps2": "KH2/obj/W_EX010_J0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_J0.a.us",
+    "ps2": "KH2/obj/W_EX010_J0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 30
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se523.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_K0.a.us",
+    "ps2": "KH2/obj/W_EX010_K0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_K0.a.us",
+    "ps2": "KH2/obj/W_EX010_K0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 32
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se524.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_M0.a.us",
+    "ps2": "KH2/obj/W_EX010_M0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_M0.a.us",
+    "ps2": "KH2/obj/W_EX010_M0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 31
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se525.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_N0.a.us",
+    "ps2": "KH2/obj/W_EX010_N0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_N0.a.us",
+    "ps2": "KH2/obj/W_EX010_N0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 31
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se526.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 64,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries; PS2 has more ids: proven for ids < 61 (the PC count); ids >= 61 absent on the PS2 path; excluded ids (patterns differ): [17]; count PC 61, PS2 64",
+   "seb": {
+    "file": "obj/W_EX010_P0.a.us",
+    "ps2": "KH2/obj/W_EX010_P0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_P0.a.us",
+    "ps2": "KH2/obj/W_EX010_P0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 32
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 46,
+   "excluded_ids": [
+    17
+   ],
+   "proven_to": 61,
+   "pattern_diff": 1,
+   "where": "a.fm type 31"
+  },
+  "se/se527.win32.scd": {
+   "kind": "se",
+   "pc_count": 61,
+   "count": 61,
+   "proven": true,
+   "max_id": 61,
+   "used": 37,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX010_R0.a.us",
+    "ps2": "KH2/obj/W_EX010_R0.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX010_R0.a.us",
+    "ps2": "KH2/obj/W_EX010_R0.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 29
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se535.win32.scd": {
+   "kind": "se",
+   "pc_count": 36,
+   "count": 36,
+   "proven": true,
+   "max_id": 36,
+   "used": 4,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX020.a.us",
+    "ps2": "KH2/obj/W_EX020.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX020.a.us",
+    "ps2": "KH2/obj/W_EX020.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 10
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 5
+    }
+   ],
+   "ps2_present": 10,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se560.win32.scd": {
+   "kind": "se",
+   "pc_count": 40,
+   "count": 40,
+   "proven": true,
+   "max_id": 40,
+   "used": 7,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX030.a.us",
+    "ps2": "KH2/obj/W_EX030.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX030.a.us",
+    "ps2": "KH2/obj/W_EX030.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 19
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 19,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se585.win32.scd": {
+   "kind": "se",
+   "pc_count": 39,
+   "count": 39,
+   "proven": true,
+   "max_id": 39,
+   "used": 11,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_HE000.a.us",
+    "ps2": "KH2/obj/W_HE000.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_HE000.a.us",
+    "ps2": "KH2/obj/W_HE000.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 13
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 4
+    }
+   ],
+   "ps2_present": 15,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se586.win32.scd": {
+   "kind": "se",
+   "pc_count": 40,
+   "count": 40,
+   "proven": true,
+   "max_id": 40,
+   "used": 11,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_AL000.a.us",
+    "ps2": "KH2/obj/W_AL000.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_AL000.a.us",
+    "ps2": "KH2/obj/W_AL000.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 12
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 15,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se588.win32.scd": {
+   "kind": "se",
+   "pc_count": 67,
+   "count": 67,
+   "proven": true,
+   "max_id": 67,
+   "used": 13,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_MU000.a.us",
+    "ps2": "KH2/obj/W_MU000.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_MU000.a.us",
+    "ps2": "KH2/obj/W_MU000.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 23
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 5
+    }
+   ],
+   "ps2_present": 30,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se589.win32.scd": {
+   "kind": "se",
+   "pc_count": 54,
+   "count": 54,
+   "proven": true,
+   "max_id": 54,
+   "used": 12,
+   "note": "2 .a.fm hold this bank, 2 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_CA000.a.us",
+    "ps2": "KH2/obj/W_CA000.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_CA000.a.us",
+    "ps2": "KH2/obj/W_CA000.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 7
+    }
+   ],
+   "ps2_present": 21,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se593.win32.scd": {
+   "kind": "se",
+   "pc_count": 48,
+   "count": 48,
+   "proven": true,
+   "max_id": 48,
+   "used": 11,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EH000.a.us",
+    "ps2": "KH2/obj/W_EH000.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EH000.a.us",
+    "ps2": "KH2/obj/W_EH000.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 13
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 3
+    }
+   ],
+   "ps2_present": 22,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se594.win32.scd": {
+   "kind": "se",
+   "pc_count": 62,
+   "count": 62,
+   "proven": true,
+   "max_id": 62,
+   "used": 16,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/W_EX200.a.us",
+    "ps2": "KH2/obj/W_EX200.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/W_EX200.a.us",
+    "ps2": "KH2/obj/W_EX200.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 20
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 15
+    }
+   ],
+   "ps2_present": 34,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se595.win32.scd": {
+   "kind": "se",
+   "pc_count": 48,
+   "count": 48,
+   "proven": true,
+   "max_id": 48,
+   "used": 16,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/P_EX330.a.us",
+    "ps2": "KH2/obj/P_EX330.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/P_EX330.a.us",
+    "ps2": "KH2/obj/P_EX330.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 10
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 9
+    }
+   ],
+   "ps2_present": 16,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se596.win32.scd": {
+   "kind": "se",
+   "pc_count": 41,
+   "count": 41,
+   "proven": true,
+   "max_id": 41,
+   "used": 9,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/P_EX350.a.us",
+    "ps2": "KH2/obj/P_EX350.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/P_EX350.a.us",
+    "ps2": "KH2/obj/P_EX350.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 7
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 6
+    }
+   ],
+   "ps2_present": 9,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se597.win32.scd": {
+   "kind": "se",
+   "pc_count": 73,
+   "count": 73,
+   "proven": true,
+   "max_id": 73,
+   "used": 31,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/P_AL010.a.us",
+    "ps2": "KH2/obj/P_AL010.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/P_AL010.a.us",
+    "ps2": "KH2/obj/P_AL010.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 28
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 16
+    }
+   ],
+   "ps2_present": 31,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se598.win32.scd": {
+   "kind": "se",
+   "pc_count": 52,
+   "count": 61,
+   "proven": true,
+   "max_id": 52,
+   "used": 19,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries; PS2 has more ids: proven for ids < 52 (the PC count); ids >= 52 absent on the PS2 path; count PC 52, PS2 61",
+   "seb": {
+    "file": "obj/N_HB040_BTL.a.us",
+    "ps2": "KH2/obj/N_HB040_BTL.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/N_HB040_BTL.a.us",
+    "ps2": "KH2/obj/N_HB040_BTL.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 20
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 12
+    }
+   ],
+   "ps2_present": 20,
+   "excluded_ids": [],
+   "proven_to": 52,
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se705.win32.scd": {
+   "kind": "se",
+   "pc_count": 492,
+   "count": 492,
+   "proven": true,
+   "max_id": 492,
+   "used": 12,
+   "note": "excluded ids (patterns differ): [28, 44, 60, 76, 284, 444]",
+   "seb": {
+    "file": "se/se705.seb",
+    "ps2": "KH2/se/se705.seb"
+   },
+   "wd": {
+    "file": "se/wave0628.wd",
+    "ps2": "KH2/se/wave0628.wd",
+    "sounds": 108
+   },
+   "ps2_present": 108,
+   "excluded_ids": [
+    28,
+    44,
+    60,
+    76,
+    284,
+    444
+   ],
+   "pattern_diff": 6,
+   "where": "same name"
+  },
+  "se/se706.win32.scd": {
+   "kind": "se",
+   "pc_count": 492,
+   "count": 492,
+   "proven": true,
+   "max_id": 492,
+   "used": 11,
+   "note": "excluded ids (patterns differ): [28, 44, 60, 76, 284, 444]",
+   "seb": {
+    "file": "se/se706.seb",
+    "ps2": "KH2/se/se706.seb"
+   },
+   "wd": {
+    "file": "se/wave0628.wd",
+    "ps2": "KH2/se/wave0628.wd",
+    "sounds": 108
+   },
+   "ps2_present": 108,
+   "excluded_ids": [
+    28,
+    44,
+    60,
+    76,
+    284,
+    444
+   ],
+   "pattern_diff": 6,
+   "where": "same name"
+  },
+  "se/se707.win32.scd": {
+   "kind": "se",
+   "pc_count": 492,
+   "count": 492,
+   "proven": true,
+   "max_id": 492,
+   "used": 11,
+   "note": "excluded ids (patterns differ): [28, 44, 60, 76, 284, 444]",
+   "seb": {
+    "file": "se/se707.seb",
+    "ps2": "KH2/se/se707.seb"
+   },
+   "wd": {
+    "file": "se/wave0628.wd",
+    "ps2": "KH2/se/wave0628.wd",
+    "sounds": 108
+   },
+   "ps2_present": 108,
+   "excluded_ids": [
+    28,
+    44,
+    60,
+    76,
+    284,
+    444
+   ],
+   "pattern_diff": 6,
+   "where": "same name"
+  },
+  "voice/us/battle/al0_aladdin.win32.scd": {
+   "kind": "voice",
+   "pc_count": 22,
+   "count": 22,
+   "proven": true,
+   "max_id": 22,
+   "used": 12,
+   "note": "",
+   "vsb": {
+    "file": "voice/us/battle/al0_aladdin.vsb",
+    "ps2": "000al/voice/us/battle/al0_aladdin.vsb"
+   },
+   "ps2_present": 20,
+   "rates": [
+    22050
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "voice/us/battle/ca0_sparrow.win32.scd": {
+   "kind": "voice",
+   "pc_count": 21,
+   "count": 22,
+   "proven": true,
+   "max_id": 21,
+   "used": 14,
+   "note": "PS2 has more ids: proven for ids < 21 (the PC count); ids >= 21 absent on the PS2 path; count PC 21, PS2 22",
+   "vsb": {
+    "file": "voice/us/battle/ca0_sparrow.vsb",
+    "ps2": "000ca/voice/us/battle/ca0_sparrow.vsb"
+   },
+   "ps2_present": 19,
+   "rates": [
+    22050
+   ],
+   "excluded_ids": [],
+   "proven_to": 21,
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "voice/us/battle/chicken_little.win32.scd": {
+   "kind": "voice",
+   "pc_count": 30,
+   "count": 30,
+   "proven": true,
+   "max_id": 30,
+   "used": 16,
+   "note": "1 .a.fm hold this voice bank, 1 identical",
+   "vsb": {
+    "file": "obj/P_EX350.a.us",
+    "ps2": "KH2/obj/P_EX350.a.fm",
+    "bar_type": 34
+   },
+   "ps2_present": 16,
+   "rates": [
+    44100
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 34"
+  },
+  "voice/us/battle/eh0_riku.win32.scd": {
+   "kind": "voice",
+   "pc_count": 22,
+   "count": 22,
+   "proven": true,
+   "max_id": 22,
+   "used": 14,
+   "note": "",
+   "vsb": {
+    "file": "voice/us/battle/eh0_riku.vsb",
+    "ps2": "000eh/voice/us/battle/eh0_riku.vsb"
+   },
+   "ps2_present": 20,
+   "rates": [
+    22050
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "voice/us/battle/genie.win32.scd": {
+   "kind": "voice",
+   "pc_count": 36,
+   "count": 36,
+   "proven": true,
+   "max_id": 36,
+   "used": 6,
+   "note": "1 .a.fm hold this voice bank, 1 identical",
+   "vsb": {
+    "file": "obj/P_AL010.a.us",
+    "ps2": "KH2/obj/P_AL010.a.fm",
+    "bar_type": 34
+   },
+   "ps2_present": 6,
+   "rates": [
+    48000
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 34"
+  },
+  "voice/us/battle/hb0_donald.win32.scd": {
+   "kind": "voice",
+   "pc_count": 20,
+   "count": 20,
+   "proven": true,
+   "max_id": 20,
+   "used": 15,
+   "note": "",
+   "vsb": {
+    "file": "voice/us/battle/hb0_donald.vsb",
+    "ps2": "000hb/voice/us/battle/hb0_donald.vsb"
+   },
+   "ps2_present": 17,
+   "rates": [
+    22050
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "voice/us/battle/hb0_goofy.win32.scd": {
+   "kind": "voice",
+   "pc_count": 16,
+   "count": 16,
+   "proven": true,
+   "max_id": 16,
+   "used": 11,
+   "note": "",
+   "vsb": {
+    "file": "voice/us/battle/hb0_goofy.vsb",
+    "ps2": "000hb/voice/us/battle/hb0_goofy.vsb"
+   },
+   "ps2_present": 13,
+   "rates": [
+    22050
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "voice/us/battle/hb0_sora.win32.scd": {
+   "kind": "voice",
+   "pc_count": 34,
+   "count": 34,
+   "proven": true,
+   "max_id": 34,
+   "used": 29,
+   "note": "",
+   "vsb": {
+    "file": "voice/us/battle/hb0_sora.vsb",
+    "ps2": "000hb/voice/us/battle/hb0_sora.vsb"
+   },
+   "ps2_present": 31,
+   "rates": [
+    22050
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "voice/us/battle/he0_auron.win32.scd": {
+   "kind": "voice",
+   "pc_count": 20,
+   "count": 20,
+   "proven": true,
+   "max_id": 20,
+   "used": 13,
+   "note": "",
+   "vsb": {
+    "file": "voice/us/battle/he0_auron.vsb",
+    "ps2": "000he/voice/us/battle/he0_auron.vsb"
+   },
+   "ps2_present": 18,
+   "rates": [
+    22050
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "voice/us/battle/micky.win32.scd": {
+   "kind": "voice",
+   "pc_count": 38,
+   "count": 38,
+   "proven": true,
+   "max_id": 38,
+   "used": 20,
+   "note": "2 .a.fm hold this voice bank, 2 identical",
+   "vsb": {
+    "file": "obj/P_EX200.a.us",
+    "ps2": "KH2/obj/P_EX200.a.fm",
+    "bar_type": 34
+   },
+   "ps2_present": 20,
+   "rates": [
+    48000
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 34"
+  },
+  "voice/us/battle/mu0_mulan.win32.scd": {
+   "kind": "voice",
+   "pc_count": 24,
+   "count": 24,
+   "proven": true,
+   "max_id": 24,
+   "used": 14,
+   "note": "",
+   "vsb": {
+    "file": "voice/us/battle/mu0_mulan.vsb",
+    "ps2": "000mu/voice/us/battle/mu0_mulan.vsb"
+   },
+   "ps2_present": 22,
+   "rates": [
+    22050
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "same name"
+  },
+  "voice/us/battle/peterpan.win32.scd": {
+   "kind": "voice",
+   "pc_count": 21,
+   "count": 22,
+   "proven": true,
+   "max_id": 21,
+   "used": 9,
+   "note": "1 .a.fm hold this voice bank, 1 identical; PS2 has more ids: proven for ids < 21 (the PC count); ids >= 21 absent on the PS2 path; count PC 21, PS2 22",
+   "vsb": {
+    "file": "obj/P_EX330.a.us",
+    "ps2": "KH2/obj/P_EX330.a.fm",
+    "bar_type": 34
+   },
+   "ps2_present": 9,
+   "rates": [
+    48000
+   ],
+   "excluded_ids": [],
+   "proven_to": 21,
+   "pattern_diff": 0,
+   "where": "a.fm type 34"
+  },
+  "voice/us/battle/stitch.win32.scd": {
+   "kind": "voice",
+   "pc_count": 22,
+   "count": 22,
+   "proven": true,
+   "max_id": 22,
+   "used": 6,
+   "note": "1 .a.fm hold this voice bank, 1 identical",
+   "vsb": {
+    "file": "obj/N_HB040_BTL.a.us",
+    "ps2": "KH2/obj/N_HB040_BTL.a.fm",
+    "bar_type": 34
+   },
+   "ps2_present": 6,
+   "rates": [
+    48000
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 34"
+  }
+ }
+}

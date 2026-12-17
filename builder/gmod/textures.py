@@ -1,0 +1,28 @@
+"""Textures: the bake's BGRA8 images -> TGA (for vtex) and VertexLitGeneric VMTs."""
+import struct
+
+
+def bgra_to_rgba(px):
+    b = bytearray(px)
+    b[0::4], b[2::4] = px[2::4], px[0::4]
+    return bytes(b)
+
+
+def tga(w, h, bgra):
+    """uncompressed 32-bit TGA, top-left origin (TGA stores BGRA, so the bake's bytes go in as they are)"""
+    head = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, 32, 0x28)
+    return head + bytes(bgra)
+
+
+def vmt(basetexture, alpha=False):
+    lines = ['"VertexLitGeneric"', "{", f'\t"$basetexture" "{basetexture}"']
+    if alpha:
+        lines += ['\t"$alphatest" "1"', '\t"$alphatestreference" "0.5"', '\t"$nocull" "1"']
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def vtex_txt(clamp_s=False, clamp_t=False):
+    """vtex options next to each TGA: no mipmap blur tricks, keep 8888 so KH2's palette art stays exact; the effect textures
+    (fxdata) add clamps / clampt where KH2's batch clamps that axis"""
+    return '"nocompress" "1"\n"nolod" "1"\n' + ('"clamps" "1"\n' if clamp_s else '') + ('"clampt" "1"\n' if clamp_t else '')

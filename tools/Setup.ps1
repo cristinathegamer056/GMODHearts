@@ -1,0 +1,590 @@
+# GMODHearts Setup: builds Sora from the player's own Kingdom Hearts II into the player's own Garry's Mod (release plan
+# Task 3). Started by Setup.cmd (double-click). Plain words on screen; every detail and every file written goes to setup.log.
+#   Setup.ps1 [-KH2 <install folder>] [-PS2Iso <iso>] [-GMod <install folder>] [-Kit <dir>] [-Work <dir>] [-NoMusic] [-WhatIf] [-Ask]
+# 1. finds KH2 (-KH2 / -PS2Iso, else the Epic Games Launcher's manifests, else every Steam library, else the usual game folders)
+# 2. finds Garry's Mod (-GMod, else every Steam library)
+# 3. Build-KH2.ps1 into <Work>\kh2, from a PS2 disc <Work>\kh2-ps2 (skipped when the same builder already built from the same game)
+# 4. Convert-Sora.ps1 -GMod -Out <Work>\gmod\addon: models, textures, sounds, effects, into a folder of ours
+# 5. copies them and the addon's code into <GMod>\garrysmod\addons\kh2sora (files of an older version are removed)
+#    <addon>\gmodhearts-setup.txt lists every file Setup put there with its sha256: only a listed file that still has that
+#    content is deleted or replaced. The player's own files stay; where Setup needs their place, a copy goes to
+#    your-files-kept next to Setup.cmd (not into the build folder, which a player may delete).
+#    + the controller file of the kit into <GMod>\garrysmod\lua\bin (never over a file that is not ours)
+# The copy comes last, so a failed build or convert leaves an earlier install as it was.
+# Never: through a link (junction, symbolic link), into a folder that is not ours, over a file that is not ours.
+# -WhatIf prints the plan and writes nothing. -Ask (Setup.cmd without options) asks for a folder it cannot find.
+# -NoMusic leaves KH2's music out (with or without it = another build: the data is built again).
+# Defaults: -Kit <Setup folder>\kit, -Work <Setup folder>\build (a developer checkout must give -Work and a games copy).
+# A folder inside OneDrive is asked about first (-AllowOneDrive: no question).
+# Tests only: GMODSORA_FREE (<folder>=<GB free>;... or @<file with that>) replaces the drives' free space; GMODSORA_EPIC_MANIFESTS, GMODSORA_STEAM_ROOT, GMODSORA_GAME_FOLDERS replace the real places to look.
+# Exit: 0 done, 1 a step failed, 2 something is missing (the message says what to do).
+[CmdletBinding()]
+param([string]$KH2 = '', [string]$PS2Iso = '', [string]$GMod = '', [string]$Kit = '', [string]$Work = '',
+      [switch]$WhatIf, [switch]$Ask, [switch]$AllowOneDrive, [switch]$NoMusic)
+. "$PSScriptRoot\Common.ps1"
+
+$Kh2Exe = 'KINGDOM HEARTS II FINAL MIX.exe'
+$LogFile = ''
+function Say([string]$Text = '') {
+    Write-Host $Text
+    if ($script:LogFile) { [IO.File]::AppendAllText($script:LogFile, $Text + "`r`n") }
+}
+function Log([string]$Text) { if ($script:LogFile) { [IO.File]::AppendAllText($script:LogFile, $Text + "`r`n") } }
+function Stop-Setup([string[]]$Lines, [int]$Code = 2) {
+    Say; Say 'Setup stopped.'
+    foreach ($l in $Lines) { Say $l }
+    exit $Code
+}
+# a path typed, pasted or dragged into the window, or given as an option: no quotes, no trailing backslash
+function Get-CleanPath([string]$P) {
+    $P = $P.Trim().Trim('"', "'", ' ')
+    if (-not $P) { return '' }
+    try { return Get-FullPath $P } catch { return $P }
+}
+function Read-Answer([string[]]$Question) {
+    Say; foreach ($l in $Question) { Say $l }
+    return Get-CleanPath (Read-Host 'Folder (or just Enter to stop)')
+}
+
+# ---------------------------------------------------------------- where the games are (read only)
+function Get-SteamLibraries {
+    $roots = @()
+    if ($env:GMODSORA_STEAM_ROOT) { $roots = @($env:GMODSORA_STEAM_ROOT) }
+    else {
+        foreach ($k in @(@('HKCU:\Software\Valve\Steam', 'SteamPath'), @('HKLM:\SOFTWARE\WOW6432Node\Valve\Steam', 'InstallPath'), @('HKLM:\SOFTWARE\Valve\Steam', 'InstallPath'))) {
+            $v = (Get-ItemProperty -LiteralPath $k[0] -ErrorAction SilentlyContinue).($k[1])
+            if ($v) { $roots += $v }
+        }
+    }
+    $libs = @()
+    foreach ($r in $roots) {
+        $libs += Get-FullPath $r
+        $vdf = Join-Path "$r\." 'steamapps\libraryfolders.vdf'
+        if (-not [IO.File]::Exists($vdf)) { continue }
+        # "path" "D:\\SteamLibrary" (older Steam: "1" "D:\\SteamLibrary")
+        foreach ($m in [regex]::Matches([IO.File]::ReadAllText($vdf), '"(?:path|\d+)"\s+"([^"]*[\\/][^"]*)"')) { $libs += Get-FullPath ($m.Groups[1].Value -replace '\\\\', '\') }
+    }
+    $seen = @{}
+    return @($libs | Where-Object { [IO.Directory]::Exists("$_\steamapps\common") -and -not $seen[$_.ToLowerInvariant()] } | ForEach-Object { $seen[$_.ToLowerInvariant()] = 1; $_ })
+}
+function Find-Kh2 {
+    $dir = if ($env:GMODSORA_EPIC_MANIFESTS) { $env:GMODSORA_EPIC_MANIFESTS } else { Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests' }
+    if ([IO.Directory]::Exists($dir)) {
+        foreach ($f in [IO.Directory]::GetFiles($dir, '*.item')) {
+            try { $at = ([IO.File]::ReadAllText($f) | ConvertFrom-Json).InstallLocation } catch { continue }
+            if ($at -and [IO.File]::Exists("$at\$Kh2Exe")) { return @{ Path = (Get-FullPath $at); From = 'Epic Games Store' } }
+        }
+    }
+    foreach ($lib in Get-SteamLibraries) {
+        foreach ($d in [IO.Directory]::GetDirectories("$lib\steamapps\common")) {
+            if ([IO.File]::Exists("$d\$Kh2Exe")) { return @{ Path = $d; From = 'Steam' } }
+        }
+    }
+    # no launcher knows it (Epic's list is gone after a reinstall, or the folder was moved): the usual folders of every drive
+    $dirs = @()
+    if ($env:GMODSORA_GAME_FOLDERS) { $dirs = $env:GMODSORA_GAME_FOLDERS.Split(';') }
+    elseif (-not $env:GMODSORA_EPIC_MANIFESTS) {
+        foreach ($dr in [IO.DriveInfo]::GetDrives()) {
+            if ($dr.DriveType -ne 'Fixed' -or -not $dr.IsReady) { continue }
+            foreach ($n in 'Epic Games', 'Epic', 'EpicGames', 'Program Files\Epic Games', 'Program Files (x86)\Epic Games', 'Games') { $dirs += $dr.Name + $n }
+        }
+    }
+    foreach ($dir in $dirs) {
+        if (-not [IO.Directory]::Exists($dir)) { continue }
+        try { $subs = [IO.Directory]::GetDirectories($dir) } catch { continue }
+        foreach ($d in $subs) { if ([IO.File]::Exists("$d\$Kh2Exe")) { return @{ Path = (Get-FullPath $d); From = 'found on this PC' } } }
+    }
+    return $null
+}
+function Find-GMod {
+    foreach ($lib in Get-SteamLibraries) {
+        if ([IO.File]::Exists("$lib\steamapps\common\GarrysMod\garrysmod\gameinfo.txt")) { return "$lib\steamapps\common\GarrysMod" }
+    }
+    return ''
+}
+
+Say 'GMODHearts Setup'
+Say '================'
+
+# ---------------------------------------------------------------- 1. Kingdom Hearts II
+$KH2 = Get-CleanPath $KH2; $PS2Iso = Get-CleanPath $PS2Iso; $GMod = Get-CleanPath $GMod
+if ($KH2 -and $PS2Iso) { Stop-Setup @('Give -KH2 (the PC game) or -PS2Iso (your disc image), not both.') }
+$from = 'your choice'
+if (-not $KH2 -and -not $PS2Iso) {
+    $hit = Find-Kh2
+    if ($hit) { $KH2 = $hit.Path; $from = $hit.From }
+    elseif ($Ask) {
+        $a = Read-Answer @('Setup could not find Kingdom Hearts II Final Mix on this PC by itself.',
+            'It is part of "KINGDOM HEARTS -HD 1.5+2.5 ReMIX-" (Steam or Epic Games Store).',
+            "Drag the game's folder into this window (the folder with `"$Kh2Exe`" in it), then press Enter.",
+            '(If you have the Japanese PS2 Final Mix disc as an .iso file, drag that file here instead.)')
+        if ($a -match '\.iso$') { $PS2Iso = $a } else { $KH2 = $a }
+    }
+}
+if ($PS2Iso) {
+    if (-not (Test-Path -LiteralPath $PS2Iso -PathType Leaf)) { Stop-Setup @("The disc image was not found: $PS2Iso", 'Check the file name and start Setup again: Setup.cmd -PS2Iso "<your .iso file>"') }
+} else {
+    if (-not $KH2) {
+        Stop-Setup @('KH2 not found: Setup looked in the Epic Games Store, all Steam libraries and the usual game folders.', '',
+            'What to do:',
+            '- Install "KINGDOM HEARTS -HD 1.5+2.5 ReMIX-" from Steam or the Epic Games Store, then start Setup again.',
+            '- If it is installed, tell Setup where: Setup.cmd -KH2 "<the game''s folder>"',
+            '- With the Japanese PS2 Final Mix disc as an image: Setup.cmd -PS2Iso "<your .iso file>"')
+    }
+    if (-not (Test-Path -LiteralPath "$KH2\$Kh2Exe" -PathType Leaf)) {
+        Stop-Setup @("KH2 not found: there is no `"$Kh2Exe`" in $KH2", 'Give the folder that file is in: Setup.cmd -KH2 "<the game''s folder>"')
+    }
+}
+
+# ---------------------------------------------------------------- 2. Garry's Mod
+if (-not $GMod) {
+    $GMod = Find-GMod
+    if (-not $GMod -and $Ask) {
+        $GMod = Read-Answer @("Setup could not find Garry's Mod on this PC by itself.",
+            "In Steam: right-click Garry's Mod > Manage > Browse local files. Drag that folder into this window, then press Enter.")
+    }
+}
+if (-not $GMod) {
+    Stop-Setup @("Garry's Mod not found: Setup looked in all Steam libraries.", '', 'What to do:',
+        "- Install Garry's Mod from Steam and start it once, then start Setup again.",
+        '- If it is installed, tell Setup where: Setup.cmd -GMod "<the GarrysMod folder>"',
+        "  (In Steam: right-click Garry's Mod > Manage > Browse local files shows that folder.)")
+}
+$no = Get-GModRefusal $GMod
+if ($no) { Stop-Setup @($no, 'Give the folder that holds gmod.exe: Setup.cmd -GMod "<the GarrysMod folder>"') }
+if (-not (Test-Path -LiteralPath "$GMod\bin\win64\studiomdl.exe") -and -not (Test-Path -LiteralPath "$GMod\bin\studiomdl.exe")) {
+    Stop-Setup @("Garry's Mod has no model tool (bin\win64\studiomdl.exe).", "In Steam: right-click Garry's Mod > Properties > Installed Files > Verify integrity of game files. Then start Setup again.")
+}
+$addon = Join-Path $GMod 'garrysmod\addons\kh2sora'
+$madeHere = @('models', 'materials', 'sound', 'data_static', 'lua\kh2sora\gen')   # Convert-Sora's output: never copied from here
+$src = Join-Path $Repo 'addon\kh2sora'
+$listFile = Join-Path $addon 'gmodhearts-setup.txt'
+$code = @(Get-TreeFiles $src | ForEach-Object { Get-Rel $_ $src } | Where-Object { -not (Test-RelUnder $_ $madeHere) })
+# the release's own list: when a new version was unzipped over an older one, files that only the older one had are still in $src
+$relList = Join-Path $Repo 'addon\kh2sora-files.txt'; $stale = @()
+if (Test-Path -LiteralPath $relList -PathType Leaf) {
+    $mine = @{}; foreach ($l in [IO.File]::ReadAllLines($relList)) { if ($l) { $mine[$l.Replace('/', '\')] = 1 } }
+    $stale = @($code | Where-Object { -not $mine[$_] }); $code = @($code | Where-Object { $mine[$_] })
+    $gone = @($mine.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $src $_) -PathType Leaf) })
+    if ($gone.Count) { Stop-Setup @("$($gone.Count) file(s) of GMODHearts are missing, for example $src\$($gone[0])", 'What to do: unzip GMODHearts again into this folder. If that does not help, look into the quarantine of your antivirus.') }
+}
+# every place Setup will write to: no link on the way (a link elsewhere in the folder is the player's own: never entered)
+$links = @()
+$dirs = @{ $addon = 1; $listFile = 1; "$listFile.new" = 1; "$addon\lua" = 1; "$addon\lua\kh2sora" = 1 }
+foreach ($rel in $code) { $p = Join-Path $addon $rel; if (Test-IsLink $p) { $links += $p }; for ($p = Split-Path $p; $p.Length -gt $addon.Length; $p = Split-Path $p) { $dirs[$p] = 1 } }
+foreach ($p in $dirs.Keys) { if (Test-IsLink $p) { $links += $p } }
+if (-not $links.Count) { foreach ($d in $madeHere) { $links += @(Get-TreeLinks (Join-Path $addon $d)) } }
+if ($links.Count) { Stop-Setup @("$($links[0]) is a link to somewhere else. Setup does not write through links.", 'Remove the link, then start Setup again.') }
+# Garry's Mod's model tool can only write into garrysmod\models: builder\gmod\compile.py makes kh2sora there and removes it
+$no = Get-FolderRefusal (Join-Path $GMod 'garrysmod\models\kh2sora') 'mark'
+if ($no) { Stop-Setup @($no, 'Setup needs that folder for a moment. Move it away (or delete it if you do not need it), then start Setup again.') }
+# step 3 first collects the new files here, on Garry's Mod's own drive, and then swaps them in
+$next = Join-Path $GMod 'garrysmod\gmodhearts-new'
+$no = Get-FolderRefusal $next 'mark'
+if ($no) { Stop-Setup @($no, 'Setup needs that folder for a moment. Move it away (or delete it if you do not need it), then start Setup again.') }
+function Test-GameRuns {   # the game or a server of this folder
+    foreach ($p in @(Get-Process -Name gmod, gmod_win64, hl2, srcds, srcds_win64 -ErrorAction SilentlyContinue)) {
+        $at = $null; try { $at = $p.Path } catch {}
+        if ($at -and (Test-UnderPath $at $GMod)) { return $true }
+    }
+    return $false
+}
+if (-not $WhatIf -and (Test-GameRuns)) { Stop-Setup @("Garry's Mod (or its server) is running. Close it, then start Setup again.") }
+
+# ---------------------------------------------------------------- the kit and the work folder
+$kitFiles = 'kit.json', 'python\python.exe', 'dotnet\dotnet.exe', 'vgmstream\vgmstream-cli.exe'
+function Test-Kit([string]$Dir) { foreach ($k in $kitFiles) { if (-not (Test-Path -LiteralPath (Join-Path $Dir $k) -PathType Leaf)) { return $false } }; return $true }
+# a complete kit one or two folders below $Dirs ("Extract All" makes a folder of its own around what is in a zip)
+function Find-Kit([string[]]$Dirs) {
+    foreach ($d in $Dirs) {
+        foreach ($s in @(Get-ChildItem -LiteralPath $d -Directory -ErrorAction SilentlyContinue)) {
+            foreach ($c in $s.FullName, (Join-Path $s.FullName 'kit')) { if (Test-Kit $c) { return $c } }
+        }
+    }
+}
+$ownKit = -not $Kit
+if ($ownKit) { $Kit = $DefaultKit }
+$Kit = Get-CleanPath $Kit
+if (-not (Test-Kit $Kit)) {
+    $found = Find-Kit $(if ($ownKit -and -not (Test-DevCheckout)) { @($Kit, $Repo) } else { @($Kit) })
+    if ($found) { Say "The builder kit is in $found (one folder deeper than expected, that is fine)."; $Kit = $found }
+    elseif ($ownKit -and -not (Test-DevCheckout)) {   # beside our folder: not ours to use unasked, so say what to move
+        $near = Find-Kit @(Split-Path $Repo)
+        if ($near) { Stop-Setup @("The builder kit is in the wrong place: $near", '', 'What to do: open that folder and move everything in it into this folder (make it if it is not there):', "  $DefaultKit", 'then start Setup again.') }
+    }
+}
+foreach ($k in $kitFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Kit $k) -PathType Leaf)) {
+        Stop-Setup @("The builder kit is missing or not complete: $Kit\$k", '',
+            'What to do: download the GMODHearts kit from the same page as GMODHearts and unzip it into this folder:',
+            "  $Repo", 'so that it holds a folder named "kit". If it is there already, your antivirus may have removed a file: unzip it again.')
+    }
+}
+# every file of the kit against the list in kit.json: an antivirus may have taken or changed one
+$list = $null; try { $list = ([IO.File]::ReadAllText((Join-Path $Kit 'kit.json')) | ConvertFrom-Json).files } catch { Stop-Setup @("The builder kit's list cannot be read: $Kit\kit.json", 'Unzip the GMODHearts kit again.') }
+if ($list) {
+    $wrong = @(); $sha = [Security.Cryptography.SHA256]::Create()
+    foreach ($f in $list.PSObject.Properties) {
+        $p = Join-Path $Kit $f.Name.Replace('/', '\')
+        try {
+            if (-not [IO.File]::Exists($p)) { $wrong += "missing: $p"; continue }
+            $fs = [IO.File]::OpenRead($p); try { $h = [BitConverter]::ToString($sha.ComputeHash($fs)).Replace('-', '') } finally { $fs.Dispose() }
+            if ($h -ine $f.Value) { $wrong += "changed: $p" }
+        } catch { $wrong += "cannot be read: $p" }
+    }
+    if ($wrong.Count) {
+        Stop-Setup (@("$($wrong.Count) file(s) of the builder kit are not as they should be:") + @($wrong | Select-Object -First 5 | ForEach-Object { "  $_" }) + @('',
+            'What to do: look into the quarantine of your antivirus, then unzip the GMODHearts kit again into this folder:', "  $(Split-Path $Kit)"))
+    }
+}
+if (-not $Work) {
+    if (Test-DevCheckout) { Stop-Setup @('A dev checkout needs -Work <folder>: never over the shared build folder.') }
+    $Work = Join-Path $Repo 'build'
+}
+$Work = Get-CleanPath $Work
+foreach ($p in @($ProtectedPaths) + @($KH2)) { if ($p -and (Test-UnderPath $Work $p)) { Stop-Setup @("The work folder $Work is inside $p, which Setup only reads. Give another one with -Work.") } }
+# one set of folders per source: a PS2 build and a PC build never mix
+$kind = if ($PS2Iso) { '-ps2' } else { '' }
+$bake = Join-Path $Work "kh2$kind"
+$gmWork = Join-Path $Work "gmod$kind"
+$keyFile = Join-Path $Work "setup-built$kind.txt"
+$keepDir = Join-Path $(if (Test-DevCheckout) { $Work } else { $Repo }) 'your-files-kept'
+if (Test-IsLink $keepDir) { Stop-Setup @("$keepDir is a link to somewhere else. Setup does not write through links.", 'Remove the link, then start Setup again.') }
+$no = Get-BuildRefusal $bake "$bake.work"
+if (-not $no) { $no = Get-FolderRefusal $gmWork 'mark' }
+foreach ($f in @(@((Join-Path $Work 'setup.log'), '^GMODHearts Setup '), @($keyFile, '^(work )?[0-9a-f]{64}$'))) {
+    if (-not $no -and (Test-Path -LiteralPath $f[0]) -and -not (Test-FirstLine $f[0] $f[1])) { $no = "$($f[0]) is not from GMODHearts. It is not touched." }
+}
+if ($no) { Stop-Setup @($no, 'Give Setup a folder of its own: Setup.cmd -Work "C:\Games\GMODHearts-build"') }
+$MaxWork = 137   # Windows ends a path at 259 letters; the longest path below <Work> is 90 (measured 2026-12-15) + temporary names
+if ($Work.Length -gt $MaxWork) { Stop-Setup @("The folder's path is too long ($($Work.Length) letters, at most $MaxWork): $Work", 'Move the GMODHearts folder to a short path, for example C:\Games\GMODHearts, then start Setup again.') }
+
+# the optional controller module: '' = write it, else why not. Ours carries its version text "kh2pad <n> SDL <version>".
+$padSrc = Join-Path $Kit 'gmod\gmcl_kh2pad_win64.dll'
+$padDir = Join-Path $GMod 'garrysmod\lua\bin'
+$padDst = Join-Path $padDir 'gmcl_kh2pad_win64.dll'
+function Get-PadSkip {
+    foreach ($p in (Split-Path $padDir), $padDir, $padDst) { if (Test-IsLink $p) { return "$p is a link to somewhere else: not changed." } }
+    if (-not (Test-Path -LiteralPath $padDst)) { return '' }
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $padDst).Hash -eq (Get-FileHash -Algorithm SHA256 -LiteralPath $padSrc).Hash) { return "already there: $padDst" }
+    if ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($padDst)) -notmatch 'kh2pad \d+ SDL ') { return "$padDst is not from GMODHearts: not changed. (Move it away and start Setup again to use a controller.)" }
+    if ((Get-LinkCount $padDst) -ne 1) { return "$padDst is shared with another folder (hard link): not changed." }
+    return ''
+}
+$source = if ($PS2Iso) { "your PS2 disc image: $PS2Iso" } else { "$KH2 ($from)" }
+Say "Kingdom Hearts II:  $source"
+Say "Garry's Mod:        $GMod"
+Say "Sora goes into:     $addon"
+Say "Work files:         $bake"
+if ($NoMusic) { Say "Music:              left out (-NoMusic)" }
+Say 'Your Kingdom Hearts files are only read. Nothing is uploaded.'
+
+# the build is up to date when the same builder files built it from the same game file
+function Get-BuildKey {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $sb = New-Object Text.StringBuilder
+    $src = if ($PS2Iso) { $PS2Iso } else { "$KH2\$Kh2Exe" }
+    $fi = New-Object IO.FileInfo($src)
+    [void]$sb.AppendLine("$src $($fi.Length) $($fi.LastWriteTimeUtc.Ticks)")
+    if ($NoMusic) { [void]$sb.AppendLine('no music') }
+    $files = @("$PSScriptRoot\Build-KH2.ps1", (Join-Path $Kit 'kit.json'))
+    $files += @([IO.Directory]::GetFiles((Join-Path $Repo 'builder'), '*', [IO.SearchOption]::AllDirectories) | Where-Object { $_ -notmatch '\\(__pycache__|tests)\\' } | Sort-Object)
+    foreach ($f in $files) { [void]$sb.AppendLine([IO.Path]::GetFileName($f) + ' ' + [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($f)))) }
+    return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($sb.ToString()))).Replace('-', '').ToLowerInvariant()
+}
+$key = Get-BuildKey
+$built = (Test-Path -LiteralPath (Join-Path $bake 'skel.txt')) -and (Test-Path -LiteralPath $keyFile) -and ([IO.File]::ReadAllText($keyFile).Trim() -eq $key)
+
+# free space on the drive of the work folder and on Garry's Mod's drive (the same one: the sum)
+function Get-Drive([string]$P) {   # name, GB free
+    $t = "$env:GMODSORA_FREE"; if ($t.StartsWith('@')) { $t = [IO.File]::ReadAllText($t.Substring(1)) }
+    if ($t) { foreach ($e in $t.Split(';')) { $n, $gb = $e.Split('='); if (Test-UnderPath $P $n) { return @($n, [double]::Parse($gb, [Globalization.CultureInfo]::InvariantCulture)) } } }
+    $r = [IO.Path]::GetPathRoot($P)
+    try { return @($r.ToUpperInvariant(), ((New-Object IO.DriveInfo($r)).AvailableFreeSpace / 1GB)) } catch { return @($r, [double]::MaxValue) }   # (a network path)
+}
+# GB, measured 2026-12-15 (PC game, all effects): <Work> 3.3 in all, an update writes 0.1 new data + 1.9 effects after the old ones are gone, addon 0.2;
+# + the music, measured 2026-12-16 (97 songs): 0.18 taken out + 0.19 cut in <Work>, 0.19 in the addon
+$needs = @(@($Work, $(if ($built) { 0.7 } elseif (Test-Path -LiteralPath $bake) { 1.9 } else { 4.4 })), @($GMod, 0.7))
+$sum = @{}; $has = @{}
+foreach ($n in $needs) { $d = Get-Drive $n[0]; $sum[$d[0]] += $n[1]; $has[$d[0]] = $d[1] }
+foreach ($d in $sum.Keys) {
+    if ($has[$d] -lt $sum[$d]) { Stop-Setup @(("There is too little free space on drive {0} ({1:N1} GB free, Setup needs about {2:N1} GB there)." -f $d, $has[$d], $sum[$d]), 'Free some space, or move the GMODHearts folder to another drive, then start Setup again.') }
+}
+
+$cloud = ''
+foreach ($v in 'OneDrive', 'OneDriveConsumer', 'OneDriveCommercial') {
+    $o = [Environment]::GetEnvironmentVariable($v)
+    if ($o -and ((Test-UnderPath $Work $o) -or (Test-UnderPath $Repo $o))) { $cloud = $o }
+}
+if ($cloud) {
+    Say
+    Say "Careful: this folder is inside OneDrive ($cloud)."
+    Say 'OneDrive would upload about 3 GB of files made from your game, and can lock files while Setup works.'
+    Say 'Better: stop here, move the GMODHearts folder to C:\Games\GMODHearts and start Setup there.'
+    if (-not $WhatIf -and -not $AllowOneDrive) {
+        if ((Read-Host 'Go on here anyway? Type y and press Enter (just Enter stops)') -notmatch '^\s*y') { Stop-Setup @('Nothing was changed.') }
+    }
+}
+
+if ($WhatIf) {
+    Say
+    Say 'This was only a preview (-WhatIf): nothing was written. Setup would'
+    Say $(if ($built) { "  1. keep the Sora data already built in $bake" } else { "  1. build Sora's data from your game into $bake" })
+    Say "  2. make Garry's Mod models, textures, sounds and effects from it"
+    Say "  3. copy the addon with them into $addon"
+    if ((Test-Path -LiteralPath $padSrc) -and -not (Get-PadSkip)) { Say "  and install the controller file $padDst" }
+    exit 0
+}
+
+# ---------------------------------------------------------------- one Setup at a time
+# for this Garry's Mod, for this work folder and for this GMODHearts folder's lock: held until this window ends
+$mutexes = @()
+foreach ($k in $addon, $Work, $LockDir) {
+    $md5 = [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($k.ToLowerInvariant()))
+    $mutex = New-Object Threading.Mutex($false, ('Local\GMODHeartsSetup-' + [BitConverter]::ToString($md5).Replace('-', '')))
+    $mine = $false; try { $mine = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mine = $true }
+    if (-not $mine) { Stop-Setup @('Another GMODHearts Setup is still running. Wait until it is done, then start Setup again if you still need it.') }
+    $mutexes += $mutex
+}
+if (-not (Test-DevCheckout)) {   # a Setup window closed in the middle leaves its lock: no other Setup uses it now (mutex), so it is old
+    $lock = Join-Path $LockDir 'heavy.lock'
+    if (Test-Path -LiteralPath $lock) { Remove-Item -LiteralPath $lock -Force }
+}
+try {
+    foreach ($d in $Work, $gmWork) { [void][IO.Directory]::CreateDirectory($d) }
+    Set-BuildMark $gmWork
+    $LogFile = Join-Path $Work 'setup.log'
+    [IO.File]::WriteAllText($LogFile, "GMODHearts Setup $(Get-Date -Format o)`r`nKH2: $source`r`nGarry's Mod: $GMod`r`nkit: $Kit`r`n")
+} catch {
+    Stop-Setup @("Windows did not let Setup write into $Work", 'Move the GMODHearts folder to a folder of your own, for example C:\Games\GMODHearts, then start Setup again.')
+}
+
+# runs one of our scripts; its full output goes to setup.log, the screen gets one line per finished part
+function Invoke-Step([string]$Script, [string[]]$StepArgs) {
+    $script:last = @(); $script:fxDone = 0; $script:fxAll = ''
+    # a step can be silent for minutes: after a quiet minute a second thread says that it still runs, again every minute
+    $beat = [hashtable]::Synchronized(@{ Stop = $false; At = [DateTime]::UtcNow; Every = $(if ($env:GMODHEARTS_BEAT) { [double]$env:GMODHEARTS_BEAT } else { 60 }); Text = 'still working' })
+    $thread = [PowerShell]::Create().AddScript({
+        param($b)
+        $from = $b.At; $said = $b.At
+        while (-not $b.Stop) {
+            Start-Sleep -Milliseconds 200
+            if ($b.At -ne $from) { $from = $b.At; $said = $from }
+            $now = [DateTime]::UtcNow
+            if (-not $b.Stop -and ($now - $said).TotalSeconds -ge $b.Every) {
+                $said = $now
+                [Console]::WriteLine("   $($b.Text) ($([Math]::Round(($now - $from).TotalMinutes)) min so far)")
+            }
+        }
+    }).AddArgument($beat)
+    $running = $thread.BeginInvoke()
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $Script) @StepArgs 2>&1 | ForEach-Object {
+            $l = "$_"
+            Log $l
+            if ($l -match '^\[progress\] (\d+)/(\d+)') { Write-Host "   part $($Matches[1]) of $($Matches[2]) done"; $beat.At = [DateTime]::UtcNow }
+            elseif ($l -match '^recordall: (\d+) files\b') { $script:fxAll = " of $($Matches[1])" }
+            elseif ($l -match '^FILE \S+\s+\S+\s+ok\b') { $script:fxDone++; Write-Host "   effects: $($script:fxDone)$($script:fxAll) ready"; $beat.At = [DateTime]::UtcNow }
+            elseif ($l -match '^convert: root motion') {
+                Write-Host '   animations ready, now compiling the models (about 5 minutes)'
+                $beat.Text = 'still working: compiling the models takes about 5 minutes'; $beat.At = [DateTime]::UtcNow
+            }
+            elseif ($l -match '\S') { $script:last = @($script:last + $l | Select-Object -Last 6) }
+        }
+        return $LASTEXITCODE
+    } finally { $beat.Stop = $true; [void]$thread.EndInvoke($running); $thread.Dispose(); $ErrorActionPreference = $old }
+}
+function Stop-Failed([string]$What) {
+    $all = [IO.File]::ReadAllText($LogFile)
+    $tip = if ($all -match 'KH2 files differ|unsupported KH2 exe') {
+        @('Your Kingdom Hearts II files are not the original ones (a mod, or another version).', 'In Steam or the Epic Games Launcher, verify / repair the game''s files, then start Setup again.')
+    } elseif ($all -match 'unsupported PS2 disc') {
+        @('This disc image is not the supported one: KINGDOM HEARTS II FINAL MIX (Japan), SLPM-66675, version 1.01.')
+    } elseif ($all -match 'heavy lock busy|Another .* setup is still running') {
+        @('Another build is still running. Wait until it is done (or restart the PC), then start Setup again.')
+    } elseif ($all -match 'WinError 112\b|Errno 28\b|0x80070070|0x80070027') {   # numbers: Windows' texts are in the player's language
+        @('The drive is full. Free some space, then start Setup again.')
+    } elseif ($all -match 'WinError (5|32|225|1260)\b|Errno 13\b|0x80070005|0x80070020|0x800700E1|PermissionDenied|UnauthorizedAccess') {
+        @('Windows did not let Setup write or run a file. Close Garry''s Mod, check your antivirus'' quarantine, then start Setup again.')
+    } else { @('Start Setup again: finished parts are kept. If it stops at the same place, send setup.log with your question.') }
+    Stop-Setup (@("$What did not work. The last messages were:") + @($script:last | ForEach-Object { "   $_" }) + @('', 'What to do:') + $tip + @("Details: $LogFile")) 1
+}
+
+# ---------------------------------------------------------------- 3. build from KH2
+Say
+if ($built) { Say "Step 1 of 3: Sora's data is already built, nothing to do." }
+else {
+    Say 'Step 1 of 3: building Sora''s data from your game. This takes a few minutes, please leave this window open.'
+    # a new GMODHearts version: every step again (sorabuild only knows that a step ran, not with which code)
+    $done = "$bake.work\done"
+    if (-not (Test-Path -LiteralPath $keyFile) -or [IO.File]::ReadAllText($keyFile).Trim() -ne "work $key") {
+        Remove-Tree $done   # (Get-BuildRefusal: the work tree is ours)
+        [IO.File]::WriteAllText($keyFile, "work $key")
+    }
+    $a = if ($PS2Iso) { @('-PS2Iso', $PS2Iso) } else { @('-KH2', $KH2) }
+    if ($NoMusic) { $a += @('-Music', 'none') }
+    if ((Invoke-Step 'Build-KH2.ps1' ($a + @('-Out', $bake, '-Work', "$bake.work", '-Kit', $Kit))) -ne 0) { Stop-Failed 'Building Sora''s data' }
+    [IO.File]::WriteAllText($keyFile, $key)
+    Log "wrote $bake"
+}
+
+# ---------------------------------------------------------------- 4. Garry's Mod models, textures, sounds, effects
+# into a folder of ours, not into the addon: the converter empties its output folders, and the addon may hold the player's files
+Say "Step 2 of 3: making the Garry's Mod models, textures, sounds and effects. This takes several minutes."
+$stage = Join-Path $gmWork 'addon'
+try { Remove-Tree $stage }   # (Get-FolderRefusal: $gmWork is ours)
+catch { $script:last = @($_.Exception.GetBaseException().Message); Log "error: $(Get-ErrorText $_)"; Stop-Failed "Emptying $stage" }
+$a = @('-GMod', $GMod, '-Bake', $bake, '-Kit', $Kit, '-Work', $gmWork, '-Out', $stage)
+if ($KH2) { $a += @('-KH2', $KH2) }
+if ((Invoke-Step 'Convert-Sora.ps1' $a) -ne 0) { Stop-Failed "Making the Garry's Mod files" }
+foreach ($f in 'models\kh2sora\sora_body.mdl', 'lua\kh2sora\gen\combat.lua') {
+    if (-not (Test-Path -LiteralPath (Join-Path $stage $f))) { $script:last = @("missing: $stage\$f"); Stop-Failed "Making the Garry's Mod files" }
+}
+
+# ---------------------------------------------------------------- 5. everything into the addon folder
+Say "Step 3 of 3: copying the addon into Garry's Mod."
+$ListHead = '# GMODHearts Setup: the files it put here and their sha256. It deletes or replaces only these, and only while they are unchanged.'
+$isList = '^' + [regex]::Escape($ListHead)
+function Get-Sha([string]$F) { return (Get-FileHash -Algorithm SHA256 -LiteralPath $F).Hash.ToLowerInvariant() }
+$ours = @{}   # "<rel> <sha256>" of every file an earlier Setup put here
+if (Test-FirstLine $listFile $isList) {
+    foreach ($l in [IO.File]::ReadAllLines($listFile)) { if ($l -match '^([0-9a-f]{64}) (.+)$') { $ours["$($Matches[2]) $($Matches[1])"] = 1 } }
+}
+function Save-List($Files) {   # written beside the old list, then put in its place in one go
+    $new = "$listFile.new"
+    if ([IO.File]::Exists($new) -and -not (Test-FirstLine $new $isList)) { Save-Own (Get-Rel $new $addon) }
+    if ([IO.File]::Exists($new)) { Remove-OneFile $new }
+    [IO.File]::WriteAllLines($new, [string[]](@($ListHead) + @($Files | Sort-Object | ForEach-Object { $_.Substring($_.Length - 64) + ' ' + $_.Substring(0, $_.Length - 65) })))
+    if ([IO.File]::Exists($listFile)) {
+        [IO.File]::SetAttributes($listFile, [IO.FileAttributes]::Normal)
+        [IO.File]::Replace($new, $listFile, [NullString]::Value)
+    } else { [IO.File]::Move($new, $listFile) }
+}
+# a copy of the player's file in $keepDir before Setup takes its place (never over an earlier copy)
+$script:aside = 0
+function Save-Own([string]$Rel) {
+    $from = Join-Path $addon $Rel; $to = Join-Path $keepDir $Rel; $n = 1
+    while ([IO.File]::Exists($to)) { if ((Get-Sha $to) -eq (Get-Sha $from)) { $script:aside++; return }; $n++; $to = (Join-Path $keepDir $Rel) + ".$n" }
+    [void][IO.Directory]::CreateDirectory((Split-Path $to))
+    [IO.File]::Copy($from, $to)
+    $script:aside++; Log "your file $from was copied to $to"
+}
+function Test-LinkOnWay([string]$File) {   # a link at $File or between it and the addon folder
+    for ($p = $File; $p.Length -ge $addon.Length; $p = Split-Path $p) { if (Test-IsLink $p) { return $true } }
+    return $false
+}
+$swap = $false
+try {
+    Assert-NotRealUserPath $addon
+    [void][IO.Directory]::CreateDirectory($addon)
+    $from = @{}; $new = @{}
+    foreach ($f in @(Get-TreeFiles $stage)) { $from[(Get-Rel $f $stage)] = $f }
+    foreach ($rel in $code) { $from[$rel] = Join-Path $src $rel }
+    foreach ($rel in $from.Keys) { $new[$rel] = Get-Sha $from[$rel] }
+    foreach ($rel in $stale) { Log "left out, of an older version: $src\$rel" }
+    $now = @($new.Keys | ForEach-Object { "$_ $($new[$_])" })
+    # first a whole copy of what changes, next to the addons folder; the installed addon stays as it is until all of it is there
+    $todo = @(); $bytes = [long]0
+    foreach ($rel in @($new.Keys | Sort-Object)) {
+        $to = Join-Path $addon $rel
+        if (Test-LinkOnWay $to) { throw "$to is behind a link: nothing is written through links" }
+        if ([IO.File]::Exists($to) -and (Get-Sha $to) -eq $new[$rel]) { Log "already there: $to"; continue }
+        $todo += $rel; $bytes += (New-Object IO.FileInfo($from[$rel])).Length
+    }
+    Remove-Tree $next   # (Get-FolderRefusal: ours, or not there)
+    $d, $free = Get-Drive $GMod
+    if ($free -lt ($bytes / 1GB + 0.1)) { Stop-Setup @(("There is too little free space on drive {0} ({1:N1} GB free, {2:N1} GB needed). The installed addon was not changed." -f $d, $free, ($bytes / 1GB + 0.1)), 'Free some space, then start Setup again: finished parts are kept.') }
+    [void][IO.Directory]::CreateDirectory($next); Set-BuildMark $next
+    foreach ($rel in $todo) {
+        $to = Join-Path $next $rel
+        [void][IO.Directory]::CreateDirectory((Split-Path $to)); [IO.File]::Copy($from[$rel], $to); [IO.File]::SetAttributes($to, [IO.FileAttributes]::Normal)
+        if ((Get-Sha $to) -ne $new[$rel]) { throw "$to was not copied correctly" }
+    }
+    while (Test-GameRuns) {
+        if (-not $Ask) { Remove-Tree $next; Stop-Setup @("Garry's Mod (or its server) is running. The installed addon was not changed.", 'Close it, then start Setup again: finished parts are kept.') }
+        Say "Garry's Mod (or its server) is running. Close it, then press Enter here."
+        [void](Read-Host)
+    }
+    $swap = $true   # from here on the addon changes: files are only renamed, which takes seconds
+    if ([IO.File]::Exists($listFile) -and -not (Test-FirstLine $listFile $isList)) { Save-Own (Get-Rel $listFile $addon) }
+    Save-List (@($ours.Keys) + @($now | Where-Object { -not $ours[$_] }))   # first: a Setup stopped in the middle still knows its files
+
+    # files of an older version: deleted only when listed and unchanged
+    foreach ($k in @($ours.Keys)) {
+        $rel = $k.Substring(0, $k.Length - 65); $f = Get-FullPath (Join-Path $addon $rel)
+        if ($new.ContainsKey($rel) -or -not (Test-UnderPath $f $addon) -or -not [IO.File]::Exists($f) -or (Test-LinkOnWay $f)) { continue }
+        if ((Get-Sha $f) -eq $k.Substring($k.Length - 64)) { Remove-OneFile $f; Log "removed $f" }
+    }
+    $own = @(Get-TreeFiles $addon | ForEach-Object { Get-Rel $_ $addon } | Where-Object { -not $new.ContainsKey($_) -and $_ -notlike 'gmodhearts-setup.txt*' })
+    foreach ($rel in $own) { Log "kept, not from Setup: $addon\$rel" }
+    if ($own.Count) { Say "   $($own.Count) file(s) in $addon are not from Setup and stay: $(@($own | Select-Object -First 3) -join ', ')$(if ($own.Count -gt 3) { ', ... (all in setup.log)' })" }
+
+    foreach ($rel in $todo) {
+        $to = Join-Path $addon $rel
+        if (Test-LinkOnWay $to) { throw "$to is behind a link: nothing is written through links" }
+        if ([IO.File]::Exists($to)) {
+            $sha = Get-Sha $to
+            if (-not $ours["$rel $sha"]) { Save-Own $rel }
+            Remove-OneFile $to   # not written over: that would change a hard-linked file somewhere else too
+        }
+        [void][IO.Directory]::CreateDirectory((Split-Path $to))
+        [IO.File]::Move((Join-Path $next $rel), $to)
+        Log "wrote $to"
+    }
+    Save-List $now
+    Remove-Tree $next
+    if ($script:aside) { Say "   $($script:aside) of Setup's files had been changed by you and were replaced: your versions are in $keepDir" }
+} catch {
+    $script:last = @($_.Exception.GetBaseException().Message)
+    Log "error: $(Get-ErrorText $_)"
+    try { if (-not (Get-FolderRefusal $next 'mark')) { Remove-Tree $next } } catch {}
+    $script:last += $(if ($swap) { 'The installed addon is now partly old and partly new: start Setup again, that repairs it.' } else { 'The installed addon was not changed.' })
+    Stop-Failed "Copying into $addon"
+}
+
+# the controller file is optional: whatever happens here, Sora still works with keyboard and mouse
+if (Test-Path -LiteralPath $padSrc) {
+    try {
+        $skip = Get-PadSkip
+        if ($skip) { Say "   controller file: $skip" }
+        else {
+            Assert-NotRealUserPath $padDst
+            [void][IO.Directory]::CreateDirectory($padDir)
+            if ([IO.File]::Exists($padDst)) { Remove-OneFile $padDst }   # (Get-PadSkip: an older one of ours)
+            [IO.File]::Copy($padSrc, $padDst)
+            Log "wrote $padDst"
+            Say "   controller file installed: $padDst"
+        }
+    } catch { Say "   controller file: could not be installed ($($_.Exception.GetBaseException().Message)). Sora works without it." }
+    if (-not (Test-Path -LiteralPath (Join-Path $GMod 'gmod_win64.exe'))) {
+        Say "   A controller needs the 64-bit Garry's Mod: in Steam, right-click Garry's Mod > Properties > Betas > x86-64. Keyboard and mouse work without it."
+    }
+}
+
+Say
+Say "Setup done: GMODHearts built into $addon"
+if (-not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\fx.lua")) {
+    Say "(The Keyblade light effects could not be made; Sora plays without them. Details: $LogFile)"
+}
+# forms whose failure does not stop the build (Build-KH2.ps1 $OptForms): say which one this build lacks
+$opt = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\Build-KH2.ps1"), '(?m)^\$OptForms = @\(([^)]*)\)').Groups[1].Value
+$lack = @([regex]::Matches($opt, "'(\w+)'") | ForEach-Object { $_.Groups[1].Value } | Where-Object { -not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\${_}_combat.lua") } |
+    ForEach-Object { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) + ' Form' })
+if ($lack) { Say "($($lack -join ', ') could not be made; everything else works. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+Say "Now start Garry's Mod, start a game, hold Q and choose Utilities > GMODHearts > Become Sora."
+# parts that this version leaves off: read from the addon itself, so the list follows its defaults
+$init = [IO.File]::ReadAllText("$addon\lua\autorun\kh2sora_init.lua")
+$off = @(foreach ($f in @('hud', "KH2's command menu and gauges"), @('drive', 'Drive Forms'), @('abilities_a', 'ground abilities'), @('master', 'Master Form, needs Drive'), @('keyblades', 'the other Keyblades'), @('items', 'items')) {
+    if ($f[0] -eq 'hud' -and -not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\hud.lua")) { continue }   # the screen could not be made from this game
+    if ($init -match ('CreateConVar\("kh2sora_feature_' + $f[0] + '", "0"')) { "  kh2sora_feature_$($f[0]) 1   ($($f[1]))" }
+})
+if ($off -and (Test-Path -LiteralPath "$addon\lua\kh2sora\core\hostset.lua")) {   # the settings page has switches for them
+    Say 'Some parts are still switched off. The host switches them on in the game: Utilities > GMODHearts > "For the host: features".'
+} elseif ($off) {
+    Say 'Some parts are still switched off. To switch one on, the host types its line into the console (a server: its own console):'
+    $off | ForEach-Object { Say $_ }
+}
+$size = (Get-ChildItem -LiteralPath $Work -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB
+Say ("You may delete the folder $Work ({0:0.0} GB): Sora does not need it. The next Setup, for example for an update, then builds everything again and takes longer." -f $size)
+exit 0

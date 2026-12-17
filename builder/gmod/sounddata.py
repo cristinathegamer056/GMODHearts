@@ -1,0 +1,232 @@
+"""Sound playback data for the addon (sound plan Task 1): Sora's trigger rows + the sound files they use -> gen/sounds.lua.
+
+Input is the sound miner's recipe (actors["0"] = Sora, DATA P_EX100.mset + 00battle.bin vtbl/atkp) and the sounds table
+(kh2_sounds.kh.json "sounds": key -> file, volume, variants). Output keys are the contract for the runtime (see build_sounds).
+Triggers: play_sound / footstep_sound / vsb_voice2 rows, and effect_caster rows whose fx has a recipe["effects"] row
+with sounds (-> {"f": caster frame + the row's wait, "kind": "se", "key"}; an fx without such a row gives nothing;
+aircombo2 task 5, wait: sndfix2),
+in every motion (s9, user: Explosion had no blast), but for OWN_KEYS. Such a row carries fx = true: cl_sound.lua gives it its own channel.
+Only the subset the triggers need goes in, so the addon's sound folder stays small. KH2-derived: gen/sounds.lua is never committed.
+"""
+import os
+import re
+import sys
+import wave
+
+from . import combatdata
+
+OWN_KEYS = ("se/se000.win32.scd#114", "se/se000.win32.scd#115")   # the Drive start / revert: cl_sound.lua driveSound plays them itself
+
+SOUND_ROOT = "kh2sora"          # sound path prefix: addon sound/kh2sora/...
+STEP_FIRST, STEP_LAST = 16, 26  # se705 #16..#26 (hb footstep bank), EXE (HELPER_kh2steps.md)
+STEP_BANK = "se/se705.win32.scd#"
+_IDX = re.compile(r"#(\d+)$")
+
+
+# HUD H1 task 6: the recipe "system" sounds the HUD plays (names of builder/sorabuild/sounds/mine/mine_misc.py SYSTEM)
+UI = ("cursor", "decide", "submenu", "cancel", "error", "danger", "page", "drive_bar", "drive_full")
+
+
+MAGIC_FX = re.compile(r"^(fire|blizzard|thunder|cure|magnet|reflect)_[123]\.\d+$")
+
+
+def _index(key):
+    return int(_IDX.search(key).group(1))
+
+
+GFR_PER_S = 60   # KH2 game frames per second (the trigger rows' frame unit)
+
+
+def wait_gfr(wait):
+    """an effects row's "wait" (seconds, DATA sounds_recipe.json: the PAX element's f32 +0x14, + mine_effects WAIT_PAD 0.1
+    when flags bit 0 is set) -> whole GFR after the caster frame (GUESS: rounded to a whole frame; 0.1 s = 6 GFR exactly)"""
+    return int(round(float(wait or 0.0) * GFR_PER_S))
+
+
+def _wav_dur(path):
+    """seconds of a wav, None when unreadable"""
+    try:
+        with wave.open(path, "rb") as w:
+            return w.getnframes() / float(w.getframerate())
+    except (OSError, EOFError, wave.Error):
+        return None
+
+
+def actor_rows(recipe, actor):
+    """the recipe's rows of one actor ("0" Sora, "10" Valor), None when it has none (no actor or no slots)"""
+    a = recipe.get("actors", {}).get(actor)
+    return a if a and a.get("slots") else None
+
+
+def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=None, ps2_baked=False, actor="0", shoots=False):
+    """-> dict (the table gen/sounds.lua returns).
+    actor: the recipe actor (drive task 3: "10" = Valor -> gen/valor_sounds.lua, same shape; slots = the form's picked slots).
+      A voice trigger whose vtbl row the actor's own vtbl lacks (Valor's recipe has none) gets the row the trigger itself
+      carries (its priority / choices: the recipe's own row, DATA 00battle vtbl).
+    shoots (wisdom task 9): the form's attacks are bullets: effects gets shot21..shot24, the bullet ends' own sounds (DATA recipe effects wisdom.21..24; cl_shots.lua plays them).
+    recipe: sounds_recipe.json; table: kh2_sounds.kh.json["sounds"] (or the whole file); slots: slots.json (motion -> slot);
+    se_present: False for a PS2 -NoPS2Sfx build (no se/ wavs: their files entries are left out, triggers stay);
+    ps2_stereo: PS2 SEs are stereo, so their `file` gets the `)` prefix (Source's spatial-stereo character: a stereo wav
+      with it is still positioned in 3D, without it a stereo wav plays unpositioned; the `src` stays the plain path);
+      Task 2's converter gets the same flag. Voices are mono and never get it.
+    ps2_baked: a PS2 build: its clips carry their level in the render (DATA decision 0005), so vol is 1.0 for every clip.
+    sound_dir: build folder holding the wavs (build-relative `src` paths resolve against it), for `dur`; no folder = no dur.
+    files[key] = {file, src, vol, dur?, variants?, variants_src?}; src = path of the wav relative to the build folder."""
+    table = table.get("sounds", table)
+    a = recipe["actors"][actor]
+    files, used = {}, []
+
+    def use(key):
+        if key and key not in used:
+            used.append(key)
+        return key or False
+
+    # --- motions: the trigger rows (DATA P_EX100.mset); frame f fires when prev < f <= now (runtime rule)
+    motions = {}
+    voice_rows = {}   # vtbl row -> a trigger carrying it (drive task 3: rows the actor's own vtbl lacks)
+    loops = a.get("loops", {})
+    eff = recipe.get("effects", {})
+    for name, slot in slots.items():
+        sl = a["slots"].get(str(slot))
+        if sl is None:
+            continue
+        trig = []
+        for t in sorted(sl["triggers"], key=lambda t: t["frame"]):
+            f = int(t["frame"])
+            if t.get("type") == "footstep_sound" and t.get("sounds"):
+                trig.append({"f": f, "kind": "step", "step": _index(t["sounds"][0]), "cycle": bool(t.get("cycle"))})
+            elif t.get("type") == "play_sound" and t.get("sounds"):
+                trig.append({"f": f, "kind": "se", "key": use(t["sounds"][0])})
+            elif t.get("type") == "vsb_voice2":
+                trig.append({"f": f, "kind": "voice", "row": int(t["vtbl"])})
+                if t.get("choices") is not None:
+                    voice_rows.setdefault(int(t["vtbl"]), t)
+            elif (t.get("type") == "effect_caster" and (eff.get(t.get("fx")) or {}).get("sounds")
+                  and eff[t["fx"]]["sounds"][0] not in OWN_KEYS):
+                # aircombo2 task 5: an effect's own sound (the recipe "effects" row of its fx, DATA 00effect.bar PAX), as a
+                # plain se trigger; the effect itself is not played here (later effects pass).
+                # sndfix2 (D-AC2-10): it plays at the caster's frame + the row's "wait" (s -> GFR, wait_gfr). fx: not a
+                # swing's whoosh, so the next whoosh does not cut it
+                trig.append({"f": f + wait_gfr(eff[t["fx"]].get("wait")), "kind": "se", "fx": True,
+                             "key": use(eff[t["fx"]]["sounds"][0])})
+        trig.sort(key=lambda x: x["f"])   # stable: a wait can move an effect sound past later rows
+        m = {"len": int(sl["frames"]), "trig": trig}
+        lp = loops.get(str(slot))
+        if lp is not None:   # recipe loops hold the loop start as a fraction of the motion length
+            # GUESS: rounding to a whole frame (DATA fractions give whole frames for jump and blow: 8)
+            m["loop_from"] = int(round(lp["from"] * sl["frames"]))
+        motions[name] = m
+
+    # --- voice rows (00battle.bin vtbl): a negative vsb is a silent choice (key false)
+    vtbl = {}
+    rows = list(a.get("vtbl", {}).values())
+    own = {int(r["vtbl"]) for r in rows}
+    rows += [r for k, r in sorted(voice_rows.items()) if k not in own]
+    for row in rows:
+        vtbl[int(row["vtbl"])] = {"pri": int(row["priority"]), "choices": [
+            {"key": use(c.get("sound")) if c["vsb"] >= 0 else False, "w": int(c["weight"])} for c in row["choices"]]}
+
+    # --- footstep bank: se705 #16..#26 (kind 0 run #16..19, kind 4 walk #20..23, kind 8 stop #24, jump #25, land #26)
+    step = {}
+    for i in range(STEP_FIRST, STEP_LAST + 1):
+        if STEP_BANK + str(i) in table:
+            step[i] = use(STEP_BANK + str(i))
+
+    # --- lock-on: system SE ids 7 / 8 (Kairi's on/off mapping: GUESS-light)
+    sysd = recipe.get("system", {})
+    lock = {k: use(sysd[n]["sound"]) for k, n in (("on", "lock_on"), ("off", "lock_off")) if n in sysd}
+
+    # --- HUD H1 task 6: the HUD's system SEs (recipe "system" names = DATA se000 #1 2 3 4 5 9 20 32 33, mine_misc.py
+    #     SYSTEM), played 2D by cl_sound.lua Sound.play_ui (H1: danger / drive_bar / drive_full; H2 / H4 the menu ones)
+    ui = {name: use(sysd[name]["sound"]) for name in UI if name in sysd and sysd[name].get("sound")}
+
+    # --- hit SEs: atkp +0x1c, 500000 + n = se500 #n (DATA 00battle atkp); Anti Form's own bank: 503000 + n -> 3000 + n
+    hit = {}
+    for h in a.get("hits", {}).values():
+        n = int(h["se"]) - 500000
+        if n >= 0 and h.get("sounds"):
+            hit[n] = use(h["sounds"][0])
+
+    # --- the Guard spark's own sound (fx plan task 5): the effect rows system.11 / 12 / 13 of 00effect.bar (DATA
+    #     sounds_recipe.json "effects", mined from the PAX: system.11 -> se000 #108, 12 / 13 -> #107; fx-research 1.3)
+    effects = {}
+    for n in (11, 12, 13):
+        row = eff.get(f"system.{n}")
+        if row and row.get("sounds"):
+            effects[f"sys{n}"] = use(row["sounds"][0])
+    # items task 1: system.0..4 (an item used / the item's own effect, se000 #100..#104); a build from before them has no clip
+    for n in range(5):
+        k = ((eff.get(f"system.{n}") or {}).get("sounds") or [None])[0]
+        if k in table:
+            effects[f"sys{n}"] = use(k)
+
+    # --- the wall spark's clank (fx plan task 6): se500 #10 "wall_hit" (EXE). Mined as a recipe sound since M4 (mine_sounds RUNTIME_KEYS;
+    #     sfxpack also brings its own copy): the row exists when the build's sounds table carries it
+    if "se/se500.win32.scd#10" in table:
+        effects["wall"] = use("se/se500.win32.scd#10")
+
+    # --- magic task 4: the spell elements' own sounds (recipe "effects" <spell>_<tier>.<element id>, DATA the .mag PAX), Sora
+    #     only; wait = GFR after the element starts. The cast voices (magc) are vtbl rows 7 / 11 / 12 / 13 / 22 / 23 above
+    magic = {}
+    if actor == "0":
+        for n in sorted(k for k in eff if MAGIC_FX.match(k)):
+            if eff[n].get("sounds"):
+                magic[n] = {"key": use(eff[n]["sounds"][0]), "wait": wait_gfr(eff[n].get("wait"))}
+
+    # --- wisdom task 9: the Quick Run effect's own sound (se999 #18, DATA recipe effects sora.110 / wisdom.110; the levels share it),
+    #     played by cl_shots.lua at the effect's wait; a shooting form's bullet ends (header)
+    def effect_key(fx):
+        row = eff.get(fx)
+        return use(row["sounds"][0]) if row and row.get("sounds") else None
+
+    for name, fx in [("qrun", {"0": "sora.110", "11": "wisdom.110"}.get(actor))] + (
+            [(f"shot{n}", f"wisdom.{n}") for n in (21, 22, 23, 24)] if shoots else []):
+        key = effect_key(fx)
+        if key:
+            effects[name] = key
+
+    # --- the Drive start / revert sounds (DATA: the recipe's effects sora.1 / sora.15): cl_sound.lua driveSound plays them by key
+    for k in ("se/se000.win32.scd#114", "se/se000.win32.scd#115"):
+        if k in table:
+            use(k)
+
+    # --- the files the keys above need
+    for key in used:
+        e = table.get(key)
+        if e is None:
+            print(f"sounds: WARNING key {key} is not in the sounds table: no files entry", file=sys.stderr)
+            continue
+        if not se_present and key.startswith("se/"):
+            continue
+        src = "sounds/" + e["file"]
+        ent = {"file": SOUND_ROOT + "/" + e["file"], "src": src, "vol": 1.0 if ps2_baked else float(e.get("volume", 1.0))}
+        if ps2_stereo and key.startswith("se/"):
+            ent["file"] = ")" + ent["file"]
+        if e.get("variants"):
+            ent["variants_src"] = ["sounds/" + v for v in e["variants"]]
+            ent["variants"] = [(")" if ps2_stereo and key.startswith("se/") else "") + SOUND_ROOT + "/" + v
+                               for v in e["variants"]]
+        if sound_dir:
+            ds = [_wav_dur(os.path.join(sound_dir, p)) for p in [src] + ent.get("variants_src", [])]
+            ds = [d for d in ds if d is not None]
+            if ds:   # the longest take: a variant can be longer than the base clip
+                ent["dur"] = round(max(ds), 3)
+        files[key] = ent
+
+    return {"version": 1, "se_present": bool(se_present), "files": files, "motions": motions, "vtbl": vtbl,
+            "step": step, "lock": lock, "hit": hit, "effects": effects, "ui": ui, "magic": magic}
+
+
+def write_lua(data, path, header=""):
+    combatdata.write_lua(data, path, header)
+
+
+def read_build_info(bake):
+    """(se_present, is_ps2) from <bake>/build-info.txt: line 1 `source: PC|PS2 ...`, PS2 has `PS2 sound effects: on|off`"""
+    p = os.path.join(bake, "build-info.txt")
+    text = ""
+    if os.path.isfile(p):
+        with open(p, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    is_ps2 = text.startswith("source: PS2")
+    return not (is_ps2 and "PS2 sound effects: off" in text), is_ps2

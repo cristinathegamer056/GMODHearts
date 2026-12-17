@@ -1,0 +1,384 @@
+# Build Sora's KH2 data from the user's own KINGDOM HEARTS II FINAL MIX install (plan Task 6) or PS2 disc (PS2 plan Task 7).
+#   Build-KH2.ps1 [-KH2 <KH2 install>] [-Out build\kh2] [-Kit kit] [-Work <Out>.work]
+#   Build-KH2.ps1 -PS2Iso <SLPM-66675 v1.01 iso> [-VerifyIso] [-NoPS2Sfx] [-Out build\kh2-ps2] [-Kit ..] [-Work ..]
+# PS2 (-PS2Iso; giving -KH2 too is an error): builder\ps2\ident.py checks the disc (SYSTEM.CNF, SLPM_666.75 + KH2.IDX
+# sha1; -VerifyIso = whole-ISO sha1 too), then under the lock builder\ps2\unpack.py extracts the files of
+# builder\sorabuild\kit\kh2_files_ps2.json into <Work>\kh2 (marker <Work>\done\_ps2unpack = sha256 of that list + the
+# KH2.IDX sha1; skipped when equal) and sorabuild runs with config source = ps2 (no kh2img / kh2exe: no step may need
+# the PC exe). The PS2 build renders its sound effects from the disc's SEB banks by default (decision 0005: the proof
+# against PCSX2 recordings and the user's ear OK, s6); -NoPS2Sfx leaves them out (sounds\se is not written). -PS2Sfx is
+# still accepted (the default now). A PC build is unchanged (its sound effects come from the PC SCDs).
+# Both: builder\ps2\worksrc.py refuses a <Work> made from the other source (exit 2); build-info.txt starts with
+# `source: PC <store> <exe sha1>` / `source: PS2 SLPM-66675 VER 1.01 <KH2.IDX sha1>`.
+# Writes (all derived from the user's KH2: never commit them; build\ is gitignored):
+#   <Out>\out\sora_model.bin, sora_pose.bin, sora_motion.bin, sora_hits.bin   (kit sorabake / partybake via builder\sorabuild)
+#   <Out>\out\sora_bodyvol.json   (step gmod_bodyvol: body attack shapes + body-mset hit windows, ground abilities stage B)
+#   <Out>\out\forms\valor_{model,pose,motion,hits_r,hits_l}.bin              (step form_valor: Valor Form, drive task 1)
+#   <Out>\out\forms\master_{model,pose,motion,hits_r,hits_l}.bin             (step form_master: Master Form, master task 2)
+#   <Out>\out\forms\wisdom_{model,pose,motion}.bin, params\body_wisdom.json (step form_wisdom: Wisdom Form, wisdom task 1; built last,
+#   <Out>\out\forms\limit_{model,pose,motion,hits}.bin, params\body_limit.json (step form_limit: Limit Form, limit task 1; the same rule:
+#   <Out>\out\forms\final_{model,pose,motion,hits_r,hits_l}.bin, params\body_final.json (step form_final: Final Form, final task 1; the same rule:
+#                                                                              a failure = one WARNING, the rest of the build stands)
+#   <Out>\out\forms\anti_{model,pose,motion}.bin, anti_bodyvol.json, params\body_anti.json (step form_anti: Anti Form, anti task 1b; the same rule)
+#   <Out>\sounds\se\..\*.wav, <Out>\sounds\voice\..\*.wav                    (the sound recipe's SE + battle voice wavs)
+#   <Out>\params\*.json                                                       (builder\kh2params: KH2 tables + body_<form>; magi.json: builder\magibake.py)
+#   <Out>\skel.txt                                                            (sorabake skel P_EX100)
+#   <Out>\hud\hud.json, hud\sheets\*.png                                        (builder\hud\hudbake.py: KH2's HUD art; a PS2 build: the disc's own)
+#   <Out>\hud\looks.json, hud\looks\*.png                                      (the same: the other command menu looks; each optional)
+#   <Out>\music\music.json, music\<nnn>_{i,l}.ogg                             (builder\music\musicbake.py: KH2 field / battle music; a disc's songs are played by builder\music\ps2music.py)
+#   <Out>\build-info.txt                                                      (KH2 store, exe sha1, builder commit, date)
+# Music (music plan task 1): -Music all (default: 13 worlds, ~53 MB) | tt | tt,hb,.. | none; names in
+# builder\music\kh2_music.json. Optional: a missing track = one `music:` line, the build stands.
+# Order: check every input first (nothing is written when one is wrong), take tools\HeavyLock.ps1, build into <Out>.tmp,
+# check the outputs, then swap <Out>.tmp in for <Out>. On any failure <Out> stays as it was and <Out>.tmp is removed.
+# <Work> (default <Out>.work) keeps sorabuild's work tree (KH2 extract, bakes, logs) so a rerun skips finished steps.
+# Exit: 0 built, 1 build failed or lock busy, 2 bad input (KH2 not found / unsupported KH2 exe / PS2 ISO not found /
+# unsupported PS2 disc / kit missing / bad -Out / a work tree of the other source).
+[CmdletBinding()]   # an unknown switch is an error (not a stray $args that leaves a full PC build running)
+param([string]$KH2 = '', [string]$PS2Iso = '', [switch]$VerifyIso, [switch]$PS2Sfx, [switch]$NoPS2Sfx,
+      [string]$Out = '', [string]$Kit = '', [string]$Work = '', [string]$Music = 'all')
+. "$PSScriptRoot\Common.ps1"
+if (-not $Kit) { $Kit = $DefaultKit }
+
+function Stop-Input([string]$Msg) { Write-Output "Build-KH2: $Msg"; exit 2 }
+
+# KH2 FM exe sha1 -> store (same pins as builder\sorabuild\sb.py CFG_KEYS "kh2exe") and its image folder
+$Accepted = @{ '2548F1191FE6587A34947952763CE6BB4F3B5C1A' = 'Steam'; 'F9758C7782C4DD03C5BF8A4BCCE9D897CB21CD62' = 'Epic' }
+$ImageDir = @{ 'Steam' = 'Image\dt'; 'Epic' = 'Image\en' }
+$ExeName  = 'KINGDOM HEARTS II FINAL MIX.exe'
+# sorabuild steps (+ their deps) that make the files above; builder\tests\test_tree.py checks they exist
+$Steps    = @('sora_model', 'sora_mp', 'sora_hits', 'sounds_build', 'gmod_skel', 'gmod_bodyvol', 'form_valor', 'form_master')
+$Params   = @('sstm', 'prty', 'fmab', 'cmd', 'item', 'atkp', 'fmlv', 'lvup', 'plrp', 'limt', 'sumn', 'magc', 'body_sora', 'body_valor', 'body_master')
+$Bins     = @('sora_model.bin', 'sora_pose.bin', 'sora_motion.bin', 'sora_hits.bin', 'sora_bodyvol.json')
+# GMODHearts drive task 1: Valor Form (step form_valor: P_EX100_BTLF body + two Keyblade chains) -> <Out>\out\forms\valor_<k>.bin
+# GMODHearts master task 2: Master Form (step form_master: P_EX100_TRIF body + two Keyblade chains), the same five files
+$FormBins = @('valor_model.bin', 'valor_pose.bin', 'valor_motion.bin', 'valor_hits_r.bin', 'valor_hits_l.bin',
+              'master_model.bin', 'master_pose.bin', 'master_motion.bin', 'master_hits_r.bin', 'master_hits_l.bin')
+# GMODHearts wisdom / limit / final task 1: forms built after everything above (step form_<f>, params body_<f>,
+# forms\<f>_<k>.bin). Each one's failure costs only that form: a WARNING line, and none of its files are in <Out>.
+# $OptKinds[f] = the form's files, .bin unless the kind has its own ending (Wisdom has no hit file, Anti's is a .json)
+$OptForms = @('wisdom', 'limit', 'final', 'anti')
+$OptKinds = @{ 'wisdom' = 'model', 'pose', 'motion'; 'limit' = 'model', 'pose', 'motion', 'hits'; 'final' = 'model', 'pose', 'motion', 'hits_r', 'hits_l';
+               'anti' = 'model', 'pose', 'motion', 'bodyvol.json' }
+function Get-OptFile($f, $k) { if ($k -like '*.*') { "${f}_$k" } else { "${f}_$k.bin" } }
+$SkelBones = 228   # Sora's body skeleton, bones in P_EX100.mdlx (DATA kh2_sixth/original/obj/P_EX100.mdlx, measured Task 6)
+
+# ---------------------------------------------------------------- 1. inputs (nothing written before these pass)
+if ($PSBoundParameters.ContainsKey('KH2') -and $PSBoundParameters.ContainsKey('PS2Iso')) { Stop-Input 'give -KH2 or -PS2Iso, not both' }
+if ($PS2Sfx -and -not $PS2Iso) { Stop-Input '-PS2Sfx needs -PS2Iso' }
+if ($NoPS2Sfx -and -not $PS2Iso) { Stop-Input '-NoPS2Sfx needs -PS2Iso' }
+if ($PS2Sfx -and $NoPS2Sfx) { Stop-Input 'give -PS2Sfx or -NoPS2Sfx, not both' }
+if ($VerifyIso -and -not $PS2Iso) { Stop-Input '-VerifyIso needs -PS2Iso' }
+$IsPs2 = [bool]$PS2Iso
+if (-not $IsPs2 -and -not $KH2) { $KH2 = $DefaultKH2 }
+$Ps2SfxOn = $IsPs2 -and -not $NoPS2Sfx   # decision 0005: on by default on the PS2 path
+if (-not $Out) { $Out = Join-Path $Root $(if ($IsPs2) { 'build\kh2-ps2' } else { 'build\kh2' }) }
+$Out = Get-FullPath $Out
+if (-not $Work) { $Work = "$Out.work" }
+$Work = Get-FullPath $Work
+$Tmp = "$Out.tmp"
+$no = Get-BuildRefusal $Out $Work   # $Out, .old, .tmp and the work tree are replaced below: only when they are ours
+if ($no) { Stop-Input "bad -Out / -Work: $no Give another folder." }
+
+$py = Join-Path $Kit 'python\python.exe'
+function Test-Kit {
+    foreach ($k in @($py, (Join-Path $Kit 'kit.json'), (Join-Path $Kit 'dotnet\dotnet.exe'), (Join-Path $Kit 'vgmstream\vgmstream-cli.exe'))) {
+        if (-not (Test-Path -LiteralPath $k -PathType Leaf)) { Stop-Input "kit not found: $k missing (kit = $Kit)" }
+    }
+}
+function Invoke-PyOut([string[]]$CmdArgs) {
+    # runs the kit python, returns its output lines (stdout + stderr); $LASTEXITCODE is the script's exit code
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { return @(& $py @CmdArgs 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $old }
+}
+
+if ($IsPs2) {
+    if (-not (Test-Path -LiteralPath $PS2Iso -PathType Leaf)) { Stop-Input "PS2 ISO not found: $PS2Iso" }
+    $PS2Iso = Get-FullPath $PS2Iso
+    Test-Kit
+    $Kit = Get-FullPath $Kit
+    $readOnly = @($PS2Iso, $Kit) + $ReadOnlyPaths + $ProtectedPaths
+} else {
+    if (-not $KH2) { Stop-Input 'KH2 not found: give -KH2 <KINGDOM HEARTS HD 1.5+2.5 ReMIX folder> or -PS2Iso <iso>' }
+    if (-not (Test-Path -LiteralPath $KH2 -PathType Container)) { Stop-Input "KH2 not found: $KH2 (no such folder; pass -KH2 <KINGDOM HEARTS HD 1.5+2.5 ReMIX folder>)" }
+    $KH2 = Get-FullPath $KH2
+    $exe = Join-Path $KH2 $ExeName
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { Stop-Input "unsupported KH2 exe: no '$ExeName' in $KH2 (needs the Steam or Epic KH2 FM install folder)" }
+    $sha1 = (Get-FileHash -Algorithm SHA1 -LiteralPath $exe).Hash.ToUpperInvariant()
+    if (-not $Accepted.ContainsKey($sha1)) { Stop-Input "unsupported KH2 exe: $exe (sha1 $sha1) is not the Steam or Epic KH2 FM release (modded or another version?)" }
+    $store = $Accepted[$sha1]
+    $img = Join-Path $KH2 $ImageDir[$store]
+    if (-not (Test-Path -LiteralPath (Join-Path $img 'kh2_first.hed') -PathType Leaf)) { Stop-Input "KH2 not found: no kh2_first.hed in $img ($store install)" }
+
+    Test-Kit
+    $Kit = Get-FullPath $Kit
+    $readOnly = @($KH2, $Kit) + $ReadOnlyPaths + $ProtectedPaths
+}
+foreach ($p in @($Out, $Work)) {
+    foreach ($r in $readOnly) {
+        if ((Test-UnderPath $p $r) -or (Test-UnderPath $r $p)) { Stop-Input "bad -Out / -Work: $p overlaps $r (read-only)" }
+    }
+    if ((Test-UnderPath $Repo $p) -or (Test-UnderPath $Root $p)) { Stop-Input "bad -Out / -Work: $p would hold the repo" }
+}
+if ($IsPs2) {
+    # the disc identity (read-only): exit 2 = its own "PS2 ISO not found:" / "unsupported PS2 disc:" line
+    $idArgs = @('-I', '-B', (Join-Path $Repo 'builder\ps2\ident.py'), $PS2Iso) + $(if ($VerifyIso) { @('--full') } else { @() })
+    if ($VerifyIso) { Write-Output "Build-KH2: -VerifyIso: hashing the whole ISO (a few minutes)" }
+    $idOut = Invoke-PyOut $idArgs
+    $rc = $LASTEXITCODE
+    $idLine = ($idOut | Where-Object { $_ -match '^(PS2 SLPM-66675 VER 1\.01 KH2\.IDX [0-9a-f]{40}|unsupported PS2 disc:|PS2 ISO not found:)' } | Select-Object -First 1)
+    $okLine = '^PS2 SLPM-66675 VER 1\.01 KH2\.IDX ([0-9a-f]{40})$'
+    if ($rc -ne 0 -or -not $idLine -or $idLine -notmatch $okLine) {
+        if (-not $idLine) { $idLine = "unsupported PS2 disc: ident.py exit $rc ($($idOut -join ' | '))" }
+        Stop-Input $idLine
+    }
+    $IdxSha1 = ([regex]::Match($idLine, $okLine)).Groups[1].Value
+    $Source = "source: PS2 SLPM-66675 VER 1.01 $IdxSha1"
+    Write-Output "Build-KH2: PS2 disc $PS2Iso (SLPM-66675 VER 1.01, KH2.IDX sha1 $IdxSha1$(if ($VerifyIso) { ', whole ISO sha1 checked' }))"
+} else {
+    $Source = "source: PC $store $sha1"
+    Write-Output "Build-KH2: KH2 $store ($exe, sha1 $sha1), image $img"
+}
+if (-not $Music) { $Music = 'none' }
+$musOut = Invoke-PyOut @('-I', '-B', (Join-Path $Repo 'builder\music\musicbake.py'), '--kit', $Kit, '--work', $Work, '--out', "$Tmp\music", '--music', $Music, '--check')
+if ($LASTEXITCODE -ne 0) { Stop-Input "-Music: $($musOut -join ' ')" }
+Write-Output "Build-KH2: out $Out (via $Tmp), work $Work, kit $Kit"
+
+# ---------------------------------------------------------------- 2. build (heavy lock)
+& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Take -Owner kh2-build
+if ($LASTEXITCODE -ne 0) { Write-Output 'Build-KH2: heavy lock busy: not building'; exit 1 }
+
+# the work tree's source (builder\ps2\worksrc.py): a tree made from the other source is refused, nothing else is written
+$wsOut = Invoke-PyOut @('-I', '-B', (Join-Path $Repo 'builder\ps2\worksrc.py'), 'check', $Work, $Source)
+$rc = $LASTEXITCODE
+$wsOut | ForEach-Object { Write-Output "Build-KH2: $_" }
+if ($rc -ne 0) {
+    & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Release -Owner kh2-build | Out-Null
+    exit 2
+}
+
+function Invoke-Logged([string]$Log, [string[]]$CmdArgs) {
+    # native stderr must not become a terminating error under 'Stop' (PS 5.1): lines go to the console and the log
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $py @CmdArgs 2>&1 | ForEach-Object {
+            $l = "$_"
+            Write-Host $l
+            [IO.File]::AppendAllText($Log, $l + "`r`n")
+        }
+        return $LASTEXITCODE
+    } finally { $ErrorActionPreference = $old }
+}
+
+$ok = $false
+try {
+    Remove-Tree $Tmp
+    foreach ($d in $Tmp, (Join-Path $Work 'logs')) { [void][IO.Directory]::CreateDirectory($d) }
+    Set-BuildMark $Tmp
+    $log = Join-Path $Work 'logs\build-kh2.log'
+    [IO.File]::AppendAllText($log, "=== Build-KH2 $(Get-Date -Format o) $(if ($IsPs2) { "PS2 $PS2Iso" } else { "KH2 $store $exe" })`r`n")
+    $sbOut = Join-Path $Work 'out'
+    if ($IsPs2) {
+        # unpack the listed PS2 files into the PC layout; re-run when the list (its files, sources or banks) or the disc changes
+        $kh2Dir = Join-Path $Work 'kh2'
+        $list = Join-Path $Repo 'builder\sorabuild\kit\kh2_files_ps2.json'
+        $mark = Join-Path $Work 'done\_ps2unpack'
+        $tag = "$((Get-FileHash -Algorithm SHA256 -LiteralPath $list).Hash.ToLowerInvariant()) $IdxSha1"
+        $have = if (Test-Path -LiteralPath $mark) { ([IO.File]::ReadAllText($mark)).Trim() } else { '' }
+        if ($have -eq $tag -and (Test-Path -LiteralPath (Join-Path $kh2Dir 'ps2_banks.json'))) {
+            Write-Output "Build-KH2: PS2 extract up to date ($kh2Dir), unpack skipped"
+        } else {
+            if (Test-Path -LiteralPath $mark) { Remove-Item -LiteralPath $mark -Force }
+            Write-Output "Build-KH2: unpacking the PS2 files into $kh2Dir"
+            $rc = Invoke-Logged $log @('-I', '-B', (Join-Path $Repo 'builder\ps2\unpack.py'), '--iso', $PS2Iso, '--list', $list, '--dst', $kh2Dir)
+            if ($rc -ne 0) { throw "PS2 unpack failed (exit $rc), see $log" }
+            New-Item -ItemType Directory -Force (Split-Path $mark) | Out-Null
+            [IO.File]::WriteAllText($mark, "$tag`n")
+        }
+        # no kh2img / kh2exe: a PS2 build never reads the PC install (a step that needs the exe stops with its own message)
+        $cfg = [ordered]@{
+            kit = $Kit.Replace('\', '/'); kh2 = $kh2Dir.Replace('\', '/'); source = 'ps2'; ps2_sfx = [bool]$Ps2SfxOn
+            out = $sbOut.Replace('\', '/'); work = $Work.Replace('\', '/')
+            fx = 'fxrec'; sounds = 'recipe'; pose = 'emu'
+        }
+    } else {
+        $cfg = [ordered]@{
+            kit = $Kit.Replace('\', '/'); kh2img = $img.Replace('\', '/'); kh2exe = $exe.Replace('\', '/')
+            out = $sbOut.Replace('\', '/'); work = $Work.Replace('\', '/')
+            fx = 'fxrec'; sounds = 'recipe'; pose = 'emu'
+        }
+    }
+    $cfgPath = Join-Path $Work 'config.gmod.json'
+    [IO.File]::WriteAllText($cfgPath, ($cfg | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+
+    # testtools (our notes): a kit tool Update-Kit rebuilt since this work tree last built drops its steps' done markers
+    # (builder\kitmark.py; record <Work>\done\_kitsrc.json), else sorabuild skipped cs_build and used the old copy
+    $rc = Invoke-Logged $log @('-I', '-B', (Join-Path $Repo 'builder\kitmark.py'), $Kit, $Work)
+    if ($rc -ne 0) { throw "kitmark failed (exit $rc), see $log" }
+
+    $sbpy = Join-Path $Repo 'builder\sorabuild\sorabuild.py'
+    $rc = Invoke-Logged $log (@('-I', '-B', $sbpy, '--config', $cfgPath) + $Steps)
+    if ($rc -ne 0) {
+        if ($IsPs2 -and (Select-String -LiteralPath $log -Pattern "needs.*'?kh2exe" -Quiet)) {
+            throw "sorabuild failed (exit $rc): a build step needs the PC KH2 exe, which a PS2 build does not use (PS2 config: no kh2exe); see $log"
+        }
+        throw "sorabuild failed (exit $rc), see $log and $Work\logs"
+    }
+
+    # builder\kh2params (our rewrite of tvllerr's params bake; contract docs\formats\kh2params-outputs.md), run as a
+    # module with the repo root on sys.path (python -I leaves the current folder off it)
+    $kpBoot = "import sys, runpy; sys.path.insert(0, sys.argv.pop(1)); sys.dont_write_bytecode = True; runpy.run_module('builder.kh2params', run_name='__main__')"
+    $rc = Invoke-Logged $log (@('-I', '-c', $kpBoot, $Repo, '--kh2', (Join-Path $Work 'kh2'),
+                                '--work', $Work, '--out', $Tmp) + $Params)
+    if ($rc -ne 0) { throw "kh2params failed (exit $rc), see $log" }
+
+    # magic task 2: the spell tuning (03system pref/magi) + the cast motions' triggers -> params\magi.json
+    $rc = Invoke-Logged $log @('-I', '-B', (Join-Path $Repo 'builder\magibake.py'), '--kh2', (Join-Path $Work 'kh2'), '--out', $Tmp)
+    # optional like the HUD: a failure is a WARNING and no magi.json (Convert-Sora then builds without spells)
+    if ($rc -ne 0) {
+        Write-Output "Build-KH2: WARNING magic bake failed (exit $rc): no spells in this build, see $log"
+        Remove-Item -LiteralPath (Join-Path $Tmp 'params\magi.json') -Force -ErrorAction SilentlyContinue
+    }
+
+    $optHave = @()
+    foreach ($f in $OptForms) {
+        $why = ''
+        $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, "form_$f")
+        if ($rc -ne 0) { $why = "its bake failed (exit $rc)" }
+        if (-not $why) {
+            $rc = Invoke-Logged $log @('-I', '-c', $kpBoot, $Repo, '--kh2', (Join-Path $Work 'kh2'), '--work', $Work, '--out', $Tmp, "body_$f")
+            if ($rc -ne 0) { $why = "its params failed (exit $rc)" }
+        }
+        foreach ($k in $OptKinds[$f]) {
+            $b = Join-Path $sbOut "forms\$(Get-OptFile $f $k)"
+            if (-not $why -and (-not (Test-Path -LiteralPath $b) -or (Get-Item -LiteralPath $b).Length -le 0)) { $why = "no $(Get-OptFile $f $k)" }
+        }
+        if ($why) {
+            Write-Output "Build-KH2: WARNING form ${f}: $why; this build has no $f form, see $log"
+            $pj = Join-Path $Tmp "params\body_$f.json"
+            if (Test-Path -LiteralPath $pj) { Remove-Item -LiteralPath $pj -Force }
+        } else { $optHave += $f }
+    }
+
+    # HUD bake (HUD plan H1): KH2's own HUD sheets + sequence data + label text -> <Out>\hud (hud.json, sheets\*.png);
+    # Convert-Sora turns it into gen\hud.lua + materials\kh2sora\hud. A missing file = one `hud: no hud bake: ...`
+    # line and no hud folder; a failure here is a WARNING, the rest of the build stands. A PS2 build uses the disc's own pictures.
+    # First the other command menu looks (builder\hud\picklooks.py, own list builder\hud\kh2_looks.json): optional, never
+    # fails the build; -> <Out>\hud\looks.json, hud\looks\*.png
+    if ($IsPs2) {
+        $null = Invoke-Logged $log @('-I', '-B', (Join-Path $Repo 'builder\hud\picklooks.py'), '--iso', $PS2Iso, '--work', $Work)
+    } else {
+        $null = Invoke-Logged $log @('-I', '-B', (Join-Path $Repo 'builder\hud\picklooks.py'), '--kit', $Kit, '--image', $img, '--work', $Work)
+    }
+    $hudArgs = @('-I', '-B', (Join-Path $Repo 'builder\hud\hudbake.py'), '--kh2', (Join-Path $Work 'kh2'),
+                 '--out', (Join-Path $Tmp 'hud'), '--recipe', (Join-Path $Work 'sounds_recipe.json'))
+    if ($IsPs2) { $hudArgs += '--ps2' }
+    $rc = Invoke-Logged $log $hudArgs
+    if ($rc -ne 0) {
+        Write-Output "Build-KH2: WARNING hud bake failed (exit $rc): no KH2 HUD in this build, see $log"
+        Remove-Tree (Join-Path $Tmp 'hud')
+    }
+
+    # ps2build: the poses of the motions that switch a constraint (Guard's left arm, ..), from the disc's own motion code; on a PC
+    # Convert-Sora takes them from the KH2 exe. Optional: without the file those motions keep the plain bake's arms
+    if ($IsPs2) {
+        New-Item -ItemType Directory -Force (Join-Path $Tmp 'out') | Out-Null
+        $rc = Invoke-Logged $log @('-I', '-B', (Join-Path $Repo 'builder\gmod\conposes.py'), '--sorabake', (Join-Path $Work 'cs\sorabake\sorabake.exe'),
+                                   '--kh2', (Join-Path $Work 'kh2'), '--dotnet', (Join-Path $Kit 'dotnet'), '--out', (Join-Path $Tmp 'out\sora_kh2mot.skkm'))
+        if ($rc -ne 0) { Write-Output "Build-KH2: WARNING constraint poses failed (exit $rc): plain arms in some motions (Guard, ..), see $log" }
+    }
+
+    # KH2 music (music plan task 1): optional, never fails the build (the names were checked with the inputs)
+    $musArgs = @('-I', '-B', (Join-Path $Repo 'builder\music\musicbake.py'), '--kit', $Kit, '--work', $Work,
+                 '--out', (Join-Path $Tmp 'music'), '--music', $Music)
+    if ($IsPs2) { $musArgs += @('--ps2', '--iso', $PS2Iso) } else { $musArgs += @('--image', $img) }
+    $null = Invoke-Logged $log $musArgs
+
+    New-Item -ItemType Directory -Force (Join-Path $Tmp 'out'), (Join-Path $Tmp 'sounds') | Out-Null
+    foreach ($b in $Bins) { Copy-Item -LiteralPath (Join-Path $sbOut $b) -Destination (Join-Path $Tmp "out\$b") }
+    New-Item -ItemType Directory -Force (Join-Path $Tmp 'out\forms') | Out-Null
+    foreach ($b in $FormBins) { Copy-Item -LiteralPath (Join-Path $sbOut "forms\$b") -Destination (Join-Path $Tmp "out\forms\$b") }
+    foreach ($f in $optHave) {
+        foreach ($k in $OptKinds[$f]) {
+            $b = Get-OptFile $f $k
+            Copy-Item -LiteralPath (Join-Path $sbOut "forms\$b") -Destination (Join-Path $Tmp "out\forms\$b")
+            Write-Output ("Build-KH2: out\forms\{0} {1} bytes" -f $b, (Get-Item -LiteralPath (Join-Path $Tmp "out\forms\$b")).Length)
+        }
+    }
+    Copy-Item -LiteralPath (Join-Path $sbOut 'skel.txt') -Destination (Join-Path $Tmp 'skel.txt')
+    $SoundKinds = @('se', 'voice')
+    if ($IsPs2 -and -not $Ps2SfxOn) {
+        $SoundKinds = @('voice')
+        Write-Output 'Build-KH2: sound effects: off (-NoPS2Sfx)'
+    }
+    foreach ($k in $SoundKinds) {
+        $src = Join-Path $Work "sounds\kh2_sfx\$k"
+        if (-not (Test-Path -LiteralPath $src)) { throw "no sounds at $src" }
+        Copy-Item -LiteralPath $src -Destination (Join-Path $Tmp "sounds\$k") -Recurse
+    }
+    # the trigger rows + key -> file / volume table: Convert-Sora turns them into gen\sounds.lua (sound plan Task 1)
+    foreach ($j in @(@('sounds_recipe.json', 'sounds_recipe.json'), @('sounds\mined\kh2_sounds.kh.json', 'kh2_sounds.kh.json'))) {
+        $src = Join-Path $Work $j[0]
+        if (-not (Test-Path -LiteralPath $src)) { throw "no sound data at $src" }
+        Copy-Item -LiteralPath $src -Destination (Join-Path $Tmp "sounds\$($j[1])")
+    }
+
+    # ---------------------------------------------------------------- 3. check the outputs
+    foreach ($b in $Bins) {
+        $f = Get-Item -LiteralPath (Join-Path $Tmp "out\$b")
+        if ($f.Length -le 0) { throw "$b is empty" }
+        Write-Output ("Build-KH2: out\{0} {1} bytes" -f $b, $f.Length)
+    }
+    foreach ($b in $FormBins) {
+        $f = Get-Item -LiteralPath (Join-Path $Tmp "out\forms\$b")
+        if ($f.Length -le 0) { throw "forms\$b is empty" }
+        Write-Output ("Build-KH2: out\forms\{0} {1} bytes" -f $b, $f.Length)
+    }
+    foreach ($k in $SoundKinds) {
+        $n = @(Get-ChildItem -LiteralPath (Join-Path $Tmp "sounds\$k") -Recurse -File -Filter '*.wav').Count
+        if ($n -le 0) { throw "no $k wavs" }
+        # PS2 (sound effects on): a sound effect that varies at random has extra takes <NNN>_v<k>.wav (render.VARIANT_TAKES)
+        $v = @(Get-ChildItem -LiteralPath (Join-Path $Tmp "sounds\$k") -Recurse -File -Filter '*_v*.wav').Count
+        Write-Output ("Build-KH2: sounds\$k $n wavs" + $(if ($v) { " ($($n - $v) sounds + $v random-variation takes)" } else { '' }))
+    }
+    $js = @(Get-ChildItem -LiteralPath (Join-Path $Tmp 'params') -File -Filter '*.json')
+    foreach ($p in $Params) { if (-not (Test-Path -LiteralPath (Join-Path $Tmp "params\$p.json"))) { throw "params\$p.json missing" } }
+    Write-Output "Build-KH2: params $($js.Count) json"
+    $hudSheets = @(Get-ChildItem -LiteralPath (Join-Path $Tmp 'hud\sheets') -File -Filter '*.png' -ErrorAction SilentlyContinue).Count
+    $hudLooks = @(Get-ChildItem -LiteralPath (Join-Path $Tmp 'hud\looks') -File -Filter '*.png' -ErrorAction SilentlyContinue).Count
+    Write-Output $(if ($hudSheets) { "Build-KH2: hud $hudSheets sheets + hud.json, $hudLooks look pictures" } else { 'Build-KH2: hud none (GMod HUD stays)' })
+    $skel = @(Get-Content -LiteralPath (Join-Path $Tmp 'skel.txt'))
+    if ($skel[0] -notmatch '^# P_EX100: (\d+) bones') { throw "skel.txt: unexpected header '$($skel[0])'" }
+    $n = [int]$Matches[1]
+    $rows = @($skel | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*\d+\s' }).Count
+    if ($n -ne $SkelBones -or $rows -ne $n) { throw "skel.txt: header $n bones, $rows rows (expected $SkelBones)" }
+    Write-Output "Build-KH2: skel.txt $n body bones"
+
+    $commit = if (Test-DevCheckout) { (& git -C $Repo rev-parse HEAD 2>$null) } else { 'release' }   # (a player has no git)
+    if ($IsPs2) {
+        $info = "$Source`r`nPS2 ISO: $PS2Iso`r`nPS2 KH2.IDX sha1: $IdxSha1`r`nPS2 sound effects: $(if ($Ps2SfxOn) { 'on' } else { 'off (-NoPS2Sfx)' })`r`nbuilder commit: $commit`r`nbuilt: $(Get-Date -Format o)`r`n"
+    } else {
+        $info = "$Source`r`nKH2 store: $store`r`nKH2 exe: $exe`r`nKH2 exe sha1: $sha1`r`nbuilder commit: $commit`r`nbuilt: $(Get-Date -Format o)`r`n"
+    }
+    [IO.File]::WriteAllText((Join-Path $Tmp 'build-info.txt'), $info)
+
+    # ---------------------------------------------------------------- 4. swap in
+    $old = "$Out.old"
+    Remove-Tree $old
+    if (Test-Path -LiteralPath $Out) { [IO.Directory]::Move($Out, $old) }
+    [IO.Directory]::Move($Tmp, $Out)
+    Remove-Tree $old
+    $ok = $true
+} catch {
+    Write-Output "Build-KH2: FAILED: $(Get-ErrorText $_)"
+    $old = "$Out.old"   # a failed swap: put the earlier build back
+    if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath $Out)) { [IO.Directory]::Move($old, $Out) }
+} finally {
+    if (-not $ok -and (Test-Path -LiteralPath $Tmp)) { try { Remove-Tree $Tmp } catch { Write-Output "Build-KH2: $Tmp could not be removed: $(Get-ErrorText $_)" } }
+    & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Release -Owner kh2-build | Out-Null
+}
+if (-not $ok) { exit 1 }
+Write-Output "Build-KH2: done -> $Out"
+exit 0

@@ -1,0 +1,11 @@
+-- The host's health slider (user 2026-12-16): kh2sora_hp_max. The glue in sv_combat.lua: tests/live/hpmax.live
+local check = require("lib.check")
+local D = require("kh2sora.core.damage")
+local HostSet = require("kh2sora.core.hostset")
+check.run("test_hpmax", function()
+	check.eq(D.sora_max(20, 100, 5), 100, "as before"); check.eq(D.sora_max(20, 300, 5), 300); check.eq(D.sora_max(20, 999, 5), 999)
+	check.eq(D.sora_max(20, 10, 5), 10); check.eq(D.sora_max(20, 100, 0.01), 1, "never 0"); check.eq(D.sora_max(20, nil, 5), 100)
+	check.eq(D.keep_share(100, 100, 300), 300); check.eq(D.keep_share(50, 100, 300), 150); check.eq(D.keep_share(1, 999, 10), 1, "not killed by the slider")
+	check.eq(D.keep_share(0, 100, 300), 0)
+	check.eq(HostSet.value("kh2sora_hp_max", "300"), "300", "saved"); check.eq(HostSet.value("kh2sora_hp_max", "9"), nil); check.eq(HostSet.value("kh2sora_hp_max", "1000"), nil)
+end)

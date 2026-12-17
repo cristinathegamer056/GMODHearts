@@ -1,0 +1,63 @@
+-- The little crown on Sora's head, on or off (user 2026-12-16): each player's own kh2sora_crown (userinfo); the server passes it on as NW2Bool
+-- kh2sora_nocrown, so everybody sees him as he chose. KH2 has it as its own mesh part with its own texture (P_EX100.mdlx part 3, texture 2; its texture
+-- animation even has an empty picture: DATA), so it is the material <form>_t2_a of the body models: an invisible material in its place hides it.
+-- Log: "kh2sora: CROWN ply=%d on=0|1"
+KH2Sora = KH2Sora or {}
+local NW = "kh2sora_nocrown"
+
+if SERVER then
+	timer.Create("kh2sora_crown", 0.5, 0, function()
+		for _, ply in ipairs(player.GetAll()) do
+			local off = ply:GetInfo("kh2sora_crown") ~= "1" -- a bot has no setting: none
+			if ply:GetNW2Bool(NW, false) ~= off then
+				ply:SetNW2Bool(NW, off)
+				KH2Sora.Log("CROWN ply=%d on=%d", ply:EntIndex(), off and 0 or 1)
+			end
+		end
+	end)
+	return
+end
+
+CreateClientConVar("kh2sora_crown", "0", true, true, "1 = your Sora wears the little crown, 0 = not (as KH2 starts)", 0, 1)
+CreateMaterial("kh2sora_nocrown", "UnlitGeneric", { ["$basetexture"] = "vgui/white", ["$no_draw"] = "1" })
+local NONE = "!kh2sora_nocrown"
+
+local slots = {} -- model -> the crown's material index | false
+local function slot(ent)
+	local mdl = ent:GetModel() or ""
+	if slots[mdl] == nil then
+		slots[mdl] = false
+		for i, m in ipairs(ent:GetMaterials()) do
+			if string.match(m, "kh2sora/%a+_t2_a$") then slots[mdl] = i - 1 end
+		end
+	end
+	return slots[mdl]
+end
+-- ent -> the index hidden on it. Kept here: the client's GetSubMaterial answers "" for what was set there (decided s9: it never came back)
+local hidden = setmetatable({}, { __mode = "k" })
+local function apply(ent, off)
+	if not IsValid(ent) then return end
+	local i = slot(ent)
+	local was = hidden[ent]
+	if was and (not off or was ~= i) then
+		ent:SetSubMaterial(was, nil)
+		hidden[ent] = nil
+	end
+	if i and off then -- every frame: GMod may have cleared it
+		ent:SetSubMaterial(i, NONE)
+		hidden[ent] = i
+	end
+end
+
+hook.Add("Think", "kh2sora_crown", function()
+	for _, ply in ipairs(player.GetAll()) do
+		if KH2Sora.IsSora(ply) then
+			local off = ply:GetNW2Bool(NW, false)
+			apply(ply, off)
+			if KH2Sora.PartEnt then apply(KH2Sora.PartEnt(ply, "body"), off) end -- a Drive Form's own body
+			if not ply:Alive() then apply(ply:GetRagdollEntity(), off) end
+		elseif hidden[ply] then
+			apply(ply, false) -- no hole in his next model
+		end
+	end
+end)

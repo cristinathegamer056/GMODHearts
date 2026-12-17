@@ -1,0 +1,388 @@
+# Plain test: exits 0 on pass, 1 on fail. Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\tests\Setup.Tests.ps1
+# Player Setup (release plan Task 3). Fake Epic / Steam / Garry's Mod folders under the temp folder; every Setup run here is
+# -WhatIf (prints the plan, writes nothing) except the two that use fake Build-KH2 / Convert-Sora scripts in a fake copy.
+$ErrorActionPreference = 'Stop'
+$fail = 0
+function Check($name, $ok) { if ($ok) { Write-Host "PASS: $name" } else { Write-Host "FAIL: $name"; if ($script:r) { Write-Host $script:r.Out }; $script:fail++ } }
+function Put([string]$Path, [string]$Text = 'x') {
+    New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
+    [IO.File]::WriteAllText($Path, $Text)
+}
+function Run-Ps([string]$File, [string[]]$A) {
+    if (-not (Test-Path -LiteralPath $File)) { return @{ Code = 99; Out = "missing $File" } }
+    $ErrorActionPreference = 'Continue'
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $File @A 2>&1 | Out-String -Width 400
+    return @{ Code = $LASTEXITCODE; Out = $out }
+}
+function New-Gmod([string]$Dir) {
+    Put "$Dir\garrysmod\gameinfo.txt"; Put "$Dir\bin\win64\studiomdl.exe"; Put "$Dir\bin\win64\vtex.exe"
+}
+$repo = (Resolve-Path "$PSScriptRoot\..\..").Path
+$exe = 'KINGDOM HEARTS II FINAL MIX.exe'
+$root = Join-Path ([IO.Path]::GetTempPath()) ('setupt_' + [guid]::NewGuid().ToString('N'))
+$saved = @{}; foreach ($v in 'GMODSORA_GAME_FOLDERS', 'GMODSORA_EPIC_MANIFESTS', 'GMODSORA_STEAM_ROOT', 'GMODSORA_GAMES', 'GMODHEARTS_NOPAUSE', 'GMODHEARTS_BEAT', 'GMODSORA_FREE', 'OneDriveConsumer') { $saved[$v] = [Environment]::GetEnvironmentVariable($v) }
+try {
+    # a player's copy: no our notes, no tools\dev-paths.json; a folder name with spaces and a non-ASCII letter
+    $pl = Join-Path $root ('My Games ' + [char]0xE9 + '\GMODHearts')
+    New-Item -ItemType Directory -Force "$pl\tools" | Out-Null
+    foreach ($f in 'Common.ps1', 'Setup.ps1', 'HeavyLock.ps1', 'Build-KH2.ps1', 'Convert-Sora.ps1') { if (Test-Path "$repo\tools\$f") { Copy-Item "$repo\tools\$f" "$pl\tools" } }
+    if (Test-Path "$repo\Setup.cmd") { Copy-Item "$repo\Setup.cmd" $pl }
+    Put "$pl\addon\kh2sora\addon.json" '{}'
+    Put "$pl\addon\kh2sora\lua\autorun\kh2sora_init.lua" 'new'
+    Put "$pl\builder\x.py" 'pass'
+    foreach ($f in 'kit.json', 'python\python.exe', 'dotnet\dotnet.exe', 'vgmstream\vgmstream-cli.exe') { Put "$pl\kit\$f" '{}' }
+    $setup = "$pl\tools\Setup.ps1"
+
+    $epic = Join-Path $root 'epic\Manifests'; $steam = Join-Path $root 'Steam'
+    $lib2 = Join-Path $root 'other drive\SteamLibrary'
+    New-Item -ItemType Directory -Force $epic, "$steam\steamapps" | Out-Null
+    $env:GMODSORA_EPIC_MANIFESTS = $epic; $env:GMODSORA_STEAM_ROOT = $steam; $env:GMODHEARTS_NOPAUSE = '1'
+    [IO.File]::WriteAllText("$steam\steamapps\libraryfolders.vdf", "`"libraryfolders`"`n{`n`t`"0`"`n`t{`n`t`t`"path`"`t`t`"$($steam.Replace('\','\\'))`"`n`t}`n`t`"1`"`n`t{`n`t`t`"path`"`t`t`"$($lib2.Replace('\','\\'))`"`n`t}`n}`n")
+
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'kh2_missing_exit2' ($r.Code -eq 2 -and $r.Out -match 'KH2 not found' -and $r.Out -match '-KH2' -and $r.Out -match '-PS2Iso')
+
+    $kh2 = Join-Path $root 'Epic Games\KH_1.5_2.5'; Put "$kh2\$exe"
+    Put "$epic\a.item" (@{ InstallLocation = "$root\gone" } | ConvertTo-Json)
+    Put "$epic\broken.item" '{not json'
+    Put "$epic\b.item" (@{ InstallLocation = $kh2 } | ConvertTo-Json)
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'gmod_missing_exit2' ($r.Code -eq 2 -and $r.Out -match "Garry's Mod not found" -and $r.Out -match '-GMod')
+
+    $gmod = "$lib2\steamapps\common\GarrysMod"; New-Gmod $gmod
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'finds_epic' ($r.Code -eq 0 -and $r.Out.Contains($kh2) -and $r.Out -match 'Epic')
+    Check 'gmod_other_drive' ($r.Out.Contains("$gmod\garrysmod\addons\kh2sora"))
+    Check 'whatif_writes_nothing' (-not (Test-Path -LiteralPath "$pl\build") -and -not (Test-Path -LiteralPath "$gmod\garrysmod\addons") -and -not (Test-Path -LiteralPath "$pl\locks"))
+    Check 'path_with_spaces' ($r.Code -eq 0 -and $r.Out.Contains("$pl\build\kh2"))
+
+    Remove-Item "$epic\b.item"
+    $kh2s = "$lib2\steamapps\common\KH 1.5+2.5 whatever"; Put "$kh2s\$exe"
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'finds_steam_second_library' ($r.Code -eq 0 -and $r.Out.Contains($kh2s) -and $r.Out -match 'Steam')
+    Remove-Item "$kh2s\$exe"; $env:GMODSORA_GAME_FOLDERS = "$root\nosuch;$root\Epic Games"
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'finds_folder_without_launcher_record' ($r.Code -eq 0 -and $r.Out.Contains("$kh2 ("))
+    $env:GMODSORA_GAME_FOLDERS = ''; Put "$kh2s\$exe"
+    $r = Run-Ps $setup @('-WhatIf', '-KH2', "$kh2\")
+    Check 'a given -KH2 wins' ($r.Code -eq 0 -and $r.Out.Contains($kh2) -and -not $r.Out.Contains($kh2s))
+    $r = Run-Ps $setup @('-WhatIf', '-KH2', "$root\nosuch")
+    Check 'a wrong -KH2 says so' ($r.Code -eq 2 -and $r.Out -match 'KH2 not found' -and $r.Out.Contains("$root\nosuch"))
+    $iso = "$root\my disc\KH2FM.iso"; Put $iso
+    $r = Run-Ps $setup @('-WhatIf', '-PS2Iso', $iso)
+    Check 'ps2iso_passes' ($r.Code -eq 0 -and $r.Out.Contains($iso) -and -not $r.Out.Contains($kh2s))
+    $r = Run-Ps $setup @('-WhatIf', '-PS2Iso', $iso, '-KH2', $kh2)
+    Check 'ps2iso and KH2 together -> exit 2' ($r.Code -eq 2)
+    $r = Run-Ps $setup @('-WhatIf', '-Kit', "$root\nokit")
+    Check 'kit_missing_exit2' ($r.Code -eq 2 -and $r.Out -match 'kit')
+    # the kit zip unpacked one folder too deep, or beside our folder ("Extract All"); the copy has a small kit folder of its own
+    $kit0 = "$root\kit away"; Move-Item -LiteralPath "$pl\kit" $kit0; Put "$pl\kit\LICENSES.md"
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'kit_stub alone is no kit' ($r.Code -eq 2 -and $r.Out -match 'missing or not complete')
+    foreach ($deep in 'kit\kit', 'kit\GMODHearts-kit', 'GMODHearts-kit\kit', 'GMODHearts-kit') {
+        New-Item -ItemType Directory -Force (Split-Path "$pl\$deep") | Out-Null; Move-Item -LiteralPath $kit0 "$pl\$deep"
+        $r = Run-Ps $setup @('-WhatIf')
+        Check "kit_deep: found in $deep" ($r.Code -eq 0 -and $r.Out.Contains("$pl\$deep (one folder deeper"))
+        Move-Item -LiteralPath "$pl\$deep" $kit0
+        if ($deep -like 'GMODHearts-kit\*') { Remove-Item -LiteralPath "$pl\GMODHearts-kit" }
+    }
+    $near = "$(Split-Path $pl)\GMODHearts-kit"; New-Item -ItemType Directory -Force $near | Out-Null; Move-Item -LiteralPath $kit0 "$near\kit"
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'kit_near: beside our folder: says where it is and where to move it' ($r.Code -eq 2 -and $r.Out.Contains("$near\kit") -and $r.Out.Contains("  $pl\kit") -and $r.Out -match 'move')
+    Remove-Item -LiteralPath "$pl\kit" -Recurse; Move-Item -LiteralPath "$near\kit" "$pl\kit"; Remove-Item -LiteralPath $near -Recurse
+    $r = Run-Ps $setup @('-WhatIf', '-GMod', $root)
+    Check 'a -GMod without Garry''s Mod -> exit 2' ($r.Code -eq 2 -and $r.Out -match "Garry's Mod not found")
+
+    # the addon folder is a link to somewhere else: never written through
+    New-Item -ItemType Directory -Force "$root\elsewhere", "$gmod\garrysmod\addons" | Out-Null
+    & cmd /c mklink /J "$gmod\garrysmod\addons\kh2sora" "$root\elsewhere" | Out-Null
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'addon_link_refused' ($r.Code -eq 2 -and $r.Out -match 'link')
+    & cmd /c rmdir "$gmod\garrysmod\addons\kh2sora"
+
+    # Setup.cmd
+    $r = @{}; $ErrorActionPreference = 'Continue'
+    $r.Out = & cmd /c "`"$pl\Setup.cmd`" -WhatIf" 2>&1 | Out-String -Width 400; $r.Code = $LASTEXITCODE
+    Check 'setup_cmd passes its options and the exit code' ($r.Code -eq 0 -and $r.Out.Contains($kh2s))
+    New-Item -ItemType Directory -Force "$root\zip" | Out-Null
+    if (Test-Path "$pl\Setup.cmd") { Copy-Item "$pl\Setup.cmd" "$root\zip" }
+    $r.Out = & cmd /c "`"$root\zip\Setup.cmd`" -WhatIf" 2>&1 | Out-String -Width 400; $r.Code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    Check 'setup_cmd run from inside the zip says unzip first' ($r.Code -eq 2 -and $r.Out -match 'unzip|extract')
+
+    # fake build scripts: the order of the steps, what is copied, what a second run does
+    Put "$pl\tools\Build-KH2.ps1" 'param($KH2,$PS2Iso,$Out,$Kit,$Work,$Music); [IO.File]::WriteAllText("$PSScriptRoot\music.txt","music=$Music"); [IO.Directory]::CreateDirectory($Out) | Out-Null; [IO.File]::WriteAllText("$Out\skel.txt","s"); [IO.File]::WriteAllText("$Out\build-info.txt","source: PC x y"); Write-Output "[progress] 1/2 sora_model 3 s"; Add-Content "$PSScriptRoot\calls.txt" "build"; if (Test-Path "$PSScriptRoot\fail.txt") { Write-Output "Build-KH2: FAILED: boom"; exit 1 }; exit 0'
+    Add-Content "$pl\tools\Build-KH2.ps1" "`n`$OptForms = @('wisdom', 'final')"
+    Put "$pl\tools\Convert-Sora.ps1" 'param($GMod,$Bake,$Kit,$Work,$KH2,$Out); $o=$(if ($Out) { $Out } else { "$GMod\garrysmod\addons\kh2sora" }); if (Test-Path -LiteralPath "$o\sound\kh2sora") { Remove-Item -LiteralPath "$o\sound\kh2sora" -Recurse }; New-Item -ItemType Directory -Force "$o\sound\kh2sora" | Out-Null; [IO.File]::WriteAllText("$o\sound\kh2sora\a.wav","a"); New-Item -ItemType Directory -Force "$o\models\kh2sora","$o\lua\kh2sora\gen" | Out-Null; [IO.File]::WriteAllText("$o\models\kh2sora\sora_body.mdl","m"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\combat.lua","c"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\final_combat.lua","c"); if (-not (Test-Path "$PSScriptRoot\nohud.txt")) { [IO.File]::WriteAllText("$o\lua\kh2sora\gen\hud.lua","h") }; Write-Output "recordall: 3 files (0 heavy, run alone), 1 at a time"; Write-Output "FILE obj/X.a.us   sora   ok (7 s)"; Write-Output "convert: root motion x"; Start-Sleep 4; Add-Content "$PSScriptRoot\calls.txt" "convert code=$(Test-Path -LiteralPath "$GMod\garrysmod\addons\kh2sora\lua\autorun\kh2sora_init.lua")"; exit 0'
+    $dst = "$gmod\garrysmod\addons\kh2sora"
+    $oldSrc = "$pl\addon\kh2sora\lua\kh2sora\old_file.lua"; Put $oldSrc 'old'   # a code file the next version no longer has
+    Put "$dst\lua\autorun\my_own_binds.lua" 'mine'
+    Put "$dst\lua\kh2sora\mine_too.lua" 'mine'
+    Put "$pl\tools\fail.txt"
+    $r = Run-Ps $setup @()
+    Check 'a failed build leaves the addon as it was' ($r.Code -eq 1 -and $r.Out -match 'boom' -and $r.Out -match 'setup\.log' -and (Test-Path "$dst\lua\kh2sora\mine_too.lua") -and -not (Test-Path "$dst\addon.json"))
+    Remove-Item "$pl\tools\fail.txt", "$pl\tools\calls.txt"
+    Put "$pl\locks\heavy.lock" 'kh2-build from a closed window'
+    # C1: links inside the addon folder are never followed (a folder of the player's behind a junction)
+    $env:GMODHEARTS_BEAT = '1'
+    Put "$pl\addon\kh2sora\lua\autorun\kh2sora_init.lua" "new`nCreateConVar(`"kh2sora_feature_hud`", `"0`", 1)`nCreateConVar(`"kh2sora_feature_drive`", `"1`", 1)"
+    Put "$root\outside\precious.lua" 'mine'; & cmd /c mklink /J "$dst\lua\dev" "$root\outside" | Out-Null
+    $r = Run-Ps $setup @()
+    $calls = (Get-Content "$pl\tools\calls.txt") -join ','
+    Check 'setup builds, copies the code, converts' ($r.Code -eq 0 -and $calls -eq 'build,convert code=False' -and $r.Out.Contains("Setup done: GMODHearts built into $dst"))
+    Check 'progress lines' ($r.Out -match 'part 1 of 2 done' -and $r.Out -match 'effects: 1 of 3 ready')
+    Check 'a form that could not be built is named, a built one is not' ($r.Out.Contains('(Wisdom Form could not be made') -and $r.Out -notmatch 'Final Form')
+    Check 'still_working: repeated while the models compile' ([regex]::Matches($r.Out, 'still working: compiling the models takes about 5 minutes').Count -ge 2)
+    Check 'end: how to switch on what is off, only that' ($r.Out -match 'kh2sora_feature_hud 1 ' -and $r.Out -notmatch 'kh2sora_feature_drive')
+    Check 'end: the build folder may be deleted, and what that costs' ($r.Out.Contains("You may delete the folder $pl\build (") -and $r.Out -match 'takes longer')
+    $env:GMODHEARTS_BEAT = ''
+    Put "$pl\tools\nohud.txt"; $r0 = $r; $r = Run-Ps $setup @()
+    Check 'end: no word about the HUD when the build has none (PS2 disc)' ($r.Code -eq 0 -and $r.Out -notmatch 'kh2sora_feature_hud')
+    Remove-Item "$pl\tools\nohud.txt"; Put "$pl\addon\kh2sora\lua\kh2sora\core\hostset.lua"; $r = Run-Ps $setup @()
+    Check 'end: with switches on the settings page Setup names the page' ($r.Code -eq 0 -and $r.Out.Contains('Utilities > GMODHearts > "For the host: features"') -and $r.Out -notmatch 'kh2sora_feature_')
+    Remove-Item "$pl\addon\kh2sora\lua\kh2sora\core\hostset.lua"; $r = $r0
+    Check 'C1_link: a file behind a junction is never deleted' ((Test-Path "$root\outside\precious.lua") -and (Test-Path "$dst\lua\dev"))
+    Check 'I1_own: the player''s own Lua files stay and Setup says so' ((Test-Path "$dst\lua\autorun\my_own_binds.lua") -and (Test-Path "$dst\lua\kh2sora\mine_too.lua") -and $r.Out -match 'my_own_binds\.lua')
+    & cmd /c rmdir "$dst\lua\dev"
+    Check 'new code files are copied' ((Test-Path "$dst\lua\kh2sora\old_file.lua") -and ([IO.File]::ReadAllText("$dst\lua\autorun\kh2sora_init.lua")) -match '^new' -and (Test-Path "$dst\addon.json"))
+    $log = [IO.File]::ReadAllText("$pl\build\setup.log")
+    Check 'setup.log lists what was written' ($log.Contains("$dst\lua\autorun\kh2sora_init.lua") -and $log.Contains("$dst\models\kh2sora\sora_body.mdl"))
+    Check 'a lock left by a closed window does not block' (-not (Test-Path "$pl\locks\heavy.lock"))
+    $md5 = [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($dst.ToLowerInvariant()))
+    $mx = New-Object Threading.Mutex($true, ('Local\GMODHeartsSetup-' + [BitConverter]::ToString($md5).Replace('-', '')))
+    $r = Run-Ps $setup @()
+    Check 'a second Setup for the same Garry''s Mod waits for its turn' ($r.Code -eq 2 -and $r.Out -match 'still running')
+    $mx.ReleaseMutex(); $mx.Dispose()
+    # I3: two windows for two Garry's Mods share the work folder and the lock
+    $gmod2 = "$root\second\GarrysMod"; New-Gmod $gmod2
+    foreach ($k in "$pl\build", "$pl\locks") {
+        $md5 = [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($k.ToLowerInvariant()))
+        $mx = New-Object Threading.Mutex($true, ('Local\GMODHeartsSetup-' + [BitConverter]::ToString($md5).Replace('-', '')))
+        Put "$pl\locks\heavy.lock" 'kh2-build of the first window'
+        $r = Run-Ps $setup @('-GMod', $gmod2)
+        Check "I3_shared: a second window that shares $(Split-Path $k -Leaf) stops, the lock stays" ($r.Code -eq 2 -and $r.Out -match 'still running' -and (Test-Path "$pl\locks\heavy.lock") -and -not (Test-Path "$gmod2\garrysmod\addons"))
+        $mx.ReleaseMutex(); $mx.Dispose()
+    }
+    Remove-Item "$pl\tools\calls.txt"
+    $r = Run-Ps $setup @()
+    Check 'rerun_keeps_build' ($r.Code -eq 0 -and ((Get-Content "$pl\tools\calls.txt") -join ',') -eq 'convert code=True' -and (Test-Path "$dst\lua\kh2sora\gen\combat.lua"))
+    Put "$pl\builder\x.py" 'changed'
+    Put "$pl\build\kh2.work\done\sora_model" 'x'; Put "$pl\build\kh2.work\source.txt" "source: PC x y"
+    Remove-Item "$pl\tools\calls.txt"
+    $r = Run-Ps $setup @()
+    Check 'a new builder version builds again from the start' ($r.Code -eq 0 -and ((Get-Content "$pl\tools\calls.txt") -join ',') -match '^build,' -and -not (Test-Path "$pl\build\kh2.work\done\sora_model"))
+
+    # I1: only files Setup installed, with Setup's content, are deleted; a changed one is kept / set aside
+    # the new version was unzipped over the old one: old_file.lua is still in addon\, but the new version's list lacks it
+    Put "$pl\addon\kh2sora\lua\kh2sora\gone2.lua" 'g2'
+    Put "$pl\addon\kh2sora-files.txt" "addon.json`nlua/autorun/kh2sora_init.lua`nlua/kh2sora/gone2.lua`n"
+    $r = Run-Ps $setup @()
+    Check 'I1_old: a code file of the older version is removed' ($r.Code -eq 0 -and -not (Test-Path "$dst\lua\kh2sora\old_file.lua") -and (Test-Path "$dst\lua\kh2sora\gone2.lua") -and (Test-Path $oldSrc))
+    Remove-Item "$pl\addon\kh2sora-files.txt", $oldSrc
+    Remove-Item "$pl\addon\kh2sora\lua\kh2sora\gone2.lua"; Put "$dst\lua\kh2sora\gone2.lua" 'changed by the player'
+    Put "$dst\lua\autorun\kh2sora_init.lua" 'changed by the player'
+    Put "$dst\sound\kh2sora\my_voice.wav" 'mine'
+    (Get-Item "$dst\addon.json").IsReadOnly = $true; Put "$pl\addon\kh2sora\addon.json" '{"v":2}'
+    (Get-Item "$dst\models\kh2sora\sora_body.mdl").IsReadOnly = $true
+    $r = Run-Ps $setup @()
+    $mineDir = "$pl\your-files-kept"
+    Check 'I1_changed: an old file the player changed stays' ($r.Code -eq 0 -and (Test-Path "$dst\lua\kh2sora\gone2.lua"))
+    Check 'I1_aside: a changed file of ours is replaced, the player''s text is kept aside' ([IO.File]::ReadAllText("$dst\lua\autorun\kh2sora_init.lua") -match '^new' -and [IO.File]::ReadAllText("$mineDir\lua\autorun\kh2sora_init.lua") -match 'changed' -and $r.Out.Contains($mineDir))
+    Check 'I1_gen: the player''s file in a generated folder stays where it is' ((Test-Path "$dst\sound\kh2sora\my_voice.wav") -and $r.Out -match 'my_voice\.wav' -and -not (Test-Path "$mineDir\models") -and -not (Test-Path "$mineDir\sound"))
+    Check 'R1: the copies of the player''s files are not in the build folder, which may be deleted' (-not (Test-Path "$pl\build\your-files"))
+    # R2: Setup stops while the models are made, the player adds and changes files, Setup runs again
+    $conv = [IO.File]::ReadAllText("$pl\tools\Convert-Sora.ps1")
+    [IO.File]::WriteAllText("$pl\tools\Convert-Sora.ps1", ($conv -replace 'exit 0$', 'exit 1'))
+    $listBefore = [IO.File]::ReadAllText("$dst\gmodhearts-setup.txt")
+    $r = Run-Ps $setup @()
+    Check 'R2_fail: a failed convert leaves the addon and its list as they were' ($r.Code -eq 1 -and [IO.File]::ReadAllText("$dst\gmodhearts-setup.txt") -eq $listBefore -and (Test-Path "$dst\sound\kh2sora\a.wav"))
+    Put "$dst\sound\kh2sora\added_later.wav" 'mine'; Put "$dst\sound\kh2sora\a.wav" 'my own a'
+    [IO.File]::WriteAllText("$pl\tools\Convert-Sora.ps1", $conv)
+    $r = Run-Ps $setup @()
+    Check 'R2: files added after a stopped Setup stay' ($r.Code -eq 0 -and (Test-Path "$dst\sound\kh2sora\added_later.wav") -and (Test-Path "$dst\sound\kh2sora\my_voice.wav"))
+    Check 'R2: a changed generated file is kept aside, ours is back' ([IO.File]::ReadAllText("$dst\sound\kh2sora\a.wav") -eq 'a' -and (Test-Path "$mineDir\sound\kh2sora\a.wav") -and [IO.File]::ReadAllText("$mineDir\sound\kh2sora\a.wav") -eq 'my own a')
+    $l = [IO.File]::ReadAllText("$dst\gmodhearts-setup.txt")
+    Check 'the list names ours only, no temporary list is left' ($l -match 'a\.wav' -and $l -notmatch 'my_voice|added_later|making' -and @(Get-ChildItem $dst -File -Filter 'gmodhearts-setup*').Count -eq 1)
+    [IO.File]::WriteAllText("$pl\tools\Convert-Sora.ps1", $conv.Replace('"$o\sound\kh2sora\a.wav"', '"$o\sound\kh2sora\b.wav"'))
+    $r = Run-Ps $setup @()
+    Check 'a generated file the new version no longer makes is removed' ($r.Code -eq 0 -and -not (Test-Path "$dst\sound\kh2sora\a.wav") -and (Test-Path "$dst\sound\kh2sora\b.wav"))
+    [IO.File]::WriteAllText("$pl\tools\Convert-Sora.ps1", $conv)
+    Check 'readonly: read-only addon files do not stop Setup' ([IO.File]::ReadAllText("$dst\addon.json") -match '"v":2')
+    Put "$dst\gmodhearts-setup.txt" 'my notes'
+    $r = Run-Ps $setup @()
+    Check 'I1_list: somebody''s own file with the list''s name is kept aside' ($r.Code -eq 0 -and (Test-Path "$mineDir\gmodhearts-setup.txt") -and [IO.File]::ReadAllText("$mineDir\gmodhearts-setup.txt") -eq 'my notes')
+    & cmd /c mklink /J "$dst\materials" "$root\outside" | Out-Null
+    $r = Run-Ps $setup @()
+    Check 'C1_gen: a link where Setup must write stops it, with the link''s name' ($r.Code -eq 2 -and $r.Out.Contains("$dst\materials") -and @(Get-ChildItem "$root\outside").Count -eq 1)
+    & cmd /c rmdir "$dst\materials"
+
+    # I2: work folders that are not ours are never replaced
+    foreach ($n in 'kh2', 'kh2.old', 'kh2.tmp', 'kh2.work', 'gmod') {
+        Put "$root\mods\$n\my_extract\file.txt" 'mine'
+        $r = Run-Ps $setup @('-Work', "$root\mods")
+        Check "I2_$n of somebody else is refused" ($r.Code -eq 2 -and $r.Out.Contains("$root\mods\$n") -and (Test-Path "$root\mods\$n\my_extract\file.txt") -and -not (Test-Path "$root\mods\setup.log"))
+        Remove-Item "$root\mods\$n" -Recurse -Force
+    }
+    Put "$root\mods\setup.log" 'another program'
+    $r = Run-Ps $setup @('-Work', "$root\mods")
+    Check 'I2_log: another program''s setup.log is not overwritten' ($r.Code -eq 2 -and [IO.File]::ReadAllText("$root\mods\setup.log") -eq 'another program')
+    Put "$root\garry\x.txt"; Put "$gmod\garrysmod\models\kh2sora\own.mdl" 'mine'
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'I2_models: somebody''s garrysmod\models\kh2sora is refused' ($r.Code -eq 2 -and $r.Out.Contains("$gmod\garrysmod\models\kh2sora"))
+    Remove-Item "$gmod\garrysmod\models" -Recurse -Force
+
+    # I4: a PS2 disc and the PC game never share a work folder
+    $r = Run-Ps $setup @('-PS2Iso', $iso)
+    Check 'I4_ps2: its own folder, the PC build stays' ($r.Code -eq 0 -and (Test-Path "$pl\build\kh2-ps2\skel.txt") -and (Test-Path "$pl\build\kh2\skel.txt"))
+    Remove-Item "$pl\tools\calls.txt"
+    $r = Run-Ps $setup @()
+    Check 'I4_back to the PC game: nothing to build' ($r.Code -eq 0 -and ((Get-Content "$pl\tools\calls.txt") -join ',') -notmatch 'build')
+
+    # I5: OneDrive
+    $savedOne = $env:OneDriveConsumer; $env:OneDriveConsumer = "$root\One Drive"
+    $ErrorActionPreference = 'Continue'
+    foreach ($ans in 'n', 'y') {
+        $o = $ans | & powershell -NoProfile -ExecutionPolicy Bypass -File $setup -Work "$root\One Drive\w" 2>&1 | Out-String -Width 400
+        $r = @{ Code = $LASTEXITCODE; Out = $o }
+        Check "I5_onedrive: answer $ans" ($r.Out -match 'OneDrive' -and $r.Out -match 'C:\\Games\\GMODHearts' -and $(if ($ans -eq 'n') { $r.Code -eq 2 -and -not (Test-Path "$root\One Drive\w") } else { $r.Code -eq 0 }))
+    }
+    $ErrorActionPreference = 'Stop'; $env:OneDriveConsumer = $savedOne
+
+    # space on both drives, also when an earlier build is there (tests give the drives with GMODSORA_FREE)
+    $env:GMODSORA_FREE = "$pl=9;$gmod=0.1"
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'space: the drive of Garry''s Mod is checked' ($r.Code -eq 2 -and $r.Out -match 'too little free space')
+    $env:GMODSORA_FREE = "$pl=0.1;$gmod=9"
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'space: checked when the build exists too' ($r.Code -eq 2 -and $r.Out -match 'too little free space')
+    $env:GMODSORA_FREE = $null
+
+    $r = Run-Ps $setup @('-WhatIf', '-Work', ("$root\" + ('long' * 40)))
+    Check 'a path that is too long is said before the build' ($r.Code -eq 2 -and $r.Out -match 'too long')
+
+    # tips go by error number: Windows may speak another language
+    foreach ($c in @(@('[WinError 5] Zugriff verweigert', 'quarantine'), @('FEHLER (0x80070005)', 'quarantine'), @('[WinError 112] Es steht nicht genug', 'drive is full'), @('[Errno 28] plein', 'drive is full'))) {
+        $keepConv = [IO.File]::ReadAllText("$pl\tools\Convert-Sora.ps1")
+        [IO.File]::WriteAllText("$pl\tools\Convert-Sora.ps1", "Write-Output '$($c[0])'; exit 1")
+        $r = Run-Ps $setup @()
+        Check "tip_for $($c[0])" ($r.Code -eq 1 -and $r.Out -match $c[1])
+        [IO.File]::WriteAllText("$pl\tools\Convert-Sora.ps1", $keepConv)
+    }
+
+    # Setup.cmd: a trailing backslash before the quote; odd folder names
+    $ErrorActionPreference = 'Continue'
+    $r = @{}; $r.Out = & cmd /c "`"$pl\Setup.cmd`" -KH2 `"$kh2\`" -GMod `"$gmod\`" -WhatIf" 2>&1 | Out-String -Width 400; $r.Code = $LASTEXITCODE
+    Check 'cmd_trailing backslash' ($r.Code -eq 0 -and $r.Out.Contains("$kh2 (") -and $r.Out.Contains("$dst"))
+    foreach ($n in 'b [v1]', 'b & c', "b's", 'b 100%', 'b!x!', 'b (1)', ('b ' + [char]0x30BD + [char]0x30E9)) {
+        $odd = "$root\$n"; [void][IO.Directory]::CreateDirectory($odd)
+        & robocopy $pl $odd /E /XD build locks /NJH /NJS /NFL /NDL | Out-Null
+        [IO.File]::Copy("$repo\tools\HeavyLock.ps1", "$odd\tools\HeavyLock.ps1", $true)
+        $fake = 'param($KH2,$PS2Iso,$Out,$Kit,$Work); & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Take -Owner kh2-build -WaitSeconds 1; if ($LASTEXITCODE) { exit 1 }; [void][IO.Directory]::CreateDirectory($Out); [IO.File]::WriteAllText("$Out\skel.txt","s"); [IO.File]::WriteAllText("$Out\build-info.txt","source: PC x y"); & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Release -Owner kh2-build; if ($LASTEXITCODE) { exit 1 }; exit 0'
+        Put "$odd\tools\Build-KH2.ps1" $fake
+        $r.Out = & cmd /c "`"$odd\Setup.cmd`" -KH2 `"$kh2`" -GMod `"$gmod`"" 2>&1 | Out-String -Width 400; $r.Code = $LASTEXITCODE
+        Check "odd_folder name: $n" ($r.Code -eq 0 -and -not (Test-Path -LiteralPath "$odd\locks\heavy.lock"))
+    }
+    $ErrorActionPreference = 'Stop'
+
+    # 4: the kit against its own list (kit.json files): a missing or changed file is named before anything starts
+    $kj = [IO.File]::ReadAllText("$pl\kit\kit.json"); Put "$pl\kit\tools\a b.exe" 'good'
+    $h = (Get-FileHash -Algorithm SHA256 -LiteralPath "$pl\kit\tools\a b.exe").Hash.ToLowerInvariant()
+    Put "$pl\kit\kit.json" "{`"files`": {`"tools/a b.exe`": `"$h`"}}"
+    $r = Run-Ps $setup @('-WhatIf'); Check 'kit_list: a whole kit passes' ($r.Code -eq 0)
+    Put "$pl\kit\tools\a b.exe" 'bad'; $r = Run-Ps $setup @('-WhatIf')
+    Check 'kit_list: a changed file is named' ($r.Code -eq 2 -and $r.Out -match 'changed' -and $r.Out.Contains("$pl\kit\tools\a b.exe") -and $r.Out -match 'antivirus')
+    Remove-Item -LiteralPath "$pl\kit\tools\a b.exe"; $r = Run-Ps $setup @('-WhatIf')
+    Check 'kit_list: a missing file is named' ($r.Code -eq 2 -and $r.Out -match 'missing' -and $r.Out.Contains("$pl\kit\tools\a b.exe"))
+    Put "$pl\kit\kit.json" $kj
+    Check 'Setup.cmd calls PowerShell by its full path' (-not (@(Get-Content "$repo\Setup.cmd") -match '^\s*powershell') -and (@(Get-Content "$repo\Setup.cmd") -match '^\s*"%SystemRoot%\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe"').Count -eq 2)
+
+    # 2: before the addon changes: the game (or a server) started meanwhile, a drive that filled up, a file in use
+    $conv0 = [IO.File]::ReadAllText("$pl\tools\Convert-Sora.ps1"); $g = "$gmod\garrysmod"; $was = [IO.File]::ReadAllText("$dst\gmodhearts-setup.txt")
+    Put "$pl\addon\kh2sora\lua\kh2sora\step3.lua" 'v1'
+    Copy-Item "$env:SystemRoot\System32\ping.exe" "$gmod\srcds.exe"
+    Put "$pl\tools\Convert-Sora.ps1" $conv0.Replace('exit 0', 'Start-Process -WindowStyle Hidden -FilePath "$GMod\srcds.exe" -ArgumentList "-n 60 127.0.0.1"; exit 0')
+    $r = Run-Ps $setup @()
+    @(Get-Process srcds -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq "$gmod\srcds.exe" }) | ForEach-Object { $_.Kill(); $_.WaitForExit() }
+    Check 'step3_running: nothing changes while a server runs' ($r.Code -eq 2 -and $r.Out -match 'is running' -and -not (Test-Path "$dst\lua\kh2sora\step3.lua") -and [IO.File]::ReadAllText("$dst\gmodhearts-setup.txt") -ceq $was -and -not (Test-Path "$g\gmodhearts-new"))
+    Put "$root\free.txt" "$pl=9;$gmod=9"; $env:GMODSORA_FREE = "@$root\free.txt"
+    Put "$pl\tools\Convert-Sora.ps1" $conv0.Replace('exit 0', "[IO.File]::WriteAllText('$($root.Replace("'", "''"))\free.txt', '$($pl.Replace("'", "''"))=9;$($gmod.Replace("'", "''"))=0.01'); exit 0")
+    $r = Run-Ps $setup @(); $env:GMODSORA_FREE = $null
+    Check 'step3_full: too little space is said before the first change' ($r.Code -eq 2 -and $r.Out -match 'too little free space' -and [IO.File]::ReadAllText("$dst\gmodhearts-setup.txt") -ceq $was)
+    Put "$pl\tools\Convert-Sora.ps1" $conv0
+    Put "$g\gmodhearts-new\own.txt" 'mine'; $r = Run-Ps $setup @()
+    Check 'step3_own: a folder of that name that is not ours stays' ($r.Code -eq 2 -and (Test-Path "$g\gmodhearts-new\own.txt"))
+    Remove-Item "$g\gmodhearts-new" -Recurse; Put "$g\gmodhearts-new\gmodhearts-build.txt"; Put "$g\gmodhearts-new\old.lua"
+    Put "$pl\addon\kh2sora\addon.json" '{"v":9}'; $fs = [IO.File]::Open("$dst\addon.json", 'Open', 'Read', 'Read')
+    $r = Run-Ps $setup @(); $fs.Close()
+    Check 'step3_locked: says that the next Setup repairs it' ($r.Code -eq 1 -and $r.Out -match 'partly' -and $r.Out -match 'start Setup again')
+    $r = Run-Ps $setup @()
+    Check 'step3_again: the next run finishes, nothing is left over' ($r.Code -eq 0 -and [IO.File]::ReadAllText("$dst\addon.json") -eq '{"v":9}' -and (Test-Path "$dst\lua\kh2sora\step3.lua") -and -not (Test-Path "$g\gmodhearts-new"))
+
+    # everything at once: brackets and other letters in both paths, a read-only file, Setup started twice, then a junction
+    $all = "$root\Spiele [v1] " + [char]0xC4 + [char]0xDF + [char]0x30BD; $gm3 = "$all\Garry's [Mod]\GarrysMod"; New-Gmod $gm3
+    & robocopy $pl "$all\GMODHearts" /E /XD build locks your-files-kept /NJH /NJS /NFL /NDL | Out-Null
+    $two = @(1, 2 | ForEach-Object { Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$all\GMODHearts\tools\Setup.ps1`" -KH2 `"$kh2`" -GMod `"$gm3`"" }); $two | ForEach-Object { [void]$_.Handle; $_.WaitForExit() }
+    $a3 = "$gm3\garrysmod\addons\kh2sora"
+    $r = @{ Out = "exit codes $(($two | ForEach-Object ExitCode) -join ' ')" }
+    Check 'all_twice: one Setup works, the other says no' (((@($two | ForEach-Object ExitCode) | Sort-Object) -join ' ') -eq '0 2' -and (Test-Path -LiteralPath "$a3\addon.json"))
+    [IO.File]::SetAttributes("$a3\addon.json", 'ReadOnly'); Put "$all\GMODHearts\addon\kh2sora\addon.json" '{"v":10}'
+    $r = Run-Ps "$all\GMODHearts\tools\Setup.ps1" @('-KH2', $kh2, '-GMod', $gm3)
+    Check 'all_readonly: replaced' ($r.Code -eq 0 -and [IO.File]::ReadAllText("$a3\addon.json") -eq '{"v":10}')
+    [IO.Directory]::Move("$a3\lua", "$all\lua away"); & cmd /c mklink /J "$a3\lua" "$all\lua away" | Out-Null
+    $r = Run-Ps "$all\GMODHearts\tools\Setup.ps1" @('-KH2', $kh2, '-GMod', $gm3)
+    Check 'all_junction: refused, nothing behind it changed' ($r.Code -eq 2 -and $r.Out -match 'link' -and (Test-Path -LiteralPath "$all\lua away\autorun\kh2sora_init.lua"))
+    & cmd /c rmdir "$a3\lua"
+
+    # the controller file: lua\bin is made, an older one of ours is updated, someone else's file is never touched
+    $pad = "$gmod\garrysmod\lua\bin\gmcl_kh2pad_win64.dll"
+    Check 'no controller file in the kit: nothing is made' (-not (Test-Path "$gmod\garrysmod\lua\bin"))
+    Put "$pl\kit\gmod\gmcl_kh2pad_win64.dll" "MZ kh2pad 1 SDL new"
+    $r = Run-Ps $setup @('-WhatIf')
+    Check 'pad_whatif' ($r.Code -eq 0 -and $r.Out.Contains($pad) -and -not (Test-Path $pad))
+    $r = Run-Ps $setup @()
+    Check 'pad_installed, folder made, said and logged' ($r.Code -eq 0 -and [IO.File]::ReadAllText($pad) -match 'new' -and $r.Out.Contains("installed: $pad") -and [IO.File]::ReadAllText("$pl\build\setup.log").Contains("wrote $pad"))
+    Check 'pad_32bit: one line says what to do' (@($r.Out -split "`n" | Where-Object { $_ -match 'x86-64' }).Count -eq 1)
+    Put "$gmod\gmod_win64.exe"; Put $pad 'MZ kh2pad 1 SDL old'
+    $r = Run-Ps $setup @()
+    Check 'pad_update of our older file' ($r.Code -eq 0 -and [IO.File]::ReadAllText($pad) -match 'new' -and $r.Out -notmatch 'x86-64')
+    $r = Run-Ps $setup @()
+    Check 'pad_same file is left alone' ($r.Code -eq 0 -and $r.Out -match 'already there' -and -not [IO.File]::ReadAllText("$pl\build\setup.log").Contains("wrote $pad"))
+    Put $pad 'MZ somebody else'
+    $r = Run-Ps $setup @()
+    Check 'pad_foreign file is never overwritten' ($r.Code -eq 0 -and [IO.File]::ReadAllText($pad) -eq 'MZ somebody else' -and $r.Out -match 'not from GMODHearts' -and $r.Out -match 'Setup done')
+    Remove-Item $pad; Put "$root\padlink\x.txt"; & cmd /c rmdir "$gmod\garrysmod\lua\bin"; & cmd /c mklink /J "$gmod\garrysmod\lua\bin" "$root\padlink" | Out-Null
+    $r = Run-Ps $setup @()
+    Check 'pad_linked folder is not written through' ($r.Code -eq 0 -and -not (Test-Path "$root\padlink\gmcl_kh2pad_win64.dll") -and $r.Out -match 'Setup done')
+    & cmd /c rmdir "$gmod\garrysmod\lua\bin"
+
+    # -NoMusic: another build, without the music; the same option again has nothing to do
+    $was = [IO.File]::ReadAllText("$pl\tools\music.txt"); Remove-Item "$pl\tools\calls.txt" -ErrorAction SilentlyContinue
+    $r = Run-Ps $setup @('-NoMusic')
+    Check 'NoMusic builds again without the music' ($r.Code -eq 0 -and $was -eq 'music=' -and [IO.File]::ReadAllText("$pl\tools\music.txt") -eq 'music=none' -and $r.Out -match 'left out \(-NoMusic\)')
+    $r = Run-Ps $setup @('-NoMusic')
+    Check 'NoMusic a second time: already built' ($r.Code -eq 0 -and $r.Out -match 'already built')
+
+    # the developer checkout: only a games copy, and -Work must be said
+    if (-not (Test-Path -LiteralPath "$repo\docs\RESUME.md")) { Write-Host 'SKIP: developer checkout cases (a public copy)' } else {
+    $r = Run-Ps "$repo\tools\Setup.ps1" @('-WhatIf', '-KH2', $kh2, '-GMod', $gmod, '-Work', "$root\w", '-Kit', "$pl\kit")
+    Check 'dev_checkout_refuses_real' ($r.Code -eq 2 -and $r.Out -match 'games copy' -and -not (Test-Path "$root\w"))
+    $r = Run-Ps "$repo\tools\Convert-Sora.ps1" @('-GMod', $gmod)
+    Check 'Convert-Sora -GMod refuses it too' ($r.Code -eq 2 -and $r.Out -match 'games copy')
+    $r = Run-Ps "$repo\tools\Convert-Sora.ps1" @()
+    Check 'Convert-Sora needs -N or -GMod' ($r.Code -eq 2 -and $r.Out -match '-N')
+    $r = Run-Ps "$repo\tools\Convert-Sora.ps1" @('-N', '1', '-GMod', $gmod)
+    Check 'Convert-Sora: not both' ($r.Code -eq 2 -and $r.Out -match '-N')
+    $env:GMODSORA_GAMES = "$root\games"; New-Gmod "$root\games\g1"
+    $r = Run-Ps "$repo\tools\Setup.ps1" @('-WhatIf', '-KH2', $kh2, '-GMod', "$root\games\g1", '-Kit', "$pl\kit")
+    Check 'dev_checkout needs -Work' ($r.Code -eq 2 -and $r.Out -match '-Work')
+    $r = Run-Ps "$repo\tools\Setup.ps1" @('-WhatIf', '-KH2', $kh2, '-GMod', "$root\games\g1", '-Work', "$root\w", '-Kit', "$pl\kit")
+    Check 'dev_checkout takes a games copy' ($r.Code -eq 0 -and $r.Out.Contains("$root\games\g1\garrysmod\addons\kh2sora"))
+    }
+} finally {
+    foreach ($l in "$root\other drive\SteamLibrary\steamapps\common\GarrysMod\garrysmod\addons\kh2sora\lua\dev", "$root\other drive\SteamLibrary\steamapps\common\GarrysMod\garrysmod\addons\kh2sora\materials") { if (Test-Path -LiteralPath $l) { if ((Get-Item -LiteralPath $l -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { & cmd /c rmdir $l } } }
+    foreach ($v in $saved.Keys) { [Environment]::SetEnvironmentVariable($v, $saved[$v]) }
+    $j = "$root\other drive\SteamLibrary\steamapps\common\GarrysMod\garrysmod\addons\kh2sora"
+    if ((Test-Path -LiteralPath $j) -and ((Get-Item -LiteralPath $j -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { & cmd /c rmdir $j }
+    Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($fail -gt 0) { Write-Host "$fail failed"; exit 1 } else { Write-Host 'all passed'; exit 0 }

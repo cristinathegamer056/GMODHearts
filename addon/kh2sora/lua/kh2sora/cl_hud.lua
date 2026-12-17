@@ -1,0 +1,910 @@
+-- KH2 field HUD, client (HUD plan H1: our notes; spec
+-- our notes decisions 1, 3, 5, 8, 9; goals G2, G3, G10).
+-- Nothing here runs unless kh2sora_feature_hud 1: feature 0 = exactly main (no load, no log, GMod's HUD, stage 1's
+-- Drive gauge piece).
+--
+-- Bake (task 1): this client's own build's lua/kh2sora/gen/hud.lua (GAME path, a table literal compiled with an empty
+-- environment, as cl_fx.lua / cl_sound.lua read theirs; the server never sends it: each client draws from its own
+-- build and its own materials/kh2sora/hud/*.vmt), checked by core/huddata.lua, loaded the first time the feature is 1.
+--   ok:     "kh2sora: HUD bake loaded sprites=%d groups=%d labels=%d" (the bake's counts)
+--   not ok: "kh2sora: HUD fallback: no hud bake (<why>)" once per client session, only while the feature is 1 (a later
+--           flip to 1 logs it then); why = missing (also: does not compile) | <HudData.check why> | material <sheet>. GMod's HUD stays.
+-- API for the HUD stages: KH2Sora.Hud = { data, mats = { [sheet] = IMaterial }, ok, why, ok2, why2 } (ok2 / why2 = the
+-- command menu's parts of the bake, HUD H2: cl_cmenu.lua; without them H1's gauges still draw); KH2Sora.HudOn() = feature 1
+-- AND the bake loaded AND the local player is Sora AND alive.
+--
+-- The command menu's other looks (menu looks plan task 5; core/menustyle.lua): KH2Sora.HudLook(key) -> ok, why reads this
+--   PC's gen/looks/<key>.lua (GenLoad opts.mine: never the server's) + its texture and puts it behind the sequence name
+--   "command" (Hud.look = { key, data, mat }, nil = Twilight Town, gen/hud.lua's own). One look at a time: the old one is
+--   let go first. why: "unknown" | "missing" | HudData.check_look's | "damaged" | "material look_<name>"; then Twilight Town is drawn.
+--   KH2Sora.HudBake(seq) -> data, material of a sequence's sheet: every draw asks this. Textures go when Source drops them.
+--
+-- Draw (task 7), only while KH2Sora.HudOn() (read live every call: Sora off / death / feature 0 brings GMod's HUD back
+-- the same frame). Layout core/hudlayout.lua from ScrW() / ScrH() every frame; everything around Sora's orb (bake
+-- pieces.hp (455, 355), side "right" = + KH2 PC's widescreen shift).
+--   HP gauge (spec G2; core/hpgauge.lua; our notes section 5): the portrait frame (ag 137:
+--     disc, then Sora's face (face sheet, a circle of r 34), then the rim), the black back (sg 91 ring, 92 bar) as long
+--     as max HP with its end cap (ag 123 sg 97) turned to that end, the red ghost (sg 95 / 96, colour of ag 126 / 127: bright,
+--     steady, faded out at GFR 90), the green (sg 93 / 94) as long as HP (draw order EXE via Kairi). The ring is
+--     cut along its path from 9 o'clock (core/hudclip.lua ring_part), the bar's left end moved. Low HP: the green stays; the
+--     back takes the colour of ag 122 / 125 and the frame is ag 132 (red to normal and back, 41 GFR, with a growing red
+--     ring); the danger sound (se000 #9) runs until HP is no longer low or the HUD goes (death).
+--   Drive plate (spec G3; core/drivegauge.lua; only with kh2sora_feature_drive 1): plate ag 21 once then 23 at the orb,
+--     at its anchor (the active animation's child context, alpha passed down as OpenKH does) the fill ag 25 cut by the
+--     SECTOR_MASK (pieces.drive mask, HudClip.outside_rect, angle DriveGauge.view), the digit ag 28 + bars at
+--     anchor + pieces.drive digit_dx / dy, ag 22 once on a bar-up (+ drive_bar sound), ag 20 looping while full (+ drive_full
+--     on reaching it). Stage 1's gauge piece (cl_drive.lua) is not drawn while HudOn.
+--   Form gauge (D-HUD-6; Params.hudFormAg): in any form the same plate with KH2's form groups (label FORM), the digit = the
+--     bars behind the running one, a burst at the orb on entering and on the plate on leaving; no glow, bar-up or sound. KH2
+--     keeps a rise of the digit for the Revert: then the bar-up burst and its sound (core/drivegauge.lua track).
+--     A bake without them: one log line and the Drive plate stands in, as before.
+--   GMod HUD hide: HUDShouldDraw false for core/hudhide.lua's five names while HudOn.
+--   All ids / offsets come from the bake's pieces (builder/hud/pieces.py, each with its src tag) and core/params.lua.
+-- No per-frame garbage (review I1): the bake rows and quads are memoised (core/huddata.lua, core/hudseq.lua), each
+--   quad's polygon / colour once (quadInfo), the face once per bake, the back / cap / ghost / fill paths and
+--   their cut polygons rebuilt only when their length / angle / frame changes (single-entry memos), each rebuild
+--   into its memo's reused list and HudClip pool (the Drive fill is cut every frame, into a pool too), the layout per
+--   screen size, and the gauge state tables reused (HpGauge.layout / DriveGauge.view / track out tables).
+-- Logs (kh2sora_debug_hud 1, on a change only; nothing per frame otherwise):
+--   "HUD on hide=CHudHealth,CHudBattery,CHudAmmo,CHudSecondaryAmmo,CHudCrosshair" / "HUD off"
+--   "HUD hp=%d/%d kh2=%g back=%.1f/%.1f fill=%.1f/%.1f"   (degrees of ring / units of bar: max HP, HP)
+--   "HUD low on hp=%d" / "HUD low off"
+--   "HUD drive pts=%d bars=%d form=%d fill=%.0f ev=%s"   (ev = DriveGauge.evstr: intro, mode, digit, barup, full_on ...)
+if not CLIENT then return end
+KH2Sora = KH2Sora or {}
+
+local HudData = include("kh2sora/core/huddata.lua")
+local HudLayout = include("kh2sora/core/hudlayout.lua")
+local HudSeq = include("kh2sora/core/hudseq.lua")
+local KH2Text = include("kh2sora/core/kh2text.lua")
+local HudClip = include("kh2sora/core/hudclip.lua")
+local HudMesh = include("kh2sora/cl_hudmesh.lua")
+local HudHide = include("kh2sora/core/hudhide.lua")
+local HpGauge = include("kh2sora/core/hpgauge.lua")
+local DriveGauge = include("kh2sora/core/drivegauge.lua")
+local MenuStyle = include("kh2sora/core/menustyle.lua")
+local Params = include("kh2sora/core/params.lua")
+assert(MenuStyle and HudMesh and HudData and HudLayout and HudSeq and HudClip and HudHide and HpGauge and DriveGauge and Params,
+	"kh2sora: a HUD core file did not load")
+
+local cvHud = GetConVar("kh2sora_feature_hud")
+CreateClientConVar("kh2sora_test_hudbright", "1", false, false, "TEST ONLY: 0 = HUD art clamped at 1.0 as before (darker than KH2), to compare pictures and cost")
+CreateClientConVar("kh2sora_test_hudpoly", "0", false, false, "TEST ONLY: 1 = every HUD polygon drawn by itself instead of meshes (same picture, slower)")
+HudMesh.cv = GetConVar("kh2sora_test_hudpoly")
+local cvDebug = GetConVar("kh2sora_debug_hud")
+local cvDrive = GetConVar("kh2sora_feature_drive")
+local cvDriveMax = GetConVar("kh2sora_drive_max")
+local cvHpScale = GetConVar("kh2sora_hp_scale")
+local GEN = "kh2sora/gen/hud.lua"
+
+KH2Sora.Hud = KH2Sora.Hud or {}
+local Hud = KH2Sora.Hud
+Hud.data, Hud.mats, Hud.ok, Hud.why = nil, {}, false, "not loaded"
+Hud.ok2, Hud.why2 = false, "not loaded"
+Hud.ok4, Hud.why4 = false, "not loaded" -- HUD H4: the ability screen's parts (cl_abilmenu.lua)
+Hud.look = nil
+
+local function featureOn() return cvHud ~= nil and cvHud:GetBool() end
+
+-- this client's own build, through KH2Sora.GenLoad (sh_gen.lua, release task 1; gen/hud.lua is never sent by the server).
+-- nil, why: "pending" = the server's mode is not known yet (a remote client's first ticks: ask again), else "missing"
+local function readGen()
+	local t, why = KH2Sora.GenLoad:read(GEN, { ownfirst = true, once = true })
+	if t then return t, nil end
+	return nil, why == "pending" and "pending" or "missing"
+end
+
+-- a sheet's material, or nil
+local function sheetMat(sh)
+	local m = Material(sh.mat, "smooth")
+	local tex = m and not m:IsError() and m:GetTexture("$basetexture")
+	-- a VMT whose VTF is missing passes IsError() and draws the checkerboard: check its texture too
+	if not m or m:IsError() or not tex or tex:IsError() then return nil end
+	return m
+end
+
+-- the materials of the named sheets into Hud.mats; nil, or why one is missing
+local function loadMats(t, sheets)
+	for _, s in ipairs(sheets) do
+		local m = sheetMat(t.sheets[s])
+		if not m then return "material " .. s end
+		Hud.mats[s] = m
+	end
+	return nil
+end
+
+-- every animation group the command menu draws (cl_cmenu.lua): a look must have them all
+local function menuGroups()
+	local out = {}
+	for _, p in ipairs(HudData.PIECES_H2) do
+		for k, v in pairs(Hud.data.pieces[p]) do
+			if k:sub(1, 3) == "ag_" and type(v) == "number" then out[#out + 1] = v end
+		end
+	end
+	for _, id in ipairs(Params.cmenuIcons.value) do out[#out + 1] = id end
+	for _, id in pairs(Params.cmenuForms.value[1]) do out[#out + 1] = id end
+	for _, id in pairs(Params.cmenuItems.value[1]) do out[#out + 1] = id end
+	for _, id in pairs(Params.cmenuMagic.value[1]) do out[#out + 1] = id end
+	for _, id in pairs(Params.cmenuLimit.value[1]) do out[#out + 1] = id end
+	out[#out + 1] = Params.cmenuLimitIcon.value
+	for _, id in ipairs(Params.cmenuShort.value) do out[#out + 1] = id end
+	table.sort(out)
+	return out
+end
+
+function KH2Sora.HudLook(key)
+	Hud.look = nil
+	HudMesh.drop()
+	if key == MenuStyle.DEFAULT then return true end
+	if not Hud.ok2 then return false, "no hud bake" end
+	local rel = MenuStyle.rel(key)
+	if not rel then return false, "unknown" end
+	local groups = menuGroups()
+	local t = KH2Sora.GenLoad:read(rel, { mine = true, once = true })
+	if not t then return false, "missing" end
+	local ok, why = HudData.check_look(t, groups)
+	if not ok then return false, why end
+	-- every row the menu will draw, once: a damaged file is found here, not as an error in every HUDPaint
+	if not pcall(function()
+		for _, id in ipairs(groups) do
+			HudSeq.frame(t, "command", HudSeq.new(id))
+			for _, a in ipairs(HudData.anims(t, "command", id)) do HudSeq.quads(t, "command", id, a[3]) end -- [3] = its first frame
+		end
+	end) then return false, "damaged" end
+	local m = sheetMat(t.sheets.command)
+	if not m then return false, "material " .. t.sheets.command.mat:match("[^/]*$") end
+	Hud.look = { key = key, data = t, mat = m }
+	return true
+end
+
+function KH2Sora.HudBake(seq)
+	local L, d = Hud.look, Hud.data
+	if L and seq == "command" then return L.data, L.mat end
+	local q = d and d.seqs[seq]
+	return d, q and Hud.mats[q.sheet]
+end
+
+local tried = false
+local function load()
+	if tried then return Hud.ok end
+	local t, why = readGen()
+	if why == "pending" then return false, true end
+	tried = true
+	if t then
+		local ok, w = HudData.check(t)
+		if not ok then t, why = nil, w end
+	end
+	if t then
+		why = loadMats(t, HudData.REQUIRED_H1)
+		if why then t = nil end
+	end
+	if not t then
+		Hud.data, Hud.ok, Hud.why, Hud.mats = nil, false, why, {}
+		return false
+	end
+	Hud.data, Hud.ok, Hud.why = t, true, nil
+	Hud.ok2, Hud.why2 = HudData.check(t, 2)
+	if Hud.ok2 then
+		Hud.why2 = loadMats(t, HudData.REQUIRED_H2)
+		Hud.ok2 = Hud.why2 == nil
+	end
+	Hud.ok4, Hud.why4 = HudData.check(t, 4)
+	if Hud.ok4 then
+		Hud.why4 = loadMats(t, HudData.REQUIRED_H4)
+		Hud.ok4 = Hud.why4 == nil
+	end
+	if not Hud.ok4 then KH2Sora.Log("ABIL fallback: %s", tostring(Hud.why4)) end
+	Hud.mark = t.sheets.mark ~= nil and t.seqs.mark ~= nil and loadMats(t, { "mark" }) == nil -- s9: KH2's target marks (cl_lockmark.lua)
+	local c = t.counts or {}
+	KH2Sora.Log("HUD bake loaded sprites=%d groups=%d labels=%d", tonumber(c.sprites) or 0, tonumber(c.groups) or 0,
+		tonumber(c.labels) or 0)
+	return true
+end
+
+-- the first time the feature is seen on: load, and the fallback line once if that failed
+local fallbackSaid = false
+local function poll()
+	if not featureOn() then return end
+	KH2Sora.HudDraw.abort()
+	local ok, pending = load()
+	if not ok and not pending and not fallbackSaid then
+		fallbackSaid = true
+		KH2Sora.Log("HUD fallback: no hud bake (%s)", tostring(Hud.why))
+	end
+end
+
+function KH2Sora.HudOn()
+	if not featureOn() or not Hud.ok then return false end
+	local me = LocalPlayer()
+	return IsValid(me) and KH2Sora.IsSora(me) and me:Alive()
+end
+
+hook.Add("Think", "kh2sora_hud_load", poll)
+
+-- ---------------------------------------------------------------- drawing helpers (KH2Sora.HudDraw: H2 / H3 / H4 reuse)
+local function dbg(fmt, ...)
+	if cvDebug and cvDebug:GetBool() then KH2Sora.Log(fmt, ...) end
+end
+
+local SEQ = "gauge" -- es0field 'gaug' (DATA, the bake's seq name)
+local FACE_R = 34 -- the portrait circle (GUESS-light: Kairi sora_hud.c FACE_R)
+local FACE_STEPS = 32 -- polygon steps of the face circle (GUESS: enough at 1080p)
+
+KH2Sora.HudDraw = KH2Sora.HudDraw or {}
+local HudDraw = KH2Sora.HudDraw
+if HudDraw.mesh then HudDraw.mesh.drop() end -- the file loaded again (Lua refresh)
+HudDraw.mesh = HudMesh
+-- HudDraw.ux: set only while the ability screen draws (cl_abilmenu.lua): px per unit across
+
+-- one convex polygon (HUD units around the origin ox, oy in px, `unit` px per HUD unit; u / v in PS2 px of `sheet`)
+-- in colour c = {r, g, b, a} (1.0 = KH2 0x80; clamped to 1: surface cannot brighten), blend 0 normal / 1 add / 2 sub
+local verts, spare = {}, {} -- spare = every vertex table made (a shorter polygon takes them out of verts)
+-- held: the blend HudDraw.batch leaves on (without meshes) between its polygons (nil = every polygon turns its own off): a switch costs more than a quad
+local held = nil
+local function byte(v) return math.floor(math.min(255, math.max(0, v * 255))) end -- as surface.SetDrawColor makes it
+local blendOn = 0 -- what the last call left: for HudDraw.abort
+local function setBlend(b)
+	blendOn = b
+	if b == 0 then return render.OverrideBlend(false) end
+	render.OverrideBlend(true, BLEND_SRC_ALPHA, BLEND_ONE, b == 2 and BLENDFUNC_REVERSE_SUBTRACT or BLENDFUNC_ADD)
+end
+-- HudDraw.batch(true) -> opened ... HudDraw.batch(false): what HudDraw draws between them goes out in as few draws as KH2's order allows
+-- (cl_hudmesh.lua; without meshes: only a change of the blend is a switch). false = one is already open (its opener ends it).
+-- Nothing but HudDraw's own drawing (poly, lit, seq, part, keep) may be in between
+local opened = false -- .. as meshes
+function HudDraw.batch(on)
+	if on then
+		if HudMesh.on or held then return false end
+		if HudMesh.ready() then
+			opened = true
+			HudMesh.begin()
+		else
+			held = 0
+		end
+		return true
+	end
+	if opened then
+		opened = false
+		HudMesh.finish(setBlend)
+	end
+	if held and held ~= 0 then setBlend(0) end
+	held = nil
+end
+
+-- times (gathering only): as many equal passes
+function HudDraw.poly(mat, sheet, poly, ox, oy, unit, c, blend, times)
+	blend = (blend == 1 or blend == 2) and blend or 0
+	local n = #poly
+	if n < 3 or not mat then return end
+	local a = math.min(1, math.max(0, c[4]))
+	if a <= 0 then return end
+	local sc, tw, th = sheet.scale or 1, sheet.tw, sheet.th
+	local ux = HudDraw.ux or unit -- HUD H4: the camp page's units are wider than tall
+	for i = 1, n do
+		local p = poly[i]
+		local v = spare[i]
+		if not v then v = {}; spare[i] = v end
+		verts[i] = v
+		v.x, v.y = ox + p.x * ux, oy + p.y * unit
+		v.u, v.v = (p.u * sc + 0.5 * (p.du or 0)) / tw, (p.v * sc + 0.5 * (p.dv or 0)) / th
+	end
+	for i = n + 1, #verts do verts[i] = nil end
+	if HudMesh.on then
+		return HudMesh.add(mat, blend, verts, byte(c[1]), byte(c[2]), byte(c[3]), math.floor(a * 255), times)
+	end
+	if blend ~= (held or 0) then setBlend(blend) end
+	surface.SetMaterial(mat)
+	surface.SetDrawColor(math.min(255, math.max(0, c[1] * 255)), math.min(255, math.max(0, c[2] * 255)),
+		math.min(255, math.max(0, c[3] * 255)), a * 255)
+	surface.DrawPoly(verts)
+	if held then held = blend elseif blend ~= 0 then setBlend(0) end
+end
+
+-- a rect / quad polygon; a zero-width sprite (one texel column / row, KH2 stretches it) samples the texel's centre
+local function spritePoly(x0, y0, x1, y1, s, pool)
+	local p = HudClip.rect(x0, y0, x1, y1, s[1], s[2], s[3], s[4], pool)
+	if s[1] == s[3] then for _, v in ipairs(p) do v.du = 1 end end
+	if s[2] == s[4] then for _, v in ipairs(p) do v.dv = 1 end end
+	return p
+end
+
+local function quadPoly(q, pool)
+	local p = HudClip.quad(q, pool)
+	if q.u0 == q.u1 then for i = 1, 4 do p[i].du = 1 end end
+	if q.v0 == q.v1 then for i = 1, 4 do p[i].dv = 1 end end
+	return p
+end
+
+local function avg(c4, o)
+	local r, g, b, a = 0, 0, 0, 0
+	for i = 1, 4 do r, g, b, a = r + c4[i][1], g + c4[i][2], b + c4[i][3], a + c4[i][4] end
+	o = o or {}
+	o[1], o[2], o[3], o[4] = r / 4, g / 4, b / 4, a / 4
+	return o
+end
+
+-- sprite colour (its four corner colours, 0x80 = 1.0) as one colour; once per sprite row (the bake is static)
+local scol = setmetatable({}, { __mode = "k" })
+local function kcol(v)
+	v = tonumber(v) or 0
+	return { (v % 256) / 128, (math.floor(v / 256) % 256) / 128, (math.floor(v / 65536) % 256) / 128,
+		(math.floor(v / 16777216) % 256) / 128 }
+end
+local function spriteCol(s)
+	local c = scol[s]
+	if not c then
+		c = avg({ kcol(s[7]), kcol(s[8]), kcol(s[9]), kcol(s[10]) })
+		scol[s] = c
+	end
+	return c
+end
+
+-- a memoised quad's polygon and colour, once per quad table (HudSeq.quads returns the same tables per frame; a long
+-- group's are written over, q.gen: then this one is too)
+local qinfo = setmetatable({}, { __mode = "k" })
+local function quadInfo(q)
+	local i = qinfo[q]
+	if not i then
+		i = { poly = quadPoly(q), col = avg(q.c), gen = q.gen }
+		qinfo[q] = i
+	elseif i.gen ~= q.gen then
+		i.pool = i.pool or HudClip.pool()
+		HudClip.reset(i.pool)
+		i.poly, i.gen = quadPoly(q, i.pool), q.gen
+		avg(q.c, i.col)
+	end
+	return i
+end
+
+-- one scratch colour (HudDraw.poly reads it at once)
+local tmpc = { 1, 1, 1, 1 }
+local function colA(c, alpha)
+	tmpc[1], tmpc[2], tmpc[3], tmpc[4] = c[1], c[2], c[3], c[4] * (alpha or 1)
+	return tmpc
+end
+
+-- display lists: { n, [i] = { mat, sheet, poly, col, blend } }, built when their inputs change, drawn every frame
+local function listAdd(L, mat, sheet, poly, col, blend)
+	L.n = L.n + 1
+	local e = L[L.n] -- entries reused across rebuilds
+	if not e then e = {}; L[L.n] = e end
+	e[1], e[2], e[3], e[4], e[5] = mat, sheet, poly, col, blend or 0
+end
+
+-- a memo's list and pool emptied for a rebuild (both reused: no new tables once warm)
+local function begin(m)
+	m.L = m.L or { n = 0 }
+	m.L.n = 0
+	m.pool = m.pool or HudClip.pool()
+	HudClip.reset(m.pool)
+	return m.L, m.pool
+end
+
+local cvBright -- TEST ONLY: 0 = the art clamped at 1.0, as it was before the user chose KH2's brightness (2026-12-15)
+local function clamped()
+	cvBright = cvBright or GetConVar("kh2sora_test_hudbright")
+	return cvBright ~= nil and not cvBright:GetBool()
+end
+local function listDraw(L, ox, oy, unit, alpha)
+	if not L then return end
+	local own = HudDraw.batch(true)
+	for i = 1, L.n do
+		local e = L[i]
+		HudDraw.lit(e[1], e[2], e[3], ox, oy, unit, e[4], e[5], alpha)
+	end
+	if own then HudDraw.batch(false) end
+end
+
+-- single-entry memo: true (and the keys stored) when m's list was built for other keys (or m.ok was cleared)
+local function stale(m, a, b, c)
+	if m.ok and m[1] == a and m[2] == b and m[3] == c then return false end
+	m[1], m[2], m[3], m.ok = a, b, c, true
+	return true
+end
+
+-- a polygon in a colour that may be over 1.0: KH2 brightens, GMod clamps and adds in linear light, so the rest goes into added passes
+-- (core/kh2text.lua). THE way to draw such a colour: the ability screen, the gauges (polyTint), the menu texts' passes are the same
+-- only = 1 / 2: just the first pass / just the added ones (polygons that do not overlap: all first passes, then all added ones = the same
+-- picture with two blend switches). Returns true when the colour has added passes
+function HudDraw.lit(mat, sheet, poly, ox, oy, unit, c, blend, alpha, only)
+	blend = blend or 0
+	if blend == 2 or (c[1] <= 1 and c[2] <= 1 and c[3] <= 1) or clamped() then
+		if only ~= 2 then HudDraw.poly(mat, sheet, poly, ox, oy, unit, colA(c, alpha), blend) end
+		return false
+	end
+	local p, a = KH2Text.lit(c[1], c[2], c[3]), c[4] * (alpha or 1)
+	local last = only == 1 and 1 or #p
+	if HudMesh.on then last = math.min(last, 2) end -- the added passes are all equal: one mesh, drawn that often
+	for i = only == 2 and 2 or 1, last do
+		local q = p[i]
+		tmpc[1], tmpc[2], tmpc[3], tmpc[4] = q[1], q[2], q[3], a
+		HudDraw.poly(mat, sheet, poly, ox, oy, unit, tmpc, i == 1 and blend or 1, i == 2 and #p - 1 or 1)
+	end
+	return #p > 1
+end
+
+-- Drawing with few draws (cl_hudmesh.lua; a HUD file needs no more than these; without meshes they draw polygon by polygon):
+--   HudDraw.keep(o, a, b, ox, oy, unit, fn): fn(ox, oy, unit, o, a, b) draws with HudDraw.poly / lit something that looks the same
+--     every time for the same o (a table), a, b (table keys; not nil): run once, kept as meshes, then placed at (ox, oy) px. fn must not
+--     use surface itself, fade by anything but a / b, or make fresh tables for o / a / b per frame (each would be kept anew)
+--   HudDraw.batch(true) .. HudDraw.batch(false): for what changes every frame
+-- HudDraw.seq and HudDraw.part keep a step by themselves (alpha 1, no clip): nothing to call
+local building = false -- inside keep's fn: pieces go into the same meshes
+local STEPS = 8192 -- more than any group has frames (the looks' loops: 6001)
+local LONG = 1024 -- a longer loop comes round after 17 s or more: its steps are gathered, not kept (the gauges' longest is 1001)
+
+local BIG = 80000 -- quads all steps of a loop may take (only The Tower's 1001 frames of smoke take more, 247000): else gathered
+local big = setmetatable({}, { __mode = "k" }) -- [sequence][ag] = true
+
+local function keepable(d, seq, ag, f, alpha)
+	local b = big[d.seqs[seq]]
+	if b and b[ag] then return false end
+	return not building and f == math.floor(f) and (alpha or 1) >= 1 and HudMesh.ready() and HudSeq.length(d, seq, ag) <= LONG
+end
+
+local function build(flat, o, a, b, fn, ...) -- fn(0, 0, 1, ...) as meshes; its result = the anchor
+	local ux = HudDraw.ux
+	HudDraw.ux, building = nil, true
+	HudMesh.begin(flat)
+	local an = fn(0, 0, 1, ...)
+	HudDraw.ux, building = ux, false
+	return HudMesh.store(o, a, b, an, setBlend)
+end
+
+function HudDraw.keep(o, a, b, ox, oy, unit, fn)
+	if building or not HudMesh.ready() then fn(ox, oy, unit, o, a, b) return end
+	local e = HudMesh.find(o, a, b) or build(true, o, a, b, fn, o, a, b)
+	if not e then fn(ox, oy, unit, o, a, b) return end
+	HudMesh.paint(ox, oy, HudDraw.ux or unit, unit, setBlend, e)
+end
+
+function HudDraw.abort() -- an error in a HUD hook left something open: the next frame starts clean
+	HudMesh.abort()
+	if blendOn ~= 0 then setBlend(0) end
+	held, opened, building = nil, false, false
+	HudDraw.ux = nil
+end
+
+-- a quad whose colour runs top to bottom or side to side (smoke, flames, shine) is drawn in bands: surface has one colour per polygon.
+local BANDS, BANDS_MAX = 6, 16 -- ours: one per 4 units, at least / at most so many ..
+local BAND_STEP = 0.06 -- .. but fewer when the colour hardly changes (1.0 = 0x80)
+local strip, stripCol = { {}, {}, {}, {} }, { 0, 0, 0, 0 } -- one scratch polygon and its colour
+
+local function mixv(a, b, t, o)
+	o.x, o.y, o.u, o.v = a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t
+	o.du, o.dv = a.du, a.dv
+end
+
+-- how many bands quad q needs, and the corner its colour runs to (3 = bottom, 2 = right; nil: one colour, the average)
+local function bandsOf(q)
+	local c = q.c -- colours TL TR BL BR
+	local down, across, d = true, true, 0
+	for k = 1, 4 do
+		if c[1][k] ~= c[2][k] or c[3][k] ~= c[4][k] then down = false end
+		if c[1][k] ~= c[3][k] or c[2][k] ~= c[4][k] then across = false end
+		d = math.max(d, math.abs(c[4][k] - c[1][k]))
+	end
+	if down == across then return 1, nil end
+	local to = down and 3 or 2
+	local len = math.max(math.abs(q.x[to] - q.x[1]), math.abs(q.y[to] - q.y[1]))
+	return math.max(1, math.min(BANDS_MAX, math.max(BANDS, math.ceil(len / 4)), math.ceil(d / BAND_STEP))), to
+end
+
+-- band i of n into strip / stripCol, stretched by sx and moved by dx
+local function bandOf(q, i, n, to, sx, dx)
+	local qi = quadInfo(q)
+	local p, v = qi.poly, strip -- TL TR BR BL
+	if not to then
+		for k = 1, 4 do mixv(p[k], p[k], 0, v[k]); stripCol[k] = qi.col[k] end
+	else
+		local c, t0, t1 = q.c, (i - 1) / n, i / n
+		for k = 1, 4 do stripCol[k] = c[1][k] + (c[to][k] - c[1][k]) * (t0 + t1) / 2 end
+		if to == 3 then
+			mixv(p[1], p[4], t0, v[1]); mixv(p[2], p[3], t0, v[2]); mixv(p[2], p[3], t1, v[3]); mixv(p[1], p[4], t1, v[4])
+		else
+			mixv(p[1], p[2], t0, v[1]); mixv(p[1], p[2], t1, v[2]); mixv(p[4], p[3], t1, v[3]); mixv(p[4], p[3], t0, v[4])
+		end
+	end
+	for k = 1, 4 do v[k].x = v[k].x * sx + dx end
+end
+
+-- an animation group at frame f around (ox, oy) px; alpha = the parent's (OpenKH child context); clip(poly) -> polys
+-- (clip(poly, pool) must take its tables from pool; pass a memo table m and a number key that changes whenever clip's
+-- result would: the clipped list is rebuilt only then, into m's reused list and pool). Returns the group's anchor
+-- (units, relative to ox / oy) or nil. Without clip it is HudDraw.part without a stretch.
+function HudDraw.seq(seq, ag, f, ox, oy, unit, alpha, clip, m, key)
+	local d, mat = KH2Sora.HudBake(seq)
+	if not clip then return HudDraw.part(seq, ag, f, ox, oy, unit, 1, 0, alpha) end
+	local sheet = HudData.sheet(d, seq)
+	local quads, anchor = HudSeq.quads(d, seq, ag, f)
+	if not mat then return anchor end
+	m = m or {}
+	if stale(m, quads, key, quads[1] and quads[1].gen) then
+		local L, pool = begin(m)
+		for _, q in ipairs(quads) do
+			local qi = quadInfo(q)
+			for _, cp in ipairs(clip(qi.poly, pool)) do listAdd(L, mat, sheet, cp, qi.col, q.blend) end
+		end
+	end
+	listDraw(m.L, ox, oy, unit, alpha or 1)
+	return anchor
+end
+
+-- the parts of a sprite group (sgroup) into list L (polygons from pool), each through fn(poly, pool, part) -> poly | nil
+local function sgAdd(L, sg, fn, pool)
+	local d = Hud.data
+	local sheet, mat = HudData.sheet(d, SEQ), Hud.mats.gauge
+	for _, pt in ipairs(HudData.sgroup(d, SEQ, sg) or {}) do
+		local s = HudData.sprite(d, SEQ, pt[5])
+		if s then
+			local p = spritePoly(pt[1], pt[2], pt[3], pt[4], s, pool)
+			if fn then p = fn(p, pool, pt) end
+			if p and #p >= 3 then listAdd(L, mat, sheet, p, spriteCol(s), 0) end
+		end
+	end
+end
+
+-- a polygon in colour c x tint, over 1.0 as KH2 shows it
+local tint4 = { 0, 0, 0, 0 }
+local function polyTint(mat, sheet, p, ox, oy, unit, c, t, blend, only)
+	tint4[1], tint4[2], tint4[3], tint4[4] = c[1] * t[1], c[2] * t[2], c[3] * t[3], c[4] * t[4]
+	return HudDraw.lit(mat, sheet, p, ox, oy, unit, tint4, blend, nil, only)
+end
+
+local function listTint(L, ox, oy, unit, t)
+	for i = 1, L.n do
+		local e = L[i]
+		polyTint(e[1], e[2], e[3], ox, oy, unit, e[4], t, e[5])
+	end
+end
+
+-- an animation group as KH2 draws a gauge strip (the enemy HP bar, the MP bar): its parts scaled by sx across the group's
+-- origin, then moved dx units (EXE), colours over 1.0 in added passes, a top-to-bottom colour
+-- in BANDS strips, a side-to-side one too (surface has one colour per polygon). alpha = the parent's. Returns the group's anchor.
+local alphaT = { 1, 1, 1, 1 }
+local cutPool = nil
+local function partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha, clip)
+	local d, mat = KH2Sora.HudBake(seq)
+	local sheet = HudData.sheet(d, seq)
+	local quads, anchor = HudSeq.quads(d, seq, ag, f)
+	if not mat then return anchor end
+	sx, dx = sx or 1, dx or 0
+	alphaT[4] = alpha or 1
+	if clip then
+		cutPool = cutPool or HudClip.pool()
+		HudClip.reset(cutPool)
+	end
+	local own, flat = HudDraw.batch(true), clamped()
+	for i = 1, #quads do
+		local q = quads[i]
+		local n, to = 1, nil
+		if not flat then n, to = bandsOf(q) end
+		-- a quad's bands do not overlap: all first passes, then all added ones = the same picture with two blend switches
+		for only = 1, 2 do
+			local more = false
+			for j = 1, n do
+				bandOf(q, j, n, to, sx, dx)
+				if not clip then
+					more = polyTint(mat, sheet, strip, ox, oy, unit, stripCol, alphaT, q.blend, only) or more
+				else
+					local cut = clip(strip, cutPool)
+					for k = 1, #cut do more = polyTint(mat, sheet, cut[k], ox, oy, unit, stripCol, alphaT, q.blend, only) or more end
+				end
+			end
+			if not more then break end
+		end
+	end
+	if own then HudDraw.batch(false) end
+	return anchor
+end
+
+-- clip(poly, pool) -> polys (optional): each band cut before it is drawn (the Drive / form fill)
+function HudDraw.part(seq, ag, f, ox, oy, unit, sx, dx, alpha, clip)
+	local d, mat = KH2Sora.HudBake(seq)
+	if building or not mat or not HudMesh.ready() then
+		return partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha, clip)
+	end
+	local ux = HudDraw.ux or unit
+	if clip or not keepable(d, seq, ag, f, alpha) then -- another picture every frame: gathered, not kept
+		local ux0 = HudDraw.ux
+		HudDraw.ux = nil
+		HudMesh.begin()
+		local an = partPolys(0, 0, 1, seq, ag, f, sx, dx, alpha, clip)
+		HudDraw.ux = ux0
+		HudMesh.paint(ox, oy, ux, unit, setBlend)
+		return an
+	end
+	local o, kind, key = d.seqs[seq], clamped() and 2 or 1, ag * STEPS + f
+	local e = HudMesh.find(o, kind, key)
+	if not e then
+		e = build(false, o, kind, key, partPolys, seq, ag, f, 1, 0, 1)
+		if not e then return partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha) end -- no meshes any more
+		if e.quads * HudSeq.length(d, seq, ag) > BIG then
+			big[o] = big[o] or {}
+			big[o][ag] = true
+		end
+	end
+	HudMesh.paint(ox + (dx or 0) * ux, oy, ux * (sx or 1), unit, setBlend, e) -- stretched and moved by the matrix
+	return e.anchor
+end
+
+-- ---------------------------------------------------------------- HP gauge
+local AG = Params.hudHpAg.value[1]
+local WHITE = { 1, 1, 1, 1 }
+local RIM_PARTS = 4 -- the frame group's last parts = the rim, over the face (DATA sg 117: disc x 4, rim x 4)
+local ghost = HpGauge.ghost_new()
+local frameSt = HudSeq.new(AG.frame)
+local lastHp, lastMax, lowOn = nil, nil, false
+local gauge = {} -- HpGauge.layout out table
+local mFace, mBack, mBackBar, mCap = {}, {}, {}, {} -- display-list memos (the back's ring and bar have their own colours)
+local mGhost, mGhostBar, mFill = {}, {}, {}
+
+local curH, capSprite = 0, nil -- the length (KH2 HP) the part functions cut to
+local function ringFn(p, pool, pt)
+	if pt[5] == capSprite then return p end -- the back's own little cap below 9 o'clock
+	return HudClip.ring_part(p, HpGauge.span(curH), pool)
+end
+local function barFn(p) -- the bar pieces are one texel column stretched: move their far end (p is a fresh spritePoly)
+	local len = HpGauge.bar(curH)
+	if len <= 0 then return nil end
+	for _, v in ipairs(p) do if v.x < 0 then v.x = -len end end
+	return p
+end
+local function capFn(p) -- drawn for 9 o'clock: turned to the ring's end, then moved along the bar
+	local a, len = HpGauge.span(curH), HpGauge.bar(curH)
+	local c, s = math.cos(a), math.sin(a)
+	for _, v in ipairs(p) do v.x, v.y = v.x * c - v.y * s - len, v.x * s + v.y * c end
+	return p
+end
+
+-- memo m's list = sprite group sg through fn at length h
+local function piece(m, d, sg, fn, h)
+	if stale(m, d, sg, h) then
+		local L, pool = begin(m)
+		curH = h
+		if h > 0 then sgAdd(L, sg, fn, pool) end
+	end
+	return m.L
+end
+
+local function buildFace(d)
+	local L = { n = 0 }
+	local face, fsh = Hud.mats.face, d.sheets.face
+	if face and fsh then
+		local circle = {}
+		local fw, fh = fsh.w / fsh.scale, fsh.h / fsh.scale -- whole image (sheet px / scale: HudDraw.poly multiplies back)
+		for i = 0, FACE_STEPS - 1 do
+			local a = i / FACE_STEPS * 2 * math.pi
+			local x, y = math.cos(a) * FACE_R, math.sin(a) * FACE_R
+			circle[#circle + 1] = { x = x, y = y, u = (x + FACE_R + 1) / (2 * FACE_R + 2) * fw, v = (y + FACE_R + 1) / (2 * FACE_R + 2) * fh }
+		end
+		listAdd(L, face, fsh, circle, WHITE, 0)
+	end
+	return L
+end
+
+-- the portrait: the frame group at its frame (placed in KH2's whole frame: its origin is the screen's), the face under its rim
+local function drawFrame(d, hpP, ox, oy, unit)
+	local quads = HudSeq.quads(d, SEQ, frameSt.ag, HudSeq.frame(d, SEQ, frameSt))
+	local sheet, n = HudData.sheet(d, SEQ), #quads
+	local x, y = ox - hpP.x * unit, oy - hpP.y * unit
+	if stale(mFace, d, nil, nil) then mFace.L = buildFace(d) end
+	for i = 1, n do
+		if i == n - RIM_PARTS + 1 then listDraw(mFace.L, ox, oy, unit) end
+		local qi = quadInfo(quads[i])
+		polyTint(Hud.mats.gauge, sheet, qi.poly, x, y, unit, qi.col, WHITE, quads[i].blend)
+	end
+end
+
+local function danger(on)
+	local S = KH2Sora.Sound
+	if not (S and S.loop_ui) then return end
+	if on then S.loop_ui("danger") else S.stop_ui("danger") end
+end
+
+local function drawHp(me, ox, oy, unit, dt)
+	local d = Hud.data
+	local hp, max = me:Health(), me:GetMaxHealth()
+	local g = HpGauge.layout(hp, max, cvHpScale and cvHpScale:GetFloat() or 5, gauge)
+	local gl, gf = HpGauge.ghost_step(ghost, g.fill, g.back, dt * 60)
+	if hp ~= lastHp or max ~= lastMax then
+		lastHp, lastMax = hp, max
+		dbg("HUD hp=%d/%d kh2=%g back=%.1f/%.1f fill=%.1f/%.1f", hp, max, g.kh2max, math.deg(HpGauge.span(g.back)),
+			HpGauge.bar(g.back), math.deg(HpGauge.span(g.fill)), HpGauge.bar(g.fill))
+	end
+	HudSeq.advance(frameSt, dt)
+	if g.low ~= lowOn then
+		lowOn = g.low
+		HudSeq.restart(frameSt, g.low and AG.frame_low or AG.frame)
+		if g.low then dbg("HUD low on hp=%d", hp) else dbg("HUD low off") end
+		if not g.low then danger(false) end
+	end
+	if g.low then danger(true) end
+	local hpP = HudData.piece(d, "hp")
+	drawFrame(d, hpP, ox, oy, unit)
+	if g.back <= 0 then return end
+	local ringSg, ghostSg = hpP.ring_sg, hpP.ghost_sg -- {91 black ring, 92 black bar, 93 green ring, 94 green bar}, {95, 96}
+	capSprite = hpP.cap_sprite
+	local tr, tb = WHITE, WHITE
+	if g.low then
+		local f = HudSeq.frame(d, SEQ, frameSt) -- the three low loops are 41 GFR long and start together
+		tr, tb = HudSeq.tint(d, SEQ, AG.back, f) or WHITE, HudSeq.tint(d, SEQ, AG.back_bar, f) or WHITE
+	end
+	listTint(piece(mBack, d, ringSg[1], ringFn, g.back), ox, oy, unit, tr)
+	listTint(piece(mBackBar, d, ringSg[2], barFn, g.back), ox, oy, unit, tb)
+	local cap = HudData.anims(d, SEQ, AG.cap)
+	if cap and cap[1] then listDraw(piece(mCap, d, cap[1][2], capFn, g.back), ox, oy, unit) end -- [2] = its sprite group
+	if gl then
+		local f = math.floor(gf)
+		tr, tb = HudSeq.tint(d, SEQ, AG.ghost, f), HudSeq.tint(d, SEQ, AG.ghost_bar, f)
+		if tr then listTint(piece(mGhost, d, ghostSg[1], ringFn, gl), ox, oy, unit, tr) end
+		if tb then listTint(piece(mGhostBar, d, ghostSg[2], barFn, gl), ox, oy, unit, tb) end
+		if not tr and not tb then HpGauge.ghost_end(ghost) end
+	end
+	if stale(mFill, d, g.fill, nil) then
+		local L, pool = begin(mFill)
+		curH = g.fill
+		if curH > 0 then
+			sgAdd(L, ringSg[3], ringFn, pool)
+			sgAdd(L, ringSg[4], barFn, pool)
+		end
+	end
+	listDraw(mFill.L, ox, oy, unit)
+end
+
+-- ---------------------------------------------------------------- Drive plate
+local dst = {} -- DriveGauge.track state
+local dview, dev = {}, {} -- DriveGauge.view / track out tables
+local plate, digit, fill, barup, full = nil, nil, nil, nil, nil
+local lastPts, lastBars, lastForm, lastFill = nil, nil, nil, nil
+-- KH2's form gauge (D-HUD-6): the plate's other groups while in a form, when the bake has them
+local FORM = Params.hudFormAg.value[1]
+local FORM_ART = { FORM.intro, FORM.idle, FORM.fill, FORM.enter, FORM.leave }
+for i = 0, 9 do FORM_ART[#FORM_ART + 1] = FORM.digit0 + i end
+local formArtOf, formArt = nil, false -- the bake the art was looked up in
+local enter, leave = nil, nil -- the bursts on entering / leaving a form
+
+local function hasFormArt(d)
+	if d ~= formArtOf then
+		local why
+		formArtOf = d
+		formArt, why = HudData.has(d, SEQ, FORM_ART)
+		if not formArt then KH2Sora.Log("HUD form gauge: no art in the hud bake (%s), the Drive plate stands in", why) end
+	end
+	return formArt
+end
+
+local function driveReset()
+	DriveGauge.reset(dst)
+	plate, digit, fill, barup, full, enter, leave = nil, nil, nil, nil, nil, nil, nil
+	lastPts, lastBars, lastForm, lastFill = nil, nil, nil, nil
+end
+
+local fillP, fillAng = nil, 0
+local function fillClip(p, pool)
+	return HudClip.outside_rect(p, fillP.mask_dx, fillP.mask_dy, fillAng, -fillP.mask_w, 0, -fillP.mask_h, 0, pool)
+end
+
+-- a burst: once, then nil
+local function drawOnce(d, s, x, y, unit, dt, alpha)
+	local f = HudSeq.frame(d, SEQ, s)
+	if s.done then return nil end
+	HudDraw.part(SEQ, s.ag, f, x, y, unit, 1, 0, alpha)
+	HudSeq.advance(s, dt)
+	return s
+end
+
+local function drawDrive(me, ox, oy, unit, dt)
+	if not (cvDrive and cvDrive:GetBool()) or not me.GetDrivePts then
+		driveReset()
+		return
+	end
+	local d = Hud.data
+	local P = HudData.piece(d, "drive")
+	local maxBars = cvDriveMax and cvDriveMax:GetInt() or 9
+	local pts, left, total = me:GetDrivePts(), me:GetFormLeft(), me:GetFormTotal()
+	local art = hasFormArt(d)
+	local v = DriveGauge.view(pts, maxBars, left, total, dview, P.rad_per_point, art)
+	local ev = DriveGauge.track(dst, v, dev)
+	local fg = art and v.form -- KH2's form gauge shows
+	local idle = fg and FORM.idle or KH2Sora.HudMP and KH2Sora.HudMP.plate(v.form) or P.ag_idle -- MP Charge has its own (mpbar work)
+	if ev.intro then
+		plate = HudSeq.new(fg and FORM.intro or P.ag_intro)
+		fill, full = HudSeq.new(fg and FORM.fill or P.ag_fill), HudSeq.new(P.ag_full)
+	end
+	if ev.mode then
+		plate, barup, full = HudSeq.new(idle), nil, HudSeq.new(P.ag_full)
+		if art then
+			fill = HudSeq.new(fg and FORM.fill or P.ag_fill)
+			if fg then enter = HudSeq.new(FORM.enter, true) else leave = HudSeq.new(FORM.leave, true) end
+		end
+	end
+	if ev.intro or ev.digit then digit = HudSeq.new((fg and FORM.digit0 or P.ag_digit0) + v.bars) end
+	if ev.barup then
+		barup = HudSeq.new(P.ag_barup, true)
+	end
+	if ev.full_on then full = HudSeq.new(P.ag_full) end
+	if (ev.bar_sound or ev.full_sound) and KH2Sora.Sound and KH2Sora.Sound.play_ui then
+		KH2Sora.Sound.play_ui(ev.full_sound and "drive_full" or "drive_bar")
+	end
+	local fp = math.floor(v.fill_pts + 0.5)
+	local any = DriveGauge.any(ev)
+	if any or pts ~= lastPts or v.bars ~= lastBars or v.form ~= lastForm or fp ~= lastFill then
+		lastPts, lastBars, lastForm, lastFill = pts, v.bars, v.form, fp
+		if cvDebug and cvDebug:GetBool() then
+			dbg("HUD drive pts=%d bars=%d form=%d fill=%.0f ev=%s", pts, v.bars, v.form and 1 or 0, v.fill_pts,
+				any and DriveGauge.evstr(ev) or "-")
+		end
+	end
+	HudSeq.advance(plate, dt); HudSeq.advance(digit, dt); HudSeq.advance(fill, dt); HudSeq.advance(full, dt)
+	if barup then HudSeq.advance(barup, dt) end
+	-- the plate: intro once, then idle
+	local pf = HudSeq.frame(d, SEQ, plate)
+	if plate.ag ~= idle and (plate.done or (plate.ag ~= P.ag_intro and plate.ag ~= FORM.intro)) then
+		HudSeq.restart(plate, idle)
+		pf = HudSeq.frame(d, SEQ, plate)
+	end
+	local part = HudDraw.part -- KH2's orange and cream are over 1.0: in added passes, side to side in bands
+	local an = part(SEQ, plate.ag, pf, ox, oy, unit)
+	if not an then return end
+	local ax, ay, alpha = ox + an.x * unit, oy + an.y * unit, math.min(1, an.c[4])
+	-- the fill, cut by the SECTOR_MASK around anchor + (mask_dx, mask_dy)
+	fillP, fillAng = P, v.angle
+	part(SEQ, fill.ag, HudSeq.frame(d, SEQ, fill), ax, ay, unit, 1, 0, alpha, fillClip)
+	part(SEQ, digit.ag, HudSeq.frame(d, SEQ, digit), ax + P.digit_dx * unit, ay + P.digit_dy * unit, unit, 1, 0, alpha)
+	if barup then
+		local f = HudSeq.frame(d, SEQ, barup)
+		if barup.done then barup = nil else part(SEQ, P.ag_barup, f, ax, ay, unit, 1, 0, alpha) end
+	end
+	if v.full then part(SEQ, P.ag_full, HudSeq.frame(d, SEQ, full), ax, ay, unit, 1, 0, alpha) end
+	if leave then leave = drawOnce(d, leave, ax, ay, unit, dt, alpha) end
+	if enter then enter = drawOnce(d, enter, ox, oy, unit, dt, 1) end
+end
+
+-- ---------------------------------------------------------------- hooks
+local wasOn = false
+
+local function resetAll()
+	HpGauge.ghost_reset(ghost)
+	lastHp, lastMax, lowOn = nil, nil, false
+	HudSeq.restart(frameSt, AG.frame)
+	danger(false)
+	HudMesh.drop()
+	mFace.ok, mBack.ok, mBackBar.ok, mCap.ok = false, false, false, false -- lists / pools kept
+	mGhost.ok, mGhostBar.ok, mFill.ok = false, false, false
+	driveReset()
+	if KH2Sora.HudMP then KH2Sora.HudMP.reset() end
+end
+
+hook.Add("Think", "kh2sora_hud", function()
+	local on = KH2Sora.HudOn()
+	if on == wasOn then return end
+	wasOn = on
+	resetAll()
+	if on then dbg("HUD on hide=%s", HudHide.list()) else dbg("HUD off") end
+end)
+
+hook.Add("HUDShouldDraw", "kh2sora_hud", function(name)
+	if HudHide.NAMES[name] and KH2Sora.HudOn() then return false end
+end)
+
+hook.Add("OnScreenSizeChanged", "kh2sora_hud", HudMesh.drop) -- the screen was made anew: so are the meshes
+hook.Add("ShutDown", "kh2sora_hud", HudMesh.drop)
+
+local layoutW, layoutH, layout = nil, nil, nil -- HudLayout.frame per screen size
+hook.Add("HUDPaint", "kh2sora_hud", function()
+	if not KH2Sora.HudOn() or KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then return end -- HUD H4: the page replaces it
+	local me = LocalPlayer()
+	local w, h = ScrW(), ScrH()
+	if w ~= layoutW or h ~= layoutH then layoutW, layoutH, layout = w, h, HudLayout.frame(w, h) end -- the meshes fit any size
+	local ax, ay = HudData.anchor(Hud.data, "orb")
+	local ox, oy = HudLayout.px(layout, ax, ay, "right")
+	local dt = FrameTime()
+	local MP = KH2Sora.HudMP -- cl_hudmp.lua: KH2's MP bar
+	local own = HudDraw.batch(true)
+	drawHp(me, ox, oy, layout.unit, dt)
+	if own then HudDraw.batch(false) end
+	if MP then MP.draw(me, ox, oy, layout.unit, dt) end
+	drawDrive(me, ox, oy, layout.unit, dt)
+	if MP then MP.sparks(me, ox, oy, layout.unit, dt) end
+end)

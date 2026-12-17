@@ -1,0 +1,363 @@
+# GMODHearts player guide
+
+Play as Sora from Kingdom Hearts II Final Mix in Garry's Mod. This guide is for you if you have never installed a mod.
+
+GMODHearts is a free fan project. It is not affiliated with or endorsed by Square Enix or Disney. It comes with **no
+Kingdom Hearts files**: your PC builds Sora from your own copy of the game.
+
+## 1. What you need
+- A **Windows** PC (64-bit) with about 6 GB of free space.
+- **Garry's Mod** on Steam.
+- **Your own copy of Kingdom Hearts II Final Mix**, one of these two:
+  - the PC game, part of *KINGDOM HEARTS -HD 1.5+2.5 ReMIX-* on Steam or the Epic Games Store. It must be installed and unmodified;
+  - an image (`.iso`) of your own Japanese PS2 disc, *KINGDOM HEARTS II FINAL MIX*, SLPM-66675 v1.01.
+- Optional: a controller. A PS5 pad (DualSense) has been tested. **Xbox pads have never been tested** (see section 4).
+
+Start Garry's Mod once before you install, so that its folders exist.
+
+## 2. Install
+
+1. Download two files from the **Releases** page of GMODHearts: **GMODHearts** and the **GMODHearts kit**.
+2. Unzip both into one folder, best `C:\Games\GMODHearts`: right-click each zip > **Extract All...**
+   You should now see `Setup.cmd` and a folder named `kit` next to each other. If Windows asks about the folder `kit`
+   that is there already, let it merge the two.
+   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 5 GB. Setup asks
+   first if you do.
+3. Close Garry's Mod.
+4. Double-click **`Setup.cmd`**. If Windows shows a blue warning, click **More info**, then **Run anyway**.
+5. Wait. Setup shows which games it found, then works through three steps. It takes about 20 minutes. Leave the
+   window open. While it compiles the models (about 5 minutes) it only says "still working" every minute.
+6. When it says **`Setup done`**, start Garry's Mod.
+
+**If Setup does not find one of your games**, it asks for it: drag the game's folder into the Setup window and press
+Enter. In Steam, right-click the game > **Manage > Browse local files** shows its folder.
+
+**With the PS2 disc**, open a command window in that folder (type `cmd` in Explorer's address bar) and type
+`Setup.cmd -PS2Iso "<path to your .iso>"`.
+
+**If Setup stops**, it says why and what to do. You can start it again at any time; finished parts are kept.
+
+**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (3 to 5 GB). The next Setup then
+starts from the beginning. Keep the folder `your-files-kept` if there is one: it holds your own versions of files that Setup
+replaced.
+
+**Your own files** in `addons\kh2sora` stay when you start Setup again. If you changed one of Setup's files, Setup puts its
+own back and keeps a copy of yours in `your-files-kept`, next to `Setup.cmd`.
+
+**To update**, unzip the new version over the old one and start `Setup.cmd` again.
+
+When Setup is done, the addon is here inside your Garry's Mod folder:
+
+    garrysmod\addons\kh2sora
+
+To find your Garry's Mod folder: in Steam, right-click **Garry's Mod > Manage > Browse local files**.
+
+**Controller (optional).** Setup installs the controller file for you (`gmcl_kh2pad_win64.dll` in `garrysmod\lua\bin`).
+It needs the 64-bit Garry's Mod. If Setup says **A controller needs the 64-bit Garry's Mod**: in Steam, right-click
+**Garry's Mod > Properties > Betas**, choose the **x86-64** branch and let Steam update.
+
+**To remove GMODHearts:** close Garry's Mod, then delete the `kh2sora` folder in `addons` and
+`gmcl_kh2pad_win64.dll` in `garrysmod\lua\bin` (leave other files there alone: they belong to other mods). Your Kingdom Hearts install is never changed.
+
+## 3. Become Sora
+1. Start Garry's Mod, choose **Start New Game**, pick a map (`gm_construct` is a good first one) and the **Sandbox** mode.
+2. Hold **Q** to open the spawn menu. At the top right, open the **Utilities** tab.
+3. Click **GMODHearts** in the list, then tick **Become Sora**.
+
+You are Sora, with the Kingdom Key in your hand. You stay Sora after you die. Untick the box to be yourself again.
+
+To try a fight, open the spawn menu, go to **NPCs** and spawn an enemy such as a Zombie.
+
+**About the console.** Some things below are typed in the console. To turn it on: **Options > Keyboard > Advanced >
+Enable Developer Console**. Then press the **`** key (left of 1), type the line and press Enter. `kh2sora_become 1`
+does the same as the checkbox.
+
+Sora works in Sandbox and in game modes made from it.
+
+## 4. Controls
+The keyboard column uses Garry's Mod's normal keys. If you changed yours, use your own.
+
+Pad buttons follow the Japanese game: Circle attacks, Cross jumps. For the Western way (Cross attacks, Circle jumps),
+type `kh2sora_layout west` in the console. `kh2sora_layout jp` goes back. Your choice is saved.
+
+| What | Keyboard and mouse | PS5 pad | Xbox pad (**untested**) |
+|---|---|---|---|
+| Move | W A S D | Left stick | Left stick |
+| Walk slowly | Hold Alt | Tilt the stick a little | Tilt the stick a little |
+| Look around | Mouse | Right stick | Right stick |
+| Camera closer / farther | Mouse up / down | Right stick up / down | Right stick up / down |
+| Camera behind Sora | none | R3 (press the right stick) | Right stick press |
+| Jump (hold for higher) | Space | Cross | A |
+| Attack, combo | Left mouse button | Circle | B |
+| Dodge Roll (while moving) | Shift | Square | X |
+| Guard (standing still) | Shift | Square | X |
+| Recover in the air after a big hit | Space | Cross | A |
+| Lock on / let go | Right mouse button | R1 | RB |
+| Next target while locked on | Hold the right mouse button and flick the mouse sideways | Hold R2 and flick the right stick | Hold RT and flick the right stick |
+
+With `kh2sora_layout west`, swap Cross and Circle (Xbox: A and B) in this table.
+
+The Xbox column is worked out from where the buttons are. **Nobody has tried it yet**, so it may not work as written.
+
+Garry's Mod's own Use (E) and Reload (R) have no pad button yet: use the keyboard for doors and vehicles.
+
+### Command menu, magic and forms
+Everything here is on from the start, except Garry's Mod weapons.
+
+| What | Keyboard and mouse | PS5 pad | Xbox pad (**untested**) |
+|---|---|---|---|
+| **Command menu:** move up / down | Mouse wheel | D-pad Up / Down | D-pad Up / Down |
+| Do the chosen command | Left mouse button | Circle (`west`: Cross) | B (`west`: A) |
+| Open the Magic or Drive page | Left mouse button on it | D-pad Right on it | D-pad Right on it |
+| **Cast a spell at once** | Hold a key for `+kh2sora_shortcut` + 1, 2, 3 or 4 | Hold L1 + Triangle, Square, Cross or Circle | Hold LB + Y, X, A or B |
+| Go back from a page | Space | D-pad Left, or Cross (`west`: Circle) | D-pad Left, or A (`west`: B) |
+| Open the Items page | Left mouse button on Items | D-pad Right on Items | D-pad Right on Items |
+| **Items and Keyblades:** open / close (L1 / R1 changes the page) | No key yet, see below | Create | View |
+| **Ability screen:** open / close | No key yet, see below | OPTIONS | Menu |
+| Move, change the group | W / S or arrows, Q / E | D-pad or left stick, L1 / R1 | D-pad or left stick, LB / RB |
+| Switch an ability on or off at once | R, or right click | Triangle | Y |
+
+Circle and the left mouse button attack only while **Attack** is chosen in the command menu.
+
+**Other features**
+
+| What | Keyboard and mouse | PS5 pad | Xbox pad (**untested**) |
+|---|---|---|---|
+| **Quick Run** | Hold Shift | Hold Square | Hold X |
+| **Glide** | Hold Shift in the air | Hold Square in the air | Hold X in the air |
+| **Upper Slash, Horizontal Slash, Finishing Leap, Retaliating Slash** | Shift during a combo, or while sent flying | Square | X |
+| **Limit:** follow-up attack | E | Triangle | Y |
+| **Ledge:** climb up / let go | W / Space | Stick forward / Cross | Stick forward / A |
+| **Keyblade away / out** | No key yet, see below | L3 (press the left stick) | Left stick press |
+| **Aerial Dodge** | Space again in the air | Cross again in the air (`west`: Circle) | A again in the air (`west`: B) |
+| **Drive menu**, with Kingdom Hearts II's screen off: open / close | No key yet, see below | D-pad Up | D-pad Up |
+| Move down the list | Mouse wheel | D-pad Down | D-pad Down |
+| Choose | E | Circle (`west`: Cross) | B (`west`: A) |
+| Close | Same key as open | Triangle | Y |
+| **Duel:** challenge or accept | E | Triangle | Y |
+| Decline a duel | R | D-pad Down | D-pad Down |
+| **Garry's Mod weapons** (off at the start): fire | Left mouse button | Circle (`west`: Cross) | B (`west`: A) |
+| Second fire | Right mouse button | L2 | LT |
+| Reload | R | L1 | LB |
+| Lock on with a gun | Middle mouse button | R1 | RB |
+
+To give these a key, for example G, J, K, H and V, type these once in the console:
+
+    bind g kh2sora_drive_menu
+    bind j kh2sora_abilities
+    bind k kh2sora_items_menu
+    bind h kh2sora_sheath
+    bind v +kh2sora_shortcut
+
+## 5. The GMODHearts menu
+Spawn menu (**Q**) > **Utilities** > **GMODHearts**. A setting that does nothing right now is grey, and the line under it says why.
+
+**You**
+
+| Setting | What it does |
+|---|---|
+| **Become Sora** | Turns you into Sora, or back. |
+| **Keyblade** (list) | Your Keyblade, one of 24. Each has its own strength, reach, sounds and ability. |
+| **Wear the crown** | The crown on Sora's head. It starts off. |
+| **Sora's face moves** | He blinks and speaks. It starts on. |
+| **Choose your abilities** (button) | Opens Kingdom Hearts II's ability screen. |
+| **Choose your items** (button) | What is in your eight item slots. You start with three Potions. A change counts from your next respawn. |
+
+**Command menu**
+
+| Setting | What it does |
+|---|---|
+| **Look** (list) | The look of the command menu: 28 looks, from Twilight Town to Kingdom Hearts. Only you see it. A grey look is not in your build. |
+
+**Shortcuts 1 to 4**: which spell is on which shortcut button. Only for you.
+
+**Music**
+
+| Setting | What it does |
+|---|---|
+| **KH2 music (field and battle)** | Only for you: plays the music from your own Kingdom Hearts II while you are Sora. It starts off, because videos and streams with this music can be claimed or muted. Grey until the host turns the music on, below. |
+| **KH2 music volume** (0 to 1) | Only for you. 1 is Kingdom Hearts II's own level. |
+| **KH2 music from** (list) | The world whose music you hear. Only the worlds in your build are there. |
+| **Field song**, **Battle song** (lists) | Only for you. Any of Kingdom Hearts II's songs for walking around, and any for fights: boss themes, story songs and the rest too. A build made from the PS2 disc has fewer (no songs with singing, for example). "The world's own song" goes back to the world above. The same song in both plays on through a fight. |
+
+**For the host: features.** One switch for each feature. Nearly all are on at the start. Only the
+host of the game or a superadmin can change them. They count for everyone and work at once. The host's choices are remembered for
+the next map and the next time; on a dedicated server, a superadmin's too. If a switch is also in `server.cfg` (section 6), `server.cfg` wins.
+
+**For the host: Sora** and **For the host: Drive Forms.** The host or an admin can change these, and they count for every Sora.
+The host's own changes are remembered as well (on a dedicated server: a superadmin's); another admin's count until the map changes.
+
+| Setting | What it does |
+|---|---|
+| **Dodge Roll level** (0 to 4) | How good the roll is. 0 means no roll. It starts at 4, the best one. |
+| **Health for each player** (10 to 999) | 100 is normal. |
+| **Magic Points for each player** (10 to 999) | How much magic a player can use before MP Charge. It starts at 300. |
+| **Strength of the spells** (1 to 3) | 1 is Fire, 2 is Fira, 3 is Firaga, and so on. It starts at 3. |
+| **First Keyblade** (list) | The Keyblade new Soras start with. It starts with the Kingdom Key. |
+| **Everyone holds that Keyblade** | Nobody can pick their own. |
+| **Ability Points for each player** (0 to 999) | How many abilities a player can switch on at the ability screen. It starts at 68. |
+| **Uses of an item slot per life** (1 to 9) | How often you can use each slot before you respawn. It starts at 1. |
+| **Bars of the Drive gauge** (3 to 9) | How much Drive you can save up. It starts at 9. |
+| **Valor Form: level** (1 to 7) | A higher level makes Valor Form last longer and Sora jump higher. It starts at 7. |
+| **Wisdom, Limit and Final Form: level** (1 to 7 each) | The same for these forms: they last longer, and Quick Run, Dodge Roll and Glide get better. They start at 7. |
+| **Master Form: level** (1 to 7) | A higher level makes Master Form last longer and its Aerial Dodge better. It starts at 7. |
+| **Second Keyblade** (list, one for each form) | The Keyblade in Sora's other hand. The host picks one for Valor, Master and Final Form. |
+
+## 6. Console settings
+Type the name, a space and the number. The host types the server settings; a dedicated server can keep them in
+`server.cfg`.
+
+**A typed setting counts only until the map changes.** Then it goes back to the start, or to what the host chose in the GMODHearts
+menu. Use the menu (section 5) for what should stay.
+
+**Features.** All of these are on at the start, except the last two. 0 after the name turns one off, 1 turns it on. The host can also
+switch them in the GMODHearts menu (section 5).
+
+| Type this | What you get |
+|---|---|
+| `kh2sora_feature_drive 1` | Drive: fill the gauge by hitting enemies and picking up orbs, then change into Valor Form (3 bars, on the ground). |
+| `kh2sora_feature_master 1` | Master Form (4 bars, on the ground): two Keyblades, long air combos and Aerial Dodge. Needs Drive on as well. |
+| `kh2sora_feature_wisdom 1` | Wisdom Form (3 bars): Sora shoots magic and glides over the ground. Needs Drive on as well. |
+| `kh2sora_feature_limit 1` | Limit Form (4 bars): Sonic Rave, Last Arcanum, Strike Raid, Infinity and more. They cost MP. Needs Drive on as well. |
+| `kh2sora_feature_final 1` | Final Form (5 bars): two floating Keyblades and Glide. Needs Drive on as well. |
+| `kh2sora_feature_anti 1` | Anti Form. You cannot choose it: sometimes it comes instead of the form you picked, as in Kingdom Hearts II. |
+| `kh2sora_feature_magic 1` | Fire, Blizzard, Thunder and Cure. A spell costs MP. When the MP is gone, MP Charge fills it up again, and you cannot cast until it is full. |
+| `kh2sora_feature_magic2 1` | Magnet and Reflect. Needs magic on as well. |
+| `kh2sora_feature_mpabil 1` | Makes the magic abilities work: MP Rage, MP Haste, Leaf Bracer, Berserk Charge and the Fire, Blizzard and Thunder Boosts. |
+| `kh2sora_feature_ledge 1` | Sora grabs ledges and climbs up. |
+| `kh2sora_feature_aerialdodge 1` | Normal Sora can use Aerial Dodge too, once Master Form's level is 3 or higher. With Kingdom Hearts II's screen on, each player switches it on the ability screen. |
+| `kh2sora_feature_keyblades 1` | Every player picks one of Kingdom Hearts II's 24 Keyblades in the GMODHearts menu. |
+| `kh2sora_feature_hud 1` | Kingdom Hearts II's screen: HP gauge, Drive gauge, the HP bar of the enemy you lock on to, the command menu with its 28 looks, and the ability screen. A build made from the PS2 disc uses the disc's smaller pictures and letters. |
+| `kh2sora_feature_abilities_a 1` | Makes the ground abilities below work: Slapshot, Dodge Slash, Slide Dash, Guard Break, Flash Step and Combo Plus. |
+| `kh2sora_feature_abilities_b 1` | Makes the finishers Explosion and Vicinity Break work. |
+| `kh2sora_feature_abilities_c 1` | Makes six more attack abilities below work: Upper Slash, Horizontal Slash, Finishing Leap, Retaliating Slash, Counterguard and Magnet Burst. |
+| `kh2sora_feature_support 1` | Makes the support abilities below work: Second Chance, Once More, Damage Control, Combo Boost, Air Combo Boost and Defender. |
+| `kh2sora_feature_items 1` | Items: Potion, Hi-Potion, Ether, Elixir, Mega-Potion, Mega-Ether and Megalixir. Use them from the command menu, standing on the ground. Used slots are filled again when you respawn. |
+| `kh2sora_feature_music 1` | Players can hear Kingdom Hearts II's field and battle music. Each player also turns it on in the GMODHearts menu. A build made from the PS2 disc has the disc's own songs. |
+| `kh2sora_feature_duel 1` | Two Soras can agree to a duel. |
+| `kh2sora_feature_weapons 1` | Sora can hold and use Garry's Mod weapons. |
+| `kh2sora_pvp 1` | Soras can hit other players without a duel. |
+
+**Combat abilities** (server; nearly all are on for a new player. With the ability screen all players change their own)
+
+With Kingdom Hearts II's screen on, all players choose their own abilities on the ability screen, as long as they have Ability
+Points left. The settings below are then only what a new player starts with: players who have already picked abilities keep their own saved picks, so what you turn on here does
+not reach them until they pick it themselves. With the screen off, the settings count for every Sora.
+
+| Setting | What it does |
+|---|---|
+| `kh2sora_ability_comboplus` 0 to 3 | That many more hits in a ground combo. Needs `kh2sora_feature_abilities_a 1`, as do the next five. |
+| `kh2sora_ability_slapshot` 0 or 1 | A quick hit at a locked enemy right in front of Sora. |
+| `kh2sora_ability_dodgeslash` 0 or 1 | A slash for enemies at Sora's side, or a few steps ahead. |
+| `kh2sora_ability_slidedash` 0 or 1 | Sora slides to an enemy that is farther away. |
+| `kh2sora_ability_guardbreak` 0 or 1 | Ends a ground combo with a strong thrust instead of the normal last hit. |
+| `kh2sora_ability_flashstep` 0 or 1 | A fast dash at an enemy a few steps ahead. |
+| `kh2sora_ability_upperslash` 0 or 1 | In a ground combo, press the Guard / roll button after a hit: an upward slash that throws the enemy into the air. Needs `kh2sora_feature_abilities_c 1`, as do the next five. |
+| `kh2sora_ability_horizontalslash` 0 or 1 | In an air combo, press the Guard / roll button after a hit: a wide sideways slash. |
+| `kh2sora_ability_finishingleap` 0 or 1 | When a ground combo is ready for its last hit, press the Guard / roll button: Sora leaps and strikes every enemy around him. |
+| `kh2sora_ability_retaliatingslash` 0 or 1 | While Sora is sent flying, press the Guard / roll button: he strikes back. |
+| `kh2sora_ability_counterguard` 0 or 1 | Attack right after a block: a blow that hits every enemy around Sora. |
+| `kh2sora_ability_magnetburst` 0 or 1 | Ends an air combo by pulling enemies in, then blasting them away. It needs an enemy at your side or behind you, or a locked enemy a few steps away; against one right in front you get the normal last hit. |
+| `kh2sora_ability_explosion` 0 or 1 | Ends a ground combo with a blast around Sora. Needs `kh2sora_feature_abilities_b 1`, as does the next one. |
+| `kh2sora_ability_vicinitybreak` 0 or 1 | A finisher that hits enemies all around Sora. |
+| `kh2sora_ability_itemboost` 0 to 3 | Healing items heal half as much again, for each copy. Needs `kh2sora_feature_items 1`. |
+| `kh2sora_ability_aircomboplus` 0 to 3 | That many more hits in an air combo. |
+| `kh2sora_ability_finishingplus` 0 to 3 | That many more finishers in a row. |
+| `kh2sora_ability_negativecombo` 0 to 3 | That many fewer hits before the finisher. |
+| `kh2sora_ability_combomaster` 0 or 1 | Combos go on even if you miss. |
+| `kh2sora_ability_aerialsweep` 0 or 1 | From the ground, Sora leaps at a locked enemy above him with a sweeping hit. |
+| `kh2sora_ability_aerialspiral` 0 or 1 | In the air, Sora spins forward to reach an enemy that is far away. |
+| `kh2sora_ability_aerialfinish` 0 or 1 | Ends an air combo with KH2's Aerial Finish instead of the normal last hit. |
+| `kh2sora_ability_aerialdive` 0 or 1 | From the ground, Sora leaps at a locked enemy above him, from farther away. |
+| `kh2sora_ability_secondchance` 0 or 1 | A deadly hit leaves Sora 1 health, if he had more than 1. Needs `kh2sora_feature_support 1`, as do the next five. |
+| `kh2sora_ability_oncemore` 0 or 1 | The same for a deadly hit while Sora still reels from the last one. |
+| `kh2sora_ability_damagecontrol` 0 to 2 | Half damage at a quarter of his health or less. With 2: at half of his health or less. |
+| `kh2sora_ability_comboboost` 0 to 3 | The last hit of a ground combo is stronger the longer the combo was. |
+| `kh2sora_ability_aircomboboost` 0 to 3 | The same for the last hit of an air combo. |
+| `kh2sora_ability_defender` 0 to 3 | More defence at a quarter of his health or less, only against another Sora's Keyblade. |
+
+**Only for you** (saved on your PC)
+
+| Setting | What it does |
+|---|---|
+| `kh2sora_layout jp` or `west` | Which of Circle and Cross attacks, and which jumps. |
+| `kh2sora_camera_auto 0` | The camera stops turning by itself. `1` is normal. |
+| `kh2sora_snd_voice 0` | No voice for Sora. `1` is normal. |
+| `kh2sora_snd_gain 0.5` | Volume of Sora's sounds, from 0 to 1. |
+
+## 7. Play with friends
+1. **Everyone installs GMODHearts and builds Sora from their own Kingdom Hearts II**, also the host. Use the same
+   GMODHearts version.
+2. The host starts a game with more than one player (the player count is at the right of the **Start New Game** screen),
+   and friends join as for any Garry's Mod game.
+3. Each player ticks **Become Sora** on their own PC. There can be several Soras, and others can play as normal players.
+
+**Running a dedicated server?** The server needs a finished build too. Without one, Sora does not work there for anyone,
+also not for players who have a build. Run Setup on your own PC with Kingdom Hearts II, copy your finished `kh2sora` folder
+into the server's `garrysmod\addons` folder, and restart the server. (Setup can also build straight into a server's folder with
+`Setup.cmd -GMod "<folder>"`, but only if that folder has Garry's Mod's model tools, `bin\win64\studiomdl.exe`. Most servers do
+not have them, and we have not tested this.) If the build is missing or incomplete, the server's console says so at the start, and a player who picks Sora
+reads it in the chat.
+
+**If you host (a game for friends or a dedicated server),** also switch off downloads straight from your PC or server: put
+`sv_allowdownload 0` into `garrysmod\cfg\listenserver.cfg` (your own game) or `server.cfg` (dedicated server). GMODHearts never
+sends your built files, but a player with a modified game may be able to ask the engine for files; we have not tested that.
+Garry's Mod's own wiki also warns that such players can slow a server down this way.
+What you lose: players cannot download custom maps or add-on files straight from you. If your server uses FastDL
+(`sv_downloadurl`), it may stop too: Valve's instructions for FastDL ask for `sv_allowdownload 1`. We have not tested that either.
+Steam Workshop downloads are a separate system.
+
+Good to know:
+- **Everyone uses their own build.** The server never sends anyone's built files. The server decides what is possible, for
+  example which Keyblades can be picked; your own PC draws and plays it.
+- A friend **without** a build can join, but sees a normal Garry's Mod character (Kleiner) instead of Sora.
+- A friend with **another** build (another GMODHearts version, for example) can play. Their own swings show a little late. The
+  chat says so once per map. A build from the PC game and one from the PS2 disc play together.
+- Soras cannot hurt friends or friendly NPCs unless the host turns on `kh2sora_pvp 1`, or two players agree to a duel.
+- **Duels** (on at first; the host can turn them off: `kh2sora_feature_duel 0`): both are Sora with the Keyblade out, and stand close together. One presses
+  E or Triangle, the other accepts. In chat, `!accept`, `!decline` and `!surrender` work too.
+
+> **Please do not share your built files.** Do not send the finished `kh2sora` folder to friends or upload it to the
+> Workshop, FastDL or a file host. Copying it to your own server is fine. It is made from the game's own data. Everyone builds their own.
+
+## 8. Something is wrong
+Messages from GMODHearts in the console start with `kh2sora:`.
+
+| What you see | What to do |
+|---|---|
+| There is no GMODHearts in the Utilities tab | Check that the folder is exactly `garrysmod\addons\kh2sora`, not a folder inside another folder. Restart Garry's Mod. |
+| I am Kleiner (a man in a lab coat), or the console says `model=kleiner fallback=1` | Sora is not built on this PC, or on the server. Close Garry's Mod, start `Setup.cmd` and wait for `Setup done`, then start Garry's Mod again. |
+| The chat says `This server has no GMODHearts build` or `build is incomplete` | The server's owner must run Setup on the server, or copy their own finished `kh2sora` folder to it, and restart it (section 7). Nothing is wrong on your PC. |
+| The chat says `Your GMODHearts build is not the same as this server's` | You and the server built from different versions. You can play; your own swings show a little late. To fix it, ask the owner which version they use and run Setup again with that one. |
+| The chat says `Your PC has no GMODHearts build`, `Your GMODHearts build has no Sora model` or `Your GMODHearts build is incomplete` | Run Setup on your PC (again), then restart Garry's Mod. |
+| Other Soras look like Kleiner, or Sora is a red ERROR sign | Your PC has no build. Same fix. |
+| Sora does not attack | Take the Keyblade in hand: scroll the mouse wheel to it, or click it under spawn menu > **Weapons > GMODHearts**. If the console says `no combo data`, build again. |
+| No sound from Sora (`SOUND off`) | Build again. Do not move files out of the `kh2sora` folder. Check `kh2sora_snd_gain`. |
+| No sparks or sword trail (`FX no data`) | Build again. |
+| Sora does not roll | Roll while moving; standing still he guards. Check that the Dodge Roll level is not 0. |
+| The pad does nothing | See **Controller** in section 2. If the console says `kh2pad module not installed`, start `Setup.cmd` again and read its line about the controller file. |
+| The camera or buttons react twice, or a message about `joystick` appears | Garry's Mod reads your pad too. Type `joystick 0`. To use a pad in Garry's Mod without Sora later, type `joystick 1`. |
+| A setting in the GMODHearts menu is grey | The line under it says why. The host switches features on and off under **For the host: features**. |
+| A Potion was used up at full health | That is how it works in Kingdom Hearts II. |
+| I cannot cast a spell | Wait until MP Charge is over, and hold the Keyblade. |
+| I picked a form and became a black Sora | That is Anti Form. In it nothing heals you, and you take more damage. |
+| A setting says `refused` or `admin only` | Only the host or an admin can change it; the switches for the features only the host or a superadmin. |
+| Valor Form or Master Form has no Keyblades in his hands | Your build is older than the addon, or you and the server have different GMODHearts versions. Run Setup again; everyone on a server should use the same version. |
+| Master Form is not in the Drive list | The host switches on **Drive Forms** and **Master Form** in the GMODHearts menu (section 5). |
+| I pick a Keyblade, but still hold the Kingdom Key | The host switches on **Choose a Keyblade** in the GMODHearts menu (section 5). If it is on, **Everyone holds that Keyblade** may be ticked, or the server's build has no Keyblades. |
+| A look in the **Look** list is grey | It is not in your build. Run Setup again. |
+| The ability screen does not open | The host switches on **Kingdom Hearts II's screen** in the GMODHearts menu (section 5). You must be Sora and alive, with no other menu open. |
+| Left mouse button or Circle does not attack | With Kingdom Hearts II's screen on, choose **Attack** in the command menu first (mouse wheel or D-pad). |
+| The Kingdom Hearts gauges do not show | The host switches on **Kingdom Hearts II's screen** in the GMODHearts menu (section 5). If the console says `no hud bake`, build again. |
+
+**Not in GMODHearts yet:** summons, enemies from Kingdom Hearts II and the reaction commands against them.
+
+**Not supported yet:** riding lifts and moving platforms, conveyor belts, crawling under low openings, and pushing
+loose objects by walking into them.
+
+To ask for help, add `-condebug` to Garry's Mod's launch options (Steam > Properties > General), play until it happens,
+and send the lines that start with `kh2sora:` from `garrysmod\console.log`. Do not send built files.
+
+## Credits
+*Kingdom Hearts II Final Mix* is by Square Enix and Disney. Garry's Mod is by Facepunch Studios. The full credits are in
+the release's credits file.

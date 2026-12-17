@@ -1,0 +1,208 @@
+-- Tests for core/cmenu.lua (HUD H2 task 10): KH2's command menu as pure state.
+local check = require("lib.check")
+local CMenu = require("kh2sora.core.cmenu")
+local Params = require("kh2sora.core.params")
+
+check.run("test_cmenu_top_rows", function()
+	local r = CMenu.rows(CMenu.new(), { form = 0, drive_on = true, drive_rows = {} })
+	check.eq(r[1].id .. r[2].id .. r[3].id .. r[4].id, "attackmagicitemsdrive", "order")
+	check.eq(#r, 4, "4 rows")
+	check.eq(r[1].state, 0, "attack usable"); check.eq(r[4].state, 0, "drive usable")
+	check.eq(r[2].state, 5, "magic grey"); check.eq(r[3].state, 5, "items grey")
+	check.eq(r[1].icon, 37, "attack icon"); check.eq(r[4].icon, 44, "drive icon")
+end)
+check.run("test_cmenu_rows_reused", function() -- drawn every frame: no new tables
+	local m = CMenu.new(); local st = { form = 0, drive_on = true, drive_rows = { { id = "valor", grey = false } } }
+	local a, a1 = CMenu.rows(m, st), CMenu.rows(m, st)[4]
+	st.form = 1
+	local b = CMenu.rows(m, st)
+	check.eq(a == b and a1 == b[4], true, "same tables"); check.eq(b[4].id, "revert", "new content")
+	check.eq(CMenu.page_rows(m, st) == CMenu.page_rows(m, st), true, "page rows too")
+	st.drive_rows = {}
+	check.eq(#CMenu.page_rows(m, st), 0, "shrinks")
+end)
+check.run("test_cmenu_revert_in_form", function()
+	local m = CMenu.new(); local st = { form = 1, drive_on = true, drive_rows = {} }
+	check.eq(CMenu.rows(m, st)[4].id, "revert", "label"); CMenu.move(m, 3, st)
+	check.eq(CMenu.confirm(m, st).kind, "revert", "no page"); check.eq(m.cur, 4, "refused so far: the cursor stays")
+	CMenu.picked(m); check.eq(m.page, "top", "top"); check.eq(m.cur, 1, "cursor back on Attack")
+end)
+check.run("test_cmenu_drive_page", function()
+	local m = CMenu.new(); local st = { form = 0, drive_on = true, drive_rows = { { id = "valor", grey = false } } }
+	CMenu.move(m, -1, st); check.eq(m.cur, 4, "wrap up to Drive")
+	check.eq(CMenu.confirm(m, st).kind, "open", "open"); check.eq(m.page, "drive", "page")
+	local a = CMenu.confirm(m, st); check.eq(a.kind, "drive", "drive"); check.eq(a.form, "valor", "valor")
+	check.eq(m.page, "drive", "M5: open until the pick went through"); CMenu.picked(m)
+	check.eq(m.page, "top", "closed by the pick"); check.eq(m.cur, 1, "the next press attacks, it does not Revert")
+end)
+check.run("test_cmenu_page_moves", function()
+	local m = CMenu.new()
+	local st = { form = 0, drive_on = true, drive_rows = { { id = "valor" }, { id = "master", grey = true, why = "bars" } } }
+	m.cur = 4; CMenu.confirm(m, st)
+	CMenu.move(m, 1, st); check.eq(m.sub, 2, "sub moves"); check.eq(m.cur, 4, "top cursor stays")
+	CMenu.move(m, 1, st); check.eq(m.sub, 1, "wraps")
+	CMenu.move(m, -1, st); check.eq(CMenu.confirm(m, st).why, "bars", "2nd row"); check.eq(m.page, "drive", "stays open")
+	st.drive_rows = { { id = "valor" } } -- master switched off while open
+	check.eq(CMenu.confirm(m, st).form, "valor", "cursor clamped")
+	m.cur = 4; CMenu.confirm(m, st); check.eq(m.sub, 1, "opens on the first row")
+end)
+check.run("test_cmenu_grey", function()
+	local m = CMenu.new(); local st = { form = 0, drive_on = true, drive_rows = { { id = "valor", grey = true, why = "bars" } } }
+	CMenu.move(m, 1, st); local a = CMenu.confirm(m, st); check.eq(a.kind .. a.why, "errorgrey", "magic"); check.eq(a.id, "magic", "which")
+	CMenu.move(m, 2, st); CMenu.confirm(m, st); a = CMenu.confirm(m, st); check.eq(a.kind .. a.why, "errorbars", "valor grey")
+	check.eq(CMenu.page_rows(m, st)[1].state, 5, "valor drawn grey"); check.eq(m.page, "drive", "a refused row leaves the page open")
+end)
+check.run("test_cmenu_no_dead_time", function() -- EXE set no timer: every press reaches the game
+	local m = CMenu.new(); local st = { form = 0, drive_on = true, drive_rows = {} }
+	for i = 1, 12 do check.eq(CMenu.confirm(m, st).kind, "attack", "press " .. i) end
+end)
+check.run("test_cmenu_wrap", function()
+	local m = CMenu.new(); local st = { form = 0, drive_on = true, drive_rows = {} }
+	CMenu.move(m, 10, st); check.eq(m.cur, 3, "10 down from 1 over 4 rows")
+	CMenu.move(m, -10, st); check.eq(m.cur, 1, "and back")
+end)
+check.run("test_cmenu_back", function()
+	local m = CMenu.new(); check.eq(CMenu.back(m), false, "top")
+	m.page, m.cur = "drive", 4; check.eq(CMenu.back(m), true, "closes"); check.eq(m.page, "top", "top again")
+	check.eq(m.cur, 1, "the cursor is on Attack (EXE)")
+	m.cur = 3; CMenu.back(m); check.eq(m.cur, 3, "nothing to close: it stays")
+end)
+check.run("test_cmenu_close_on_reset", function()
+	local m = CMenu.new(); m.page, m.cur, m.sub = "drive", 4, 2; check.eq(CMenu.reset(m), true, "was open")
+	check.eq(m.page, "top", "closed"); check.eq(m.cur, 1, "the same close: Attack"); check.eq(CMenu.reset(m), false, "nothing to close")
+end)
+check.run("test_cmenu_go_drive", function() -- M4: kh2sora_drive_menu's way in, from any row
+	local m = CMenu.new(); local st = { form = 0, drive_on = true, drive_rows = { { id = "valor" } } }
+	m.cur = 2; check.eq(CMenu.go_drive(m, st).kind, "open", "opens"); check.eq(m.page, "drive", "page"); check.eq(m.cur, 4, "its row")
+	m = CMenu.new(); st.form = 1
+	check.eq(CMenu.go_drive(m, st).kind, "row", "in a form: no page"); check.eq(m.cur, 4, "the cursor on Revert"); check.eq(m.page, "top", "top")
+	m = CMenu.new(); st.form, st.drive_on = 0, false
+	check.eq(CMenu.go_drive(m, st).why, "grey", "feature off"); check.eq(m.cur, 1, "the cursor stays")
+end)
+check.run("test_cmenu_drive_off", function()
+	local m = CMenu.new(); local st = { form = 0, drive_on = false, drive_rows = {} }
+	check.eq(CMenu.rows(m, st)[4].state, 5, "grey"); m.cur = 4; check.eq(CMenu.confirm(m, st).why, "grey", "refused")
+	st.drive_on = true
+	check.eq(CMenu.confirm(m, st).why, "norow", "no form on this server: no empty page"); check.eq(m.page, "top", "closed")
+end)
+check.run("test_cmenu_params", function()
+	for _, k in ipairs({ "cmenuIcons", "cmenuForms", "cmenuFont" }) do
+		check.eq(Params[k].src:match("^EXE") ~= nil or Params[k].src:match("^DATA") ~= nil or Params[k].src:match("^GUESS") ~= nil, true, k)
+	end
+end)
+check.run("test_cmenu_anti_revert_grey", function() -- anti task 4: KH2 greys Revert in Anti while in battle (EXE)
+	local m = CMenu.new(); m.cur = 4
+	local st = { form = 6, drive_on = true, drive_rows = { { id = "revert", grey = true, why = "anti" } } }
+	check.eq(CMenu.rows(m, st)[4].state, 5, "grey"); local a = CMenu.confirm(m, st); check.eq(a.kind, "error"); check.eq(a.why, "anti")
+	st.drive_rows = { { id = "revert", grey = false } }
+	check.eq(CMenu.rows(m, st)[4].state, 0, "battle over"); check.eq(CMenu.confirm(m, st).kind, "revert")
+	st.form, st.drive_rows = 0, { { id = "valor", grey = true, why = "bars" } }
+	check.eq(CMenu.rows(m, st)[4].state, 0, "base: a grey form does not grey Drive"); check.eq(CMenu.confirm(m, st).kind, "open")
+end)
+
+-- items plan task 5: the Items page
+local function ist(o)
+	local s = { form = 0, drive_on = true, drive_rows = { { id = "valor" } }, items_rows = {
+		{ id = 1, item = 1, label = "Potion", state = 0 }, { id = 3, item = 3, label = "Ether", state = 5, why = "nomp" } } }
+	for k, v in pairs(o or {}) do s[k] = v end
+	return s
+end
+check.run("test_cmenu_items", function()
+	local m, st = CMenu.new(), ist()
+	check.eq(CMenu.rows(m, st)[3].state, 0); m.cur = 3
+	local a = CMenu.confirm(m, st); check.eq(a.kind, "open"); check.eq(a.id, "items"); check.eq(m.page, "items")
+	local r = CMenu.page_rows(m, st); check.eq(#r, 2); check.eq(r[1].label, "Potion"); check.eq(r[2].state, 5)
+	a = CMenu.confirm(m, st); check.eq(a.kind, "item"); check.eq(a.slot, 1); check.eq(m.page, "items", "open until picked")
+	CMenu.move(m, 1, st); a = CMenu.confirm(m, st); check.eq(a.kind, "error"); check.eq(a.why, "nomp")
+	CMenu.move(m, 1, st); check.eq(m.sub, 1, "wraps")
+	check.eq(CMenu.back(m), true); check.eq(m.page, "top"); check.eq(m.cur, 1)
+	m.cur = 4; CMenu.confirm(m, st); check.eq(m.page, "drive"); check.eq(CMenu.page_rows(m, st)[1].label, nil, "pool rows reused clean")
+end)
+check.run("test_cmenu_items_grey", function()
+	local m = CMenu.new(); m.cur = 3
+	local a = CMenu.confirm(m, { form = 0 }); check.eq(a.kind, "error"); check.eq(a.why, "grey", "feature off = main")
+	a = CMenu.confirm(m, ist({ items_why = "empty" })); check.eq(a.why, "empty"); check.eq(m.page, "top")
+	a = CMenu.confirm(m, ist({ items_why = "anti" })); check.eq(a.why, "anti")
+	check.eq(CMenu.rows(m, ist({ form = 1 }))[3].state, 0, "items work in a form (not in Anti)")
+	local s1 = ist({ items_dim = true }); check.eq(CMenu.rows(m, s1)[3].state, 1, "every row greyed")
+	a = CMenu.confirm(m, s1); check.eq(a.kind, "open", "state 1 is confirmed (EXE)")
+	s1.items_rows[1].state, s1.items_rows[1].why = 6, "empty"; a = CMenu.confirm(m, s1); check.eq(a.kind, "error"); check.eq(a.why, "empty", "a used-up row")
+	CMenu.back(m); m.cur = 3
+	a = CMenu.confirm(m, ist({ items_rows = {} })); check.eq(a.why, "norow")
+end)
+
+-- magic task 9: the Magic page
+local function magic(o)
+	local s = { form = 0, drive_on = true, drive_rows = { { id = "valor" } }, magic_rows = { { id = "fire", state = 0 }, { id = "blizzard", state = 2 },
+		{ id = "thunder", state = 5, why = "charge" }, { id = "cure", state = 0 } } }
+	for k, v in pairs(o or {}) do s[k] = v end
+	return s
+end
+check.run("test_cmenu_magic_row", function()
+	check.eq(CMenu.rows(CMenu.new(), magic())[2].state, 0, "usable"); check.eq(CMenu.rows(CMenu.new(), magic({ form = 1 }))[2].state, 5, "grey in a form")
+	check.eq(CMenu.rows(CMenu.new(), { form = 0, drive_rows = {} })[2].state, 5, "feature off")
+	check.eq(CMenu.rows(CMenu.new(), magic({ magic_charge = true }))[2].why, "charge", "grey while MP Charge runs")
+	local m = CMenu.new(); m.cur = 2
+	local a = CMenu.confirm(m, magic({ magic_rows = {} })); check.eq(a.kind .. a.why, "errornorow", "no spell at all")
+end)
+check.run("test_cmenu_magic_page", function()
+	local m, st = CMenu.new(), magic()
+	m.cur = 2
+	local a = CMenu.confirm(m, st); check.eq(a.kind .. a.id, "openmagic", "opens"); check.eq(m.page, "magic", "page")
+	local r = CMenu.page_rows(m, st)
+	check.eq(#r, 4, "rows"); check.eq(r[2].id .. r[2].state .. r[3].state, "blizzard25", "states")
+	a = CMenu.confirm(m, st); check.eq(a.kind .. a.spell, "magicfire", "fire"); check.eq(m.page, "magic", "open until picked")
+	CMenu.move(m, 1, st); check.eq(CMenu.confirm(m, st).spell, "blizzard", "state 2 can be cast")
+	CMenu.move(m, 1, st); a = CMenu.confirm(m, st); check.eq(a.kind .. a.why, "errorcharge", "MP Charge")
+	CMenu.move(m, 2, st); check.eq(m.sub, 1, "wraps over its own rows"); check.eq(m.cur, 2, "top cursor stays")
+	CMenu.picked(m); check.eq(m.page .. m.cur, "top1", "closed, on Attack")
+	m.cur = 4; CMenu.confirm(m, st); check.eq(CMenu.page_rows(m, st)[1].id, "valor", "the Drive page is its own"); check.eq(#CMenu.page_rows(m, st), 1, "1")
+	CMenu.back(m); check.eq(m.page, "top", "back")
+end)
+
+-- limit task 11: in Limit Form the Magic row is KH2's "Limit" (cmd 707) with the four commands; Revert stays the Drive row
+local function lst(t)
+	local rows = { { id = "sonic_rave", mp = 60 }, { id = "ars_arcanum", mp = 75, below = true }, { id = "strike_raid", grey = true, why = "charge" },
+		{ id = "ragnarok", mp = 80 }, { id = "revert", grey = false } }
+	local s = { form = 3, drive_on = true, drive_rows = rows, limit = true }
+	for k, v in pairs(t or {}) do s[k] = v end
+	return s
+end
+check.run("test_cmenu_limit_page", function()
+	local m, st = CMenu.new(), lst()
+	local r = CMenu.rows(m, st); check.eq(r[2].id .. r[2].state .. r[4].id .. r[4].state, "limit0revert0")
+	check.eq(r[2].label, "Limit", "cmd 707 MessageId 0xCF0B, not the form's name"); check.eq(CMenu.rows(m, lst({ limit = false, form = 1 }))[2].label, nil); r = CMenu.rows(m, st)
+	check.eq(r[2].icon, 40, "cmd 707 icon 7"); check.eq(CMenu.rows(CMenu.new(), lst({ limit = false, form = 1 }))[2].icon, 41)
+	m.cur = 2; local a = CMenu.confirm(m, st); check.eq(a.kind .. a.id, "openlimit"); check.eq(m.page, "limit")
+	local p = CMenu.page_rows(m, st); check.eq(#p, 4, "no Revert on it"); check.eq(p[1].state .. p[2].state .. p[3].state, "025")
+	a = CMenu.confirm(m, st); check.eq(a.kind .. a.cmd, "limitsonic_rave"); CMenu.move(m, 1, st)
+	a = CMenu.confirm(m, st); check.eq(a.kind .. a.cmd, "limitars_arcanum", "below cost: KH2 starts it"); CMenu.move(m, 1, st)
+	check.eq(CMenu.confirm(m, st).why, "charge"); CMenu.move(m, 2, st); check.eq(m.sub, 1, "wraps over four")
+	CMenu.picked(m); check.eq(m.page .. m.cur, "top1")
+	m.cur = 4; check.eq(CMenu.confirm(m, st).kind, "revert")
+end)
+check.run("test_cmenu_limit_key", function() -- the Drive key opens the Limit list (project decision 2)
+	local m, st = CMenu.new(), lst()
+	check.eq(CMenu.go_drive(m, st).id, "limit"); check.eq(m.page .. m.cur, "limit2")
+	m = CMenu.new(); st = lst({ mp_charge = true }); local a = CMenu.go_drive(m, st)
+	check.eq(a.kind .. a.why, "errorcharge"); check.eq(m.page .. m.cur, "top1"); check.eq(CMenu.rows(m, st)[2].state, 5, "MP Charge greys the row")
+	m = CMenu.new(); check.eq(CMenu.go_drive(m, lst({ limit = false, form = 1 })).kind, "row", "other forms as before")
+end)
+check.run("test_cmenu_limit_form_pick", function() -- user 2026-12-16: the Drive page's Limit Form was taken for the top row "Limit" (norow)
+	local rows = {}
+	for i, k in ipairs({ "valor", "wisdom", "limit", "master", "final" }) do rows[i] = { id = k } end
+	local st = { form = 0, drive_on = true, drive_rows = rows, limit = false, magic_rows = { { id = "fire" } } }
+	for i, e in ipairs(rows) do
+		local m = CMenu.new(); m.cur = 4; check.eq(CMenu.confirm(m, st).kind, "open"); m.sub = i
+		local a = CMenu.confirm(m, st); check.eq(a.kind .. tostring(a.form), "drive" .. e.id)
+	end
+	rows[3].grey, rows[3].why = true, "bars"
+	local m = CMenu.new(); m.cur = 4; CMenu.confirm(m, st); m.sub = 3
+	local a = CMenu.confirm(m, st); check.eq(a.kind .. a.why, "errorbars")
+end)
+check.run("test_cmenu_limit_grey_revert", function() -- (Anti's: the Revert row's own grey, wherever it stands)
+	local st = lst(); st.drive_rows[5] = { id = "revert", grey = true, why = "anti" }
+	local r = CMenu.rows(CMenu.new(), st)[4]; check.eq(r.state, 5); check.eq(r.why, "anti")
+	local m = CMenu.new(); m.cur = 4; check.eq(CMenu.confirm(m, st).why, "anti")
+	check.eq(CMenu.rows(m, { form = 0, drive_on = true, drive_rows = { { id = "valor", grey = true, why = "bars" } } })[4].state, 0)
+end)

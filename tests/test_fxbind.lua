@@ -1,0 +1,21 @@
+-- s9 (wish: Reflect's burst went with Sora): core/fxbind.lua, KH2's own flags for what an effect keeps of its owner
+local check = require("lib.check")
+local B = require("kh2sora.core.fxbind")
+local FX = require("kh2sora.core.fxplay")
+
+check.run("fxbind_mode", function()
+	check.eq(B.mode("reflect_1.4"), "start", "Reflect's burst stays"); check.eq(B.mode("reflect_3.16"), "start"); check.eq(B.mode("reflect_1.0"), nil, "the barrier is on him")
+	check.eq(B.mode("sora.48"), "start", "Explosion's blast"); check.eq(B.mode("sora.44"), nil, "its glow on the Keyblade")
+	check.eq(B.mode("fire_1.0~22"), nil); check.eq(B.mode("cure_2.0~30"), "pos"); check.eq(B.mode("fire_1.2"), "pos"); check.eq(B.mode("fire_2.2"), nil); check.eq(B.mode("w_ex010.0"), nil); check.eq(B.mode(nil), nil)
+	local f, t = B.follows("reflect_1.4", true); check.eq(f, false); check.eq(t, false)
+	f, t = B.follows("sora.33", false); check.eq(f, true, "his place"); check.eq(t, false, "not his turn")
+	f, t = B.follows("sora.0", true); check.eq(f, true); check.eq(t, true); check.eq((B.follows("sora.14", false)), false, "a hit spark")
+end)
+
+check.run("fxbind_move_keeps_the_turn", function()
+	local p = FX.new({ frameHz = 60, elements = { a = { frames = { {} } } } })
+	FX.spawn(p, "a", { x = 0, y = 0, z = 0 }, 10, 0, "me", { noturn = true })
+	FX.spawn(p, "a", { x = 0, y = 0, z = 0 }, 10, 0, "me")
+	check.eq(FX.move(p, "me", { x = 5, y = 0, z = 0 }, 90), 2)
+	check.eq(p.live[1].pos.x, 5); check.eq(p.live[1].yaw, 10); check.eq(p.live[2].yaw, 90)
+end)

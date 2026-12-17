@@ -1,0 +1,43 @@
+"""addon core/fxbind.lua against the player's own KH2 files: the PAX flags' bits 1 (only at the start) and 2 (his place, not his turn)"""
+import os
+import re
+import struct
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, os.path.join(HERE, "..", "sorabuild", "sounds", "mine"))
+import kh2snd  # noqa: E402
+
+BAKE = os.environ.get("GMODSORA_BAKE", os.path.join(ROOT, "build", "kh2"))
+KH2 = BAKE + ".work/kh2/"
+OBJ = {"sora": "", "valor": "_BTLF", "wisdom": "_MAGF", "limit": "_KH1F", "master": "_TRIF", "final": "_ULTF", "anti": "_HTLF"}
+
+
+def table(src, name):
+    body = re.search(r"local %s = \{(.*?)\n\}" % name, src, re.S).group(1)
+    return {k: {int(i) for i in v.split()} for k, v in re.findall(r'(\w+) = "([\d ]+)"', body)}
+
+
+class FxBind(unittest.TestCase):
+    @unittest.skipUnless(os.path.isfile(KH2 + "kh2_fifth/original/magic/REFLECT_1.mag"), "no KH2 extract (GMODSORA_BAKE)")
+    def test_lists(self):
+        with open(os.path.join(ROOT, "addon/kh2sora/lua/kh2sora/core/fxbind.lua"), encoding="utf-8") as f:
+            src = f.read()
+        start, pos = table(src, "START"), table(src, "POS")
+        full = {tuple(x) for x in re.findall(r'\["(\w+)\.(\d+)"\] = true', src)}
+        files = [(n, f"kh2_sixth/original/obj/P_EX100{s}.a.us") for n, s in OBJ.items()]
+        files += [(n.lower(), f"kh2_fifth/original/magic/{n}_{lv}.mag") for n in ("FIRE", "BLIZZARD", "THUNDER", "CURE", "MAGNET", "REFLECT") for lv in (1, 2, 3)]
+        for name, rel in files:
+            flags = {}
+            for _, ident, e in kh2snd.pax_elements(KH2 + rel):
+                flags.setdefault(ident, struct.unpack_from("<I", e, 0x10)[0])
+            own = {int(i) for s, i in full if s == f"{name}_{rel[-5]}"}
+            tied = {i: f for i, f in flags.items() if f & 1}
+            self.assertEqual(start.get(name, set()), {i for i, f in tied.items() if f & 2}, rel)
+            self.assertEqual(pos.get(name, set()) - own, {i for i, f in tied.items() if f & 4 and not f & 2}, rel)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,199 @@
+"""Sora's face (GMODHearts, user 2026-12-16): KH2 swaps his eyes and mouth as small pictures on the skin texture (texture 1 of P_EX100*.mdlx).
+
+All from the player's own KH2 extract (<bake>.work/kh2), DATA:
+  * obj/<MODEL>.mdlx, BAR type 7 (TIM): each `_DMY` `TEXA` block = { u16 ?, texture, ?, bits, first slot, last slot, scripts, pictures, u, v, w, h;
+    u32 slot table, script table, pictures, default script }. slot table: u16 per slot, 0 = this block has nothing for it, n = script n - 1.
+    A script is a run of { s16 op + jump << 4, u16 min, u16 max, u16 picture }: op 0 = show the picture, 1 = show the skin itself, 2 = jump, 3 = stop; each
+    for min .. max frames (picked at random: the blink).
+  * obj/<MODEL>.mset: range trigger 23 with one value = the slot it plays while the range holds; outside = each block's default script (the blink)
+  * the colours: the skin's own CLUT in the TIM (16 x 16 in a 64 wide PSMCT32 picture, CSM1 order); which one = the one that gives the skin itself
+Written (KH2-derived, gitignored): <out>/lua/kh2sora/gen/face.lua
+  <body> = { eyes = B, mouth = B, motion = { [name] = { { a, b, slot }, ... } } }    (b = -1: to the end)
+  B = { u, v, w, h, cols, y, n, dfl, slot = { [slot] = script }, script = { { op, min, max, picture or jump }, ... } }   (script / picture / dfl from 0)
+and <out>/materials/kh2sora/face/<body>.vtf + .vmt: the pictures, eyes from y = 0, mouths below. A body without the blocks (Anti Form) is left out.
+"""
+import argparse
+import os
+import re
+import struct
+import sys
+
+import numpy as np
+
+from . import forms, huddata, msetraw, skrg
+
+GEN = ("lua", "kh2sora", "gen", "face.lua")
+MAT = ("materials", "kh2sora", "face")
+MODELS = {"sora": "P_EX100", "valor": "P_EX100_BTLF", "wisdom": "P_EX100_MAGF", "limit": "P_EX100_KH1F", "master": "P_EX100_TRIF",
+          "final": "P_EX100_ULTF", "anti": "P_EX100_HTLF"}
+SKIN = 1           # the texture with the face
+R_FACE = 23        # range trigger: the expression
+SIZE = 512         # the atlas
+MAX_ERR = 12.0     # mean colour error of the closest picture against the skin (measured 3.5 .. 5.6): more = not the skin's CLUT
+CSM1 = np.array([(i & 0xE7) | ((i & 8) << 1) | ((i & 16) >> 1) for i in range(256)])
+
+
+def tim(data):
+    """the TIM entry's bytes of a .mdlx"""
+    if data[:4] != b"BAR\x01":
+        raise ValueError("no BAR file")
+    for i in range(struct.unpack_from("<I", data, 4)[0]):
+        ty, _, _, off, size = struct.unpack_from("<HH4sII", data, 16 + 16 * i)
+        if ty == 7:
+            return data[off:off + size]
+    raise ValueError("no texture entry")
+
+
+def blocks(t):
+    """every TEXA block of a TIM -> [{tex, u, v, w, h, n, dfl, slot, script, px (n, h, w) indices}]"""
+    out = []
+    for m in re.finditer(rb"_DMY\0\0\0\0TEXA", t):
+        b = t[m.end() + 4:]
+        _, tex, _, bits, first, last, ns, n, u, v, w, h = struct.unpack_from("<12H", b, 0)
+        oslot, oscript, opx, dfl = struct.unpack_from("<4I", b, 24)
+        if bits != 8 or not (0 < n < 256 and 0 < ns < 256 and first <= last):
+            raise ValueError(f"TEXA: {bits} bits, {n} pictures, {ns} scripts")
+        raw = struct.unpack_from(f"<{last - first + 1}H", b, oslot)
+        scripts = []
+        for o in struct.unpack_from(f"<{ns}I", b, oscript):
+            s = []
+            while not s or s[-1][0] not in (2, 3):
+                op, a, z, pic = struct.unpack_from("<hHHH", b, o + 8 * len(s))
+                s.append((op & 15, a, z, op >> 4 if op & 15 == 2 else pic))
+                if len(s) > 255 or s[-1][0] > 3:
+                    raise ValueError("TEXA: a script without an end")
+            scripts.append(s)
+        px = np.frombuffer(b, np.uint8, n * w * h, opx).reshape(n, h, w)
+        out.append({"tex": tex, "u": u, "v": v, "w": w, "h": h, "n": n, "dfl": dfl, "px": px, "script": scripts,
+                    "slot": {first + i: s - 1 for i, s in enumerate(raw) if s}})
+    return out
+
+
+def clut(t, blks, skin):
+    """(256, 3) RGB of the CLUT the skin uses, its error. skin = (h, w, 3) RGB"""
+    off, n = struct.unpack_from("<I", t, 32)[0], struct.unpack_from("<I", t, 4)[0]
+    c = np.frombuffer(t, np.uint8, 4 * n, off).reshape(n, 4)[:, :3].astype(int)
+    best = None
+    for cy in range(0, n // 64 - 15):
+        for cx in range(0, 64, 16):
+            k = (cy + CSM1 // 16) * 64 + cx + CSM1 % 16
+            if k.max() >= n:
+                continue
+            err = [np.abs(c[k][b["px"]] - skin[b["v"]:b["v"] + b["h"], b["u"]:b["u"] + b["w"]][None]).mean((1, 2, 3)).min() for b in blks]
+            e = max(err)
+            if best is None or e < best[1]:
+                best = (c[k], float(e))
+    return best
+
+
+def motions(data, all_slots, form):
+    """{name: [(a, b, slot)]} of a .mset for slots.json's names (a form's: KH2's variant rule, forms.pick_slots)"""
+    kb, by = msetraw._kh2bin(), {}
+    rows = [x for x in kb.mset(data) if x[2] is not None]
+    have = {x[0] for x in rows}
+    for n, s in (forms.pick_slots(all_slots, have) if form else all_slots).items():
+        by.setdefault(s, []).append(n)
+    out = {}
+    for slot, _nm, _mo, tr in rows:
+        if slot in by and tr is not None:
+            r = [(a, b, p[0]) for ty, a, b, p in kb.triggers(tr)[0] if ty == R_FACE and len(p) == 1]
+            for n in by[slot] if r else ():
+                out[n] = r
+    return out
+
+
+def body(kh2, model, skin, all_slots, form):
+    """one body's table + its atlas RGB; None = no face blocks"""
+    t = tim(kh2.read(f"obj/{model}.mdlx"))
+    blks = [b for b in blocks(t) if b["tex"] == SKIN]
+    if len(blks) != 2:
+        return None
+    blks.sort(key=lambda b: b["v"])          # the eyes are above the mouth
+    pal, err = clut(t, blks, skin)
+    if err > MAX_ERR:
+        raise ValueError(f"{model}: the skin's colours were not found (error {err:.1f})")
+    atlas, y, tab = np.zeros((SIZE, SIZE, 3), np.uint8), 0, {}
+    for name, b in zip(("eyes", "mouth"), blks):
+        cols = SIZE // b["w"]
+        for i in range(b["n"]):
+            x0, y0 = i % cols * b["w"], y + i // cols * b["h"]
+            atlas[y0:y0 + b["h"], x0:x0 + b["w"]] = pal[b["px"][i]]
+        tab[name] = {k: b[k] for k in ("u", "v", "w", "h", "n", "dfl")} | {"cols": cols, "y": y, "slot": b["slot"], "script": b["script"]}
+        y += -(-b["n"] // cols) * b["h"]
+    tab["motion"] = motions(kh2.read(f"obj/{model}.mset"), all_slots, form)
+    return tab, atlas, err
+
+
+def lua_text(tabs):
+    out = ["-- KH2-derived (builder/gmod/face.py): Sora's eye and mouth scripts and which motion plays which. Do not share.", "return {"]
+    for key, t in tabs.items():
+        out.append(f"{key} = {{")
+        for n in ("eyes", "mouth"):
+            b = t[n]
+            out.append(f"{n} = {{ " + ", ".join(f"{k} = {b[k]}" for k in ("u", "v", "w", "h", "cols", "y", "n", "dfl")) + ",")
+            out.append("slot = { " + ", ".join(f"[{k}] = {v}" for k, v in sorted(b["slot"].items())) + " },")
+            out.append("script = { " + ", ".join("{ " + ", ".join("{ %d, %d, %d, %d }" % f for f in s) + " }" for s in b["script"]) + " } },")
+        out.append("motion = {")
+        out += [f"{n} = {{ " + ", ".join("{ %d, %d, %d }" % r for r in rs) + " }," for n, rs in sorted(t["motion"].items())]
+        out.append("} },")
+    return "\n".join(out + ["}", ""])
+
+
+def clear_output(out):
+    import shutil
+    p = os.path.join(out, *GEN)
+    if os.path.isfile(p):
+        os.remove(p)
+    shutil.rmtree(os.path.join(out, *MAT), ignore_errors=True)
+
+
+def build(bake, out, all_slots, log=print):
+    """all_slots = slots.json. No extract = no face (one log line), as no HUD bake"""
+    clear_output(out)
+    root = os.path.join(os.path.normpath(bake).rstrip("\\/") + ".work", "kh2")
+    kh2 = msetraw._kh2bin().Kh2(root) if os.path.isdir(root) else None
+    if kh2 is None or kh2.find("obj/P_EX100.mdlx") is None:
+        log("face: no KH2 extract: his face does not move")
+        return "none"
+    tabs, mats = {}, os.path.join(out, *MAT)
+    os.makedirs(mats, exist_ok=True)
+    have = forms.available(bake)
+    for key, model in MODELS.items():
+        if key != "sora" and key not in have:
+            continue
+        if any(kh2.find(f"obj/{model}.{x}") is None for x in ("mdlx", "mset")):
+            log(f"face: {key}: no {model} in the extract")
+            continue
+        mdl = skrg.read(os.path.join(bake, "out", "sora_model.bin" if key == "sora" else forms.FORMS[key]["model"]))
+        tx = mdl.textures[SKIN]
+        skin = np.frombuffer(bytes(tx.bgra), np.uint8).reshape(tx.h, tx.w, 4)[:, :, [2, 1, 0]].astype(int)
+        r = body(kh2, model, skin, all_slots, key != "sora")
+        if r is None:
+            log(f"face: {key}: KH2 has no moving face for it")
+            continue
+        tabs[key], atlas, err = r
+        bgra = np.dstack([atlas[:, :, ::-1], np.full((SIZE, SIZE), 255, np.uint8)])
+        huddata.write_vtf(os.path.join(mats, f"{key}.vtf"), SIZE, SIZE, bgra.tobytes())
+        with open(os.path.join(mats, f"{key}.vmt"), "w", encoding="ascii", newline="\n") as f:
+            f.write(f'"UnlitGeneric"\n{{\n\t"$basetexture" "kh2sora/face/{key}"\n\t"$ignorez" "1"\n}}\n')
+        log(f"face: {key}: {tabs[key]['eyes']['n']} eyes, {tabs[key]['mouth']['n']} mouths, {len(tabs[key]['motion'])} motions, colour error {err:.1f}")
+    p = os.path.join(out, *GEN)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="ascii", newline="\n") as f:
+        f.write(lua_text(tabs))
+    return f"{len(tabs)} bodies"
+
+
+def main(argv=None):
+    """standalone (an addon folder that is converted already): python -m builder.gmod.face --bake <Build-KH2 out> --out <addon dir>"""
+    import json
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--bake", required=True)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "slots.json"), encoding="utf-8") as f:
+        print(build(a.bake, a.out, json.load(f)))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
