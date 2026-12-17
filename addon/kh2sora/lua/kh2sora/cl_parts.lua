@@ -18,6 +18,10 @@
 --   KH2's animated bone scale (our notes): lua/kh2sora/gen/scalekeys.lua (built by builder/gmod, KH2-derived,
 --   gitignored) holds per-frame ManipulateBoneScale factors; applied in PrePlayerDraw on whichever model has the bone
 --   (the body if it has it, else the part). Missing file: no scale (logged once).
+--   Lost parts (1.0.1, seen online): while a player is out of this client's sight (PVS), or gets into a seat or vehicle, the
+--   engine takes his parts off him; they stayed at that place. His death ragdoll's too. Back in sight (NotifyShouldTransmit), or with another parent at the draw, they are put
+--   on him again (hold()); a part that is gone has all of his made anew. Logs: "kh2sora: PARTS rehold ply=<entindex> n=<n>",
+--   "PARTS remove .. why=lost".
 --   Not active any more (feature off, kh2sora_become 0, another model, player gone): the parts are removed and the
 --   scale manipulations reset.
 --   s3: the held GMod weapon's world model is hidden by sh_anim.lua (server, ply:DrawWorldModel) while AnimActive;
@@ -199,16 +203,42 @@ local function remove(ply, why)
 	KH2Sora.Log("PARTS remove ply=%s why=%s", IsValid(ply) and ply:EntIndex() or "?", why)
 end
 
+-- a part on its player (or form body): bonemerged, at his place
+local function putOn(c, parent)
+	c:SetParent(parent)
+	c:SetPos(parent:GetPos())
+	c:SetAngles(parent:GetAngles())
+	c:AddEffects(EF_BONEMERGE)
+end
+
+-- 1.0.1: is the part still on him? again = he was out of sight: take it off first, the engine may still name him as the parent
+local function hold(c, parent, again)
+	if not again and c:GetParent() == parent then return 0 end
+	c:SetParent(NULL)
+	putOn(c, parent)
+	c:InvalidateBoneCache()
+	return 1
+end
+
+-- 1.0.1: a part the engine removed (GMod issue 3184: on a bad line)
+local function lost(k)
+	for _, c in ipairs(k.list) do
+		if not IsValid(c) then return true end
+	end
+	if k.kb and not IsValid(k.kb.ent) then return true end
+	for _, c in ipairs(k.form and k.form.list or {}) do
+		if not IsValid(c) then return true end
+	end
+	return false
+end
+
 local function attach(ply)
 	local list = {}
 	for _, mdl in ipairs(PARTS) do
 		local c = ClientsideModel(mdl, RENDERGROUP_OPAQUE)
 		if IsValid(c) then
 			c:SetNoDraw(true) -- drawn from PostPlayerDraw only
-			c:SetParent(ply)
-			c:SetPos(ply:GetPos())
-			c:SetAngles(ply:GetAngles())
-			c:AddEffects(EF_BONEMERGE)
+			putOn(c, ply)
 			c:SetPlaybackRate(0)
 			list[#list + 1] = c
 		else
@@ -271,6 +301,8 @@ hook.Add("Think", "kh2sora_parts", function()
 			remove(ply, "inactive")
 		elseif standIn(ply) then
 			remove(ply, "standin")
+		elseif lost(kids[ply]) then
+			remove(ply, "lost") -- made anew just below
 		end
 	end
 	for _, ply in ipairs(player.GetAll()) do
@@ -283,11 +315,30 @@ hook.Add("Think", "kh2sora_parts", function()
 			KH2Sora.KbEnsure(ply, k)
 		end
 	end
+	for ply, r in pairs(rags) do -- 1.0.1
+		if IsValid(r.rag) and not r.rag:IsDormant() then
+			local n = 0
+			for _, c in ipairs(r.list) do
+				if IsValid(c) then n = n + hold(c, r.rag, r.again) end
+			end
+			r.again = nil
+			if n > 0 then KH2Sora.Log("PARTS rehold ragdoll=%d n=%d", r.rag:EntIndex(), n) end
+		end
+	end
 end)
 
 hook.Add("EntityRemoved", "kh2sora_parts", function(ent)
 	if kids[ent] then remove(ent, "removed") end
 	if rags[ent] then ragRemove(ent) end
+end)
+
+-- 1.0.1: he is in this client's sight again (false = he leaves it)
+hook.Add("NotifyShouldTransmit", "kh2sora_parts", function(ent, inSight)
+	local k = kids[ent]
+	if k and inSight then k.again = true end
+	for _, r in pairs(rags) do
+		if r.rag == ent and inSight then r.again = true end
+	end
 end)
 
 -- KH2 bone scale for this frame (lerp between the two baked frames around p.frame)
@@ -383,12 +434,7 @@ local function formModel(path, parent)
 		return nil
 	end
 	c:SetNoDraw(true) -- drawn from PrePlayerDraw only
-	if parent then
-		c:SetParent(parent)
-		c:SetPos(parent:GetPos())
-		c:SetAngles(parent:GetAngles())
-		c:AddEffects(EF_BONEMERGE)
-	end
+	if parent then putOn(c, parent) end
 	c:SetPlaybackRate(0)
 	return c
 end
@@ -666,6 +712,13 @@ local function drawParts(ply, k, flags)
 		k.blade = blade
 		if debugAnim() then KH2Sora.Log("PARTS keyblade drawn=%d ply=%d", blade and 1 or 0, ply:EntIndex()) end
 	end
+	local again, n = k.again, 0
+	k.again = nil
+	for _, c in ipairs(k.list) do
+		if IsValid(c) then n = n + hold(c, ply, again) end
+	end
+	if k.kb and IsValid(k.kb.ent) then n = n + hold(k.kb.ent, ply, again) end
+	if n > 0 then KH2Sora.Log("PARTS rehold ply=%d n=%d", ply:EntIndex(), n) end
 	local thrown = KH2Sora.KbThrown ~= nil and KH2Sora.KbThrown(ply) -- limit task 10: Strike Raid's Keyblade is in the air
 	local rtPass = fxOn() and waterPass()
 	local t0 = rtPass and SysTime() or 0
