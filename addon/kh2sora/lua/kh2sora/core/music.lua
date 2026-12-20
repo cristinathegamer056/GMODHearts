@@ -290,7 +290,10 @@ end
 function Music.choose(gen, id, field, battle)
 	local s = Music.pick(gen, id)
 	if not s then return nil end
-	local function own(n, d) return n and gen.tracks[n] and n or d end
+	local function own(n, d)
+		n = n and n:gsub("^%d%d?$", function(x) return ("%03d"):format(x) end) -- GMod saves 066 as 66
+		return n and gen.tracks[n] and n or d
+	end
 	return { id = s.id, name = s.name, field = own(field, s.field), battle = own(battle, s.battle) }
 end
 

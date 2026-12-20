@@ -293,6 +293,14 @@ try {
     Check 'kit_list: a changed file is named' ($r.Code -eq 2 -and $r.Out -match 'changed' -and $r.Out.Contains("$pl\kit\tools\a b.exe") -and $r.Out -match 'antivirus')
     Remove-Item -LiteralPath "$pl\kit\tools\a b.exe"; $r = Run-Ps $setup @('-WhatIf')
     Check 'kit_list: a missing file is named' ($r.Code -eq 2 -and $r.Out -match 'missing' -and $r.Out.Contains("$pl\kit\tools\a b.exe"))
+    # the licence texts are no part of the build: an update zip that brings other words or line ends must not stop Setup (1.1.0)
+    Put "$pl\kit\tools\a b.exe" 'good'; Put "$pl\kit\LICENSES.md" 'newer words'; Put "$pl\kit\licenses\GPL-2.0.txt" "line`r`nend"
+    Put "$pl\kit\kit.json" "{`"files`": {`"tools/a b.exe`": `"$h`", `"LICENSES.md`": `"00`", `"licenses/GPL-2.0.txt`": `"00`", `"licenses/gone.txt`": `"00`"}}"
+    $r = Run-Ps $setup @('-WhatIf'); Check 'kit_list: other or missing licence texts are fine' ($r.Code -eq 0)
+    Put "$pl\kit\licenses\x.exe" 'bad'; Put "$pl\kit\python\licenses\y.txt" 'bad'
+    Put "$pl\kit\kit.json" "{`"files`": {`"licenses/x.exe`": `"00`", `"python/licenses/y.txt`": `"00`"}}"
+    $r = Run-Ps $setup @('-WhatIf'); Check 'kit_list: only the licence texts at the top are left out' ($r.Code -eq 2 -and $r.Out -match '2 file\(s\) of the builder kit')
+    foreach ($f in 'LICENSES.md', 'licenses', 'python\licenses', 'tools\a b.exe') { Remove-Item -LiteralPath "$pl\kit\$f" -Recurse }
     # a signature that a mod site added to a program of the kit is not damage (pesig.py); a really changed file still is.
     # Needs a python that runs: the core of the real kit's one is copied in (no kit on this PC = said and left out)
     $realKit = & { . "$repo\tools\Common.ps1"; if ($env:GMODSORA_KIT) { $env:GMODSORA_KIT } else { $DefaultKit } }

@@ -4,7 +4,9 @@
 --
 -- Plays with kh2sora_feature_music 1 (the host) AND kh2sora_music 1 (this player's own switch, GMODHearts menu, default 0: music
 -- in a video can be claimed) while this player is Sora. Files: gen/music.lua + sound/kh2sora_music/ from Convert-Sora.
--- Volume = KH2's 75 % x kh2sora_music_volume x GMod's music slider; GMod's main volume applies to every channel by itself.
+-- Volume = KH2's 75 % x kh2sora_music_volume; GMod's main volume applies to every channel by itself. GMod's music slider
+-- (snd_musicvolume) does not count: it made 100 % here play at 24 % for the user (s13).
+-- A PS2 build's files have the 75 % in them already (gen.level): it counts once.
 --   KH2Sora.MusicSongs() -> {{id, name}, ...}, every song of this build
 --   KH2Sora.MusicStatus() -> text for the menu          KH2Sora.MusicSets() -> {{id, name}, ...} of this build ({} with the feature at 0)
 -- Tests (kh2sora_debug_tools 1 on this client; tests/live/music.live): kh2sora_dbg_music menu <s> opens the pause menu for that
@@ -17,7 +19,7 @@ local Params = include("kh2sora/core/params.lua")
 local GEN = "kh2sora/gen/music.lua"
 
 local cvFeature, cvOn = GetConVar("kh2sora_feature_music"), GetConVar("kh2sora_music")
-local cvVol, cvSet, cvSlider = GetConVar("kh2sora_music_volume"), GetConVar("kh2sora_music_set"), GetConVar("snd_musicvolume")
+local cvVol, cvSet = GetConVar("kh2sora_music_volume"), GetConVar("kh2sora_music_set")
 local cvField, cvBattle = GetConVar("kh2sora_music_field"), GetConVar("kh2sora_music_battle") -- his own songs (decided s9)
 local function choice() return cvSet:GetString() .. "|" .. cvField:GetString() .. "|" .. cvBattle:GetString() end
 
@@ -110,7 +112,7 @@ local function update()
 	if choice() ~= setId then return stop("set") end
 	if not director:ok() then return fail("a channel died") end
 	local t = SysTime()
-	local vol = Params.musVol.value * cvVol:GetFloat() * (cvSlider and cvSlider:GetFloat() or 1)
+	local vol = Params.musVol.value / (gen.level or 1) * cvVol:GetFloat()
 	director:tick(last and t - last or 0, not sora and "other" or ply:Alive() and "sora" or "dead", inFight(ply), vol)
 	last = t
 	if freeze and director.f.on and director.f.st ~= "loop" and director.f.a:GetTime() >= freeze.at then

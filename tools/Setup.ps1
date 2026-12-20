@@ -233,10 +233,12 @@ function Get-SignedOnly($Wrong, [hashtable]$Changed) {
     } catch { } finally { Remove-Item -LiteralPath $listed -Force -ErrorAction SilentlyContinue }
 }
 # every file of the kit against the list in kit.json: an antivirus may have taken or changed one
+# (not its licence texts: no build step reads them, and an update zip may bring other words or line ends)
 $list = $null; try { $list = ([IO.File]::ReadAllText((Join-Path $Kit 'kit.json')) | ConvertFrom-Json).files } catch { Stop-Setup @("The builder kit's list cannot be read: $Kit\kit.json", 'Unzip the GMODHearts kit again.') }
 if ($list) {
     $wrong = @(); $changed = @{}; $sha = [Security.Cryptography.SHA256]::Create()
     foreach ($f in $list.PSObject.Properties) {
+        if ($f.Name -match '^(LICENSES\.md|licenses/[^/]+\.(txt|md))$') { continue }
         $p = Join-Path $Kit $f.Name.Replace('/', '\')
         try {
             if (-not [IO.File]::Exists($p)) { $wrong += "missing: $p"; continue }

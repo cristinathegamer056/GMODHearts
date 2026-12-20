@@ -35,6 +35,13 @@ end
 local function line(t) return table.concat(t, " ") end
 local function cmd(out) return out.run and out.run[1] and line(out.run[1]) or nil end
 
+check.run("his own song stays marked in the list after a restart (GMod saves 052 as 52)", function()
+	fresh({ kh2sora_music_field = "52" })
+	check.eq(row("field").get(env), "052")
+	cv.kh2sora_music_field = ""; check.eq(row("field").get(env), "")
+	cv.kh2sora_music_set = "tt"; check.eq(row("world").get(env), "tt")
+end)
+
 check.run("every option of the old page and the six console ones has one place", function()
 	fresh()
 	local seen, ids = {}, {}

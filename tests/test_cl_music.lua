@@ -92,7 +92,7 @@ check.run("feature 0: the menu's questions do not read the build's table either"
 	check.eq(asked, 1)
 end)
 
-check.run("on: four files of the first set, loop files repeat, field at 75 % x volume x GMod's music slider", function()
+check.run("on: four files of the first set, loop files repeat, field at 75 % x volume, whatever GMod's music slider says (user s13)", function()
 	boot()
 	cvars.kh2sora_music_volume, cvars.snd_musicvolume = 0.5, 0.5
 	frames(3)
@@ -104,12 +104,19 @@ check.run("on: four files of the first set, loop files repeat, field at 75 % x v
 	check.eq(chan("052_l").loops, true)
 	check.eq(chan("053_l").loops, true)
 	check.eq(chan("052_i").loops, nil)
-	check.near(chan("052_i").vol, 0.1875, 1e-6)
+	check.near(chan("052_i").vol, 0.375, 1e-6)
 	check.eq(KH2Sora.MusicStatus(), "Playing: The Afternoon Streets, in a fight Working Together")
 	me.bmode = 1
 	frames(70)
-	check.near(chan("053_i").vol, 0.1875, 1e-6)
+	check.near(chan("053_i").vol, 0.375, 1e-6)
 	check.eq(#files, 4, "loaded once")
+end)
+
+check.run("a PS2 build's songs carry KH2's 75 % already (gen.level): it counts once", function()
+	boot()
+	gen.level = 0.75
+	frames(3); loaded(); frames(2)
+	check.near(chan("052_i").vol, 1, 1e-6)
 end)
 
 check.run("3 players: only his own battle mode counts", function()
@@ -286,6 +293,13 @@ check.run("his own songs: each in its place, one this build lacks = the world's,
 	cvars.kh2sora_music_field = "053"; frames(2); loaded(); frames(5)
 	check.eq(alive(), 4); check.eq(chan("053_i").st, 1)
 	check.eq(#KH2Sora.MusicSongs(), 3); check.eq(KH2Sora.MusicSongs({ "battle" })[1].name, "Working Together (Twilight Town)")
+end)
+
+check.run("his own songs after a restart: GMod saves 053 as 53", function()
+	boot()
+	cvars.kh2sora_music_battle, cvars.kh2sora_music_field = "52", "53"
+	frames(2)
+	check.eq(files[1]:match("(%d+_%a)") .. files[3]:match("(%d+_%a)"), "053_i052_i")
 end)
 
 check.run("the same song for both: loaded once, a fight changes nothing", function()

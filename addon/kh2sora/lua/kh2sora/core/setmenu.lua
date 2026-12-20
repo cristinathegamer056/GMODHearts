@@ -181,7 +181,7 @@ function SetMenu.rows()
 	local function songs(id, label, cvar, list, first, help)
 		add("list", id, label, { need = "music", cvar = cvar, help = help,
 			get = function(env)
-				local v = env.str(cvar)
+				local v = env.str(cvar):gsub("^%d%d?$", function(x) return ("%03d"):format(x) end) -- GMod saves 066 as 66
 				return v == "" and not first and env[list] and env[list][1] and env[list][1].id or v
 			end,
 			options = function(env)

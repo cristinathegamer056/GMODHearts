@@ -50,6 +50,18 @@ class MusicData(unittest.TestCase):
         self.assertIn('["052"]={intro="sound/kh2sora_music/052_i.ogg",loop="sound/kh2sora_music/052_l.ogg",'
                       "loop_len=7000,loop_start=3000,rate=48000}", t)
 
+    def test_a_disc_build_says_its_songs_carry_the_games_volume(self):
+        from ps2 import bgm
+        for source, want in (("source: PC Epic F9758C77", None), ("source: PS2 SLPM-66675 VER 1.01 c748c4a2", "level=0.75,\n")):
+            with open(os.path.join(self.bake, "build-info.txt"), "w", encoding="utf-8") as f:
+                f.write(source + "\nmore\n")
+            self.build()
+            with open(self.gen, encoding="ascii") as f:
+                t = f.read()
+            self.assertEqual("level=" in t, want is not None, source)
+            self.assertIn(want or "", t)
+        self.assertEqual(musicdata.PS2_LEVEL, bgm.LEVEL / 0x4000)               # what bgm.py renders them at
+
     def test_no_music_removes_the_old_one(self):
         self.build()
         os.makedirs(os.path.join(self.out, "sound", "kh2sora"))
