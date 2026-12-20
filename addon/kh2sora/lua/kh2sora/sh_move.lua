@@ -29,7 +29,8 @@
 --   s7 (kh2sora_feature_drawsmooth 1): the facing the same way: YawPrev = the yaw before the last step, KH2Sora.DrawYaw
 --   draws between it and Yaw (core/drawsmooth.lua DS.step_yaw).
 --   s7 (kh2sora_feature_battlestance 1): KH2's battle mode per GFR (core/bstance.lua: a live HOSTILE candidate of
---   KH2Sora.TargetCands within 1200 cm on the ground plane = an enemy, project decision: BStance.is_enemy) in KS_bmode / KS_btimer / KS_bgrace; sh_anim.lua
+--   KH2Sora.TargetCands within 1200 cm on the ground plane = an enemy, project decision: BStance.is_enemy) in KS_bmode / KS_btimer / KS_bgrace (s10: with the stance's own distance
+--   kh2sora_stance_range its state rides in KS_btimer, KH2Sora.StanceMode; the music's = NW2Int kh2sora_music_fight); sh_anim.lua
 --   plays the battle idle / walk / run then. Log (server): kh2sora: STANCE battle|field enemy=<cm>|none at each switch.
 -- The engine moves him instead (return nil, the state starts fresh after) for noclip / ladder / any move type but
 -- MOVETYPE_WALK, vehicles, water up to the waist, and when dead.
@@ -45,7 +46,7 @@
 --   Guard (guard task 3, kh2sora_feature_guard 1): the IN_SPEED press is read with the roll OR the guard feature on
 --   (roll_level 0 when the roll feature is off); input.guard_on = the feature; Loco picks roll (active stick) or Guard
 --   (stick at rest). input.block from BlockSeq / BlockDir (header of the block queue below). Logs:
---   kh2sora: GUARD start | GUARD end mode=%s | GUARD apply result=reflect|invuln|window|late seq=%d inv=%d mode=%s
+--   kh2sora: GUARD start | GUARD turn from=%.1f to=%.1f lock=%s (fbguard: he faced his lock (nil = the auto target), GMod yaws) | GUARD end mode=%s | GUARD apply result=reflect|invuln|window|late seq=%d inv=%d mode=%s
 --   The MOVE line ends with face=%.1f (state.yaw) gface=%.1f (state.gun_face), both as GMod yaws.
 --   Aerial Recovery (aerial recovery plan task 2): input.aerialrec = kh2sora_feature_aerialrecovery AND
 --   Abil.has(KH2Sora.AbilSet(ply), "aerialrecovery") = kh2sora_ability_aerialrecovery (Loco's `airrecover` mode, core/aerialrec.lua). Logs (server, kh2sora_debug_move 1):
@@ -363,7 +364,9 @@ local combatWarned = false
 CV.Roll = GetConVar("kh2sora_feature_roll")
 CV.Hurt = GetConVar("kh2sora_feature_hurt")
 CV.Guard = GetConVar("kh2sora_feature_guard")
+CV.GuardFace = GetConVar("kh2sora_feature_guardface") -- fbguard
 CV.Battle = GetConVar("kh2sora_feature_battlestance") -- s7
+CV.Stance = GetConVar("kh2sora_stance_range") -- player feedback s10: metres
 CV.Smooth = GetConVar("kh2sora_feature_drawsmooth")   -- s7
 CV.Chain = GetConVar("kh2sora_feature_chaintime")   -- combofix D4 / C4
 CV.PropOv = GetConVar("kh2sora_feature_propoverlap") -- Reflect fix (row 27 extended to props)
@@ -1088,6 +1091,79 @@ local function nearestEnemy(ply, cands, pos)
 	return best
 end
 
+-- Player feedback s10: the stance's and the battle music's own distances (core/bstance.lua). near = nearestEnemy of the candidates,
+-- who reach past KH2's 1200 cm only a little: a longer distance looks for enemies itself. At KH2's distance nothing of this runs.
+local KH2_RANGE = BStance.range_cm(nil)
+local FAR_PAD = 300 -- KH cm: the sphere is round, the rule is the distance on the ground plane (GUESS, as sh_target's margin)
+local function enemyWithin(ply, pos, near, range)
+	if range <= KH2_RANGE or near and near < range then return near end
+	local rows = {}
+	for _, e in ipairs(ents.FindInSphere(pos, Units.khcm_to_u(range + FAR_PAD))) do
+		rows[#rows + 1] = KH2Sora.TargetRow(ply, e)
+	end
+	return nearestEnemy(ply, rows, pos)
+end
+
+-- The music's fight for a player with another distance than KH2's, server only: the server sees every enemy, his client not those
+-- behind the walls. NW2Int kh2sora_music_fight: -1 = as KS_bmode, else 0 | 1 (cl_music.lua). His setting comes as user info.
+local MUSIC_NW = "kh2sora_music_fight"
+local function musicStep(ply, pos, near, mode, timer, grace, bst, due)
+	local t = CurTime()
+	if t >= (ply.kh2sora_mrange_t or 0) or not ply.kh2sora_mrange then
+		ply.kh2sora_mrange, ply.kh2sora_mrange_t = BStance.range_cm(ply:GetInfo("kh2sora_music_range")), t + 0.5
+	end
+	local range, st, pub = ply.kh2sora_mrange, ply.kh2sora_mstance, -1
+	local kh2 = range == KH2_RANGE
+	if not bst then
+		st = nil
+	elseif st or not kh2 then
+		if due < 1 then return end
+		near = enemyWithin(ply, pos, near, range)
+		st = BStance.own(st, mode, timer, grace, bst, BStance.want(true, near, range), due, kh2)
+		pub = st and st.mode or -1
+	end
+	ply.kh2sora_mstance = st
+	if pub == (ply.kh2sora_mfight or -1) then return end
+	ply.kh2sora_mfight = pub
+	ply:SetNW2Int(MUSIC_NW, pub)
+	KH2Sora.Log("STANCE music ply=%d %s range=%.0fcm enemy=%s", ply:EntIndex(), pub == 1 and "battle" or pub == 0 and "field" or "kh2",
+		range, near and string.format("%.0fcm", near) or "none")
+end
+
+-- KH2's battle mode for `due` GFR -> { mode, timer = KS_btimer's number, grace } (save)
+local function battleStep(ply, pos, cands, due)
+	local mode, grace = ply:GetKS_bmode(), ply:GetKS_bgrace()
+	if not (CV.Battle and CV.Battle:GetBool()) then
+		if SERVER then musicStep(ply, pos, nil, 0, 0, 0, nil, due) end
+		return { mode = BStance.FIELD, timer = 0, grace = grace }
+	end
+	local timer, look = BStance.unpack(ply:GetKS_btimer())
+	local bst = { mode = mode, timer = timer, grace = grace }
+	local near = nearestEnemy(ply, cands or KH2Sora.TargetCands(ply, pos), pos)
+	if BStance.advance(bst, BStance.want(true, near), due) and SERVER then
+		KH2Sora.Log("STANCE %s enemy=%s", bst.mode == BStance.BATTLE and "battle" or "field",
+			near and string.format("%.0fcm", near) or "none")
+	end
+	if SERVER then musicStep(ply, pos, near, mode, timer, grace, bst, due) end
+	local range = BStance.range_cm(CV.Stance and CV.Stance:GetInt())
+	if look or range ~= KH2_RANGE then
+		if due >= 1 then
+			local was = look and look.mode or mode
+			local e = enemyWithin(ply, pos, near, range)
+			look = BStance.own(look, mode, timer, grace, bst, BStance.want(true, e, range), due, range == KH2_RANGE)
+			local is = look and look.mode or bst.mode
+			if SERVER and is ~= was then
+				KH2Sora.Log("STANCE pose ply=%d %s range=%.0fcm enemy=%s", ply:EntIndex(), is == BStance.BATTLE and "battle" or "field",
+					range, e and string.format("%.0fcm", e) or "none")
+			end
+		end
+		bst.timer = BStance.pack(bst, look)
+	end
+	return bst
+end
+-- the stance he is drawn in (0 | 1); KS_bmode itself stays KH2's 1200 cm for the Drive rules
+function KH2Sora.StanceMode(ply) return BStance.look(ply:GetKS_bmode(), ply:GetKS_btimer()) end
+
 -- The engine moves him (and the Loco state starts fresh when we take over again).
 local function engineMoves(ply)
 	return not ply:Alive() or ply:GetMoveType() ~= MOVETYPE_WALK or ply:InVehicle() or ply:WaterLevel() >= 2
@@ -1314,17 +1390,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	local connected = ply:GetKS_connected()
 
 	-- s7: KH2's battle mode (core/bstance.lua), one BStance.step per GFR of this tick; feature off = the field
-	local bst = { mode = ply:GetKS_bmode(), timer = ply:GetKS_btimer(), grace = ply:GetKS_bgrace() }
-	if CV.Battle and CV.Battle:GetBool() then
-		local list = cands or KH2Sora.TargetCands(ply, pos)
-		local near = nearestEnemy(ply, list, pos)
-		if BStance.advance(bst, BStance.want(true, near), due) and SERVER then
-			KH2Sora.Log("STANCE %s enemy=%s", bst.mode == BStance.BATTLE and "battle" or "field",
-				near and string.format("%.0fcm", near) or "none")
-		end
-	else
-		bst.mode, bst.timer = BStance.FIELD, 0
-	end
+	local bst = battleStep(ply, pos, cands, due)
 
 	-- Hit queue (sv_hurt.lua / kh2sora_dbg_hit write HitSeq): applied once, by the first Loco step of a tick that has one
 	-- (input.hit: after the step's collide, so the state has the last move's height; a tick with no step keeps it
@@ -1431,8 +1497,9 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 				autoId, hold = nil, 0
 			end
 			if lockOn then
+				local far, gone = BStance.lock_cm(CV.Stance and CV.Stance:GetInt())
 				-- keep first: a stale id would make lock_toggle release instead of lock (Task 7)
-				if lockId ~= nil and not Target.keep({ id = lockId }, cands, sora) then
+				if lockId ~= nil and not Target.keep({ id = lockId }, cands, sora, gone) then
 					if SERVER then
 						local surf = -1 -- the surface distance at the release (KH cm); -1 = the target is gone
 						for i = 1, #cands do
@@ -1445,7 +1512,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 				if cl.lock then
 					local was = lockId
 					local st = { id = lockId }
-					lockId = Target.lock_toggle(st, cands, autoId, sora)
+					lockId = Target.lock_toggle(st, cands, autoId, sora, far)
 					if SERVER then
 						if lockId then
 							KH2Sora.Log("LOCK on ent=%s", tostring(entOf(byId, lockId)))
@@ -1455,13 +1522,19 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 					end
 				end
 				if cl.sw ~= 0 and lockId ~= nil then
-					local nid = Target.switch(cands, lockId, cl.sw, sora)
+					local nid = Target.switch(cands, lockId, cl.sw, sora, far)
 					if nid then
 						lockId = nid
 						if SERVER then KH2Sora.Log("LOCK switch ent=%s", tostring(entOf(byId, nid))) end
 					end
 				end
 				cl.lock, cl.sw = false, 0
+			end
+			if guardOn and input.roll_pressed and CV.GuardFace and CV.GuardFace:GetBool() then -- fbguard: a Guard faces the lock, else the auto target (KH2: +0xDC8)
+				local id = lockId or autoId
+				for i = 1, #cands do
+					if id ~= nil and cands[i].id == id and cands[i].alive then input.guard_aim = KH2Sora.TargetAim(cands[i], sora) end
+				end
 			end
 			if gunAim and lockId ~= nil then -- locked: aim at the lock target (G2)
 				local le = entOf(byId, lockId)
@@ -1610,6 +1683,9 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 			end
 			if s.ev.guard_end then KH2Sora.Log("GUARD end mode=%s", s.mode) end
 			if s.ev.guard_start then KH2Sora.Log("GUARD start") end
+			if s.ev.guard_turn then
+				KH2Sora.Log("GUARD turn from=%.1f to=%.1f lock=%s", M.gmod_yaw(s.ev.guard_turn.from), M.gmod_yaw(s.ev.guard_turn.to), tostring(lockId))
+			end
 			if s.ev.airrec_start then -- aerial recovery plan task 2
 				KH2Sora.Log("AERIAL start blowgfr=%d face=%.1f v=%.2f", s.ev.airrec_start, M.gmod_yaw(s.yaw),
 					math.sqrt(s.vel.x * s.vel.x + s.vel.z * s.vel.z))

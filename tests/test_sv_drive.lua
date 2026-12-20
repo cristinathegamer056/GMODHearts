@@ -41,12 +41,18 @@ _G.ents = {
 		return t
 	end,
 }
+local cmds = {}
+_G.concommand = { Add = function(n, fn) cmds[n] = fn end }
 local driveState = { grounded = true, free = true }
 _G.KH2Sora = {
 	IsSora = function(e) return e ~= nil and e.sora == true end,
 	Log = function(fmt, ...) logs[#logs + 1] = string.format(fmt, ...) end,
 	DriveState = function() return driveState end,
 	FormData = { [1] = true },
+	HostOrAdmin = function(p, what) -- sh_player_class.lua's
+		if p ~= nil and not p.admin then logs[#logs + 1] = what .. ": refused"; return false end
+		return true
+	end,
 }
 
 local function newPly(id)
@@ -399,4 +405,36 @@ check.run("sv_drive_menu_revert_held_back", function()
 	check.eq(p.v.DriveSeq, seq, "the refused press does not come later")
 	check.eq(KH2Sora.DriveRequest(p, 2, 0, "net"), true); check.eq(p.v.DriveSeq, seq + 1)
 	driveState = { grounded = true, free = true }
+end)
+
+-- player feedback (s10): the host's "Fill the Drive gauge" button and the "always full" switch
+check.run("sv_drive_fill_button: every Sora, nobody else; only the host / an admin / the console; nothing with the feature off", function()
+	setFeature(1)
+	local a, b, c = newPly(51), newPly(52), newPly(53); c.sora = false; a.admin = true
+	players = { a, b, c }; clear()
+	cmds.kh2sora_fill_drive(b)
+	check.eq(a.v.DrivePts + b.v.DrivePts, 0, "a guest is refused"); check.eq(has("refused"), true)
+	cmds.kh2sora_fill_drive(a)
+	check.eq(a.v.DrivePts, 900); check.eq(b.v.DrivePts, 900); check.eq(c.v.DrivePts, 0); check.eq(c.kh2sora_drive, nil)
+	check.eq(has("DRIVE fill by=51 soras=2"), true)
+	KH2Sora.DriveFill(a, 0); cmds.kh2sora_fill_drive(nil); check.eq(a.v.DrivePts, 900); check.eq(has("DRIVE fill by=0 soras=2"), true)
+	setFeature(0); KH2Sora.DriveFill(a, 0); cmds.kh2sora_fill_drive(a); check.eq(a.v.DrivePts, 0)
+	setFeature(1)
+end)
+
+check.run("sv_drive_always_full: off = nothing; on = the Drive gauge of every Sora, also in a form; the form gauge runs out as always", function()
+	setFeature(1); cv.kh2sora_drive_always = 0; cv.kh2sora_valor_level = 1
+	local p = newPly(54); players = { p }
+	tickN(3); check.eq(p.v.DrivePts, 0); check.eq(p.kh2sora_drive, nil, "switch off: not touched")
+	cv.kh2sora_drive_always = 1; tickN(1); check.eq(p.v.DrivePts, 900)
+	check.eq(KH2Sora.DriveRequest(p, 1, 1, "net"), true); check.eq(p.v.DrivePts, 600, "the spend is KH2's")
+	tickN(1); check.eq(p.v.DrivePts, 900)
+	step(p, { drive_start = 1 }); KH2Sora.DriveStep(p, { ev = { form_enter = 1 }, drive_done = 1, form = 1 }, 8)
+	local left = p.v.FormLeft; check.eq(left > 0, true)
+	tickN(60); check.eq(p.v.FormLeft, left - 30, "the field's own drain"); check.eq(p.v.DrivePts, 900)
+	KH2Sora.DriveFormLeft(p, 0); tickN(1); check.eq(p.v.DriveReq, 0); step(p, { revert = "queue" }); check.eq(p.v.FormLeft, 0, "he leaves the form"); check.eq(p.v.DrivePts, 900)
+	cv.kh2sora_drive_max = 5; callbacks.kh2sora_drive_max(nil, nil, "5"); tickN(1); check.eq(p.v.DrivePts, 500)
+	cv.kh2sora_drive_max = 9; callbacks.kh2sora_drive_max(nil, nil, "9"); tickN(1); check.eq(p.v.DrivePts, 900)
+	cv.kh2sora_drive_always = 0; KH2Sora.DriveFill(p, 100); tickN(5); check.eq(p.v.DrivePts, 100)
+	setFeature(0); cv.kh2sora_drive_always = 1; tickN(5); check.eq(p.v.DrivePts, 100, "Drive Forms off"); cv.kh2sora_drive_always = 0
 end)

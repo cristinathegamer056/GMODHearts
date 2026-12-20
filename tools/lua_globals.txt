@@ -61,8 +61,11 @@ IN_GRENADE1 IN_GRENADE2
 KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT KEY_W KEY_A KEY_S KEY_D KEY_ENTER KEY_PAD_ENTER KEY_SPACE KEY_BACKSPACE MOUSE_LEFT
 # HUD H4: the ability screen (cl_abilmenu.lua); the rest above
 KEY_Q KEY_E KEY_R gui
+KEY_TAB
 GetRenderTargetEx
 RT_SIZE_NO_CHANGE
 MATERIAL_RT_DEPTH_NONE
 IMAGE_FORMAT_BGRA8888
 TEXFILTER
+# ---- GMod's screen effects (cl_screenfx.lua; DOF_*: garrysmod/lua/postprocess/dof.lua)
+SCREENFADE DOF_Ents DOF_Kill DOF_Start

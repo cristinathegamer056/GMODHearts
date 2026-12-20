@@ -70,6 +70,8 @@ RUNTIME_EFFECTS = ("system.11", "system.12", "system.13", "system.0", "system.1"
                    "anti.0", "anti.100", "anti.17", "anti.20", "anti.21")
 # Actors whose hit sounds no sfx tool asks for: Anti Form (DATA 00battle atkp +0x1c 503000..503015, his own bank; gen/anti_sounds.lua hit)
 RUNTIME_HITS = ("15",)
+# Actors whose voice rows no sfx tool asks for in full: Roxas, the skin (DATA 00battle vtbl character 14; gen/sounds.lua roxas_vtbl)
+RUNTIME_VOICES = ("20",)
 # Sound keys the GMod runtime plays itself, selected whether or not a tool asks (fx task 6 M4): the Keyblade wall rebound's clank,
 # se500 #10 "wall_hit" (EXE; PS2 SFX mono, gen/sounds.lua effects.wall).
 RUNTIME_KEYS = ("se/se500.win32.scd#10",)
@@ -222,6 +224,13 @@ def hit_wavs(actors, full):
     return sorted(out)
 
 
+def voice_wavs(actors, full):
+    """the wav paths of every clip in the RUNTIME_VOICES actors' voice rows, once each, by name; a silent choice or a clip KH2 has not got
+    gives nothing"""
+    return sorted({full[c["sound"]]["file"] for a in RUNTIME_VOICES for row in (actors.get(a) or {}).get("vtbl", {}).values()
+                   for c in row["choices"] if c.get("sound") in full})
+
+
 def sound_keys(o):
     """every recipe sound key ('se/se500.win32.scd#7', 'voice/...#3') a mined section names (strings anywhere in it)"""
     if isinstance(o, str):
@@ -261,7 +270,7 @@ def mine(kh2, tables, effects, system, trigdir, sumdata, work, keep=False, cache
     by_file = {v["file"]: k for k, v in offered.items()}
     if LVUP_WAV not in order:
         order.append(LVUP_WAV)
-    for f in runtime_wavs(effects, offered) + hit_wavs(tables["actors"], offered):
+    for f in runtime_wavs(effects, offered) + hit_wavs(tables["actors"], offered) + voice_wavs(tables["actors"], offered):
         if f not in order:
             order.append(f)
     for k in RUNTIME_KEYS:

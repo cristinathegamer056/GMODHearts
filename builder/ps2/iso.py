@@ -1,5 +1,9 @@
-"""Minimal read-only ISO9660 (ECMA-119) reader."""
+"""Minimal read-only ISO9660 (ECMA-119) reader.
+
+Iso(<image>), or Iso(<folder>/SYSTEM.CNF): the disc's files already taken out of the image, as files of that folder
+(SYSTEM.CNF, SLPM_666.75, KH2.IDX, KH2.IMG are the ones the builder reads)."""
 import io
+import os
 import struct
 
 SEC = 2048
@@ -40,7 +44,10 @@ class _Extent(io.RawIOBase):
 
 class Iso:
     def __init__(self, path):
+        self._dir = os.path.dirname(os.path.abspath(path)) if os.path.basename(path).upper() == "SYSTEM.CNF" else None
         self._f = open(path, "rb")
+        if self._dir:
+            return
         try:
             self._f.seek(0, 2)
             self._len = self._f.tell()
@@ -114,7 +121,23 @@ class Iso:
             cur = ent[1]
         return cur
 
+    def _file(self, path):
+        """the folder's file for a disc path (any case), or IsoError"""
+        cur = self._dir
+        for part in [x for x in path.replace("\\", "/").split("/") if x]:
+            want = part.upper().split(";")[0]
+            hit = [n for n in (os.listdir(cur) if os.path.isdir(cur) else []) if n.upper().split(";")[0] == want]
+            if part in (".", "..") or not hit:
+                raise IsoError("not found: " + path)
+            cur = os.path.join(cur, hit[0])
+        return cur
+
     def listdir(self, dirpath):
+        if self._dir:
+            d = self._file(dirpath)
+            if not os.path.isdir(d):
+                raise IsoError("not a directory: " + dirpath)
+            return os.listdir(d)
         d = self._walk(dirpath)
         if not d[2]:
             raise IsoError("not a directory: " + dirpath)
@@ -127,10 +150,19 @@ class Iso:
         return lba, size
 
     def open(self, path):
+        if self._dir:
+            p = self._file(path)
+            if not os.path.isfile(p):
+                raise IsoError("not a file: " + path)
+            return open(p, "rb")
         lba, size = self.entry(path)
         return _Extent(self._f, lba * SEC, size)
 
     def read(self, path, off=0, n=-1):
         f = self.open(path)
-        f.seek(off)
-        return f.read(n) if n >= 0 else f.read()
+        try:
+            f.seek(off)
+            return f.read(n) if n >= 0 else f.read()
+        finally:
+            if self._dir:
+                f.close()

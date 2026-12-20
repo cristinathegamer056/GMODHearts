@@ -1,7 +1,7 @@
 -- KH2's ability screen, client (HUD H4 task 17: our notes). Only with
 -- kh2sora_feature_hud 1, this client's own HUD bake (KH2Sora.Hud.ok4) and a server that has one too (it publishes the
 -- loadout, sv_abil.lua). Rules core/abilmenu.lua, cursor + page core/abilpage.lua, drawing core/camp.lua.
---   opens: OPTIONS (Xbox: Menu) on the pad, the command kh2sora_abilities (bind it), the GMODHearts menu's button (kh2sora_abilities menu)
+--   opens: a short press of OPTIONS (Xbox: Menu) on the pad (held = the settings, cl_setmenu.lua), the command kh2sora_abilities (bind it), the GMODHearts menu's button (kh2sora_abilities menu)
 --   pad: D-pad / left stick = cursor, L1 / R1 = category, the layout's confirm (popup Equip / Don't Equip) and cancel,
 --     Triangle / Y = switch at once, OPTIONS closes
 --   keyboard / mouse: arrows or W / S, Q / E, Enter or Space, Backspace, R; point and click, right click = switch, wheel
@@ -60,7 +60,8 @@ local function play(name)
 	if name and KH2Sora.Sound and KH2Sora.Sound.play_ui then KH2Sora.Sound.play_ui(name) end
 end
 
-function KH2Sora.AbilMenuOpen() return panel ~= nil end
+-- a page over the whole screen: this one or the settings (cl_setmenu.lua)
+function KH2Sora.AbilMenuOpen() return panel ~= nil or KH2Sora.SetMenuOpen ~= nil and KH2Sora.SetMenuOpen() end
 
 function KH2Sora.AbilText(item)
 	local d = KH2Sora.Hud.data
@@ -212,20 +213,20 @@ local function nopad()
 	cvNoPad = cvNoPad or GetConVar("kh2sora_debug_nopad")
 	return cvNoPad ~= nil and cvNoPad:GetBool()
 end
--- held buttons, presses since the last frame, left stick y, device
+-- held buttons, presses since the last frame, left stick y, device, left stick x
 local function rawPad()
 	local live, presses = nil, 0
 	if KH2Sora.LiveRaw then live, presses = KH2Sora.LiveRaw() end
-	local held, y, dev = 0, 0, nil
+	local held, y, dev, x = 0, 0, nil, 0
 	if live then
-		held, y, dev = live.buttons or 0, live.stick and live.stick.y or 0, "live"
+		held, y, dev, x = live.buttons or 0, live.stick and live.stick.y or 0, "live", live.stick and live.stick.x or 0
 	elseif not nopad() and KH2Sora.Pad and KH2Sora.Pad.ReadRaw then
 		local p = KH2Sora.Pad.ReadRaw()
-		if p then held, y, dev = p.buttons or 0, p.ly or 0, "pad" end
+		if p then held, y, dev, x = p.buttons or 0, p.ly or 0, "pad", p.lx or 0 end
 	end
 	local new = bor(band(held, bnot(last)), presses)
 	last = held
-	return held, new, y, dev
+	return held, new, y, dev, x
 end
 
 -- ---------------------------------------------------------------- open / close
@@ -332,22 +333,22 @@ function makePanel()
 end
 
 hook.Add("Think", "kh2sora_abilmenu", function()
-	if not KH2Sora.AbilOn() then
-		if panel then close("off") end
-		if not (KH2Sora.ItemsOn and KH2Sora.ItemsOn()) then Gate.release(KH2Sora.PadGate, 0) end -- (else cl_items.lua lets it go)
-		return
-	end
+	local abil = KH2Sora.AbilOn()
+	if not abil and panel then close("off") end
 	local me = LocalPlayer()
 	if not IsValid(me) then return end
-	persist(me)
+	if abil then persist(me) end
 	if KH2Sora.ItemsMenuOpen and KH2Sora.ItemsMenuOpen() then -- the items' slot editor has the pad: its presses are not read here
 		last = -1 -- what is held when it closes is no new press
 		return
 	end
-	local held, new, y, dev = rawPad()
+	local held, new, y, dev, x = rawPad()
+	if KH2Sora.SetMenuOpen and KH2Sora.SetMenuOpen() then return KH2Sora.SetMenuThink(held, new, x, y, dev) end -- the settings have it
 	if not panel then
 		Gate.release(KH2Sora.PadGate, held) -- let go: free again
-		if band(new, B_OPT) ~= 0 and not lost(me) and not gui.IsGameUIVisible() and not vgui.CursorVisible() then open("pad") end
+		local tap = band(new, B_OPT) ~= 0
+		if KH2Sora.SetMenuOptions then tap = KH2Sora.SetMenuOptions(new, held) end -- held = the settings, so a short press counts on letting go
+		if abil and tap and not lost(me) and not gui.IsGameUIVisible() and not vgui.CursorVisible() then open("pad") end
 		return
 	end
 	local why = lost(me) or hit(me)

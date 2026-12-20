@@ -168,14 +168,14 @@ check.run("hud_mp.live, hud_own.live, menustyle*.live, master_merge.live, abilit
 	if not io.open("docs/RESUME.md") then return end -- the live files are only in the private repo
 	local LiveCmd = require("kh2sora.core.live_cmd")
 	local src = ""
-	for _, f in ipairs({ "sh_debug", "sh_gen", "cl_menu", "sv_hostset" }) do
+	for _, f in ipairs({ "sh_debug", "sh_gen", "cl_menu", "cl_setmenu", "sv_hostset" }) do
 		local h = io.open("addon/kh2sora/lua/kh2sora/" .. f .. ".lua", "rb")
 		if h then src = src .. h:read("*a"); h:close() end
 	end
 	local n = 0
 	local lines = {}
 	for _, f in ipairs({ "hud_mp", "hud_own", "menustyle", "menustyle_missing", "menustyle_mp", "master_merge", "lockloss_mp", "savehold_push", "savehold_blow", "savehold_catch",
-		"savehold_physgun", "savehold_propfloor", "savehold_change", "savehold_change2", "settings_page", "hostsave_1", "hostsave_1b", "hostsave_2", "nomotion_lack", "nomotion_full",
+		"savehold_physgun", "savehold_propfloor", "savehold_change", "savehold_change2", "settings_page", "settings_screen", "settings_mp", "fbsliders", "hpmax", "music_boss", "music_songs", "hostsave_1", "hostsave_1b", "hostsave_2", "nomotion_lack", "nomotion_full",
 		"nomotion_own2", "nomotion_own3", "type1guard_mp", "iframehit_mp", "abilities_b", "abilities_b_mp", "abilities_c", "abilities_c_mp", "abilities_c_screen", "magic2_mp", "press_mp" }) do
 		for l in io.lines("tests/live/" .. f .. ".live") do lines[#lines + 1] = l end
 	end

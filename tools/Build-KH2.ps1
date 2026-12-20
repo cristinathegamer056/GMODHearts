@@ -57,9 +57,9 @@ $FormBins = @('valor_model.bin', 'valor_pose.bin', 'valor_motion.bin', 'valor_hi
 # GMODHearts wisdom / limit / final task 1: forms built after everything above (step form_<f>, params body_<f>,
 # forms\<f>_<k>.bin). Each one's failure costs only that form: a WARNING line, and none of its files are in <Out>.
 # $OptKinds[f] = the form's files, .bin unless the kind has its own ending (Wisdom has no hit file, Anti's is a .json)
-$OptForms = @('wisdom', 'limit', 'final', 'anti')
+$OptForms = @('wisdom', 'limit', 'final', 'anti', 'roxas')   # roxas = a skin, not a form: only his mesh, no params (Roxas skin task 1)
 $OptKinds = @{ 'wisdom' = 'model', 'pose', 'motion'; 'limit' = 'model', 'pose', 'motion', 'hits'; 'final' = 'model', 'pose', 'motion', 'hits_r', 'hits_l';
-               'anti' = 'model', 'pose', 'motion', 'bodyvol.json' }
+               'anti' = 'model', 'pose', 'motion', 'bodyvol.json'; 'roxas' = @('model', 'pose') }
 function Get-OptFile($f, $k) { if ($k -like '*.*') { "${f}_$k" } else { "${f}_$k.bin" } }
 $SkelBones = 228   # Sora's body skeleton, bones in P_EX100.mdlx (DATA kh2_sixth/original/obj/P_EX100.mdlx, measured Task 6)
 
@@ -247,7 +247,7 @@ try {
         $why = ''
         $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, "form_$f")
         if ($rc -ne 0) { $why = "its bake failed (exit $rc)" }
-        if (-not $why) {
+        if (-not $why -and $f -ne 'roxas') {
             $rc = Invoke-Logged $log @('-I', '-c', $kpBoot, $Repo, '--kh2', (Join-Path $Work 'kh2'), '--work', $Work, '--out', $Tmp, "body_$f")
             if ($rc -ne 0) { $why = "its params failed (exit $rc)" }
         }

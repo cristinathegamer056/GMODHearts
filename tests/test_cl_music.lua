@@ -8,7 +8,7 @@ local function boot(opts)
 	opts = opts or {}
 	hooks, wait, chans, logs, files, now = {}, {}, {}, {}, {}, 0
 	cvars = { kh2sora_feature_music = 1, kh2sora_music = 1, kh2sora_music_volume = 1, kh2sora_music_set = "", kh2sora_music_field = "", kh2sora_music_battle = "", snd_musicvolume = 1 }
-	me = { sora = true, alive = true, bmode = 0, GetKS_bmode = function(s) return s.bmode end, Alive = function(s) return s.alive end }
+	me = { sora = true, alive = true, bmode = 0, fight = nil, GetNW2Int = function(s, k, d) check.eq(k, "kh2sora_music_fight"); return s.fight or d end, GetKS_bmode = function(s) return s.bmode end, Alive = function(s) return s.alive end }
 	gen = { v = 1, sets = { { id = "tt", name = "Twilight Town", field = "052", battle = "053" }, { id = "hb", name = "HB", field = "052", battle = "152" } }, tracks = {} }
 	for _, n in ipairs({ "052", "053", "152" }) do
 		gen.tracks[n] = { intro = "sound/kh2sora_music/" .. n .. "_i.ogg", loop = "sound/kh2sora_music/" .. n .. "_l.ogg", rate = 48000, loop_start = 480000, loop_len = 2880000 }
@@ -119,6 +119,17 @@ check.run("3 players: only his own battle mode counts", function()
 	frames(2); loaded(); frames(90)
 	check.eq(chan("053_i").st, 0)
 	check.eq(chan("052_i").st, 1)
+end)
+
+check.run("his own battle music distance: the server's answer counts, -1 = KH2's battle mode", function()
+	boot()
+	frames(2); loaded(); frames(5)
+	me.fight = 1; frames(70)
+	check.eq(said("^MUSIC battle$"), 1); check.eq(chan("053_i").st, 1)
+	me.fight, me.bmode = 0, 1; frames(70)
+	check.eq(said("^MUSIC field$"), 1, "nearer than KH2's: no battle music yet")
+	me.fight = -1; frames(70)
+	check.eq(said("^MUSIC battle$"), 2)
 end)
 
 check.run("off while it loads, and off in a fight: every channel is stopped", function()

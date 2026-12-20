@@ -220,18 +220,32 @@ foreach ($k in $kitFiles) {
             "  $Repo", 'so that it holds a folder named "kit". If it is there already, your antivirus may have removed a file: unzip it again.')
     }
 }
+# The "changed: <file>" entries of $Wrong that are our file with only a signature added, as a mod site does (pesig.py).
+# Asked of the kit's python, so only when python itself is as it should be. (A function: its names stay its own.)
+function Get-SignedOnly($Wrong, [hashtable]$Changed) {
+    $pyRoot = (Join-Path $Kit 'python') + '\'
+    if (-not $Changed.Count -or @($Wrong | Where-Object { $_.Contains($pyRoot) -and -not $_.StartsWith("changed: ${pyRoot}Lib\site-packages\") }).Count) { return }
+    $listed = Join-Path ([IO.Path]::GetTempPath()) ('gmodhearts-kit-' + [Guid]::NewGuid().ToString('N') + '.txt')
+    try {
+        $order = @($Changed.Keys); [IO.File]::WriteAllLines($listed, [string[]]@($order | ForEach-Object { "$($Changed[$_])|$_" }))
+        $py = 'import sys; sys.path.insert(0, sys.argv[1]); import pesig; [print(i) for i, l in enumerate(open(sys.argv[2], encoding=''utf-8'').read().splitlines()) if pesig.matches(l.split(''|'', 1)[1], l.split(''|'', 1)[0])]'
+        & (Join-Path $Kit 'python\python.exe') -I -B -c $py (Join-Path $Repo 'builder\sorabuild') $listed | Where-Object { $_ -match '^\d+$' } | ForEach-Object { 'changed: ' + $order[[int]$_] }
+    } catch { } finally { Remove-Item -LiteralPath $listed -Force -ErrorAction SilentlyContinue }
+}
 # every file of the kit against the list in kit.json: an antivirus may have taken or changed one
 $list = $null; try { $list = ([IO.File]::ReadAllText((Join-Path $Kit 'kit.json')) | ConvertFrom-Json).files } catch { Stop-Setup @("The builder kit's list cannot be read: $Kit\kit.json", 'Unzip the GMODHearts kit again.') }
 if ($list) {
-    $wrong = @(); $sha = [Security.Cryptography.SHA256]::Create()
+    $wrong = @(); $changed = @{}; $sha = [Security.Cryptography.SHA256]::Create()
     foreach ($f in $list.PSObject.Properties) {
         $p = Join-Path $Kit $f.Name.Replace('/', '\')
         try {
             if (-not [IO.File]::Exists($p)) { $wrong += "missing: $p"; continue }
             $fs = [IO.File]::OpenRead($p); try { $h = [BitConverter]::ToString($sha.ComputeHash($fs)).Replace('-', '') } finally { $fs.Dispose() }
-            if ($h -ine $f.Value) { $wrong += "changed: $p" }
+            if ($h -ine $f.Value) { $wrong += "changed: $p"; $changed[$p] = [string]$f.Value }
         } catch { $wrong += "cannot be read: $p" }
     }
+    $signed = @(Get-SignedOnly $wrong $changed)
+    if ($signed.Count) { $wrong = @($wrong | Where-Object { $signed -notcontains $_ }); Say "$($signed.Count) program(s) of the builder kit carry an added signature; the files under it are the right ones." }
     if ($wrong.Count) {
         Stop-Setup (@("$($wrong.Count) file(s) of the builder kit are not as they should be:") + @($wrong | Select-Object -First 5 | ForEach-Object { "  $_" }) + @('',
             'What to do: look into the quarantine of your antivirus, then unzip the GMODHearts kit again into this folder:', "  $(Split-Path $Kit)"))
@@ -569,8 +583,8 @@ if (-not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\fx.lua")) {
 }
 # forms whose failure does not stop the build (Build-KH2.ps1 $OptForms): say which one this build lacks
 $opt = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\Build-KH2.ps1"), '(?m)^\$OptForms = @\(([^)]*)\)').Groups[1].Value
-$lack = @([regex]::Matches($opt, "'(\w+)'") | ForEach-Object { $_.Groups[1].Value } | Where-Object { -not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\${_}_combat.lua") } |
-    ForEach-Object { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) + ' Form' })
+$lack = @([regex]::Matches($opt, "'(\w+)'") | ForEach-Object { $_.Groups[1].Value } | Where-Object { -not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\$(if ($_ -eq 'roxas') { $_ } else { "${_}_combat" }).lua") } |
+    ForEach-Object { if ($_ -eq 'roxas') { 'the Roxas skin'; return }; $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) + ' Form' })
 if ($lack) { Say "($($lack -join ', ') could not be made; everything else works. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
 Say "Now start Garry's Mod, start a game, hold Q and choose Utilities > GMODHearts > Become Sora."
 # parts that this version leaves off: read from the addon itself, so the list follows its defaults
@@ -580,7 +594,7 @@ $off = @(foreach ($f in @('hud', "KH2's command menu and gauges"), @('drive', 'D
     if ($init -match ('CreateConVar\("kh2sora_feature_' + $f[0] + '", "0"')) { "  kh2sora_feature_$($f[0]) 1   ($($f[1]))" }
 })
 if ($off -and (Test-Path -LiteralPath "$addon\lua\kh2sora\core\hostset.lua")) {   # the settings page has switches for them
-    Say 'Some parts are still switched off. The host switches them on in the game: Utilities > GMODHearts > "For the host: features".'
+    Say 'Some parts are still switched off. The host switches them on in the game: Utilities > GMODHearts > Open GMODHearts settings > "Features on / off".'
 } elseif ($off) {
     Say 'Some parts are still switched off. To switch one on, the host types its line into the console (a server: its own console):'
     $off | ForEach-Object { Say $_ }

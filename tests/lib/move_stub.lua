@@ -180,6 +180,7 @@ function S.new(o)
 		t.Alive = function(s) return not s.dead end
 		t.GetPos = function(s) return s.pos end
 		t.EntIndex, t.UserID = function(s) return s.id end, function(s) return s.id end
+		t.GetInfo = t.GetInfo or function() return "" end
 		t.WorldSpaceCenter = function(s) return s.pos + V(0, 0, 36) end
 		t.WorldSpaceAABB = function(s) return s.pos + V(-(s.hx or 16), -(s.hy or 16), 0), s.pos + V(s.hx or 16, s.hy or 16, 72) end
 		t.GetSolid = function(s) return s.solid or 2 end

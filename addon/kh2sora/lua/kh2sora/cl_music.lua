@@ -1,5 +1,6 @@
 -- KH2's field and battle music (music plan task 4). Client only: every player hears his own build's files and follows his own
--- battle mode (KS_bmode, core/bstance.lua); the server sends nothing. Rules and the loop: core/music.lua.
+-- battle mode (KS_bmode, core/bstance.lua); with another distance than KH2's (kh2sora_music_range) the server tells him in NW2Int
+-- kh2sora_music_fight (sh_move.lua musicStep; -1 = KS_bmode counts). Rules and the loop: core/music.lua.
 --
 -- Plays with kh2sora_feature_music 1 (the host) AND kh2sora_music 1 (this player's own switch, GMODHearts menu, default 0: music
 -- in a video can be claimed) while this player is Sora. Files: gen/music.lua + sound/kh2sora_music/ from Convert-Sora.
@@ -83,6 +84,13 @@ local function readGen()
 	end)
 end
 
+local function inFight(ply)
+	if not ply.GetKS_bmode then return false end
+	local own = ply:GetNW2Int("kh2sora_music_fight", -1)
+	if own >= 0 then return own == 1 end
+	return ply:GetKS_bmode() == 1
+end
+
 local function update()
 	if not (featureOn() and cvOn and cvOn:GetBool()) then
 		if status then stop("off") end
@@ -103,7 +111,7 @@ local function update()
 	if not director:ok() then return fail("a channel died") end
 	local t = SysTime()
 	local vol = Params.musVol.value * cvVol:GetFloat() * (cvSlider and cvSlider:GetFloat() or 1)
-	director:tick(last and t - last or 0, not sora and "other" or ply:Alive() and "sora" or "dead", ply.GetKS_bmode ~= nil and ply:GetKS_bmode() == 1, vol)
+	director:tick(last and t - last or 0, not sora and "other" or ply:Alive() and "sora" or "dead", inFight(ply), vol)
 	last = t
 	if freeze and director.f.on and director.f.st ~= "loop" and director.f.a:GetTime() >= freeze.at then
 		log("freeze %d ms at %.3f", freeze.ms, director.f.a:GetTime())

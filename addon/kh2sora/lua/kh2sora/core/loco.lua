@@ -118,6 +118,8 @@
 --     input.guard_on = bool (kh2sora_feature_guard); the press is input.roll_pressed (Square / Shift): a roll first
 --       (Roll.can_start: active stick), else the Guard when guard_on, the stick is neutral (Stick.speed 0), grounded (not
 --       the take-off, not airborne, not the roll's air state) and in the same free range a roll needs (Roll.free).
+--     input.guard_aim = { dx, dz, dist } | nil (fbguard, kh2sora_feature_guardface: the locked target, else the auto target, from Sora): he faces it on the start
+--       step (ev.guard_turn = { from, to }), not within turnNear (our notes D-FB-2).
 --     Mode 'guard' (slot 692, 60 GFR, no move, intent zeroed; free from 52: a stick / jump / roll / attack / a new Guard,
 --       else idle at 60). Mode 'reflect' (slot 168, 70 GFR, free from 40, the same rules).
 --     input.block = { seq, dir = {x, y} } (the server's block queue, BlockSeq / BlockDir; dir = the way the attack pushes
@@ -820,6 +822,9 @@ local function leave_ground(s)
 end
 
 -- ---------------------------------------------------------------- 1. the last move's result (kairiphys collide)
+-- On a floor and not moving up (KH2 EXE). A step that asked to go down is a landing also when the floor lifted him: up a slope
+-- the slide gives got > 0 step after step, and he kept falling until he turned round (player report s10)
+local function touched_down(w, got, req) return w.on_ground and (got <= 0 or req < 0) end
 local function collide(s, w)
 	local got, req = w.got_dz or 0, w.req_dz or 0
 	s.y = s.y + got
@@ -852,7 +857,7 @@ local function collide(s, w)
 	end
 	if s.mode == "blow" then
 		-- landing: the floor test passed while falling (vy < 0 keeps the take-off step from landing at once)
-		if w.on_ground and got <= 0 and s.blow.vy < 0 then
+		if touched_down(w, got, req) and s.blow.vy < 0 then
 			s.ev.landed = true
 			set_mode(s, "blowland")
 			s.anim = Hurt.anim("blowland", s.hfront, s.hlow)
@@ -866,14 +871,14 @@ local function collide(s, w)
 		s.ceiling_hit = req > 0 and got / req < P("ceilingStop")
 		-- Landing: the floor test passed and the step's vertical result is not upward (EXE;
 		-- ref 5 line 350). Land (A005) always, not by height or speed; the ACTION goes back to IDLE.
-		if w.on_ground and got <= 0 and s.mode == "airlimit" and Limit.keeps_air(Combo.row(s.atk, formP), s.gfr) then
+		if touched_down(w, got, req) and s.mode == "airlimit" and Limit.keeps_air(Combo.row(s.atk, formP), s.gfr) then
 			s.ev.landed = true
 			s.mode = "limit" -- range 49: the same motion goes on, on the floor (limit task 7)
 			s.vel.x, s.vel.y, s.vel.z = 0, 0, 0
 			s.ceiling_hit, s.last_drop = false, 0
 			return
 		end
-		if w.on_ground and got <= 0 then
+		if touched_down(w, got, req) then
 			s.ev.landed = true
 			set_mode(s, "land")
 			-- the first Land step (next, in pre) is Land GFR 0: the touchdown frame is not part of Land (see the top)
@@ -914,7 +919,7 @@ local function guard_can_start(s, input)
 	return Roll.free(s)
 end
 
-local function guard_start(s)
+local function guard_start(s, input)
 	s.mode, s.gfr, s.anim = "guard", 0, nil
 	s.mseq = Loco.next_seq(s) -- a new Guard (also a restart at its free frame) is a new motion instance (sound)
 	s.vel.x, s.vel.y, s.vel.z = 0, 0, 0
@@ -923,6 +928,14 @@ local function guard_start(s)
 	s.land_age, s.takeoff, s.no_steer = -1, 0, 0
 	s.held, s.released, s.ceiling_hit = false, false, false
 	s.ev.guard_start = true
+	-- fbguard: frame trigger 21 @0 (Params guardTurnDeg): he faces his target at once
+	local aim = input.guard_aim
+	if aim and aim.dist > P("turnNear") then
+		local from = s.yaw
+		s.yaw = Attack.snap(s, P("guardTurnDeg"), atan2(aim.dx, aim.dz))
+		s.want_yaw = s.yaw
+		s.ev.guard_turn = { from = from, to = s.yaw }
+	end
 end
 
 -- input.block (the server judged a block): -> "reflect" | "invuln" | "window" | "late" (Loco header "Guard")
@@ -1606,7 +1619,7 @@ local function pre(s, input, fresh, floor)
 	end
 	-- The same press with a neutral stick = the Guard (guard task 3; the spec's "context button": KH2 standing still)
 	if not jumped and not rolled and input.roll_pressed and PRE.guard_can_start(s, input) then
-		PRE.guard_start(s)
+		PRE.guard_start(s, input)
 		rolled = true -- a press is one command: no attack on the same step
 	end
 	-- magic task 7: the spell shortcut (one command: an accepted or refused spell leaves the attack press below as it is)

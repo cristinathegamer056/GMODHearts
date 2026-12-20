@@ -51,6 +51,7 @@ local SndVariant = include("kh2sora/core/sndvariant.lua")
 local SndEvent = include("kh2sora/core/sndevent.lua")
 local SndCheck = include("kh2sora/core/sndcheck.lua")
 local Params = include("kh2sora/core/params.lua")
+local Character = include("kh2sora/core/character.lua")
 local FxPick = include("kh2sora/core/fxpick.lua") -- drive task 9: the drive start / revert triggers
 
 local cvFeature = GetConVar("kh2sora_feature_sound")
@@ -221,9 +222,16 @@ end
 
 -- the voice row on ply (KH2 rule: pick, priority); key or nil. at = a Vector to play at instead of on the entity
 -- (Task 6 KO on a Sora dormant here); there no CHAN_VOICE cut applies
+local roxas -- his rows with this PC's clips, as a table of sounds.lua's shape (the Roxas skin)
 local function voice(ply, n, at, tbl)
 	if not cvVoice:GetBool() then return nil, "off" end
 	tbl = tbl or data
+	if data.roxas_vtbl and KH2Sora.CharacterOf and KH2Sora.CharacterOf(ply) == "roxas" then
+		roxas = roxas or { vtbl = data.roxas_vtbl, files = data.files }
+		n = Character.voice_row(n, tbl.vtbl and tbl.vtbl[n], data.roxas_vtbl)
+		if not n then return nil, "silent" end
+		tbl = roxas
+	end
 	local row = voiceRow(n, tbl)
 	if not row then return nil, "silent" end
 	local key = SndVoice.play(stOf(ply).voice, row, tbl, CurTime())
@@ -518,10 +526,11 @@ net.Receive("kh2sora_snd", function()
 	local ent = net.ReadEntity()
 	local pos = net.ReadVector()
 	local n = net.ReadUInt(SndEvent.N_BITS)
+	local yaw = kind == SndEvent.KIND_HIT and SndEvent.yaw_in(net.ReadUInt(SndEvent.YAW_BITS)) or nil
 	-- fx plan task 5: the hit spark (cl_fx.lua) rides on the same message, whatever kh2sora_feature_sound is
 	-- (pcall: an effect error never costs the hit sound)
 	if kind == SndEvent.KIND_HIT and KH2Sora.FX and KH2Sora.FX.on_hit then
-		local ok, e = pcall(KH2Sora.FX.on_hit, ent, pos, n)
+		local ok, e = pcall(KH2Sora.FX.on_hit, ent, pos, n, yaw)
 		if not ok then ErrorNoHalt("kh2sora: FX hit error: " .. tostring(e) .. "\n") end
 	end
 	if (kind == SndEvent.KIND_HIT or kind == SndEvent.KIND_HIT_SE) and KH2Sora.LimitDrawnHit and IsValid(ent) then KH2Sora.LimitDrawnHit(ent, pos) end -- limit task 10

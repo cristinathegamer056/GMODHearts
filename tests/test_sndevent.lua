@@ -109,3 +109,12 @@ check.run("hit_send: a GMod melee weapon sends nothing (its own hit sound; the s
 	check.eq(n, nil)
 	check.eq(why, "weapon")
 end)
+
+check.run("a hit's spark turn: 9 bits, 0 = none (finalfx)", function()
+	check.eq(SndEvent.yaw_out(nil), 0); check.eq(SndEvent.yaw_in(0), nil)
+	for _, y in ipairs({ 0, 90, -90, 179.9, -180, 360, 33 }) do
+		local v = SndEvent.yaw_out(y)
+		check.eq(v >= 1 and v <= 256, true)
+		check.near((SndEvent.yaw_in(v) - y + 540) % 360, 180, 0.71)
+	end
+end)

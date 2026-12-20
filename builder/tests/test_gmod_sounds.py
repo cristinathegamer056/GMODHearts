@@ -103,6 +103,19 @@ class Sounds(unittest.TestCase):
         self.assertEqual(d["vtbl"][7]["pri"], 1)
         self.assertEqual(len(d["vtbl"][7]["choices"]), 5)
 
+    def test_roxas_rows(self):
+        """his rows hold only lines this build has a clip for; a row without any is not his (the game then plays his row 7)"""
+        r, t, s = fixture()
+        v = lambda i: f"voice/us/battle/tt0_roxas.win32.scd#{i}"
+        t[v(5)] = {"file": "voice/us/battle/tt0_roxas/005.wav", "rate": 48000, "channels": 1, "volume": 0.8}
+        r["actors"]["20"] = {"vtbl": {"0": {"vtbl": 0, "priority": 1, "choices": [{"vsb": 5, "weight": 0, "sound": v(5)}, {"vsb": 9, "weight": 0, "sound": v(9)}]},
+                                      "2": {"vtbl": 2, "priority": 3, "choices": [{"vsb": 14, "weight": 0, "sound": v(14)}]},
+                                      "3": {"vtbl": 3, "priority": 1, "choices": [{"vsb": -3, "weight": 100}, {"vsb": 31, "weight": 0, "sound": v(31)}]}}}
+        d = sounddata.build_sounds(r, t, s, True)
+        self.assertEqual(d["roxas_vtbl"], {0: {"pri": 1, "choices": [{"key": v(5), "w": 0}]}})
+        self.assertIn(v(5), d["files"])
+        self.assertNotIn("roxas_vtbl", self.build())
+
     def test_negative_choice_is_false(self):
         c = self.build()["vtbl"][3]["choices"]
         self.assertIs(c[0]["key"], False)

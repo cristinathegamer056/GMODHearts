@@ -600,7 +600,7 @@ local function applyHit(ply, h)
 	if sw.melee and sw.hit and IsValid(ent) then ent:EmitSound(sw.hit) end
 	-- sound plan Task 6: the KH2 hit SE (atkp sound = se500 #n) at the hit point, Keyblade hits only (sv_sound.lua).
 	-- fx final review I1: h.pos (main's spot) unless kh2sora_feature_fx 1, then the spark's contact point h.at (SndEvent.hit_pos)
-	if KH2Sora.SoundSrv and not h.spell and not h.shot then KH2Sora.SoundSrv.hit(h.pos, row, not sw.melee, ply, h.win.atkp, h.at, refused) end
+	if KH2Sora.SoundSrv and not h.spell and not h.shot then KH2Sora.SoundSrv.hit(h.pos, row, not sw.melee, ply, h.win.atkp, h.at, refused, h.atYaw) end
 	local label
 	if not IsValid(ent) then
 		label = "killed"
@@ -723,6 +723,14 @@ local function seenBox(ply, ent)
 	local d = s.pos - ent:GetPos()
 	return mn + d, mx + d
 end
+
+-- finalfx: the hit spark's place and turn (core/blade.lua contact = KH2's EXE). What KH2 has no like of (props, doors, the world:
+-- no round body, often long and thin) keeps the nearest point of its box. -> Vector, yaw
+local function contact(ply, kind, c, mn, mx)
+	local p, yaw = Blade.contact(c, mn, mx, ply:GetPos())
+	return vec(LIVING[kind] and p or Blade.box_nearest(c, mn, mx)), yaw
+end
+KH2Sora.HitContact = contact
 
 hook.Add("FinishMove", "kh2sora_combat", function(ply)
 	local steps = ply.kh2sora_steps
@@ -858,7 +866,7 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 								local row, sub = Rehit.row(atk, n)
 								Rehit.land(book, key, s.g, row.interval or 0, clockG)
 								hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
-									pos = s.c, at = vec(Blade.box_nearest(s.c, mn, mx)), sw = sw.wsw,
+									pos = s.c, at = s.c, mn = mn, mx = mx, sw = sw.wsw,
 									row = row, sub = sub, n = n, g = s.g, form = sw.form, hand = s.hand, atk = sw.atk, d74 = sw.d74,
 									kb = sw.kb, motion = sw.motion }
 							end
@@ -872,10 +880,9 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 						if not tried[wi] and Blade.sphere_box(s.c, s.r, mn, mx, s.h) then
 							tried[wi] = true
 							if hs:first(ent:EntIndex(), sw.key or sw.swing, wi) then
-								-- at = the contact point for the hit spark: the point of the target's box nearest the
-								-- touching sphere's centre (GUESS vs KH2's attack-shape contact, EXE untraced)
+								-- at: the spark's contact point comes from mn, mx after the sweep (contact above)
 								hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
-									pos = s.c, at = vec(Blade.box_nearest(s.c, mn, mx)), sw = sw.wsw, form = sw.form, hand = s.hand,
+									pos = s.c, at = s.c, mn = mn, mx = mx, sw = sw.wsw, form = sw.form, hand = s.hand,
 									atk = sw.atk, d74 = sw.d74, kb = sw.kb,
 									motion = sw.motion }
 							end
@@ -891,7 +898,7 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 								atkRow(s.win, sw.form), clockG)
 							if row then
 								hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
-									pos = s.c, at = vec(Blade.box_nearest(s.c, mn, mx)), sw = sw.wsw, row = row, sub = sub, n = n, g = s.g,
+									pos = s.c, at = s.c, mn = mn, mx = mx, sw = sw.wsw, row = row, sub = sub, n = n, g = s.g,
 									form = sw.form, bvol = s.group, atk = sw.atk, d74 = sw.d74, kb = sw.kb }
 							end
 						end
@@ -908,6 +915,7 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 	local t1 = t0 and SysTime()
 
 	for _, h in ipairs(hits) do
+		h.at, h.atYaw = contact(ply, h.kind, h.at, h.mn, h.mx)
 		-- a target an earlier hit of this command killed is not hit again
 		if IsValid(h.ent) and not (LIVING[h.kind] and KH2Sora.IsDead(h.ent)) then applyHit(ply, h) end
 	end

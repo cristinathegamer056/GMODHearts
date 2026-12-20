@@ -42,6 +42,15 @@ class RuntimeSounds(unittest.TestCase):
         eff = {"sora.110": {"sounds": [BANK + "#8"]}, "wisdom.110": {"sounds": [BANK + "#8"]}}
         self.assertEqual(mine_sounds.runtime_wavs(eff, {BANK + "#8": rec(8)}), ["se/se000/008.wav"])
 
+    def test_roxas_voice_selected(self):
+        """the Roxas skin: every clip of his rows (the tools ask for 21 only: he was silent at his death and his finishers)"""
+        rows = {"2": {"choices": [{"vsb": 14, "sound": BANK + "#8"}, {"vsb": 13, "sound": BANK + "#7"}]},
+                "3": {"choices": [{"vsb": -3}, {"vsb": 31, "sound": BANK + "#99"}]}, "33": {"choices": [{"vsb": 13, "sound": BANK + "#7"}]}}
+        full = {BANK + "#%d" % i: rec(i) for i in (7, 8, 9)}
+        self.assertEqual(mine_sounds.voice_wavs({"20": {"vtbl": rows}, "1": {"vtbl": {"0": {"choices": [{"sound": BANK + "#9"}]}}}}, full),
+                         ["se/se000/007.wav", "se/se000/008.wav"])
+        self.assertEqual(mine_sounds.voice_wavs({}, full), [])
+
     def test_anti_hits_selected(self):
         """Anti Form's hits have a bank of their own (503): no sfx tool asks for it. Each clip once, by cue; a sound KH2 has not got
         gives nothing; another actor's hits are the tools' business"""

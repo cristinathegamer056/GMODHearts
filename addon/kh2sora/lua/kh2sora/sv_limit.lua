@@ -190,7 +190,7 @@ local function strike(ply, p, ctx)
 			local near = Vector(math.Clamp(c.x, t.mn.x, t.mx.x), math.Clamp(c.y, t.mn.y, t.mx.y), math.Clamp(c.z, t.mn.z, t.mx.z))
 			local d = gm({ x = p.dir.x, y = 0, z = p.dir.z }) -- pushed along the flight (GUESS)
 			p.group.hits = p.group.hits + 1
-			KH2Sora.LimitShotHit(ply, { ent = t.ent, kind = t.kind, atkp = LS.atkp(p), swing = p.swing, pos = near, at = near, dir = d, yaw = p.yaw,
+			KH2Sora.LimitShotHit(ply, { ent = t.ent, kind = t.kind, atkp = LS.atkp(p), swing = p.swing, pos = near, at = (KH2Sora.HitContact(ply, t.kind, c, t.mn, t.mx)), dir = d, yaw = p.yaw,
 				vol = { c = at, r = LS.radius(p), h = LS.radius(p) } })
 		end
 	end

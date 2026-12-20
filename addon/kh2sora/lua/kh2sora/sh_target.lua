@@ -5,7 +5,7 @@
 --   KH2Sora.TargetCands(ply, pos, keep_ent) -> cands, by_id
 --     ents.FindInSphere at pos, radius = max(lockRange, lockRelease) + CAND_MARGIN (KH cm -> units): lockRelease (1500) is
 --     larger than lockRange (1200) and Target.keep must still see a lock out to 1500 cm surface distance, else a lock
---     between the two would read as "gone". keep_ent (the current lock) is added when the sphere missed it.
+--     between the two would read as "gone" (both longer with a longer stance slider: KH2Sora.LockRange). keep_ent (the current lock) is added when the sphere missed it.
 --     Candidates: NPCs, NextBots, and other players when kh2sora_pvp 1 or my duel opponent (KH2Sora.DuelCanHit, sh_duel.lua)
 --     (never props, never Sora himself). Row (core/target.lua
 --     shape): id = EntIndex, centre = the world OBB centre, r = half the smaller horizontal OBB side, h = half the OBB height
@@ -13,6 +13,7 @@
 --     target.lua uses tgtR / tgtUp). alive: not KH2Sora.IsDead (players Alive(); NPCs / NextBots
 --     not Health() <= 0 with GetMaxHealth() > 0) on the server; on the client an
 --     NPC's health is not reliably networked, so it counts as alive (HL2 NPCs are removed on death).
+--   KH2Sora.LockRange() -> range, release     the lock-on distances now, KH cm (BStance.lock_cm of kh2sora_stance_range)
 --   KH2Sora.TargetRow(ply, ent) -> one such row | nil (no target for him): sh_limit.lua's shots, from its own query
 --   KH2Sora.TargetAim(c, sora) -> { dx, dz, dist, dy, radius }   core/attack.lua start_air's tgt / Loco's combo_ctx.aim:
 --     horizontal vector Sora's feet -> the centre (KH cm), dist = its length, dy = the centre ABOVE Sora's part centre
@@ -32,10 +33,12 @@ local Params = need("kh2sora/core/params.lua")
 local Units = need("kh2sora/core/units.lua")
 local M = need("kh2sora/core/movemath.lua")
 local Friend = need("kh2sora/core/friend.lua")
+local BStance = need("kh2sora/core/bstance.lua")
 
 local KEYBLADE = "weapon_kh2_keyblade"
 local CAND_MARGIN = 300 -- KH cm past max(lockRange, lockRelease): a big target's centre may lie past its surface (GUESS)
 local cvPvp = GetConVar("kh2sora_pvp")
+local cvStance = GetConVar("kh2sora_stance_range")
 
 local function P(k) return Params[k].value end
 
@@ -126,8 +129,10 @@ function KH2Sora.TargetRow(ply, ent)
 	return kind and row(ent, kind) or nil
 end
 
+function KH2Sora.LockRange() return BStance.lock_cm(cvStance and cvStance:GetInt()) end
+
 function KH2Sora.TargetCands(ply, pos, keep_ent)
-	local rad = Units.khcm_to_u(math.max(P("lockRange"), P("lockRelease")) + CAND_MARGIN)
+	local rad = Units.khcm_to_u(math.max(KH2Sora.LockRange()) + CAND_MARGIN)
 	local cands, byId = {}, {}
 	local function add(ent)
 		local kind = kindOf(ply, ent)

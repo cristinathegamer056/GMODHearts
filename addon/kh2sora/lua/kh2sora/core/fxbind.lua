@@ -4,7 +4,27 @@
 -- builder/tests/test_fxbind.py checks these lists against the player's own files.
 --   FxBind.mode(elem) -> "start" | "pos" | nil     elem = "sora.48", "reflect_2.4", "fire_1.0~22"; nil = all of him (bit 0 alone), or not tied
 --   FxBind.follows(elem, bound) -> follows, turns  bound = the pack's flag (bit 0 set, bit 2 clear)
+-- finalfx (wish: Final Form's effects stood wrong): what KH2 makes of the bone (EXE the bone's matrix, EXE its use):
+--   bit 2 clear: place, offset and turn all by the bone's whole matrix, not by his facing. Bit 2 set: the element's offset is laid out by the
+--   bone's matrix, its turn is its own in the WORLD's axes (neither the bone nor his facing turns it).
+--   FxBind.glue(elem, bound, pos, basis) -> pos, basis | nil   pos = the bone's origin (GMod), basis = KH2's +x, +y, +z of the bone in GMod
+--       (FX.build_batch's); nil = draw it at FxBind.WORLD_YAW
+--   FxBind.world(elem, bound) -> bool   bit 2: drawn in the world's axes. bound is clear for it, the lists tell it from an untied one
+--   FxBind.root(yaw) -> basis   bone word 0x4000: his own axes at that yaw (GMod degrees)
 local FxBind = {}
+
+local KHCM
+if include then KHCM = include("kh2sora/core/units.lua").KHCM_PER_UNIT else KHCM = require("kh2sora.core.units").KHCM_PER_UNIT end
+FxBind.WORLD_YAW = 0 -- GUESS: which way of a GMod map is KH2's world +z
+-- DATA P_EX100*.a.us +0x1C: the offsets (KH cm, the bone's axes) of the elements with bit 2 whose offset is not only straight up on his root. Their
+-- recordings hold it in the world's axes (builder/gmod/fxdata.py), so it is taken out there and laid out by the bone
+local OFFSET = {
+	["sora.15"] = { 3.881, 0, 0 }, ["sora.41"] = { 13.832, 0, 0 }, ["sora.53"] = { 8.791, 0, -1.129 }, ["sora.54"] = { 7.942, -14.424, -1.202 },
+	["sora.55"] = { 8.551, -14.424, 6.01 }, ["limit.42"] = { 12.02, 0, 0 }, ["master.101"] = { 9.359, 0, 0 },
+	["final.26"] = { 9.586, 0, 0 }, ["final.44"] = { -60.004, 0, 0 }, ["final.47"] = { -59.985, 0, 0 },
+	["anti.17"] = { 6.298, -96.292, 48.099 }, ["anti.18"] = { 10.758, 0, 0 }, ["anti.19"] = { 10.758, 0, 0 },
+	["anti.24"] = { 13.102, 0, 0 }, ["anti.25"] = { 9.359, 0, 0 },
+}
 
 local START = {
 	sora = "1 30 34 40 48 49 50 52 53 54 55 56",
@@ -44,6 +64,47 @@ function FxBind.mode(elem)
 	end
 	return m or nil
 end
+
+function FxBind.world(elem, bound) return not bound and FxBind.mode(elem) ~= nil end
+function FxBind.offset(elem) return OFFSET[elem] end
+
+function FxBind.root(yaw)
+	local a = math.rad(yaw)
+	local s, c = math.sin(a), math.cos(a)
+	return { x = { x = -s, y = c, z = 0 }, y = { x = 0, y = 0, z = 1 }, z = { x = c, y = s, z = 0 } }
+end
+
+local W = FxBind.root(FxBind.WORLD_YAW)
+function FxBind.glue(elem, bound, pos, basis)
+	if not FxBind.world(elem, bound) then return pos, basis end
+	local o = OFFSET[elem]
+	if not o or not basis then return pos, nil end
+	local X, Y, Z = basis.x, basis.y, basis.z
+	local out = {}
+	for _, k in ipairs({ "x", "y", "z" }) do
+		-- + the bone's matrix on (x, -y, -z) (a tied element's axes), - the same offset as the recording holds it: (-x, -y, z)
+		out[k] = pos[k] + (X[k] * o[1] - Y[k] * o[2] - Z[k] * o[3] + W.x[k] * o[1] + W.y[k] * o[2] - W.z[k] * o[3]) / KHCM
+	end
+	return out, nil
+end
+
+-- finalfx: bits 0x20 + 0x40 without 0x80: KH2 ends the effect when the motion that started it ends (EXE,
+-- EXE), at once or fading over the frames in the element's byte +5 ("58:4" = 4; EXE). The others play to their own end.
+--   FxBind.ends(elem) -> seconds | nil      GUESS-light: a frame = 1/60 s
+local ENDS = {
+	sora = "31:4 32 33 35:2 36:2 37 38:2 41:2 44 45 46 47 51:4 110:10 111:10",
+	valor = "13:4 14:4 16:6 17:6 19:8 20:6",
+	wisdom = "110:10 111:10 112:10",
+	limit = "26:10 27:6 28 29:8 30 31 38 44 47 48 49 51 52 53 54 55",
+	master = "20 21",
+	final = "20 25 26 27 28 29 42 44 45 46 47 48 49 50 51 58:4 59:4 60:6 61:6 62:4 63:4",
+	anti = "17:14 18:14 19:14 22:10 23:10 26:8 27:10",
+}
+local ends = {}
+for set, ids in pairs(ENDS) do
+	for id, f in string.gmatch(ids, "(%d+):?(%d*)") do ends[set .. "." .. id] = (tonumber(f) or 0) / 60 end
+end
+function FxBind.ends(elem) return ends[elem] end
 
 function FxBind.follows(elem, bound)
 	local m = FxBind.mode(elem)

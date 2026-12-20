@@ -227,7 +227,8 @@ end)
 
 check.run("fx_hit_owner", function()
 	check.eq(FxPick.hit_owner(0, false), "key"); check.eq(FxPick.hit_owner(32, false), "key"); check.eq(FxPick.hit_owner(nil, nil), "key")
-	check.eq(FxPick.hit_owner(4, false), "body"); check.eq(FxPick.hit_owner(36, false), "body"); check.eq(FxPick.hit_owner(0, true), "body")
+	-- finalfx: the bit is value 2 (EXE tests `flags & 2`; DATA: Sonic Rave's finish 1879 = 34), not 4
+	check.eq(FxPick.hit_owner(2, false), "body"); check.eq(FxPick.hit_owner(34, false), "body"); check.eq(FxPick.hit_owner(4, false), "key"); check.eq(FxPick.hit_owner(0, true), "body")
 end)
 
 check.run("fx_hit_spark", function()
@@ -240,6 +241,10 @@ check.run("fx_hit_spark", function()
 	check.eq(FxPick.hit_spark({ forms = { limit = { elements = {} } } }, "limit", "body", 1, true), nil, "not recorded")
 	check.eq(FxPick.hit_spark(HIDX, "anti", "body", 1, true), "anti.13", "missed: Limit only")
 	check.eq(FxPick.hit_spark(HIDX, "master", "body", 1), nil, "Master has no sparks of its own (D334)")
+	-- finalfx: the finisher's burst (a303, atkp 1456 / 1737) hits with Final's own spark (DATA P_EX100_ULTF: key 1, mask 1)
+	local fi = { forms = { final = { elements = { "final.40", "final.41" } } } }
+	check.eq(FxPick.hit_spark(fi, "final", "body", 1), "final.41"); check.eq(FxPick.hit_spark(fi, "final", "body", 2), nil)
+	check.eq(FxPick.hit_spark({ forms = { final = { elements = {} } } }, "final", "body", 1), nil, "not recorded")
 end)
 
 check.run("fx_hit_window", function()

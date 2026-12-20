@@ -1,6 +1,6 @@
 -- KH2 sound events the server sends (sound plan Task 6): the hit SE on contact and the KO voice. The server decides
 -- WHICH sound (the se500 index of a hit); each client plays it from its own build's clips (a dedicated server needs no
--- wavs, R§4.2 option b). Net message kh2sora_snd: UInt(kind, KIND_BITS), Entity, Vector pos, UInt(n, N_BITS).
+-- wavs, R§4.2 option b). Net message kh2sora_snd: UInt(kind, KIND_BITS), Entity, Vector pos, UInt(n, N_BITS); a hit: + UInt(yaw_out, YAW_BITS).
 -- Pure: no GMod globals. Under GMod: local SndEvent = include("kh2sora/core/sndevent.lua").
 -- Under LuaJIT tests: require("kh2sora.core.sndevent").
 local SndEvent = {}
@@ -13,6 +13,10 @@ SndEvent.KIND_BITS = 3
 SndEvent.N_BITS = 16
 -- fx plan task 5: n of a Keyblade hit with no se500 sound, sent only for the hit spark (kh2sora_feature_fx 1)
 SndEvent.N_NONE = 2 ^ SndEvent.N_BITS - 1
+-- finalfx: a KIND_HIT message ends with the spark's turn: 0 = none (the attacker's facing), else 1..256 = a whole turn in 256 steps
+SndEvent.YAW_BITS = 9
+function SndEvent.yaw_out(yaw) return yaw and math.floor(yaw * 256 / 360 + 0.5) % 256 + 1 or 0 end
+function SndEvent.yaw_in(v) return v and v > 0 and (v - 1) * 360 / 256 or nil end
 -- KO voice: vtbl row 2 (#8, pri 4). DATA 00battle vtbl (row); the trigger point (death) is GUESS (R§2.2: Kairi and
 -- Dusklight play it on death; KH2's game-over flow not read)
 SndEvent.KO_ROW = 2

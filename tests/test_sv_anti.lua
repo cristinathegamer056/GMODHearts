@@ -15,6 +15,7 @@ local files, globals = {}, {}
 _G.SERVER, _G.NULL = true, { valid = false }
 _G.util = { AddNetworkString = function() end }
 _G.net = { Receive = function() end }
+_G.concommand = { Add = function() end }
 _G.hook = { Add = function(ev, name, fn) hooks[ev .. "/" .. name] = fn end }
 _G.cvars = { AddChangeCallback = function(n, fn) callbacks[n] = fn end }
 _G.GetConVar = function(n)

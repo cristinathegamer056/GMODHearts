@@ -11,9 +11,21 @@
 --
 -- API
 --   BStance.new() -> { mode = 0 | 1, timer, grace }           (area load: field, timer 0, grace 30)
---   BStance.want(usable, nearest_cm) -> bool                   nearest_cm nil = no enemy
+--   BStance.want(usable, nearest_cm, range) -> bool            nearest_cm nil = no enemy; range nil = KH2's 1200 cm
 --   BStance.step(s, want) -> changed                           one GFR
 --   BStance.advance(s, want, n) -> changed                     n GFR with the same wish
+--   Two distances of ours (player feedback, s10), both KH2's 1200 cm unless somebody moves a slider: the stance's
+--   (kh2sora_stance_range, the host's) and the battle music's (kh2sora_music_range, each player's own). mode / timer above stay
+--   KH2's for everything else that asks for a fight (Drive, Anti Form, the put away Keyblade). Same timers, same enemies.
+--   BStance.range_cm(metres) -> cm     RANGE_LO..RANGE_HI whole metres; nothing / nonsense = KH2's
+--   BStance.lock_cm(metres) -> range, release     the stance distance for the lock-on (decided, s10): what it is longer than KH2's is
+--     added to KH2's lockRange / lockRelease; at 12 m or less KH2's own (a shorter stance takes no lock away)
+--   BStance.own(st, mode, timer, grace, now, want, n, kh2) -> st | nil     n GFR of a state with its own distance. st nil = it was the
+--     same as KH2's, whose state BEFORE this tick is mode / timer / grace; now = KH2's after it. With kh2 (the slider is at KH2's
+--     distance) it runs on by KH2's timers until it equals `now`, then nil: from there on there is nothing to do
+--   BStance.pack(now, st) -> Int, BStance.unpack(Int) -> timer, st | nil     the stance's state in the timer's NetworkVar, no slot of
+--     its own: timer + 256 x (1 + its timer + 128 x its mode), and just the timer while both are equal (the number as ever)
+--   BStance.look(mode, Int) -> 0 | 1   the stance's mode out of KS_bmode / KS_btimer
 --   BStance.motion(name, battle, empty) -> the motion to play   idle / walk / run -> bidle / bwalk / brun in battle; with empty
 --     hands (no Keyblade out) walk / run -> nwalk / nrun, KH2's variant 2 (slots 6 / 10; 7 / 11 = variant 3, the Keyblade in
 --     hand; DATA P_EX100.mset, row EXE). Idle has one field variant (slot 2) for both
@@ -41,8 +53,21 @@ function BStance.new()
 	return { mode = BStance.FIELD, timer = 0, grace = P("bstanceGrace") }
 end
 
-function BStance.want(usable, nearest_cm)
-	return usable and nearest_cm ~= nil and nearest_cm >= 0 and nearest_cm < P("bstanceRange") or false
+function BStance.want(usable, nearest_cm, range)
+	return usable and nearest_cm ~= nil and nearest_cm >= 0 and nearest_cm < (range or P("bstanceRange")) or false
+end
+
+BStance.RANGE_LO, BStance.RANGE_HI = 3, 50 -- metres (ours)
+
+function BStance.range_cm(metres)
+	local n = tonumber(metres or nil)
+	if not n or not (n > 0) then return P("bstanceRange") end
+	return 100 * math.max(BStance.RANGE_LO, math.min(BStance.RANGE_HI, floor(n + 0.5)))
+end
+
+function BStance.lock_cm(metres)
+	local more = math.max(0, BStance.range_cm(metres) - P("bstanceRange"))
+	return P("lockRange") + more, P("lockRelease") + more
 end
 
 function BStance.step(s, want)
@@ -69,6 +94,31 @@ function BStance.advance(s, want, n)
 		if BStance.step(s, want) then changed = true end
 	end
 	return changed
+end
+
+function BStance.own(st, mode, timer, grace, now, want, n, kh2)
+	st = st or { mode = mode, timer = timer }
+	st.grace = grace
+	BStance.advance(st, want, n)
+	if kh2 and st.mode == now.mode and st.timer == now.timer then return nil end
+	return st
+end
+
+function BStance.pack(now, st)
+	local t = floor(now.timer)
+	if not st or st.mode == now.mode and st.timer == now.timer then return t end
+	return t + 256 * (1 + st.timer + 128 * st.mode)
+end
+
+function BStance.unpack(v)
+	if v < 256 then return v, nil end
+	local e = floor(v / 256) - 1
+	return v % 256, { mode = floor(e / 128), timer = e % 128 }
+end
+
+function BStance.look(mode, v)
+	if v < 256 then return mode end
+	return floor((floor(v / 256) - 1) / 128)
 end
 
 local TO_BATTLE = { idle = "bidle", walk = "bwalk", run = "brun" }

@@ -138,7 +138,7 @@ class PickIsoTests(unittest.TestCase):
     def test_list_fits_pieces(self):
         with open(picklooks.ISO_LIST, encoding="utf-8") as f:
             rows = json.load(f)["files"]
-        self.assertEqual(sorted(r[0] for r in rows), sorted([v[0] for v in pieces.LOOKS.values()] + [pieces.DISC_FACE]))
+        self.assertEqual(sorted(r[0] for r in rows), sorted([v[0] for v in pieces.LOOKS.values()] + [pieces.DISC_FACE, pieces.DISC_FACE_ROXAS]))
         for rel, name, size, sha in rows:
             self.assertTrue(name and size > 0, rel)
             self.assertRegex(sha, r"^[0-9a-f]{64}$", rel)

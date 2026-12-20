@@ -29,6 +29,8 @@ lua/kh2sora/cl_music.lua
 lua/kh2sora/cl_pad.lua
 lua/kh2sora/cl_parts.lua
 lua/kh2sora/cl_reaction.lua
+lua/kh2sora/cl_screenfx.lua
+lua/kh2sora/cl_setmenu.lua
 lua/kh2sora/cl_shots.lua
 lua/kh2sora/cl_sound.lua
 lua/kh2sora/cl_standin.lua
@@ -45,6 +47,7 @@ lua/kh2sora/core/bodyvol.lua
 lua/kh2sora/core/bstance.lua
 lua/kh2sora/core/buttons.lua
 lua/kh2sora/core/camp.lua
+lua/kh2sora/core/character.lua
 lua/kh2sora/core/clock.lua
 lua/kh2sora/core/cmenu.lua
 lua/kh2sora/core/cmenuinput.lua
@@ -122,6 +125,8 @@ lua/kh2sora/core/rehit.lua
 lua/kh2sora/core/remember.lua
 lua/kh2sora/core/respawn.lua
 lua/kh2sora/core/roll.lua
+lua/kh2sora/core/screenfx.lua
+lua/kh2sora/core/setmenu.lua
 lua/kh2sora/core/shadowpull.lua
 lua/kh2sora/core/sheath.lua
 lua/kh2sora/core/shortcut.lua
@@ -148,6 +153,7 @@ lua/kh2sora/core/wepdraw.lua
 lua/kh2sora/core/wephide.lua
 lua/kh2sora/sh_abil.lua
 lua/kh2sora/sh_anim.lua
+lua/kh2sora/sh_character.lua
 lua/kh2sora/sh_crown.lua
 lua/kh2sora/sh_debug.lua
 lua/kh2sora/sh_duel.lua

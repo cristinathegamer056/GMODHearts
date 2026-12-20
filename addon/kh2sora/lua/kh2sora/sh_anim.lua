@@ -14,7 +14,7 @@
 --   kh2sora_debug_anim_mode <idle|walk|run|jump|fall|land> (client, test only): while Mode is 0, the local player plays
 --   that motion on the local clock (restarted at each change), to see loops / scale keys without Task 12's movement.
 --   s7 combo-smooth:
---     kh2sora_feature_battlestance 1: in KH2's battle mode (KS_bmode 1, sh_move.lua / core/bstance.lua) idle / walk / run
+--     kh2sora_feature_battlestance 1: in the battle stance (KH2Sora.StanceMode 1 = KH2's battle mode unless the host set another distance, sh_move.lua / core/bstance.lua) idle / walk / run
 --       play bidle / bwalk / brun (slots 0 / 4 / 8), the pose every ground swing starts and ends on. A model built before
 --       them (no "bidle" sequence) keeps the field loops (log once: "kh2sora: ANIM no battle sequences ...").
 --     kh2sora_feature_drawsmooth 1 (client): the motion time and facing drawn per frame by core/drawsmooth.lua from the
@@ -275,7 +275,7 @@ function KH2Sora.Anim(ply)
 	-- empty hands: KH2's walk / run without the Keyblade, and no battle stance (it holds one)
 	local empty = name ~= nil and form == nil and KH2Sora.EmptyHands ~= nil and KH2Sora.EmptyHands(ply) and hasEmpty(ply) or false
 	-- s7: KH2's battle mode -> the battle loops; the drawn motion time / facing between ticks (client)
-	local battle = name ~= nil and cvBattle and cvBattle:GetBool() and ply.GetKS_bmode and ply:GetKS_bmode() == 1
+	local battle = name ~= nil and cvBattle and cvBattle:GetBool() and ply.GetKS_bmode and KH2Sora.StanceMode(ply) == 1
 		and not empty and hasBattle(ply) or false
 	-- D4 (kh2sora_feature_chaintime): a motion at its GFR 0 shows 2 one frame later (Clock.motion_time, EXE)
 	local kq = name ~= nil and cvChain and cvChain:GetBool() or false

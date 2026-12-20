@@ -54,6 +54,23 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(err, 0.0)
         self.assertTrue((got == pal).all())
 
+    def test_clut_short_table(self):
+        """Roxas' table: 992 colours, 15.5 rows; his palette is the second of the first row"""
+        rng = np.random.default_rng(2)
+        cl = rng.integers(0, 256, (992, 4), np.uint8)
+        px = rng.integers(0, 256, (1, 8, 8), np.uint8)
+        pal = cl[(face.CSM1 // 16) * 64 + 16 + face.CSM1 % 16][:, :3]
+        t = struct.pack("<9I", 0, 992, 0, 0, 0, 0, 0, 0, 36) + cl.tobytes()
+        got, err = face.clut(t, [{"px": px, "u": 0, "v": 0, "w": 8, "h": 8}], pal[px[0]].astype(int))
+        self.assertEqual(err, 0.0)
+        self.assertTrue((got == pal).all())
+
+    def test_roxas_slots(self):
+        """Sora's shout (78) is Roxas' 158; his own 73 is another thing (a talking loop) and must not answer for Sora's"""
+        got = face.roxas_slots("mouth", {30: 0, 36: 6, 73: 8, 76: 10, 158: 19, 160: 20})
+        self.assertEqual(got, {30: 0, 36: 6, 42: 10, 73: 10, 76: 10, 78: 19})
+        self.assertEqual(face.roxas_slots("eyes", {0: 0, 75: 19}), {0: 0, 66: 19, 68: 19})
+
     def test_no_extract(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:

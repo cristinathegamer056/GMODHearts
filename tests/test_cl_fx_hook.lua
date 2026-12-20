@@ -248,8 +248,8 @@ check.run("on_hit_by_owner", function()
 	cv.kh2sora_feature_drive = 1; logs = {}
 	local I = GEN["kh2sora/gen/fxdrive.lua"]
 	KH2Sora.CombatGen = { atkp = { [1] = { effect = 1, power = 5 }, [911] = { effect = 2, power = 25 }, [162] = { effect = 0, power = 0 },
-		[406] = { effect = 0, power = 0 }, [1869] = { effect = 2, power = 125 }, [9] = { effect = 2, power = 5, flags = 4 } } }
-	KH2Sora.FormGen = { [VALOR] = { atkp = { [1] = { effect = 2, power = 5 }, [9] = { effect = 2, power = 5, flags = 4 } } } }
+		[406] = { effect = 0, power = 0 }, [1869] = { effect = 2, power = 125 }, [9] = { effect = 2, power = 5, flags = 2 } } }
+	KH2Sora.FormGen = { [VALOR] = { atkp = { [1] = { effect = 2, power = 5 }, [9] = { effect = 2, power = 5, flags = 2 } } } }
 	local a = sora(1, 0)
 	a.EyeAngles, a.IsPlayer, a.GetAngles = nil, function() return true end, function() return { y = 0 } end
 	a.GetModeGFR, a.GetClockFrac = function(s) return s.frame or 0 end, function() return 0 end

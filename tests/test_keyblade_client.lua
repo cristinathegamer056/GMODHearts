@@ -44,7 +44,7 @@ end
 local played = {}
 _G.sound = { Play = function(p, _, _, _, vol) played[#played + 1] = p .. "@" .. vol end }
 local on, held, picks = false, "00", {}
-_G.KH2Sora = {
+_G.KH2Sora = { CharacterOf = function() return "sora" end, HasFile = function() return false end, HideBody = function() end,
 	Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end,
 	IsSora = function(e) return e.sora == true end, Anim = function(p) return picks[p] end,
 	AnimActive = function(p) return p.active end,

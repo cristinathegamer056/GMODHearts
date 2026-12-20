@@ -340,6 +340,24 @@ function Blade.box_nearest(c, mins, maxs)
 	return p
 end
 
+-- finalfx: where KH2 puts a hit's spark and how it turns it. c = the attack sphere's centre, mins / maxs = the target's box, from = the
+-- attacker's origin (all GMod, z up) -> the point, the yaw (GMod degrees; nil = he stands in the target's middle)
+-- Place (EXE): on the target's OWN round shape, on the side of the attack sphere, at that sphere's height (not over its top or
+-- under its foot): centre + side * r * sqrt(1 - (y / h)^2). So never inside a body, also while the sphere's centre is in it.
+-- Turn (EXE): from the attacker to the target, flat; not the way the attacker faces.
+-- GUESS-light: a GMod target's shape = the ellipsoid in its box (KH2's enemies have a shape of their own in their files).
+function Blade.contact(c, mins, maxs, from)
+	local mx, my, mz = (mins.x + maxs.x) / 2, (mins.y + maxs.y) / 2, (mins.z + maxs.z) / 2
+	local hx, hy, hz = (maxs.x - mins.x) / 2, (maxs.y - mins.y) / 2, (maxs.z - mins.z) / 2
+	local dx, dy, dz = c.x - mx, c.y - my, c.z - mz
+	dz = dz > hz and hz or dz < -hz and -hz or dz
+	local k = hz > 0 and 1 - (dz / hz) ^ 2 or 0
+	local e = hx > 0 and hy > 0 and sqrt((dx / hx) ^ 2 + (dy / hy) ^ 2) or 0 -- the side's way out to the edge (hx = hy: the length / r)
+	k = e > 1e-9 and sqrt(k > 0 and k or 0) / e or 0
+	local tx, ty = mx - from.x, my - from.y
+	return { x = mx + dx * k, y = my + dy * k, z = mz + dz }, tx * tx + ty * ty > 1e-6 and math.deg(math.atan2(ty, tx)) or nil
+end
+
 local Hits = {}
 Hits.__index = Hits
 

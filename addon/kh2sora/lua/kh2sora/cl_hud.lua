@@ -194,6 +194,7 @@ local function load()
 		Hud.ok4 = Hud.why4 == nil
 	end
 	if not Hud.ok4 then KH2Sora.Log("ABIL fallback: %s", tostring(Hud.why4)) end
+	if t.sheets.face_roxas then loadMats(t, { "face_roxas" }) end -- the Roxas skin's portrait; none (an older build) = Sora's
 	Hud.mark = t.sheets.mark ~= nil and t.seqs.mark ~= nil and loadMats(t, { "mark" }) == nil -- s9: KH2's target marks (cl_lockmark.lua)
 	local c = t.counts or {}
 	KH2Sora.Log("HUD bake loaded sprites=%d groups=%d labels=%d", tonumber(c.sprites) or 0, tonumber(c.groups) or 0,
@@ -667,9 +668,13 @@ local function piece(m, d, sg, fn, h)
 	return m.L
 end
 
-local function buildFace(d)
+local function faceOf(d) -- his own portrait while he plays as Roxas
+	local me = LocalPlayer()
+	return Hud.mats.face_roxas and d.sheets.face_roxas and IsValid(me) and KH2Sora.CharacterOf and KH2Sora.CharacterOf(me) == "roxas" and "face_roxas" or "face"
+end
+local function buildFace(d, name)
 	local L = { n = 0 }
-	local face, fsh = Hud.mats.face, d.sheets.face
+	local face, fsh = Hud.mats[name], d.sheets[name]
 	if face and fsh then
 		local circle = {}
 		local fw, fh = fsh.w / fsh.scale, fsh.h / fsh.scale -- whole image (sheet px / scale: HudDraw.poly multiplies back)
@@ -688,7 +693,8 @@ local function drawFrame(d, hpP, ox, oy, unit)
 	local quads = HudSeq.quads(d, SEQ, frameSt.ag, HudSeq.frame(d, SEQ, frameSt))
 	local sheet, n = HudData.sheet(d, SEQ), #quads
 	local x, y = ox - hpP.x * unit, oy - hpP.y * unit
-	if stale(mFace, d, nil, nil) then mFace.L = buildFace(d) end
+	local name = faceOf(d)
+	if stale(mFace, d, name, nil) then mFace.L = buildFace(d, name) end
 	for i = 1, n do
 		if i == n - RIM_PARTS + 1 then listDraw(mFace.L, ox, oy, unit) end
 		local qi = quadInfo(quads[i])

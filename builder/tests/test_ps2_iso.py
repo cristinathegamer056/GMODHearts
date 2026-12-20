@@ -37,6 +37,21 @@ class IsoTests(Tmp):
             with self.assertRaises(iso.IsoError):
                 i.entry("nope")
 
+    def test_the_discs_files_in_a_folder(self):
+        big = bytes(range(256)) * 20
+        for n, d in (("System.cnf", b"abc"), ("KH2.IMG", big)):
+            self.write(d, n)
+        with iso.Iso(os.path.join(self.d.name, "SYSTEM.CNF")) as i:
+            self.assertEqual(i.read("SYSTEM.CNF"), b"abc")
+            self.assertEqual(i.read("kh2.img", 100, 5), big[100:105])
+            with i.open("KH2.IMG") as f:
+                f.seek(4096)
+                self.assertEqual(f.read(10), big[4096:4106])
+            self.assertEqual(sorted(x.upper() for x in i.listdir("")), ["KH2.IMG", "SYSTEM.CNF"])
+            for bad in ("nope", "..", "../x"):
+                with self.assertRaises(iso.IsoError):
+                    i.open(bad)
+
     def test_dir_spans_sectors(self):
         files = {"F%02d_LONGER_NAME_HERE.DAT" % n: b"x" for n in range(60)}
         p = self.write(ps2fix.make_iso(files))

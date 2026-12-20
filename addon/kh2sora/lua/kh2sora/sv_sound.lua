@@ -41,7 +41,7 @@ local function dbg(fmt, ...)
 	if cvDebug and cvDebug:GetBool() then KH2Sora.Log(fmt, ...) end
 end
 
-local function send(kind, ent, pos, n)
+local function send(kind, ent, pos, n, yaw)
 	local rf = RecipientFilter()
 	rf:AddPAS(pos)
 	net.Start("kh2sora_snd")
@@ -49,6 +49,7 @@ local function send(kind, ent, pos, n)
 	net.WriteEntity(ent)
 	net.WriteVector(pos)
 	net.WriteUInt(n, SndEvent.N_BITS)
+	if kind == SndEvent.KIND_HIT then net.WriteUInt(SndEvent.yaw_out(yaw), SndEvent.YAW_BITS) end
 	net.Send(rf)
 end
 
@@ -63,14 +64,15 @@ end
 -- se500 sound (SndEvent.hit_send)
 -- at = the spark's contact point (sv_combat): the position only while fx is on (final review I1; fx 0 = main: pos)
 -- nospark (iframehit) = a hit refused by i-frames: KH2 plays its SE and draws no spark
-function SoundSrv.hit(pos, row, keyblade, atk, atkp, at, nospark)
+-- yaw (finalfx) = the spark's turn, GMod degrees (nil: the client takes his facing)
+function SoundSrv.hit(pos, row, keyblade, atk, atkp, at, nospark, yaw)
 	local fx = fxOn() and not nospark
 	pos = SndEvent.hit_pos(pos, isvector(at) and at or nil, fx)
 	if not (on() or fx) or not isvector(pos) then return end
 	local n, why = SndEvent.hit_send(row, keyblade, on(), fx)
 	dbg("SNDSRV hit atk=%d n=%s atkp=%s why=%s", IsValid(atk) and atk:EntIndex() or 0, n and tostring(n) or "-",
 		tostring(atkp), why or "sent")
-	if n then send(nospark and SndEvent.KIND_HIT_SE or SndEvent.KIND_HIT, atk, pos, n) end
+	if n then send(nospark and SndEvent.KIND_HIT_SE or SndEvent.KIND_HIT, atk, pos, n, yaw) end
 end
 
 -- Sora died (sv_death.lua PlayerDeath)

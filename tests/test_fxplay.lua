@@ -427,3 +427,16 @@ check.run("fxplay: basis = the axes of a weapon's bone (the Keyblade appears); n
 	FX.build_batch(w, b, pos, 0, R, U, true, 1, 1, { x = { x = 0, y = 0, z = 1 }, y = { x = 1, y = 0, z = 0 }, z = { x = 0, y = 1, z = 0 } })
 	check.near(w[1], 1 + 20 / k, 1e-9); check.near(w[2], 2 + 30 / k, 1e-9); check.near(w[3], 3 + 10 / k, 1e-9)
 end)
+
+check.run("fxplay_between_basis: a bone's axes with kh2sora_fx_smooth 1 as with 0 (finalfx)", function()
+	local p, c = {}, {}
+	for i = 1, 30 do p[i] = string.char((i * 97 + 13) % 256) end
+	for i = 1, 24 do c[i] = string.char((i * 61 + 200) % 256) end
+	p, c = table.concat(p), table.concat(c)
+	local b = { tex = "t", blend = 0, flags = 1, n = 3, p = p, c = c, tp = p, tc = c, tk = 0, q = { 1.07, 0.019, 1 / 65536 } }
+	local pos, right, up, step, flow = { x = 12.5, y = -7.25, z = 100 }, { x = 0.6, y = -0.8, z = 0 }, { x = 0, y = 0, z = 1 }, {}, {}
+	local basis = { x = { x = 0, y = 0.6, z = 0.8 }, y = { x = 1, y = 0, z = 0 }, z = { x = 0, y = 0.8, z = -0.6 } }
+	FX.build_batch(step, b, pos, 33, right, up, true, 1, 1, basis)
+	FX.build_between(flow, b, pos, 33, right, up, true, 1, 0.4, 1, basis)
+	for i = 1, 27 do check.near(flow[i], step[i], 1e-5) end
+end)

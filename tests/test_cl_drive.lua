@@ -49,7 +49,7 @@ check.run("cl_drive_limit_picker", function()
 	KH2Sora.DriveMenuToggle("pad"); check.eq(KH2Sora.DriveMenuOpen(), true)
 	texts = {}; hooks["HUDPaint/kh2sora_drive"]()
 	local t = table.concat(texts, "|")
-	for _, w in ipairs({ "Sonic Rave|MP 60", "Last Arcanum|MP 75", "Strike Raid|MP 65", "Infinity|MP 80", "Revert" }) do check.eq(t:find(w, 1, true) ~= nil, true, w) end
+	for _, w in ipairs({ "Sonic Blade|MP 60", "Ars Arcanum|MP 75", "Strike Raid|MP 65", "Ragnarok|MP 80", "Revert" }) do check.eq(t:find(w, 1, true) ~= nil, true, w) end
 	KH2Sora.DriveMenuMove(1); KH2Sora.DriveMenuConfirm(); check.eq(sent[#sent], "kh2sora_drive 3/2 2/4"); check.eq(KH2Sora.DriveMenuOpen(), false)
 	me.mode = "airlimit"; KH2Sora.DriveMenuToggle("pad"); check.eq(KH2Sora.DriveMenuOpen(), false); check.eq(logs[#logs], "DMENU open refused src=pad why=limit")
 end)

@@ -61,12 +61,12 @@ Limit.REQ = 16 -- DriveReq = REQ + the command's index: the Drive queue carries 
 Limit.MODES = { limit = true, airlimit = true }
 
 -- DATA 03system cmd 698 / 701 / 704 / 683 Cost; start motions DATA limi script; names PUBLIC
--- label = KH2's own US text (DATA sys.bar 20222 / 20225 / 20228 / 20214); the keys and our comments keep KH1's names (Ars Arcanum, Ragnarok)
+-- label = the Kingdom Hearts 1 names, the user's wish (2026-12-19, D-LIM-NAME). KH2's US text: Sonic Rave, Last Arcanum, Strike Raid, Infinity (DATA sys.bar 20222 / 20225 / 20228 / 20214)
 Limit.CMDS = {
-	{ key = "sonic_rave", cmd = 698, mp = 60, start = "k400", label = "Sonic Rave" },
-	{ key = "ars_arcanum", cmd = 701, mp = 75, start = "k410", label = "Last Arcanum" },
+	{ key = "sonic_rave", cmd = 698, mp = 60, start = "k400", label = "Sonic Blade" },
+	{ key = "ars_arcanum", cmd = 701, mp = 75, start = "k410", label = "Ars Arcanum" },
 	{ key = "strike_raid", cmd = 704, mp = 65, start = "k420", label = "Strike Raid" },
-	{ key = "ragnarok", cmd = 683, mp = 80, start = "k430", label = "Infinity" },
+	{ key = "ragnarok", cmd = 683, mp = 80, start = "k430", label = "Ragnarok" },
 }
 -- DATA limi script + 03system cmd 684 / 685 / 686: the motion, the shots, trap_obj_hitback's power
 Limit.FINISH = {

@@ -256,6 +256,78 @@ check.run("Reflect: starts with the press, takes everything, bursts by the count
 	check.eq(r.hurt(p, 5, CLUB, z), true, "over: it hurts again")
 end)
 
+-- fbguard: kh2sora_feature_reflectrepel 1: what meets the barrier (DATA atkp 573: Type 3, RefactSelf 2, RefactOther 0, as the Guard's 161 but
+-- for the Type) sends its melee attacker back by the Guard's own path; the count and the burst stay as they are
+check.run("Reflect repels: a melee attacker staggers with the switch, not without; count and burst are the same", function()
+	local seen = {}
+	for _, on in ipairs({ 0, 1 }) do
+		local r = world({ cv = { kh2sora_feature_reflectrepel = on } })
+		local p = r.players[1]
+		local z = npc(r, { pos = V(40, 0, 0) })
+		z.SetPos = function() end
+		tick(r, 5)
+		press(p, REFLECT)
+		tick(r, 3)
+		check.eq(r.hurt(p, 5, CLUB, z), false); check.eq(r.hurt(p, 5, CLUB, z), false) -- twice in one tick: one repel
+		check.eq(#logs(r, "GUARD repel .*how=npc dir=1.00,%-?0.00"), on, "pushed away from Sora")
+		check.eq(z.sched, on == 1 and 99 or nil, "the flinch")
+		for _ = 1, 4 do tick(r, 1) check.eq(r.hurt(p, 5, 4, z), false) end -- a slash is melee too
+		check.eq(#logs(r, "GUARD repel"), on * 5, "each blow")
+		check.eq(p.health, 20); check.eq(p:GetHitSeq(), 0); check.eq(p:GetBlockSeq(), 0, "he plays no Guard reaction")
+		tick(r, 110)
+		seen[on] = { #logs(r, "REFLECT block"), #z.hits, logs(r, "REFLECT burst")[1] }
+	end
+	check.eq(seen[0][1], 5); check.eq(seen[1][1], 5)
+	check.eq(seen[0][3] ~= nil, true); check.eq(seen[1][3], seen[0][3], "the same burst"); check.eq(seen[1][2], seen[0][2], "the same hits of it")
+end)
+check.run("Reflect repels: bullets, blasts and a trigger push nobody; a NextBot is pushed", function()
+	local r = world({ cv = { kh2sora_feature_reflectrepel = 1 } })
+	local p = r.players[1]
+	local z, n = npc(r, { pos = V(60, 0, 0) }), npc(r, { pos = V(0, 60, 0), nextbot = true })
+	tick(r, 5)
+	press(p, REFLECT)
+	tick(r, 3)
+	for _, ty in ipairs({ BULLET, BLAST, BURN, 256, 0 }) do check.eq(r.hurt(p, 5, ty, z), false) tick(r, 1) end
+	check.eq(r.hurt(p, 5, CLUB, r.env.NULL), false)
+	check.eq(#logs(r, "GUARD repel"), 0); check.eq(z.sched, nil)
+	check.eq(r.hurt(p, 5, CLUB, n), false); check.eq(#logs(r, "GUARD repel .*how=nextbot dir=%-?0.00,1.00"), 1)
+	tick(r, 120)
+	check.eq(r.hurt(p, 5, CLUB, z), true, "the barrier is over"); check.eq(#logs(r, "GUARD repel"), 1)
+end)
+check.run("Reflect repels: another Sora by KH2's own rule, a plain player by the push, nobody without pvp or a duel", function()
+	for _, pvp in ipairs({ 0, 1 }) do
+		local r = world({ cv = { kh2sora_feature_reflectrepel = 1, kh2sora_pvp = pvp } })
+		local K, p, q, plain = r.K, r.players[1], r.players[2], r.players[3]
+		r.env.KH2Sora.CanHitPlayer = function() return r.cv.kh2sora_pvp == 1 end
+		q.pos, plain.pos, plain.sora = V(60, 0, 0), V(-60, 0, 0), false
+		plain.SetVelocity = function(s, v) s.vel = v end
+		tick(r, 5)
+		press(p, REFLECT)
+		tick(r, 3)
+		local function swing(c) -- a hit in sv_combat.lua's bracket
+			c.ent = p
+			K.GuardCombo = c
+			check.eq(r.hurt(p, 5, CLUB, q), false)
+			K.GuardCombo = nil
+			check.eq(c.blocked, "barrier")
+			return c
+		end
+		local seq = q:GetHitSeq()
+		local c = swing({ refself = 0 })
+		check.eq(q:GetHitSeq(), seq + pvp, "RefactSelf 0: he rebounds"); check.eq(c.met, true, "his swing connected")
+		if pvp == 1 then check.eq(q:GetHitReact(), require("kh2sora.core.hurt").REBOUND) end
+		tick(r, 1); seq = q:GetHitSeq()
+		c = swing({ refself = 2 }); check.eq(q:GetHitSeq(), seq, "RefactSelf 2: he goes on"); check.eq(c.met, true)
+		tick(r, 1)
+		swing({ refself = 2, magic = true }) -- Type 1 meets Type 3 as well
+		tick(r, 1)
+		swing({ magic = true }); swing({ spell = true }); swing({ spell = true, magic = true })
+		check.eq(q:GetHitSeq(), seq, "a Type 1 swing without the column and a spell: nothing to their owner")
+		tick(r, 1)
+		check.eq(r.hurt(p, 5, CLUB, plain), false); check.eq(plain.vel ~= nil, pvp == 1, "a plain player")
+	end
+end)
+
 check.run("Reflect: nothing blocked, a recast, death, another Sora's spell", function()
 	local r = world({ cv = { kh2sora_pvp = 1 } })
 	local p, q = r.players[1], r.players[2]

@@ -49,10 +49,15 @@
 --   the form's right Keyblade then (cl_fx.lua's trail basis), else the base part. KH2Sora.FormDrawn(ply) -> form key | nil.
 --   Logs: "kh2sora: PARTS form ply=<entindex> form=<key|base> body=1|0 kb_l=<set>|none" on each change, "kh2sora: PARTS
 --   fallback ply=<entindex> why=nomodel|noset", "kh2sora: PARTS form no <file>" (a missing form part, once per file).
+--   Roxas (sh_character.lua): his models (models/kh2sora/roxas/<body>_{body,fingers,own}.mdl) hang on the same body in the places of the fingers, hair
+--   and coat; Sora's body and those three are not drawn. roxas/sora_moves.mdl = the own part again, with KH2's own motion of his hair and clothes: drawn
+--   instead of sora_own.mdl (physics) in the moves he has in KH2 (hairPick), the change faded over the move's own KH2 blend. Every other rule above stays. KH2Sora.PartEnt(ply, "skin") = the model with his face.
 KH2Sora = KH2Sora or {}
 
 local WepDraw = include("kh2sora/core/wepdraw.lua") -- weapons task 6 fix 1: the Keyblade part's draw rule
 assert(WepDraw, "kh2sora: wepdraw.lua failed to load")
+local Character = include("kh2sora/core/character.lua")
+assert(Character, "kh2sora: character.lua failed to load")
 
 local PARTS = {
 	"models/kh2sora/sora_fingers.mdl", "models/kh2sora/sora_hair.mdl", "models/kh2sora/sora_coat.mdl",
@@ -130,8 +135,9 @@ end
 local function ragAttach(ply, rag, k)
 	local list = {}
 	local name, cyc = k and k.lastName, k and k.lastCyc or 0
-	for i, mdl in ipairs(PARTS) do
-		if i ~= #PARTS then -- not the Keyblade (PARTS' last)
+	local mdls = k and k.mdls or PARTS
+	for i, mdl in ipairs(mdls) do
+		if i ~= #mdls then -- not the Keyblade (the last)
 			local c = ClientsideModel(mdl, RENDERGROUP_OPAQUE)
 			if IsValid(c) then
 				c:SetParent(rag)
@@ -148,7 +154,7 @@ local function ragAttach(ply, rag, k)
 			end
 		end
 	end
-	rags[ply] = { rag = rag, list = list }
+	rags[ply] = { rag = rag, list = list, skin = k and k.named and k.named.skin ~= nil }
 	if debugAnim() then
 		KH2Sora.Log("PARTS ragdoll n=%d ply=%d rag=%d physobjs=%d pose=%s %.3f", #list, ply:EntIndex(), rag:EntIndex(),
 			rag:GetPhysicsObjectCount(), name or "?", cyc)
@@ -195,6 +201,7 @@ local function remove(ply, why)
 		if IsValid(c) then c:Remove() end
 	end
 	if IsValid(ply) then
+		KH2Sora.HideBody(ply, false)
 		for _, t in pairs(k.scale) do
 			if t[1] == ply then ply:ManipulateBoneScale(t[2], ONE) end
 		end
@@ -232,9 +239,57 @@ local function lost(k)
 	return false
 end
 
+-- Roxas' hair and clothes: the model for the move `name`, KH2's own motion or physics -> the one NOT drawn now
+local function hairBlend(h, c) -- BuildBonePositions: from the other model's bones to c's own
+	local from = h.from
+	if not from or h.now ~= c or not IsValid(from) then return end
+	for _, b in ipairs(h.bones) do
+		local old, new = from:GetBoneMatrix(b[from]), c:GetBoneMatrix(b[c])
+		if old and new then
+			local f, u = LerpVector(h.f, old:GetForward(), new:GetForward()), LerpVector(h.f, old:GetUp(), new:GetUp())
+			new:SetTranslation(LerpVector(h.f, old:GetTranslation(), new:GetTranslation()))
+			new:SetAngles(f:AngleEx(u))
+			c:SetBoneMatrix(b[c], new)
+		end
+	end
+end
+local function hairMake(swing, moves)
+	local h = { swing = swing, moves = moves, has = {}, bones = {}, f = 1 }
+	for i = 0, 127 do
+		local n = string.format("rx%02d", i)
+		local a, b = swing:LookupBone(n), moves:LookupBone(n)
+		if a and b then h.bones[#h.bones + 1] = { [swing] = a, [moves] = b } end
+	end
+	for _, c in ipairs({ swing, moves }) do c:AddCallback("BuildBonePositions", function(e) hairBlend(h, e) end) end
+	return h
+end
+local function hairPick(h, name)
+	if h.has[name] == nil then h.has[name] = (h.moves:LookupSequence(name) or -1) >= 0 end
+	local want, t = h.has[name] and h.moves or h.swing, CurTime()
+	if h.now ~= want then
+		local gfr = math.max(tonumber(string.match(name, "_b(%d+)$")) or 0, 6) -- at a KH2 cut too (6 = ours): physics is not KH2's pose
+		h.from, h.t0, h.len, h.now = h.now, t, gfr / 60, want
+		if debugAnim() then KH2Sora.Log("PARTS hair=%s seq=%s fade=%d", want == h.moves and "kh2" or "physics", name, gfr) end
+	end
+	if h.from then
+		h.f = (t - h.t0) / h.len
+		if h.f >= 1 or h.f < 0 or not IsValid(h.from) then h.from = nil else h.from:SetupBones() end
+	end
+	return want == h.moves and h.swing or h.moves
+end
+
 local function attach(ply)
 	local list = {}
-	for _, mdl in ipairs(PARTS) do
+	local char = KH2Sora.CharacterOf(ply)
+	local skin = Character.models(char, "sora", KH2Sora.HasFile)
+	local mdls, named = PARTS, { fingers = PARTS[1], hair = PARTS[2], coat = PARTS[3] }
+	if skin then
+		mdls, named = {}, {}
+		for i, m in ipairs(skin) do mdls[i], named[m[1]] = m[2], m[2] end
+		named.skin = named.body
+		mdls[#mdls + 1] = PARTS[#PARTS]
+	end
+	for _, mdl in ipairs(mdls) do
 		local c = ClientsideModel(mdl, RENDERGROUP_OPAQUE)
 		if IsValid(c) then
 			c:SetNoDraw(true) -- drawn from PostPlayerDraw only
@@ -249,11 +304,22 @@ local function attach(ply)
 	for i, c in ipairs(list) do
 		if c:GetModel() == PARTS[#PARTS] then bladeIdx = i end
 	end
-	kids[ply] = { list = list, scale = scaleTargets(ply, list), scaleKeys = keys ~= nil, bladeIdx = bladeIdx }
-	KH2Sora.Log("PARTS attach n=%d ply=%d scalebones=%d", #list, ply:EntIndex(), table.Count(kids[ply].scale))
+	local hair, moves = nil, skin and bladeIdx == #mdls and Character.moves(char, KH2Sora.HasFile) -- all his parts are there
+	if moves then
+		local c = ClientsideModel(moves, RENDERGROUP_OPAQUE)
+		if IsValid(c) then
+			c:SetNoDraw(true)
+			putOn(c, ply)
+			c:SetPlaybackRate(0)
+			list[#list + 1] = c
+			hair = hairMake(list[bladeIdx - 1], c) -- his own part stands just before the Keyblade
+		end
+	end
+	kids[ply] = { list = list, scale = scaleTargets(ply, list), scaleKeys = keys ~= nil, bladeIdx = bladeIdx, char = char, mdls = mdls, named = named, hair = hair }
+	KH2Sora.Log("PARTS attach n=%d ply=%d scalebones=%d%s", #list, ply:EntIndex(), table.Count(kids[ply].scale), skin and " as=" .. char or "")
 end
 
-local PART_MODEL = { fingers = PARTS[1], hair = PARTS[2], coat = PARTS[3], keyblade = PARTS[4], keyblade_kk = PARTS[4] }
+local PART_MODEL = { keyblade = PARTS[4], keyblade_kk = PARTS[4] }
 function KH2Sora.PartEnt(ply, name)
 	local k = kids[ply]
 	if not k then return nil end
@@ -262,11 +328,12 @@ function KH2Sora.PartEnt(ply, name)
 	local f = k.formDrawn and k.form
 	if f then
 		if name == "body" then return f.body end
+		if name == "skin" then return f.skin end
 		if name == "keyblade" or name == "keyblade_kk" then return IsValid(f.kb_r) and f.kb_r or nil end
 		if name == "keyblade_l" then return IsValid(f.kb_l) and f.kb_l or nil end
 	end
 	if name == "keyblade" and k.kb and IsValid(k.kb.ent) then return k.kb.ent end -- keyblades task 8
-	local mdl = PART_MODEL[name]
+	local mdl = PART_MODEL[name] or k.named and name ~= "body" and k.named[name]
 	if not mdl then return nil end
 	for _, c in ipairs(k.list) do
 		if IsValid(c) and c:GetModel() == mdl then return c end
@@ -301,6 +368,8 @@ hook.Add("Think", "kh2sora_parts", function()
 			remove(ply, "inactive")
 		elseif standIn(ply) then
 			remove(ply, "standin")
+		elseif KH2Sora.CharacterOf(ply) ~= kids[ply].char then
+			remove(ply, "character") -- made anew just below
 		elseif lost(kids[ply]) then
 			remove(ply, "lost") -- made anew just below
 		end
@@ -311,11 +380,13 @@ hook.Add("Think", "kh2sora_parts", function()
 	end
 	for ply, k in pairs(kids) do
 		if IsValid(ply) then
+			if k.named and k.named.skin then KH2Sora.HideBody(ply, true) end
 			KH2Sora.FormEnsure(ply, k)
 			KH2Sora.KbEnsure(ply, k)
 		end
 	end
 	for ply, r in pairs(rags) do -- 1.0.1
+		if r.skin then KH2Sora.HideBody(r.rag, true) end
 		if IsValid(r.rag) and not r.rag:IsDormant() then
 			local n = 0
 			for _, c in ipairs(r.list) do
@@ -510,9 +581,11 @@ function KH2Sora.FormEnsure(ply, k)
 	end
 	if f.body then
 		f.list[1] = f.body
-		for _, part in ipairs({ "fingers", "hair", "coat" }) do
-			local c = formModel("models/kh2sora/" .. key .. "_" .. part .. ".mdl", f.body)
+		local as = Character.models(k.char, key, hasModel) -- Roxas stays Roxas in a form (user 2026-12-19)
+		for i, part in ipairs({ "fingers", "hair", "coat" }) do
+			local c = formModel(as and as[i][2] or "models/kh2sora/" .. key .. "_" .. part .. ".mdl", f.body)
 			if c then
+				if as and as[i][1] == "body" then f.skin = c end
 				f.list[#f.list + 1] = c
 				f.parts[#f.parts + 1] = c
 			end
@@ -604,7 +677,7 @@ local function drawForm(ply, k, f, p, flags)
 	for _, c in ipairs(f.list) do
 		if IsValid(c) and (blade or (c ~= f.kb_r and c ~= f.kb_l)) and not (thrown and c == f.kb_r) then
 			c:InvalidateBoneCache()
-			c:DrawModel(flags)
+			if f.skin and c == f.body then c:SetupBones() else c:DrawModel(flags) end -- Roxas' parts hang on it
 		end
 	end
 	if KH2Sora.FX and KH2Sora.FX.stamp then KH2Sora.FX.stamp(ply) end
@@ -692,7 +765,7 @@ local function drawParts(ply, k, flags)
 			k.drawSeq, k.drawTick = p.seq, math.floor(p.t / 10)
 			-- kb= the Keyblade part's own sequence / cycle (set on the previous frame): phase 3 Task 10, the Keyblade
 			-- bones (228+) are animated by its sequence, not by the bonemerge, so it must play the body's swing and frame
-			local kb = k.kb and IsValid(k.kb.ent) and k.kb.ent or k.list[#k.list]
+			local kb = k.kb and IsValid(k.kb.ent) and k.kb.ent or k.list[k.bladeIdx or #k.list]
 			local kbs = IsValid(kb) and string.format("%s %.3f", kb:GetSequenceName(kb:GetSequence()), kb:GetCycle()) or "-"
 			KH2Sora.Log("DRAW seq=%s cycle=%.3f want=%s %.3f frame=%.2f modegfr=%d clockfrac=%.2f kb=%s", name, cyc, p.seq,
 				p.cycle, p.frame, ply.GetModeGFR and ply:GetModeGFR() or -1, ply.GetClockFrac and ply:GetClockFrac() or -1,
@@ -724,9 +797,10 @@ local function drawParts(ply, k, flags)
 	local t0 = rtPass and SysTime() or 0
 	if rtPass then ply:SetupBones() end
 	local setup = rtPass and (SysTime() - t0) or 0
+	local other = k.hair and hairPick(k.hair, name)
 	for i, c in ipairs(k.list) do
 		if i == k.bladeIdx and k.kb and IsValid(k.kb.ent) then c = k.kb.ent end -- keyblades task 8
-		if IsValid(c) and (blade and not thrown or i ~= k.bladeIdx) then
+		if IsValid(c) and c ~= other and (blade and not thrown or i ~= k.bladeIdx) then
 			if c.kh2sora_seqName ~= name then
 				local id = c:LookupSequence(name)
 				if id and id >= 0 then

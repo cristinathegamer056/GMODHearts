@@ -38,13 +38,14 @@ import os
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 
 import numpy as np
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import devpaths  # noqa: E402
 
-from . import combatdata, face, forms, fxdata, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, magicdata, msetraw, musicdata, phys, qc, rootmotion, scalekeys, skel, skrg, skrp, smd, sounddata, soundfiles, split, textures
+from . import combatdata, face, forms, fxdata, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, magicdata, msetraw, musicdata, phys, qc, rootmotion, roxas, scalekeys, skel, skrg, skrp, smd, sounddata, soundfiles, split, textures
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KH_CM_TO_UNITS = 1 / 2.54   # GUESS: core/units.lua default (1 unit = 1 inch); our notes
@@ -692,6 +693,154 @@ def claim_built(built):
     raise SystemExit(f"convert: {built} is not from GMODHearts: not touched. Move it away, then convert again")
 
 
+def prepare_roxas(args, bodies):
+    """Roxas (the skin, builder/gmod/roxas.py): bodies = {"sora" / a form: its reference pose} -> one job (form "roxas") + gen/roxas.lua's rows,
+    or (None, {}) with a line when this bake has no Roxas. Each body: mesh-only models that take their sequences from that body's own"""
+    f = os.path.join(args.bake, "out", "forms", "roxas_model.bin")
+    kh2 = args.kh2 or os.path.normpath(args.bake).rstrip("\\/") + ".work/kh2"
+    files = [os.path.join(kh2, d, "original", "obj", n) for d, n in (("kh2_sixth", "P_EX100.mdlx"), ("kh2_first", "P_EX110.mdlx"))]
+    lack = [p for p in [f] + files if not os.path.isfile(p)]
+    if lack:
+        log(f"roxas: none (no {lack[0]})")
+        return None, {}
+    two = []
+    for p in files:
+        with open(p, "rb") as fh:
+            two.append(roxas.read_bones(fh.read()))
+    sora, rox = two
+    whole = {p.name: p for p in split.plan(skel.Skel(sora[0], sora[1][:, :3, 3], []))}
+    pair, flaps = roxas.without(roxas.pairs(sora, rox), set(whole["coat"].bones))
+    mdl, own = roxas.rebase(skrg.read(f), pair, sora, rox)
+    own = {b: replace(o, kind="cloth") if o.bone in flaps else o for b, o in own.items()}
+    log(f"roxas: {len(pair)} of {len(rox[0])} bones are Sora's, {len(own)} of his own swing")
+    moves, own = roxas_moves(args, own, pair, sora, rox)
+    parents = list(sora[0]) + [split.KEYBLADE_BONE] * (roxas.OWN_FIRST - N_BODY) + [own[b].parent for b in sorted(own)]
+    first = np.concatenate([[0], np.cumsum(mdl.verts["n"])]).astype(int)
+    links = [[(int(b), float(p[3])) for b, p in zip(mdl.infl["b"][a:z], mdl.infl["p"][a:z])] for a, z in zip(first, first[1:])]
+    fingers = set(whole["fingers"].bones)
+    tris = {p: [] for p in roxas.PARTS}
+    for g in mdl.groups:
+        for t in mdl.idx[g.first:g.first + g.n].reshape(-1, 3).astype(int):
+            tris[roxas.part_of([b for v in t for b, _ in links[v]], own, fingers)].append((g, t))
+
+    def bones_of(part):
+        out = set(whole["body"].bones) & set(pair.values()) if part == "body" else set()   # the fingers and his own part hang on these
+        for b in {b for _, t in tris[part] for v in t for b, _ in links[v]}:
+            while b >= 0 and b not in out:
+                out.add(b)
+                b = parents[b]
+        if len(out) > 128:
+            raise SystemExit(f"convert: roxas {part}: {len(out)} bones (max 128)")
+        return sorted(out)
+
+    job, rows, mats = {"qcs": [], "models": [], "tex": [], "form": "roxas"}, {}, {}
+    os.makedirs(os.path.join(args.work, "roxas"), exist_ok=True)
+    for body, ref_k in bodies.items():
+        ref_k = roxas.pose(ref_k[:N_BODY], own)
+        ref_s, pos = source_mats(ref_k, args.scale), source_points(skrg.positions(mdl, ref_k), args.scale)
+        flip = signed_volume(pos, np.array([t for ts in tris.values() for _, t in ts])) < 0
+        for part in [p for p in roxas.PARTS if tris[p]]:
+            bones = bones_of(part)
+            node = {b: i for i, b in enumerate(bones)}
+            sp = node_list(bones, lambda b: parents[b])
+            mine = [(g, t[[0, 2, 1]] if flip else t) for g, t in tris[part]]
+            vn = vertex_normals(pos, np.array([t for ts in tris.values() for _, t in ts]) if not flip else
+                                np.array([t[[0, 2, 1]] for ts in tris.values() for _, t in ts]))   # of the whole body: no seam between the parts
+            out = []
+            for g, t in mine:
+                m = material(g, "roxas")
+                mats[m] = (g.tex, bool(g.attr & skrg.ATTR_ALPHA))
+                out.append((m, [([(node[b], w) for b, w in links[v]], pos[v], vn[v], (float(mdl.verts["u"][v]), 1.0 - float(mdl.verts["v"][v])))
+                                for v in t]))
+            name = roxas.model(body, part)
+            names = [roxas.bone_name(b) for b in bones]
+            with open(os.path.join(args.work, f"{name}.smd"), "w", encoding="ascii", newline="\n") as fh:
+                fh.write(smd.write_text(names, sp, frames_for(ref_s[None], bones, sp), out))
+            qcp = os.path.join(args.work, name.replace("/", "_") + ".qc")
+            with open(qcp, "w", encoding="ascii", newline="\n") as fh:
+                fh.write(roxas.qc_text(body, part, f"{name}.smd", bones, own, args.scale))
+            job["qcs"].append(qcp)
+            job["models"].append((name, names))
+            rows.setdefault(body, []).append(part)
+            log(f"{name}: {len(bones)} bones, {len(out)} tris, mesh only")
+            if body == "sora" and part == "own" and moves:   # the same mesh with KH2's own motion of his hair and clothes, no physics
+                seqs = []
+                for n, loc in moves.items():
+                    ms = np.repeat(ref_k[None], len(loc[min(own)]), 0)   # the bones they hang on: merged with the body in the game
+                    for b in sorted(own):
+                        ms[:, b] = ms[:, own[b].parent] @ loc[b]
+                    rel = f"roxas/moves_{n}.smd"
+                    with open(os.path.join(args.work, rel), "w", encoding="ascii", newline="\n") as fh:
+                        fh.write(smd.write_text(names, sp, frames_for(source_mats(ms, args.scale), bones, sp)))
+                    seqs.append((n, rel))
+                qcp = os.path.join(args.work, roxas.MOVES_MODEL.replace("/", "_") + ".qc")
+                with open(qcp, "w", encoding="ascii", newline="\n") as fh:
+                    fh.write(qc.text(f"kh2sora/{roxas.MOVES_MODEL}.mdl", f"{name}.smd", seqs, keep=names))
+                job["qcs"].append(qcp)
+                job["models"].append((roxas.MOVES_MODEL, names))
+                rows[body].append("moves")
+                log(f"{roxas.MOVES_MODEL}: {len(seqs)} of his own motions")
+    matdir = blade_mat_dir(args.out)
+    os.makedirs(matdir, exist_ok=True)
+    for m, (t, alpha) in sorted(mats.items()):
+        stem = f"roxas_t{t}"
+        if stem not in job["tex"]:
+            write_texture(args.work, stem, mdl.textures[t])
+            job["tex"].append(stem)
+        with open(os.path.join(matdir, f"{m}.vmt"), "w", encoding="ascii", newline="\n") as fh:
+            fh.write(textures.vmt(f"models/kh2sora/{stem}", alpha))
+    return job, rows
+
+
+def roxas_moves(args, own, pair, sora, rox):
+    """({move: {own bone: its matrices}}, own at KH2's rest) from out/forms/roxas_pose.bin; a bake without it: ({}, own), all by physics"""
+    p = os.path.join(args.bake, "out", "forms", "roxas_pose.bin")
+    if not os.path.isfile(p):
+        log(f"roxas: no {p}: his hair and clothes only swing (run Setup again)")
+        return {}, own
+    pose, slots = skrp.Pose(p), load_slots()
+    have = [n for n in roxas.MOVES if slots[n] in pose.dir]
+    if "idle" not in have or pose.n_bones < len(rox[0]):
+        log(f"WARNING roxas: {p} is not his: his hair and clothes only swing")
+        return {}, own
+    moves, own = roxas.motions({n: pose.slot(slots[n]) for n in have}, own, pair, sora, rox)
+    long = skrp.Pose(os.path.join(args.bake, "out", "sora_pose.bin")).dir
+    for n, m in roxas.HELD.items():
+        if m in moves and slots[n] in long:
+            moves[n] = roxas.held(moves[m], long[slots[n]][0])
+    return moves, own
+
+
+def try_roxas(args, bodies, gen):
+    """prepare_roxas + gen/roxas.lua; a failure costs only Roxas (one WARNING) -> [job] or []"""
+    try:   # his files of an earlier convert stay until this one's are made (compile_jobs)
+        job, rows = prepare_roxas(args, bodies)
+    except (Exception, SystemExit) as e:
+        drop_roxas(args, e)
+        return []
+    if not job:
+        remove_roxas(args.out)
+        return []
+    with open(os.path.join(gen, "roxas.lua"), "w", encoding="ascii", newline="\n") as f:
+        f.write(roxas.lua_text(rows))
+    return [job]
+
+
+def drop_roxas(args, e):
+    log(f"WARNING roxas: {e or type(e).__name__}: this convert has no Roxas")
+    remove_roxas(args.out)
+
+
+def remove_roxas(out):
+    """his files of an earlier convert: gen/roxas.lua, models/kh2sora/roxas/, his materials"""
+    mat = blade_mat_dir(out)
+    for p in [os.path.join(out, "lua", "kh2sora", "gen", "roxas.lua")] + [os.path.join(mat, fn) for fn in (os.listdir(mat) if os.path.isdir(mat) else ())
+                                                                           if fn.startswith("roxas_t")]:
+        if os.path.isfile(p):
+            os.remove(p)
+    shutil.rmtree(os.path.join(out, "models", "kh2sora", "roxas"), ignore_errors=True)
+
+
 def remove_form_outputs(out, names=None):
     """no form in the bake: no stale gen/forms.lua, gen/<form>_*.lua, models/kh2sora/<form>_* or their materials from an
     earlier convert. names (wisdom task 3): only these forms' files (not in this bake, or failed)"""
@@ -848,6 +997,7 @@ def build_form(args, name, sk, gen, all_slots, base, sets):
     seq_s = {n: source_mats(slot_frames(n, s), scale) for n, s in picked.items()}
     blades = form_blades(args, name, base, parents, ref_k, seq_s, sets)
     jobs = [prepare_models(args, name, mdl, sk, parents, ref_k, seq_s)] + blades
+    jobs[0]["ref_k"] = ref_k   # the Roxas skin takes this pose too
     for j in jobs:   # compile_jobs: an optional form's failure takes only its own jobs
         j["form"] = name
     row = forms.form_row(skrm, picked)
@@ -921,7 +1071,7 @@ def compile_jobs(args, jobs, names=(), failed=None):
             try:
                 todo(j)
             except (Exception, SystemExit) as e:
-                if not forms.FORMS.get(j.get("form"), {}).get("optional"):
+                if j.get("form") != "roxas" and not forms.FORMS.get(j.get("form"), {}).get("optional"):
                     raise
                 failed[j["form"]] = e
 
@@ -965,6 +1115,7 @@ def compile_jobs(args, jobs, names=(), failed=None):
             drop_form_models(built, n_)
         tex = {t for j in jobs if j.get("form") not in failed for t in j["tex"]} - set(bad)
         clear_old(args.out, tex, names)
+        drop_form_models(dest, "roxas")   # all of an earlier convert's: a form left out now must not keep his old model
         os.makedirs(matdir, exist_ok=True)
         for t in sorted(tex):
             os.replace(os.path.join(stage, f"{t}.vtf"), os.path.join(matdir, f"{t}.vtf"))
@@ -1003,7 +1154,10 @@ def gen_sizes(gen, log=log):
 
 
 def drop_form_models(root, name):
-    """remove a form's models from <root> (.../models/kh2sora): <form>_*, kb/*_<form>_<hand>.*"""
+    """remove a form's models from <root> (.../models/kh2sora): <form>_*, kb/*_<form>_<hand>.*; "roxas" = the skin's folder"""
+    if name == "roxas":
+        shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+        return
     for d, hit in ((root, lambda fn: fn.startswith(f"{name}_")), (os.path.join(root, "kb"), lambda fn: f"_{name}_" in fn)):
         for fn in os.listdir(d) if os.path.isdir(d) else ():
             if hit(fn) and os.path.isfile(os.path.join(d, fn)):
@@ -1149,6 +1303,7 @@ def build(args):
     else:
         log("forms: none in the bake")
         remove_form_outputs(args.out)
+    jobs += try_roxas(args, {"sora": ref_k, **{j["form"]: j["ref_k"] for j in jobs if "ref_k" in j}}, gen)
     hl = combatdata.write_hitlines({k: v for k, v in args.hit_lines.items() if k == "sora" or k.rsplit("_", 1)[0] in form_slots}, gen)
     log("hit lines: " + ("; ".join(f"{k} " + " ".join(f"{n}:{len(g)}" for n, g in sorted(v.items())) for k, v in sorted(hl.items())) or "none"))
     write_kbreach(args, [st for st, _, _ in forms.KEYBLADES], gen)   # every blade, with or without a form (keyblades task 3)
@@ -1166,10 +1321,13 @@ def build(args):
     failed = {}
     n, dest = compile_jobs(args, jobs, names, failed)
     if failed:
+        if "roxas" in failed:
+            drop_roxas(args, failed.pop("roxas"))
         for name, e in failed.items():
             drop_form(args, name, e)
             rows.pop(name, None)
-        forms.write_lua(rows, os.path.join(gen, "forms.lua"))
+        if failed:
+            forms.write_lua(rows, os.path.join(gen, "forms.lua"))
     if args.phys:
         with open(os.path.join(args.work, "logs", f"{PHYS_MODEL}.studiomdl.log"), encoding="utf-8") as f:
             check_phys_log(f.read())

@@ -17,6 +17,7 @@ from . import combatdata
 
 OWN_KEYS = ("se/se000.win32.scd#114", "se/se000.win32.scd#115")   # the Drive start / revert: cl_sound.lua driveSound plays them itself
 
+ROXAS = "20"                    # the recipe's actor with his voice
 SOUND_ROOT = "kh2sora"          # sound path prefix: addon sound/kh2sora/...
 STEP_FIRST, STEP_LAST = 16, 26  # se705 #16..#26 (hb footstep bank), EXE (HELPER_kh2steps.md)
 STEP_BANK = "se/se705.win32.scd#"
@@ -126,6 +127,15 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
         vtbl[int(row["vtbl"])] = {"pri": int(row["priority"]), "choices": [
             {"key": use(c.get("sound")) if c["vsb"] >= 0 else False, "w": int(c["weight"])} for c in row["choices"]]}
 
+    # --- the Roxas skin: his own voice rows (vtbl character 14). A line this build has no clip for is left out, and a row with none left is no row of
+    #     his: core/character.lua voice_row says what speaks then
+    roxas = {}
+    for r in recipe["actors"].get(ROXAS, {}).get("vtbl", {}).values() if actor == "0" else ():
+        ch = [c for c in r["choices"] if c["vsb"] < 0 or c.get("sound") in table]
+        if any(c["vsb"] >= 0 for c in ch):
+            roxas[int(r["vtbl"])] = {"pri": int(r["priority"]), "choices": [
+                {"key": use(c["sound"]) if c["vsb"] >= 0 else False, "w": int(c["weight"])} for c in ch]}
+
     # --- footstep bank: se705 #16..#26 (kind 0 run #16..19, kind 4 walk #20..23, kind 8 stop #24, jump #25, land #26)
     step = {}
     for i in range(STEP_FIRST, STEP_LAST + 1):
@@ -213,8 +223,9 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
                 ent["dur"] = round(max(ds), 3)
         files[key] = ent
 
-    return {"version": 1, "se_present": bool(se_present), "files": files, "motions": motions, "vtbl": vtbl,
-            "step": step, "lock": lock, "hit": hit, "effects": effects, "ui": ui, "magic": magic}
+    out = {"version": 1, "se_present": bool(se_present), "files": files, "motions": motions, "vtbl": vtbl,
+           "step": step, "lock": lock, "hit": hit, "effects": effects, "ui": ui, "magic": magic}
+    return dict(out, roxas_vtbl=roxas) if roxas else out
 
 
 def write_lua(data, path, header=""):

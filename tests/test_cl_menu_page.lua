@@ -1,5 +1,5 @@
--- The GMODHearts page (cl_menu.lua) on small panel stubs: its groups, the host's switches, and settings that do nothing now are
--- grey and say why. (test_cl_menu_look.lua: the Command menu's list; test_keyblade_menu.lua: the Keyblade lists.)
+-- The short GMODHearts page (cl_menu.lua) on small panel stubs: its options, and settings that do nothing now are grey and say why.
+-- (Every other option: test_setmenu.lua, test_cl_setmenu.lua.) (test_cl_menu_look.lua: the Command menu's list; test_keyblade_menu.lua: the Keyblade lists.)
 local check = require("lib.check")
 local HostSet, Forms = require("kh2sora.core.hostset"), require("kh2sora.core.forms")
 local cv, ran, logs, cmds, build = {}, {}, {}, {}, nil
@@ -103,43 +103,18 @@ local function set(t)
 	for k, v in pairs(t or {}) do cv[k] = v end
 end
 
-check.run("groups, in order; every host setting stands in a group that says so", function()
-	set(); open()
+check.run("the short page: the everyday options and the big button", function()
+	set(ALL_ON); open()
 	local names = {}
-	for _, w in ipairs(all) do if w.kind == "group" then names[#names + 1] = w.label end end
-	check.eq(table.concat(names, " | "), "You | Command menu | Music | For the host: features | For the host: Sora | For the host: Drive Forms")
-	for _, l in ipairs({ "Dodge Roll level (0 = no roll)", "First Keyblade", "Health for each player (100 = normal)", "Ability Points for each player", "Valor Form: level" }) do
-		check.eq(get(l).form.name:find("^For the host") ~= nil, true, l)
-	end
+	for _, w in ipairs(all) do if w.kind ~= "help" and not w.label:find("%(name%)") then names[#names + 1] = w.label end end
+	check.eq(table.concat(names, " | "), "Sora | Become Sora | Open GMODHearts settings | Keyblade | Choose your abilities | Choose your items | KH2 music | Music volume | Fill the Drive gauge")
 	for _, w in ipairs(all) do check.eq(w.text:find("kh2sora_") or w.text:find("HUD") or w.text:find("ConVar"), nil, w.text) end
-end)
-check.run("one switch per row of the table: it asks the server and then follows the server", function()
-	set(); open()
-	for _, r in ipairs(HostSet.ROWS) do
-		local w = get(r.label)
-		check.eq(w.on, true); check.eq(w.v == true, false)
-		w:SetChecked(true); check.eq(ran[#ran], "kh2sora_set_feature " .. r.key .. " 1"); check.eq(logs[#logs], "MENU feature " .. r.key .. " 1")
-		local n = #ran
-		page:Think(); check.eq(w.v, false, "the server said no: the box goes back"); check.eq(#ran, n, "without asking again")
-		cv[r.switch] = "1"; page:Think(); check.eq(w.v, true, "switched on elsewhere"); check.eq(#ran, n)
-		w:SetChecked(false); check.eq(ran[#ran], "kh2sora_set_feature " .. r.key .. " 0")
-	end
-end)
-check.run("a guest and a plain admin see the switches grey, with the reason", function()
-	for _, admin in ipairs({ false, true }) do
-		me.admin, me.super = admin, false
-		set(ALL_ON); open()
-		for _, r in ipairs(HostSet.ROWS) do check.eq(get(r.label).on, false, r.key); check.eq(get(r.label).clickwords, false, "a click on the words does nothing too") end
-		check.eq(reason(HostSet.ROWS[1].label), "Only the host or a superadmin can change these.")
-		check.eq(get("Dodge Roll level (0 = no roll)").on, admin); check.eq(get("Master Form: level").on, admin)
-		check.eq(reason("Valor Form: level"), not admin and "Only the host or an admin can change this." or nil)
-		check.eq(get("Become Sora").on, true, "his own"); check.eq(get("Keyblade").on, true); check.eq(get("Look").on, true)
-	end
-	me.admin, me.super = true, true
+	for label, want in pairs({ ["Open GMODHearts settings"] = "kh2sora_settings menu", ["Choose your abilities"] = "kh2sora_abilities menu", ["Choose your items"] = "kh2sora_items_menu",
+		["Fill the Drive gauge"] = "kh2sora_fill_drive" }) do get(label).DoClick(); check.eq(ran[#ran], want) end
+	check.eq(logs[#logs]:find("MENU", 1, true) ~= nil, true)
 end)
 check.run("off: grey with the reason, for a guest and for the host; on: usable, no line; live", function()
-	local USES = { { "Keyblade", "keyblades" }, { "Look", "hud" }, { "Choose your abilities", "hud" }, { "Choose your items", "items", "kh2sora_feature_hud" },
-		{ "Shortcut 1 (Triangle / Y)", "magic" } }
+	local USES = { { "Keyblade", "keyblades" }, { "Choose your abilities", "hud" }, { "Choose your items", "items", "kh2sora_feature_hud" }, { "KH2 music", "music" } }
 	for _, u in ipairs(USES) do
 		me.admin, me.super = false, false
 		set(u[3] and { [u[3]] = "1" }); open()
@@ -148,23 +123,19 @@ check.run("off: grey with the reason, for a guest and for the host; on: usable, 
 		check.eq(get(u[1]).on, true, u[1]); check.eq(reason(u[1]), nil)
 		me.admin, me.super = true, true
 		set(); page:Think()
-		check.eq(reason(u[1]), '"' .. HostSet.get(u[2]).label .. '" is off (For the host: features).')
+		check.eq(reason(u[1]), '"' .. HostSet.get(u[2]).label .. '" is off (Features on / off).')
 	end
+end)
+check.run("a guest: only the host's button is grey", function()
+	me.admin, me.super = false, false; set(ALL_ON); open()
+	check.eq(get("Fill the Drive gauge").on, false); check.eq(reason("Fill the Drive gauge"), "Only the host or an admin can change this.")
+	for _, l in ipairs({ "Become Sora", "Open GMODHearts settings", "Keyblade", "Choose your abilities", "KH2 music", "Music volume" }) do check.eq(get(l).on, true, l) end
+	me.admin, me.super = true, true; page:Think(); check.eq(get("Fill the Drive gauge").on, true)
 end)
 check.run("the words and the number of a grey setting stay readable (GMod draws disabled words half see-through: live, g7)", function()
-	set(); open()
-	check.eq(get("Keyblade (name)").on, true)
-	for _, w in ipairs(all) do
-		if w.kind == "slider" or w.kind == "check" then check.eq(w.words ~= false, true, w.label) end
-		if w.kind == "slider" and w.on == false then check.eq(w.number, true, w.label); check.eq(w.typing, false, w.label .. ": not typed into") end
-	end
-	set(ALL_ON); page:Think(); check.eq(get("Valor Form: level").typing, true)
-end)
-check.run("magic: the spells' strength needs Magic, the Magic Points do not (Limit Form uses them too)", function()
-	set(); open()
-	local l = "Strength of the spells (1 = Fire, 2 = Fira, 3 = Firaga)"
-	check.eq(get(l).on, false); check.eq(reason(l), '"Magic" is off (For the host: features).'); check.eq(get("Magic Points for each player").on, true)
-	cv.kh2sora_feature_magic = "1"; page:Think(); check.eq(get(l).on, true)
+	set(); open(); check.eq(get("Keyblade (name)").on, true)
+	local vol = get("Music volume"); check.eq(vol.on, false); check.eq(vol.words, true); check.eq(vol.number, true); check.eq(vol.typing, false, "not typed into")
+	set(ALL_ON); page:Think(); check.eq(vol.typing, true)
 end)
 check.run("laid out once per change, not every frame", function()
 	set(); open(); page:Think(); laid, shown = 0, 0
@@ -173,63 +144,25 @@ check.run("laid out once per change, not every frame", function()
 	cv.kh2sora_feature_items = "1"; cv.kh2sora_feature_hud = "1"; page:Think(); local n = laid
 	check.eq(n > 0, true); for _ = 1, 5 do page:Think() end; check.eq(laid, n)
 end)
-check.run("Master's level sets the Aerial Dodge without a form too: usable while that is on", function()
-	set({ kh2sora_feature_aerialdodge = "1" }); open()
-	check.eq(get("Master Form: level").on, true); check.eq(get("Valor Form: level").on, false)
-	local box; for _, w in ipairs(all) do if w.kind == "combo" and w.label == "Second Keyblade" then box = w end end
-	check.eq(box.on, false, "his second Keyblade still needs the form")
-	me.admin, me.super = false, false; page:Think(); check.eq(get("Master Form: level").on, false, "a guest"); me.admin, me.super = true, true
-	check.eq(HostSet.get("aerialdodge").help:find("level 3", 1, true) ~= nil and HostSet.get("aerialdodge").help:find("For the host: Drive Forms", 1, true) ~= nil, true)
-end)
-check.run("a form's list: the Kingdom Key only while Keyblades is on, also when it is switched with the page open", function()
-	local function has00()
-		local n = 0
-		for _, w in ipairs(all) do if w.kind == "combo" and w.label == "Second Keyblade" then for _, d in ipairs(w.data) do if d == "00" then n = n + 1 end end end end
-		return n
-	end
-	local function think() for _, w in ipairs(all) do if w.Think then w:Think() end end end
-	set({ kh2sora_feature_drive = "1", kh2sora_feature_master = "1" }); open(); check.eq(has00(), 0)
-	cv.kh2sora_feature_keyblades = "1"; think(); check.eq(has00(), 3); check.eq(#ran, 0)
-	cv.kh2sora_feature_keyblades = "0"; think(); check.eq(has00(), 0); check.eq(#ran, 0, "asks for nothing")
-end)
-check.run("what is remembered, in the page's words", function()
-	set(); open()
-	local t = {}; for _, w in ipairs(all) do t[#t + 1] = w.text end; t = table.concat(t, " ")
-	check.eq(t:find("What the host switches here is remembered", 1, true) ~= nil, true)
-	check.eq(t:find("go back to the start", 1, true), nil)
-end)
-check.run("host's settings of a feature that is off; a form names the switch it misses", function()
-	set({ kh2sora_feature_drive = "1" }); open()
-	check.eq(get("Bars of the Drive gauge").on, true); check.eq(get("Valor Form: level").on, true); check.eq(get("Master Form: level").on, false)
-	check.eq(reason("Master Form: level"):find('"Master Form" is off', 1, true), 1)
-	for _, l in ipairs({ "First Keyblade", "Everyone holds that Keyblade", "Ability Points for each player", "Uses of an item slot per life" }) do
-		check.eq(get(l).on, false, l); check.eq(reason(l) ~= nil, true, l)
-	end
-	set(ALL_ON); page:Think()
-	for _, w in ipairs(all) do if w.on ~= nil then check.eq(w.on, true, w.label) end end
-end)
 check.run("the host's one Keyblade for everyone: the player's own list is grey and says so", function()
 	set({ kh2sora_feature_keyblades = "1", kh2sora_keyblade_lock = "1" }); open()
 	check.eq(get("Keyblade").on, false); check.eq(reason("Keyblade"), "The host gives everyone the same Keyblade.")
 end)
-check.run("a form's second Keyblade follows the server and asks for a change", function()
-	set(ALL_ON); open()
-	local boxes = {}
-	for _, w in ipairs(all) do if w.kind == "combo" and w.label == "Second Keyblade" then boxes[#boxes + 1] = w end end
-	local m = boxes[2] -- Master's (Valor, Master, Final)
-	check.eq(select(2, m:GetSelected()), "10"); cv.kh2sora_master_keyblade = "20"; m:Think(); check.eq(select(2, m:GetSelected()), "20")
-	check.eq(#ran, 0)
-	for i, d in ipairs(m.data) do if d == "10" then m:ChooseOptionID(i) end end
-	check.eq(ran[#ran], "kh2sora_set_form_keyblade master 10")
-end)
 check.run("opening and following ask for nothing; GMod's own Think of the page still runs; two pages live side by side", function()
 	set(); open(); slid = 0; page:Think(); check.eq(slid, 1); check.eq(#ran, 0)
-	local a, first = page, get("Look")
+	local a, first = page, get("Choose your abilities")
 	open(); cv.kh2sora_feature_hud = "1"; a:Think(); check.eq(first.on, true, "the Q menu's page still follows")
 	build(a); slid = 0; a:Think(); check.eq(slid, 1, "built again: not run twice")
 end)
-check.run("the command for tests takes the same path and the same words only", function()
+check.run("the menu commands (the settings screen and the live files use them) take the same path and the same words only", function()
 	set(); open()
 	cmds.kh2sora_menu_feature(nil, nil, { "sv_cheats", "1" }); check.eq(#ran, 0); check.eq(logs[1], "ERROR usage: kh2sora_menu_feature <key> 0|1")
-	cmds.kh2sora_menu_feature(nil, nil, { "drive", "1" }); check.eq(ran[1], "kh2sora_set_feature drive 1")
+	cmds.kh2sora_menu_feature(nil, nil, { "drive", "1" }); check.eq(ran[1], "kh2sora_set_feature drive 1"); check.eq(logs[#logs], "MENU feature drive 1")
+	cmds.kh2sora_menu_drive_always(nil, nil, { "0" }); check.eq(ran[#ran], "kh2sora_set_drive_always 0"); check.eq(logs[#logs], "MENU drive always 0")
+	cmds.kh2sora_menu_drive_fill(nil, nil, {}); check.eq(ran[#ran], "kh2sora_fill_drive"); check.eq(logs[#logs], "MENU drive fill")
+	cmds.kh2sora_menu_stance_range(nil, nil, { "20" }); check.eq(ran[#ran], "kh2sora_set_stance_range 20"); check.eq(logs[#logs], "MENU stance range 20")
+	cmds.kh2sora_menu_form_keyblade(nil, nil, { "master", "10" }); check.eq(ran[#ran], "kh2sora_set_form_keyblade master 10")
+	cmds.kh2sora_menu_form_level(nil, nil, { "valor", "3" }); check.eq(ran[#ran], "kh2sora_set_form_level valor 3")
+	local n = #ran; cmds.kh2sora_menu_stance_range(nil, nil, { "99" }); cmds.kh2sora_menu_form_level(nil, nil, { "valor", "8" }); check.eq(#ran, n, "out of range: nothing")
+	check.eq(HostSet.get("aerialdodge").help:find("page Drive Forms", 1, true) ~= nil, true)
 end)

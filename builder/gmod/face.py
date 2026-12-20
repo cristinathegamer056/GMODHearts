@@ -27,6 +27,11 @@ MAT = ("materials", "kh2sora", "face")
 MODELS = {"sora": "P_EX100", "valor": "P_EX100_BTLF", "wisdom": "P_EX100_MAGF", "limit": "P_EX100_KH1F", "master": "P_EX100_TRIF",
           "final": "P_EX100_ULTF", "anti": "P_EX100_HTLF"}
 SKIN = 1           # the texture with the face
+SHARED = 36        # Roxas (P_EX110) and Sora have the same expressions up to this slot (DATA: the two slot tables); above it each has his own numbers
+# the slot of Sora's moves -> Roxas' own for that moment. 68 / 78 / 87 / 88 / 76: DATA, what P_EX110.mset has on the same motion (a300, flinch_f,
+# bidle); the others GUESS: the picture nearest to Sora's (41 the glare, 42 / 73 a closed mouth, 72 / 77 / 90 teeth, 92 the smirk)
+AS_ROXAS = {"eyes": {41: 159, 66: 75, 68: 75, 87: 162},
+            "mouth": {42: 76, 72: 156, 73: 76, 76: 76, 77: 163, 78: 158, 88: 163, 90: 66, 92: 146}}
 R_FACE = 23        # range trigger: the expression
 SIZE = 512         # the atlas
 MAX_ERR = 12.0     # mean colour error of the closest picture against the skin (measured 3.5 .. 5.6): more = not the skin's CLUT
@@ -74,7 +79,7 @@ def clut(t, blks, skin):
     off, n = struct.unpack_from("<I", t, 32)[0], struct.unpack_from("<I", t, 4)[0]
     c = np.frombuffer(t, np.uint8, 4 * n, off).reshape(n, 4)[:, :3].astype(int)
     best = None
-    for cy in range(0, n // 64 - 15):
+    for cy in range(0, n // 64 + 1):   # every start: the test below leaves out what does not fit (Roxas' table has 15.5 rows, Sora's more)
         for cx in range(0, 64, 16):
             k = (cy + CSM1 // 16) * 64 + cx + CSM1 % 16
             if k.max() >= n:
@@ -147,6 +152,13 @@ def clear_output(out):
     shutil.rmtree(os.path.join(out, *MAT), ignore_errors=True)
 
 
+def roxas_slots(name, slot):
+    """his slot table (name eyes | mouth) under the numbers Sora's moves ask for"""
+    out = {k: v for k, v in slot.items() if k <= SHARED}
+    out.update({k: slot[his] for k, his in AS_ROXAS[name].items() if his in slot})
+    return out
+
+
 def build(bake, out, all_slots, log=print):
     """all_slots = slots.json. No extract = no face (one log line), as no HUD bake"""
     clear_output(out)
@@ -156,22 +168,34 @@ def build(bake, out, all_slots, log=print):
         log("face: no KH2 extract: his face does not move")
         return "none"
     tabs, mats = {}, os.path.join(out, *MAT)
+    rox = os.path.join(bake, "out", "forms", "roxas_model.bin")
+    bodies = {**MODELS, **({"roxas": "P_EX110"} if os.path.isfile(rox) else {})}
     os.makedirs(mats, exist_ok=True)
     have = forms.available(bake)
-    for key, model in MODELS.items():
-        if key != "sora" and key not in have:
+    for key, model in bodies.items():
+        if key not in ("sora", "roxas") and key not in have:
             continue
         if any(kh2.find(f"obj/{model}.{x}") is None for x in ("mdlx", "mset")):
             log(f"face: {key}: no {model} in the extract")
             continue
-        mdl = skrg.read(os.path.join(bake, "out", "sora_model.bin" if key == "sora" else forms.FORMS[key]["model"]))
-        tx = mdl.textures[SKIN]
-        skin = np.frombuffer(bytes(tx.bgra), np.uint8).reshape(tx.h, tx.w, 4)[:, :, [2, 1, 0]].astype(int)
-        r = body(kh2, model, skin, all_slots, key != "sora")
+        try:
+            mdl = skrg.read(os.path.join(bake, "out", "sora_model.bin" if key == "sora" else "forms/roxas_model.bin" if key == "roxas" else forms.FORMS[key]["model"]))
+            tx = mdl.textures[SKIN]
+            skin = np.frombuffer(bytes(tx.bgra), np.uint8).reshape(tx.h, tx.w, 4)[:, :, [2, 1, 0]].astype(int)
+            r = body(kh2, model, skin, all_slots, key != "sora")
+        except (Exception, SystemExit) as e:
+            if key != "roxas":
+                raise
+            log(f"face: roxas: {type(e).__name__}: {e}: his face does not move")   # the skin never costs Sora his face
+            continue
         if r is None:
             log(f"face: {key}: KH2 has no moving face for it")
             continue
         tabs[key], atlas, err = r
+        if key == "roxas":   # he plays Sora's motions: cl_face.lua takes their rows
+            tabs[key]["motion"] = {}
+            for n in ("eyes", "mouth"):
+                tabs[key][n]["slot"] = roxas_slots(n, tabs[key][n]["slot"])
         bgra = np.dstack([atlas[:, :, ::-1], np.full((SIZE, SIZE), 255, np.uint8)])
         huddata.write_vtf(os.path.join(mats, f"{key}.vtf"), SIZE, SIZE, bgra.tobytes())
         with open(os.path.join(mats, f"{key}.vmt"), "w", encoding="ascii", newline="\n") as f:

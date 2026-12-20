@@ -557,3 +557,23 @@ check.run("hitlines_laid_over_the_plain_lines", function()
 	check.eq(Blade.lay(tbl(), nil), 0, "no file = the plain lines"); check.eq(Blade.lay(nil, lines), 0)
 	Blade.set_data(nil, "hl")
 end)
+
+check.run("test_contact_kh2", function()
+	-- finalfx: KH2's hit spark place (EXE): on the target's own round shape, towards the attack sphere, at its height
+	local mn, mx = V(-16, -16, 0), V(16, 16, 72)
+	local function at(c, x, y, z, yaw, why)
+		local p, t = Blade.contact(c, mn, mx, V(-50, 0, 0))
+		check.near(p.x, x, 1e-6, why); check.near(p.y, y, 1e-6, why); check.near(p.z, z, 1e-6, why)
+		check.near(t, yaw, 1e-6, why)
+	end
+	at(V(-40, 0, 36), -16, 0, 36, 0, "outside, half way up: the front of the body")
+	at(V(-4, 0, 36), -16, 0, 36, 0, "the sphere's centre is IN the body: still its front, not its inside")
+	at(V(0, 9, 36), 0, 16, 36, 0, "the side the sphere is on")
+	at(V(-40, 0, 36 + 18), -16 * math.sqrt(0.75), 0, 54, 0, "higher up the shape is thinner")
+	at(V(-40, 0, 90), 0, 0, 72, 0, "over it: its top")
+	at(V(0, 0, 36), 0, 0, 36, 0, "no side: its middle (KH2's zero vector)")
+	-- the turn = from the attacker to the target (EXE), GMod degrees
+	local _, t = Blade.contact(V(0, 0, 36), mn, mx, V(0, -30, 0)); check.near(t, 90, 1e-6)
+	_, t = Blade.contact(V(0, 0, 36), mn, mx, V(0, 0, 0)); check.eq(t, nil, "he stands in it: no direction")
+	local p = Blade.contact(V(0, 60, 10), V(-40, -8, 0), V(40, 8, 20), V(0, 99, 0)); check.near(p.y, 8, 1e-6, "a box of two widths: each its own")
+end)

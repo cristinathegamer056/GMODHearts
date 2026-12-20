@@ -27,12 +27,26 @@ class FxBind(unittest.TestCase):
             src = f.read()
         start, pos = table(src, "START"), table(src, "POS")
         full = {tuple(x) for x in re.findall(r'\["(\w+)\.(\d+)"\] = true', src)}
+        offs = {a: tuple(float(x) for x in b.split(",")) for a, b in re.findall(r'\["(\w+\.\d+)"\] = \{ ([-\d., ]+) \}', src)}
+        ends = {k: dict((int(a), int(b or 0)) for a, b in re.findall(r"(\d+):?(\d*)", v))
+                for k, v in re.findall(r'(\w+) = "([\d: ]+)"', re.search(r"local ENDS = \{(.*?)\n\}", src, re.S).group(1))}
         files = [(n, f"kh2_sixth/original/obj/P_EX100{s}.a.us") for n, s in OBJ.items()]
         files += [(n.lower(), f"kh2_fifth/original/magic/{n}_{lv}.mag") for n in ("FIRE", "BLIZZARD", "THUNDER", "CURE", "MAGNET", "REFLECT") for lv in (1, 2, 3)]
         for name, rel in files:
-            flags = {}
+            flags, want, end = {}, {}, {}
             for _, ident, e in kh2snd.pax_elements(KH2 + rel):
-                flags.setdefault(ident, struct.unpack_from("<I", e, 0x10)[0])
+                f = struct.unpack_from("<I", e, 0x10)[0]
+                if ident not in flags:
+                    off = tuple(round(x, 3) + 0.0 for x in struct.unpack_from("<3f", e, 0x1C))
+                    root = struct.unpack_from("<H", e, 6)[0] == 0x4000
+                    if f & 5 == 5 and any((off[0], off[2]) if root else off):
+                        want[f"{name}.{ident}"] = off
+                    if f & 0xE0 == 0x60:  # ends with the motion that started it, over byte +5 frames
+                        end[ident] = e[5]
+                flags.setdefault(ident, f)
+            if name in OBJ:  # finalfx: the offsets the bone lays out, and what ends with its motion
+                self.assertEqual({k: v for k, v in offs.items() if k.split(".")[0] == name}, want, rel)
+                self.assertEqual(ends.get(name, {}), end, rel)
             own = {int(i) for s, i in full if s == f"{name}_{rel[-5]}"}
             tied = {i: f for i, f in flags.items() if f & 1}
             self.assertEqual(start.get(name, set()), {i for i, f in tied.items() if f & 2}, rel)

@@ -30,10 +30,13 @@ from the game.
 - **Drive Forms**, with the Drive gauge, Drive orbs and each form's own Keyblades and moves:
   - **Valor Form**: two Keyblades and a higher jump.
   - **Wisdom Form**: shoots magic and glides over the ground with Quick Run.
-  - **Limit Form**: the Kingdom Hearts 1 style, with Sonic Rave, Last Arcanum, Strike Raid and Infinity.
+  - **Limit Form**: the Kingdom Hearts 1 style, with Sonic Blade, Ars Arcanum, Strike Raid and Ragnarok.
   - **Master Form**: two Keyblades, long air combos and Aerial Dodge.
   - **Final Form**: two floating Keyblades and Glide.
   - **Anti Form**: as in KH2 you cannot choose it. Sometimes it comes instead of the form you picked.
+- **Roxas** as a second look: his own model, face, portrait and voice on Sora's moves. Each player picks Sora or Roxas in the
+  settings, and he stays Roxas in every Drive Form.
+- **A settings screen** in the look of KH2's pause menu, with every option, a search and help, for mouse, keyboard and controller.
 - **Magic**: Fire, Blizzard, Thunder and Cure, Magnet and Reflect, each in three levels, with MP and MP Charge.
 - **All 24 Keyblades** of KH2, each with its own model, reach, strength, ability and sounds. All players pick their own.
 - **Ledge grab**: Sora catches an edge and climbs up. **L3** puts the Keyblade away and takes it out again.
@@ -160,10 +163,11 @@ With a pad through Garry's Mod / Steam Input, set `joystick 0` while you play So
 says so once in the console: `JOY warning: joystick=1 while Sora (set joystick 0)`).
 
 ## The GMODHearts menu
-Open the spawn menu (Q) > **Utilities > GMODHearts**. Here you become Sora and choose your look for the command menu,
-your Keyblade, your spell shortcuts, your abilities and your items. The host
-or an admin also sets the health, the Dodge Roll level, the Drive gauge, the level of each form, the spell level, the most MP, the Ability
-Points and how often an item can be used.
+Open the spawn menu (Q) > **Utilities > GMODHearts**. Here you become Sora and choose your Keyblade, your abilities, your items and
+the music. The button **Open GMODHearts settings** there (or OPTIONS held for half a second) opens a screen with every option and a
+search: the look of the command menu, your spell shortcuts, sound, controls and more. The host or an admin also sets the health, the
+Dodge Roll level, the Drive gauge, the level of each form, the spell level, the most MP, the Ability Points and how often an item can be
+used there, and switches features on and off.
 
 How it works in short:
 - **Drive**: hit enemies and pick up Drive orbs to fill the gauge. Valor and Wisdom cost 3 bars, Limit and Master 4, Final 5.
@@ -207,6 +211,7 @@ Server (host / admin; replicated):
 | `kh2sora_roll_level` | 4 | Dodge Roll level 0-4 (0 = a fresh KH2 Sora: no roll) |
 | `kh2sora_feature_combat` | 1 | KH2 attacks with the Keyblade |
 | `kh2sora_feature_guard` | 1 | Guard / Reflect |
+| `kh2sora_feature_guardface` | 1 | A Guard turns Sora to his target (locked, else the nearest the game picks) |
 | `kh2sora_feature_lockon` | 1 | Lock-on |
 | `kh2sora_feature_hurt` | 1 | Garry's Mod damage becomes KH2 hit reactions |
 | `kh2sora_feature_aircombo`, `kh2sora_feature_airfinish` | 1, 1 | KH2 air combo and the air ability swings |
@@ -215,6 +220,7 @@ Server (host / admin; replicated):
 | `kh2sora_feature_fx` | 1 | Keyblade trail, hit sparks, Guard spark |
 | `kh2sora_feature_camera` | 1 | KH2 field camera |
 | `kh2sora_feature_battlestance` | 1 | Battle idle / walk / run near enemies |
+| `kh2sora_stance_range` | 12 | How near an enemy must be for the battle stance, 3-50 metres (12 = KH2). Above 12 the lock-on reaches that far too |
 | `kh2sora_feature_actorpush` | 1 | NPCs and players never stop Sora: bodies are pushed apart |
 | `kh2sora_feature_spikestun` | 1 | Spike for GMod's Stun Club makes Sora flinch like KH2's club |
 | `kh2sora_feature_hud` | 1 | KH2's command menu and gauges |
@@ -226,12 +232,14 @@ Server (host / admin; replicated):
 | `kh2sora_feature_drive` | 1 | Drive Forms: the gauge, the orbs and Valor Form |
 | `kh2sora_feature_wisdom`, `_limit`, `_master`, `_final`, `_anti` | 1 | The other forms, each with its own switch |
 | `kh2sora_drive_max` | 9 | Drive gauge size in bars, 3-9 |
+| `kh2sora_drive_always` | 0 | 1 = the Drive gauge is always full |
 | `kh2sora_valor_level` | 7 | Valor Form level 1-7 |
 | `kh2sora_wisdom_level`, `_limit_level`, `_master_level`, `_final_level` | 7 | Level 1-7 of the other forms |
 | `kh2sora_valor_keyblade` | 30 | Second Keyblade in Valor Form (the GMODHearts menu picks it) |
 | `kh2sora_master_keyblade`, `kh2sora_final_keyblade` | 10, 30 | Second Keyblade in Master and Final Form |
 | `kh2sora_feature_magic` | 1 | Fire, Blizzard, Thunder, Cure and MP |
 | `kh2sora_feature_magic2` | 1 | Magnet and Reflect |
+| `kh2sora_feature_reflectrepel` | 1 | A melee attacker that hits Reflect's barrier is thrown back, as by a Guard |
 | `kh2sora_feature_mpabil` | 1 | The MP and spell abilities (MP Rage, MP Haste, Boosts and more) |
 | `kh2sora_magic_level` | 3 | Level of every spell, 1-3 |
 | `kh2sora_mp_max` | 300 | MP of every Sora, 10-999 |
@@ -257,11 +265,14 @@ Your own (client; saved):
 
 | ConVar | Default | What it does |
 |---|---|---|
+| `kh2sora_character` | sora | `sora` or `roxas` (needs a build with Roxas) |
 | `kh2sora_layout` | jp | `jp` = Circle attacks, Cross jumps; `west` = the other way round |
 | `kh2sora_camera_auto` | 1 | The KH2 camera swings behind Sora by itself |
 | `kh2sora_snd_gain` | 1 | Volume of Sora's sounds, 0-1 |
 | `kh2sora_snd_voice` | 1 | Sora's voice lines |
 | `kh2sora_music` | 0 | 1 = KH2's music for you (the host's `kh2sora_feature_music` must be 1 too) |
+| `kh2sora_music_range` | 12 | How near an enemy must be for the battle music, 3-50 metres (12 = KH2) |
+| `kh2sora_gmod_effects` | 0 | 1 = Garry's Mod's own screen effects (red damage flash, bloom and so on) stay on while you are Sora |
 | `kh2sora_crown` | 0 | 1 = Sora wears the crown |
 | `kh2sora_face` | 1 | Sora's face moves |
 | `kh2sora_standin_model` | models/player/kleiner.mdl | Model for Sora players when this PC has no build |

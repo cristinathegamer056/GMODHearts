@@ -12,6 +12,8 @@ CreateConVar("kh2sora_roll_level", "4", FCVAR_REPLICATED, "Dodge Roll level 0..4
 CreateConVar("kh2sora_feature_spikestun", "1", FCVAR_REPLICATED, "1 = Spike's Stun Club (Spike for GMod) makes Sora play his KH2 hit reaction instead of freezing in place", 0, 1)
 -- guard plan task 3: KH2 Guard (Square / Shift with the stick at rest; with the stick active it stays the Dodge Roll)
 CreateConVar("kh2sora_feature_guard", "1", FCVAR_REPLICATED, "1 = KH2 Guard: Square / Shift standing still guards; a block from the front plays Reflect", 0, 1)
+-- fbguard (a player's wishes, 2026-12-19; both are KH2's own behaviour, our notes D-FB-1 / D-FB-2); default 0 until it is tried
+CreateConVar("kh2sora_feature_guardface", "1", FCVAR_REPLICATED, "1 = (with kh2sora_feature_guard and _lockon 1) a Guard turns Sora to his locked target, else to the auto target, at once, as in KH2", 0, 1)
 -- aerialrec plan task 1: KH2 Aerial Recovery (default 1); the ability = KH2's equip state
 CreateConVar("kh2sora_feature_aerialrecovery", "1", FCVAR_REPLICATED, "1 = KH2 Aerial Recovery: jump 16+ frames into a blow flips Sora upright", 0, 1)
 CreateConVar("kh2sora_ability_aerialrecovery", "1", FCVAR_REPLICATED, "1 = Sora has Aerial Recovery equipped (a fresh KH2 Sora does; the ability menu replaces this)", 0, 1)
@@ -76,6 +78,7 @@ CreateConVar("kh2sora_debug_camera", "0", FCVAR_REPLICATED, "1 = log the KH2 cam
 -- s7 combo-smooth: KH2's battle mode (an enemy within 1200 cm: battle idle / walk / run, the pose every ground swing starts
 -- and ends on; core/bstance.lua) and the drawn facing / motion time between physics steps and ticks (core/drawsmooth.lua). Both default 1 since s7 (combo_smooth.live passed, approved)
 CreateConVar("kh2sora_feature_battlestance", "1", FCVAR_REPLICATED, "1 = KH2 battle mode: battle idle / walk / run while an enemy is within 12 m", 0, 1)
+CreateConVar("kh2sora_stance_range", "12", FCVAR_REPLICATED, "How near an enemy must be for Sora's battle idle / walk / run, 3..50 metres (12 = KH2's 1200 cm; above it the lock-on reaches as much farther; the Drive rules keep KH2's; the GMODHearts menu slider sets it, host / admin)", 3, 50)
 CreateConVar("kh2sora_feature_drawsmooth", "1", FCVAR_REPLICATED, "1 = Sora's facing and pose drawn between physics steps and server ticks", 0, 1)
 -- combofix D1: with drawsmooth 1, the local Sora's drawn motion time / facing = the mode clock read at the origin's render
 -- time (core/drawsmooth.lua DS.draw: 60 GFR/s of real time on every frame); 0 = the s7 per-frame clock (DS.sample)
@@ -129,7 +132,7 @@ CreateConVar("kh2sora_feature_formroot", "1", FCVAR_REPLICATED, "1 = the Drive f
 CreateConVar("kh2sora_feature_aerialdodge", "1", FCVAR_REPLICATED, "1 = base Sora's Aerial Dodge (KH2 growth: Master Form level - 1; jump again in mid-air)", 0, 1)
 -- limit task 9: KH2 FM's Limit Form (needs kh2sora_feature_drive 1; 0 = main: no row in the picker, no MP pool of its own)
 CreateConVar("kh2sora_feature_ledge", "1", FCVAR_REPLICATED, "1 = KH2 ledge grab: falling past an edge Sora catches it; stick up climbs, jump lets go", 0, 1)
-CreateConVar("kh2sora_feature_limit", "1", FCVAR_REPLICATED, "1 = KH2 Limit Form (needs kh2sora_feature_drive 1): Sonic Rave, Last Arcanum, Strike Raid, Infinity on MP, its Guard and Dodge Roll", 0, 1)
+CreateConVar("kh2sora_feature_limit", "1", FCVAR_REPLICATED, "1 = KH2 Limit Form (needs kh2sora_feature_drive 1): Sonic Blade, Ars Arcanum, Strike Raid, Ragnarok on MP, its Guard and Dodge Roll", 0, 1)
 CreateConVar("kh2sora_limit_level", "7", FCVAR_REPLICATED, "Limit Form level 1..7 (KH2 form LV: form gauge bars, Dodge Roll; the GMODHearts menu slider sets it)", 1, 7)
 CreateConVar("kh2sora_master_level", "7", FCVAR_REPLICATED, "Master Form level 1..7 (KH2 form LV: form gauge bars, Aerial Dodge; the GMODHearts menu slider sets it)", 1, 7)
 CreateConVar("kh2sora_master_keyblade", "10", FCVAR_REPLICATED, "Keyblade set code in Master's form slot (KH2 W_EX010_<code>; never 00; the GMODHearts menu picks it)")
@@ -161,6 +164,7 @@ if CLIENT then
 	CreateClientConVar("kh2sora_standin_model", "models/player/kleiner.mdl", true, false, "model for Sora players when this PC has no GMODHearts build")
 end
 CreateConVar("kh2sora_drive_max", "9", FCVAR_REPLICATED, "Drive gauge size in bars 3..9 (KH2: 3 at a new game, 9 at most; the GMODHearts menu slider sets it)", 3, 9)
+CreateConVar("kh2sora_drive_always", "0", FCVAR_REPLICATED, "1 = every Sora's Drive gauge is always full (the form gauge still runs out; the GMODHearts menu sets it, host / admin)", 0, 1)
 -- magic plan: KH2 magic stage 1 (0 = exactly main). Tasks 8 / 9 (the server's spells, the L1 shortcuts) read the
 -- first two; kh2sora_mp_max is shared with the Limit Form (sv_mp.lua)
 CreateConVar("kh2sora_feature_magic", "1", FCVAR_REPLICATED, "1 = KH2 magic stage 1: Fire / Blizzard / Thunder / Cure from the L1 shortcuts, MP and MP Charge", 0, 1)
@@ -170,6 +174,7 @@ if CLIENT then -- magic task 7: this player's L1 shortcuts (the server reads the
 end
 -- magic 2 (0 = exactly stage 1)
 CreateConVar("kh2sora_feature_magic2", "1", FCVAR_REPLICATED, "1 = Magnet and Reflect too (needs kh2sora_feature_magic 1)", 0, 1)
+CreateConVar("kh2sora_feature_reflectrepel", "1", FCVAR_REPLICATED, "1 = (with kh2sora_feature_magic2 1) a melee attacker that hits Reflect's barrier is thrown back as by a Guard, as in KH2", 0, 1)
 CreateConVar("kh2sora_feature_formmagic", "1", FCVAR_REPLICATED, "1 = Wisdom, Master and Final Form cast spells, each its own way (needs kh2sora_feature_magic 1 and kh2sora_feature_drive 1). 0 = no spells in a form", 0, 1)
 CreateConVar("kh2sora_feature_mpabil", "1", FCVAR_REPLICATED, "1 = KH2's magic support abilities: MP Rage, MP Haste / Hastera / Hastega, Leaf Bracer, Berserk Charge, Fire / Blizzard / Thunder Boost (kh2sora_ability_*)", 0, 1)
 CreateConVar("kh2sora_ability_mprage", "1", FCVAR_REPLICATED, "N = copies of MP Rage equipped: a hit he takes gives MP (KH2 item 412; needs kh2sora_feature_mpabil 1; the ability menu replaces this)", 0, 3)
@@ -199,6 +204,8 @@ CreateConVar("kh2sora_feature_music", "1", FCVAR_REPLICATED, "1 = Sora players c
 if CLIENT then
 	CreateClientConVar("kh2sora_music", "0", true, false, "1 = play KH2's music while you are Sora (videos and streams with it can be claimed)", 0, 1)
 	CreateClientConVar("kh2sora_music_volume", "1", true, false, "KH2 music volume 0..1 (1 = KH2's own level)", 0, 1)
+	-- user info: the server measures it for him (sh_move.lua musicStep)
+	CreateClientConVar("kh2sora_music_range", "12", true, true, "KH2 music: how near an enemy must be for the battle music, 3..50 metres (12 = KH2's 1200 cm)", 3, 50)
 	CreateClientConVar("kh2sora_music_set", "", true, false, "KH2 music: the world (tt, hb ...; empty = the first one in your build)")
 	CreateClientConVar("kh2sora_music_field", "", true, false, "KH2 music: your own field song (052, 152 ...; empty = the world's)")
 	CreateClientConVar("kh2sora_music_battle", "", true, false, "KH2 music: your own battle song (053, 153 ...; empty = the world's)")
@@ -222,6 +229,8 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/padgate.lua") -- HUD H4: cl_pad / cl_live read it
 	AddCSLuaFile("kh2sora/core/abilmenu.lua") -- HUD H4: the ability screen's rules
 	AddCSLuaFile("kh2sora/core/drive.lua") -- drive task 4
+	AddCSLuaFile("kh2sora/core/setmenu.lua") -- the settings screen
+	AddCSLuaFile("kh2sora/cl_setmenu.lua")
 	AddCSLuaFile("kh2sora/core/hostset.lua") -- the page's host switches (cl_menu.lua)
 	AddCSLuaFile("kh2sora/core/forms.lua") -- drive task 5
 	AddCSLuaFile("kh2sora/core/orbs.lua") -- drive task 8 (entities/kh2sora_driveorb.lua includes it on clients)
@@ -370,9 +379,13 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/sheath.lua") -- L3: the Keyblade away / out; the crown on / off
 	AddCSLuaFile("kh2sora/sh_sheath.lua")
 	AddCSLuaFile("kh2sora/sh_crown.lua")
+	AddCSLuaFile("kh2sora/core/character.lua") -- Sora or Roxas
+	AddCSLuaFile("kh2sora/sh_character.lua")
 	AddCSLuaFile("kh2sora/core/respawn.lua") -- comforts: respawn with any button, Sora remembered
 	AddCSLuaFile("kh2sora/core/remember.lua")
 	AddCSLuaFile("kh2sora/cl_comfort.lua")
+	AddCSLuaFile("kh2sora/core/screenfx.lua") -- GMod's screen effects off while Sora
+	AddCSLuaFile("kh2sora/cl_screenfx.lua")
 	AddCSLuaFile("kh2sora/core/face.lua") -- the moving face (gen/face.lua stays on each PC)
 	AddCSLuaFile("kh2sora/cl_face.lua")
 	AddCSLuaFile("kh2sora/core/mpgauge.lua") -- MP bar plan: KH2's MP bar
@@ -410,6 +423,7 @@ include("kh2sora/sh_keyblade.lua") -- keyblades task 7: the held Keyblade (off: 
 include("kh2sora/sh_ledge.lua")   -- the ledge grab: finds the edge (before sh_move)
 include("kh2sora/sh_sheath.lua")  -- L3: the Keyblade away / out
 include("kh2sora/sh_crown.lua")   -- the crown on / off
+include("kh2sora/sh_character.lua") -- Sora or Roxas
 include("kh2sora/sh_move.lua")    -- Task 12 move glue (shared, predicted)
 include("kh2sora/sh_items.lua")   -- items task 3: gate and latch of an item use (the Move hook calls it)
 include("kh2sora/sh_anim.lua")    -- Task 13 KH2 animation (shared)
@@ -455,6 +469,7 @@ if CLIENT then
 	include("kh2sora/cl_hudmp.lua")  -- MP bar plan: KH2's MP bar (off: kh2sora_feature_hud 0; else cl_mp.lua's stand-in)
 	include("kh2sora/cl_cmenu.lua")  -- HUD plan H2: KH2 command menu, Drive page, Reaction slot art (off: kh2sora_feature_hud 0)
 	include("kh2sora/cl_abilmenu.lua") -- HUD H4: KH2 ability screen (off: kh2sora_feature_hud 0)
+	include("kh2sora/cl_setmenu.lua") -- the GMODHearts settings screen (after cl_abilmenu: it reads the pad for both)
 	include("kh2sora/cl_ehud.lua")   -- HUD plan H3: the locked target's HP bar (off: kh2sora_feature_hud 0)
 	include("kh2sora/cl_drive.lua")   -- drive task 10: Drive picker + gauge piece (off: kh2sora_feature_drive 0)
 	include("kh2sora/cl_mp.lua")      -- magic task 1: the MP bar
@@ -462,6 +477,7 @@ if CLIENT then
 	include("kh2sora/cl_input.lua")
 	include("kh2sora/cl_face.lua")    -- Sora blinks and makes KH2's faces
 	include("kh2sora/cl_comfort.lua") -- any controller button respawns; "Become Sora" remembered
+	include("kh2sora/cl_screenfx.lua") -- GMod's screen effects off while Sora
 	include("kh2sora/cl_buildtell.lua") -- one chat line: the player's own build is missing or not the server's
 	include("kh2sora/cl_standin.lua") -- release task 2: KH2Sora.StandIn (before cl_parts / cl_sound / cl_fx skip by it)
 	include("kh2sora/cl_parts.lua")

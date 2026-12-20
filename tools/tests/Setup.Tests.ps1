@@ -139,7 +139,7 @@ try {
     Put "$pl\tools\nohud.txt"; $r0 = $r; $r = Run-Ps $setup @()
     Check 'end: no word about the HUD when the build has none (PS2 disc)' ($r.Code -eq 0 -and $r.Out -notmatch 'kh2sora_feature_hud')
     Remove-Item "$pl\tools\nohud.txt"; Put "$pl\addon\kh2sora\lua\kh2sora\core\hostset.lua"; $r = Run-Ps $setup @()
-    Check 'end: with switches on the settings page Setup names the page' ($r.Code -eq 0 -and $r.Out.Contains('Utilities > GMODHearts > "For the host: features"') -and $r.Out -notmatch 'kh2sora_feature_')
+    Check 'end: with switches on the settings page Setup names the page' ($r.Code -eq 0 -and $r.Out.Contains('Utilities > GMODHearts > Open GMODHearts settings > "Features on / off"') -and $r.Out -notmatch 'kh2sora_feature_')
     Remove-Item "$pl\addon\kh2sora\lua\kh2sora\core\hostset.lua"; $r = $r0
     Check 'C1_link: a file behind a junction is never deleted' ((Test-Path "$root\outside\precious.lua") -and (Test-Path "$dst\lua\dev"))
     Check 'I1_own: the player''s own Lua files stay and Setup says so' ((Test-Path "$dst\lua\autorun\my_own_binds.lua") -and (Test-Path "$dst\lua\kh2sora\mine_too.lua") -and $r.Out -match 'my_own_binds\.lua')
@@ -293,6 +293,30 @@ try {
     Check 'kit_list: a changed file is named' ($r.Code -eq 2 -and $r.Out -match 'changed' -and $r.Out.Contains("$pl\kit\tools\a b.exe") -and $r.Out -match 'antivirus')
     Remove-Item -LiteralPath "$pl\kit\tools\a b.exe"; $r = Run-Ps $setup @('-WhatIf')
     Check 'kit_list: a missing file is named' ($r.Code -eq 2 -and $r.Out -match 'missing' -and $r.Out.Contains("$pl\kit\tools\a b.exe"))
+    # a signature that a mod site added to a program of the kit is not damage (pesig.py); a really changed file still is.
+    # Needs a python that runs: the core of the real kit's one is copied in (no kit on this PC = said and left out)
+    $realKit = & { . "$repo\tools\Common.ps1"; if ($env:GMODSORA_KIT) { $env:GMODSORA_KIT } else { $DefaultKit } }
+    $dll = "$realKit\vgmstream\libcelt-0061.dll"
+    if ((Test-Path -LiteralPath "$realKit\python\python.exe") -and (Test-Path -LiteralPath $dll)) {
+        $core = @(Get-ChildItem -LiteralPath "$realKit\python" -File | Where-Object { $_.Name -match '^(python\.exe|python3\d*\.(dll|zip|_pth)|vcruntime140(_1)?\.dll)$' })
+        foreach ($f in $core) { [IO.File]::Copy($f.FullName, "$pl\kit\python\$($f.Name)", $true) }
+        New-Item -ItemType Directory -Force "$pl\builder\sorabuild" | Out-Null; [IO.File]::Copy("$repo\builder\sorabuild\pesig.py", "$pl\builder\sorabuild\pesig.py")
+        $b = [IO.File]::ReadAllBytes($dll); $pe = [BitConverter]::ToInt32($b, 0x3C)
+        $sec = $pe + 24 + $(if ([BitConverter]::ToUInt16($b, $pe + 24) -eq 0x20B) { 112 } else { 96 }) + 32   # the Security entry
+        $n = [int][Math]::Ceiling($b.Length / 8) * 8; $s = New-Object byte[] ($n + 16); [Array]::Copy($b, $s, $b.Length)
+        [BitConverter]::GetBytes([int]$n).CopyTo($s, $sec); [BitConverter]::GetBytes([int]16).CopyTo($s, $sec + 4); $s[$n] = 16; $s[$n + 5] = 2
+        $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $dll).Hash.ToLowerInvariant(); $hp = (Get-FileHash -Algorithm SHA256 -LiteralPath "$pl\kit\python\python.exe").Hash.ToLowerInvariant()
+        Put "$pl\kit\kit.json" "{`"files`": {`"tools/a b.exe`": `"$h`", `"python/python.exe`": `"$hp`"}}"
+        [IO.File]::WriteAllBytes("$pl\kit\tools\a b.exe", $s); $r = Run-Ps $setup @('-WhatIf')
+        Check 'kit_list: a signature added to a program is fine' ([BitConverter]::ToInt32($b, $sec) -eq 0 -and $r.Code -eq 0 -and $r.Out -match '1 program\(s\) of the builder kit carry an added signature')
+        $s[$n - 64] = $s[$n - 64] -bxor 1; [IO.File]::WriteAllBytes("$pl\kit\tools\a b.exe", $s); $r = Run-Ps $setup @('-WhatIf')
+        Check 'kit_list: a signed file that is changed as well is named' ($r.Code -eq 2 -and $r.Out.Contains("changed: $pl\kit\tools\a b.exe"))
+        $s[$n - 64] = $s[$n - 64] -bxor 1; [IO.File]::WriteAllBytes("$pl\kit\tools\a b.exe", $s)
+        Put "$pl\kit\kit.json" "{`"files`": {`"tools/a b.exe`": `"$h`", `"python/python.exe`": `"$h`"}}"; $r = Run-Ps $setup @('-WhatIf')
+        Check 'kit_list: a python that is changed itself is not asked' ($r.Code -eq 2 -and $r.Out -match '2 file\(s\) of the builder kit')
+        foreach ($f in $core) { Remove-Item -LiteralPath "$pl\kit\python\$($f.Name)" }; Put "$pl\kit\python\python.exe" '{}'
+        Remove-Item -LiteralPath "$pl\kit\tools\a b.exe"; Remove-Item -LiteralPath "$pl\builder\sorabuild" -Recurse
+    } else { Write-Host 'SKIP: kit_list signature checks (no builder kit on this PC)' }
     Put "$pl\kit\kit.json" $kj
     Check 'Setup.cmd calls PowerShell by its full path' (-not (@(Get-Content "$repo\Setup.cmd") -match '^\s*powershell') -and (@(Get-Content "$repo\Setup.cmd") -match '^\s*"%SystemRoot%\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe"').Count -eq 2)
 

@@ -586,13 +586,13 @@ local function pv(ag, x, y)
 	return KH2Sora.HudDraw.seq(style.seq, ag, f, ox + x * unit, oy + y * unit, unit, 1)
 end
 
-function KH2Sora.CMenuPreview(w, h)
+function KH2Sora.CMenuPreview(w, h, x0, y0) -- x0, y0: where, in px (nil = 0)
 	local Hud = KH2Sora.Hud
 	if not Hud.ok2 or not (cvHud and cvHud:GetBool()) then return false end
 	followLook()
 	local ox0, oy0, unit0 = ox, oy, unit
 	unit = math.min(w / PV_W, h / PV_H)
-	ox, oy = (w - PV_W * unit) / 2 - PV_X * unit, -PV_Y * unit
+	ox, oy = (x0 or 0) + (w - PV_W * unit) / 2 - PV_X * unit, (y0 or 0) - PV_Y * unit
 	pvSt.t = RealTime() * 60
 	local P, n = Hud.data.pieces[style.menu], #PV_ROWS
 	pv(P.ag_back, P.x, P.y)

@@ -273,6 +273,7 @@ local function hostOrAdmin(ply, what)
 	end
 	return true
 end
+KH2Sora.HostOrAdmin = hostOrAdmin -- sv_drive.lua: kh2sora_fill_drive
 local function setInt(cmd, cvar, lo, hi, what)
 	concommand.Add(cmd, function(ply, _, args)
 		local v = tonumber(args[1] or "")
@@ -289,6 +290,8 @@ local function setInt(cmd, cvar, lo, hi, what)
 end
 setInt("kh2sora_set_valor_level", "kh2sora_valor_level", 1, 7, "valor level") -- stage 1 alias of set_form_level valor
 setInt("kh2sora_set_drive_max", "kh2sora_drive_max", 3, 9, "drive max")
+setInt("kh2sora_set_drive_always", "kh2sora_drive_always", 0, 1, "drive always full") -- player feedback s10
+setInt("kh2sora_set_stance_range", "kh2sora_stance_range", 3, 50, "stance range") -- metres
 setInt("kh2sora_set_mp_max", "kh2sora_mp_max", 10, 999, "mp max") -- magic task 1
 setInt("kh2sora_set_magic_level", "kh2sora_magic_level", 1, 3, "magic level") -- magic task 8
 setInt("kh2sora_set_hp_max", "kh2sora_hp_max", 10, 999, "hp max")

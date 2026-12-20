@@ -51,6 +51,48 @@ check.run("walkable_slope_still_climbed", function()
 	local p = run(40, nil, false)
 	check.eq(p.pos.z > 100, true, "z " .. p.pos.z)
 end)
+-- player report s10: a jump that comes down on a slope he can stand on, the stick held up the slope: every falling step is lifted by the
+-- floor (got > 0), so he never landed and kept the falling motion until he turned round
+for _, form in ipairs({ { "base", nil }, { "valor", 1 } }) do
+	for _, deg in ipairs({ 10, 20, 28, 35, 44 }) do
+		for _, yaw in ipairs({ 0, 45, 180 }) do -- up, across and up, down
+			check.run(("lands_on_slope_%s_%d_yaw_%d"):format(form[1], deg, yaw), function()
+				local W = world(deg)
+				local p = W.player({ id = 1, pos = V(700, 0, 500 * math.tan(math.rad(deg)) + 12) })
+				for _ = 1, 60 do W.tick({ [p] = {} }) end
+				if form[2] then
+					p:SetDriveReq(form[2]); p:SetDriveSeq(p:GetDriveSeq() + 1)
+					for _ = 1, 80 do W.tick({ [p] = {} }) end
+				end
+				local n0 = W.count("ev=[%w_,]*landed")
+				for i = 1, 130 do W.tick({ [p] = { x = 0, y = 1, yaw = yaw, down = i < 12 and { [IN_JUMP] = true } or {} } }) end
+				check.eq(W.count("ev=[%w_,]*landed") - n0, 1, "lands once")
+			end)
+		end
+	end
+end
+-- the user: small slopes most of all. Where the last falling step meets the floor decides it, so many jump lengths and places (the old rule:
+-- 56 of 512 such jumps never landed, on 5 deg already)
+for _, form in ipairs({ { "base", nil }, { "valor", 1 } }) do
+	for _, deg in ipairs({ 5, 8, 10, 15, 25 }) do
+		check.run(("lands_from_every_jump_%s_%d"):format(form[1], deg), function()
+			for hold = 2, 30, 4 do
+				for off = 0, 9, 3 do
+					local W = world(deg)
+					local p = W.player({ id = 1, pos = V(700 + off, 0, (500 + off) * math.tan(math.rad(deg)) + 12) })
+					for _ = 1, 60 do W.tick({ [p] = {} }) end
+					if form[2] then
+						p:SetDriveReq(form[2]); p:SetDriveSeq(p:GetDriveSeq() + 1)
+						for _ = 1, 80 do W.tick({ [p] = {} }) end
+					end
+					local n0 = W.count("ev=[%w_,]*landed")
+					for i = 1, 150 do W.tick({ [p] = { x = 0, y = 1, yaw = 0, down = i <= hold and { [IN_JUMP] = true } or {} } }) end
+					check.eq(W.count("ev=[%w_,]*landed") - n0, 1, ("hold %d off %d"):format(hold, off))
+				end
+			end
+		end)
+	end
+end
 check.run("steep_slope_slides_along", function()
 	local W = world(54)
 	local p = W.player({ id = 1 })

@@ -1,4 +1,4 @@
--- cl_menu.lua's "Command Menu" list (menu looks task 6) on small panel stubs: order, looks this build lacks, the click path.
+-- cl_menu.lua on small panel stubs: the ability screen's button, the command menu look's command, the test tools.
 local check = require("lib.check")
 local style, hudOn, files, logs, ran, cmds, page = "tt0", true, {}, {}, {}, {}, nil
 _G.CLIENT = true
@@ -93,62 +93,13 @@ local function have(...)
 	for _, k in ipairs({ ... }) do files["lua/" .. MenuStyle.rel(k)] = true end
 end
 
-check.run("test_cl_menu_abil", function() -- HUD H4: the ability screen's button and the AP slider are greyed while kh2sora_feature_hud is 0
+check.run("test_cl_menu_abil", function() -- HUD H4: the ability screen's button is greyed while kh2sora_feature_hud is 0
 	hudOn = false; open(); local by = {}
 	for _, w in ipairs(made) do by[w.label or w] = w end
-	local b, s = by["Choose your abilities"], by["Ability Points for each player"]
-	panel:Think(); check.eq(b.on, false, "button grey"); check.eq(s.on, false, "slider grey")
-	hudOn = true; panel:Think(); check.eq(b.on, true, "button"); check.eq(s.on, true, "slider")
+	local b = by["Choose your abilities"]
+	panel:Think(); check.eq(b.on, false, "button grey")
+	hudOn = true; panel:Think(); check.eq(b.on, true, "button")
 	b.DoClick(); check.eq(ran[1], "kh2sora_abilities menu", "opens the screen over the closing Q menu")
-end)
-
-check.run("test_cl_menu_look_list", function()
-	have("zz0", "lm0")
-	local cb = open()
-	check.eq(#cb.choices, 28, "28 looks"); check.eq(cb.sort, false, "our order")
-	check.eq(cb.choices[1][1], "Kingdom Hearts"); check.eq(cb.choices[2][1], "Twilight Town")
-	check.eq(cb.choices[3][1], "Mansion: Foyer (not in your build)"); check.eq(cb:GetSelected(), "Twilight Town", "the default")
-	check.eq(#ran, 0, "opening the page sets nothing"); check.eq(#logs, 0)
-	local opts = {}
-	for i = 1, 28 do opts[i] = { on = true, SetEnabled = function(s, v) s.on = v end } end
-	cb:OnMenuOpened({ GetCanvas = function() return { GetChildren = function() return opts end } end })
-	check.eq(opts[1].on, true); check.eq(opts[2].on, true); check.eq(opts[3].on, false, "greyed"); check.eq(opts[19].on, true, "Atlantica")
-end)
-
-check.run("test_cl_menu_look_click", function()
-	have("zz0"); style = "tt0"
-	local cb, help = open()
-	cb:ChooseOptionID(1)
-	check.eq(table.concat(ran, ";"), "kh2sora_cmd_style zz0", "set"); check.eq(logs[1], "MENU command menu zz0")
-	cb:Think(); check.eq(#ran, 1, "no loop"); help:Think()
-	check.eq(help.text, "The look of the command menu. Only you see it.")
-	ran = {}; cb:ChooseOptionID(3); check.eq(#ran, 0, "a look this build lacks cannot be picked"); cb:Think()
-	check.eq(cb:GetSelected(), "Kingdom Hearts", "the list goes back")
-	style = "nm0"; cb:Think(); help:Think() -- saved with another build
-	check.eq(cb:GetSelected(), "Halloween Town (not in your build)")
-	check.eq(help.text, "Halloween Town is not in your build, so you see Twilight Town. Run Setup again to add it.")
-	KH2Sora.CMenuLook = function() return "tt0", "zz0", "material look_zz0" end
-	style = "zz0"; help:Think(); check.eq(help.text, "Kingdom Hearts could not be read from your build, so you see Twilight Town. Run Setup again.", "a damaged one")
-	KH2Sora.CMenuLook = nil
-	style = "junk"; cb:Think(); check.eq(cb:GetSelected(), "Twilight Town", "unknown value")
-	help:Think(); check.eq(help.text, "There is no look named junk, so you see Twilight Town.")
-	hudOn = false; panel:Think(); check.eq(cb.on, false, "grey without KH2's screen"); hudOn = true
-	style = "tt0"
-end)
-
-check.run("test_cl_menu_look_reopen", function() -- GMod builds the page once: opened again, it looks at the build again
-	have("zz0"); style = "lm0"
-	local cb, help = open(); cb:Think(); help:Think()
-	check.eq(cb.shown, "Atlantica (not in your build)"); check.eq(cb.Choices[19], "Atlantica (not in your build)")
-	local n, ex = 0, file.Exists
-	file.Exists = function(...) n = n + 1; return ex(...) end
-	have("zz0", "lm0"); for _ = 1, 50 do clock = clock + 0.02; cb:Think() end
-	check.eq(n, 0, "no disk reads while it stays open")
-	clock = clock + 5; cb:Think(); help:Think(); check.eq(n > 0, true, "opened again")
-	check.eq(cb.shown, "Atlantica"); check.eq(cb.Choices[19], "Atlantica"); check.eq(help.text, "The look of the command menu. Only you see it.")
-	check.eq(#ran, 0, "sets nothing"); ran = {}; cb:ChooseOptionID(19); check.eq(ran[1], "kh2sora_cmd_style lm0", "can be picked")
-	have("zz0"); clock = clock + 5; cb:Think(); check.eq(cb.shown, "Atlantica (not in your build)", "and gone again")
-	file.Exists = ex; style = "tt0"
 end)
 
 check.run("test_cl_menu_look_command", function() -- the same path for the live file
@@ -174,27 +125,3 @@ check.run("test_cl_menu_hidehud", function() -- a test tool: nothing without kh2
 	hideHud(nil, "1", "0"); check.eq(h, nil, "back"); tools, hook.Add, hook.Remove = false, add, nil
 end)
 
-check.run("test_cl_menu_look_preview_panel", function()
-	have("zz0"); local _, _, pv = open()
-	check.eq(pv.tall, 200); pv:Paint(300, 200); check.eq(#drawnText, 0, "the look itself")
-	preview = false; pv:Paint(300, 200); check.eq(#drawnText, 1, "says why it is empty")
-	KH2Sora.CMenuPreview = nil; pv:Paint(300, 200); check.eq(#drawnText, 2, "no HUD file: no error")
-end)
-
-check.run("test_cl_menu_music", function() -- music plan: grey and nothing of the build read while the host has it off; then the worlds, once
-	local asked, by = 0, {}
-	KH2Sora.MusicSets = function() asked = asked + 1; return { { id = "a", name = "A" }, { id = "b", name = "B" } } end
-	KH2Sora.MusicSongs = function() return { { id = "052", name = "S1" }, { id = "053", name = "S2" } } end
-	KH2Sora.MusicStatus = function() asked = asked + 1; return "Off" end
-	hudOn = false; open() -- every switch of the stubs
-	for _, w in ipairs(made) do if w.label then by[w.label] = w end end
-	local on, vol, from = by["KH2 music (field and battle)"], by["KH2 music volume"], by["KH2 music from"]
-	local function think() panel:Think(); for _, w in ipairs(made) do if w.kind == "help" and w.Think then w:Think() end end end
-	think(); check.eq(asked, 0, "nothing read"); check.eq(on.on, false); check.eq(vol.on, false); check.eq(from.on, false); check.eq(#from.choices, 0)
-	hudOn = true; think(); think()
-	check.eq(on.on, true); check.eq(#from.choices, 2, "once"); check.eq(from.choices[2][2], "b"); check.eq(from.v, "A", "none picked = the first one")
-	for _, l in ipairs({ "Field song", "Battle song" }) do
-		check.eq(#by[l].choices, 3, l); check.eq(by[l].choices[1][2], "", "the world's own first"); check.eq(by[l].choices[3][2], "053"); check.eq(by[l].v, "The world's own song"); check.eq(by[l].on, true)
-	end
-	local st = 0; for _, w in ipairs(made) do if w.text == "KH2 music: Off" then st = st + 1 end end; check.eq(st, 1, "the state line")
-end)

@@ -29,7 +29,8 @@
 --   EXE); only the 80 frames refuse it ("invuln") and the Aerial Recovery bubble stops it ("aerial"). Neither repels the caster
 --   (EXE: a spell's attack has flag 0x100).
 -- Magic 2, before every rule of this file (kh2sora_feature_magic2 / _mpabil 1 only): while Reflect's barrier is up (KH2Sora.ReflectTake,
---   sv_magic.lua) nothing hurts Sora, from any side and of any type, and nobody is repelled; a spell that meets it ends as at the bubble
+--   sv_magic.lua) nothing hurts Sora, from any side and of any type, and nobody is repelled (but with kh2sora_feature_reflectrepel 1 a
+--   melee attacker is, as by a Guard: fbguard, D-FB-1); a spell that meets it ends as at the bubble
 --   ("barrier"). Then Leaf Bracer's 60 GFR after Cure (KH2Sora.LeafOn, sv_mpabil.lua): the same, and a melee hit repels its owner ("leaf").
 --   Logs: sv_magic.lua's REFLECT lines; "kh2sora: LEAF block type=%d dmg=%d att=%s" (kh2sora_debug_move 1)
 -- Guard logs (kh2sora_debug_move 1):
@@ -101,6 +102,7 @@ local Abil = need("kh2sora/core/abil.lua")
 
 local cvHurt = GetConVar("kh2sora_feature_hurt")
 local cvGuard = GetConVar("kh2sora_feature_guard")
+local cvReflectRepel = GetConVar("kh2sora_feature_reflectrepel") -- fbguard
 local cvDebug = GetConVar("kh2sora_debug_move")
 local cvAerial = GetConVar("kh2sora_feature_aerialrecovery")
 local cvAbilA = GetConVar("kh2sora_feature_abilities_a") -- abilities_a task 5: deflect windows
@@ -411,8 +413,17 @@ local function magicTake(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 		local hasInf = IsValid(inf) and inf ~= ent and not fromTrigger and not inf:IsWorld()
 		local src = hasAtt and att or hasInf and inf or nil
 		-- (a KH2 hit of another Sora is Type 0 or 1 whatever its GMod damage type is: always counted)
-		if reflect(ent, { type = combo and Guard.DMG.CLUB or dtype, has_source = src ~= nil, src_id = src and src:EntIndex() or 0 }) then
+		local r = reflect(ent, { type = combo and Guard.DMG.CLUB or dtype, has_source = src ~= nil, src_id = src and src:EntIndex() or 0 })
+		if r then
 			if combo then combo.blocked = "barrier" end
+			-- fbguard: what an attacker does when he is blocked is his own attack's, whatever it met (EXE reads only his
+			-- row; a Sora's, EXE, the block's RefactOther, 0 for 573 as for 161): the Guard's repel. The bubble's test: a Type 1 swing meets
+			-- Type 3 too, a spell or projectile repels nobody ("void" = no melee hit)
+			if r == "block" and hasAtt and cvReflectRepel and cvReflectRepel:GetBool() and Guard.repels("window", dtype, combo ~= nil)
+				and not (combo and (combo.spell or combo.magic and not combo.refself)) then
+				local _, _, dx, dy = srcAndDir(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
+				repel(ent, att, -dx, -dy, combo)
+			end
 			return true
 		end
 	end

@@ -57,15 +57,15 @@ _G.vgui.Create = function(k)
 	if k == "DForm" then return panel end
 	return setmetatable({}, { __index = function() return function() end end })
 end
-panel.Button = function() return { SetEnabled = function() end } end -- the ability screen's button (HUD H4)
+panel.Button = function() return { SetEnabled = function() end, SetTall = function() end } end -- the ability screen's button (HUD H4)
 build(); page(panel)
-local mine, srv, lock = ctl["Keyblade"], ctl["First Keyblade"], ctl["Everyone holds that Keyblade"]
+local mine = ctl["Keyblade"]
 
 check.run("test_keyblade_menu_follow", function()
-	check.eq(mine.data[mine.cur], "30", "no own value: the server's"); check.eq(srv.data[srv.cur], "30"); check.eq(mine.n, 24)
+	check.eq(mine.data[mine.cur], "30", "no own value: the server's"); check.eq(mine.n, 24)
 	cv.kh2sora_my_keyblade, cv.kh2sora_keyblade, cv.kh2sora_keyblade_lock = "c0", "00", "1"
-	mine:Think(); srv:Think(); lock:Think()
-	check.eq(mine.data[mine.cur], "c0"); check.eq(srv.data[srv.cur], "00"); check.eq(lock.v, true)
+	mine:Think()
+	check.eq(mine.data[mine.cur], "c0");
 	on, sora, held = true, true, "m0"
 	mine:Think()
 	check.eq(mine.data[mine.cur], "m0", "what he holds"); check.eq(#ran, 0, "following sends nothing")
@@ -88,7 +88,7 @@ check.run("test_keyblade_menu_choose", function()
 	mine:ChooseOptionID(21)
 	check.eq(table.concat(ran, "|"), "kh2sora_my_keyblade m0", "feature off: kept for later")
 	ran = {}
-	srv:ChooseOptionID(1); lock:SetChecked(false)
+	cmds.kh2sora_menu_server_keyblade(nil, nil, { "00" }); cmds.kh2sora_menu_keyblade_lock(nil, nil, { "0" })
 	cmds.kh2sora_menu_keyblade(nil, nil, { "zz" }); cmds.kh2sora_menu_keyblade_lock(nil, nil, { "2" })
 	check.eq(table.concat(ran, "|"), "kh2sora_set_keyblade 00|kh2sora_set_keyblade_lock 0", "wrong arguments send nothing")
 	ran = {}

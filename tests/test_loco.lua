@@ -997,6 +997,37 @@ check.run("guard_start_neutral", function()
 	check.eq(w.mode, "guard", "from walk / run")
 end)
 
+-- fbguard: the Guard's frame trigger 21 at GFR 0, 360 deg (DATA P_EX100.mset slot 692, P_EX100_KH1F.mset too): he faces the target at once.
+-- input.guard_aim = his target from Sora, the lock or the auto target (the glue gives it only with kh2sora_feature_guardface)
+check.run("guard_faces_the_lock", function()
+	for _, a in ipairs({ { 0, -200, math.pi }, { 200, 0, math.pi / 2 }, { -200, 0, -math.pi / 2 }, { 0, 200, 0 } }) do
+		local s = Loco.new(0)
+		Loco.step(s, {}, GROUND)
+		local req = Loco.step(s, gpress({ guard_aim = { dx = a[1], dz = a[2], dist = 200 } }), GROUND)
+		check.eq(s.mode, "guard"); check.eq(s.gfr, 0); check.eq(still(req), true, "he turns on the spot")
+		check.near(math.cos(s.yaw - a[3]), 1, 1e-9, "on the press step"); check.near(math.cos(s.want_yaw - a[3]), 1, 1e-9)
+		check.near(s.ev.guard_turn.from, 0, 1e-9); check.near(math.cos(s.ev.guard_turn.to - a[3]), 1, 1e-9)
+		local y = s.yaw
+		for _ = 1, 10 do
+			Loco.step(s, { guard_on = true, guard_aim = { dx = 100, dz = 100, dist = 141 } }, GROUND)
+			check.eq(s.yaw, y, "only at its start"); check.eq(s.ev.guard_turn, nil)
+		end
+	end
+end)
+check.run("guard_faces_nothing_without_a_lock", function()
+	for _, aim in ipairs({ false, { dx = 0, dz = -49, dist = 49 }, { dx = 0, dz = 0, dist = 0 } }) do -- none; KH2 turns nobody within 50 cm (EXE)
+		local s = Loco.new(0.5)
+		Loco.step(s, {}, GROUND)
+		-- (an auto target alone, as the swings have it, turns no Guard)
+		Loco.step(s, gpress({ guard_aim = aim or nil, combo_ctx = { targets = {}, aim = { dx = -200, dz = 0, dist = 200 } } }), GROUND)
+		check.eq(s.mode, "guard"); check.eq(s.yaw, 0.5); check.eq(s.ev.guard_turn, nil)
+	end
+	local r = Loco.new(0)
+	Loco.step(r, {}, GROUND)
+	Loco.step(r, gpress({ guard_on = false, guard_aim = { dx = 200, dz = 0, dist = 200 } }), GROUND)
+	check.eq(r.mode, "idle"); check.eq(r.yaw, 0, "no Guard, no turn")
+end)
+
 check.run("guard_off_feature", function()
 	local s = Loco.new(0)
 	Loco.step(s, {}, GROUND)

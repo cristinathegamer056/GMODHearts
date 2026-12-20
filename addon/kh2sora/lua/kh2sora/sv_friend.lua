@@ -5,7 +5,9 @@
 local Friend = include("kh2sora/core/friend.lua")
 local Units = include("kh2sora/core/units.lua")
 local Params = include("kh2sora/core/params.lua")
-assert(Friend and Units and Params, "kh2sora: friend.lua deps failed to load")
+local BStance = include("kh2sora/core/bstance.lua")
+assert(Friend and Units and Params and BStance, "kh2sora: friend.lua deps failed to load")
+local cvStance = GetConVar("kh2sora_stance_range")
 
 local PAD = 600 -- KH cm past max(lockRange, lockRelease) (a bit over sh_target's CAND_MARGIN)
 local seen = {} -- ent -> { [plyIdx] = last value written }
@@ -13,7 +15,8 @@ local seenH = {} -- s7: the same for the hostile copy
 local seenN = {} -- s8: the same for the neutral copy
 
 timer.Create("kh2sora_friend", Friend.REFRESH, 0, function()
-	local rad = Units.khcm_to_u(math.max(Params.lockRange.value, Params.lockRelease.value) + PAD)
+	-- s10: a longer stance and lock-on distance (kh2sora_stance_range) is predicted: his client must know who is hostile that far away
+	local rad = Units.khcm_to_u(math.max(BStance.lock_cm(cvStance and cvStance:GetInt())) + PAD)
 	for _, ply in ipairs(player.GetAll()) do
 		if IsValid(ply) and KH2Sora.IsSora and KH2Sora.IsSora(ply) then
 			local idx, key = ply:EntIndex(), Friend.key(ply:EntIndex())

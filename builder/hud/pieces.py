@@ -25,6 +25,7 @@ LOOKS = {k: (f"{p}/original/field2d/us/{k}command.2dd", "comw", f"{p}/remastered
          for k, p in ((k, "kh2_first" if k in ("tt3", "tt4") else "kh2_fifth") for k in (
              "zz0 tt5 tt4 tt3 tt2 tt1 tt6 hb0 hb1 hb2 bb0 he0 he1 al0 mu0 po0 lk0 lm0 dc0 dc1 wi0 nm0 nm1 ca0 tr0 eh0 wm0").split())}
 FACE = "kh2_fifth/remastered/menu/shopface/p_ex100.bin/-0.dds"   # Sora's HP-gauge portrait (research 1.2)
+FACE_ROXAS = "kh2_fifth/remastered/menu/shopface/p_ex110.bin/-0.dds"   # Roxas' (the skin); optional, sheet face_roxas
 FONT_PNG = "kh2_first/remastered/msg/us/fontimage.bar/US_fontimage_bar0.png"   # sys font (fontimage.bar entry 0)
 ICON_PNG = "kh2_first/remastered/msg/us/fontimage.bar/US_fontimage_bar2.png"   # icon sheet (fontimage.bar entry 2 'icon')
 FONTINFO = "kh2_first/original/msg/us/fontinfo.bar"
@@ -32,6 +33,7 @@ SYSBAR = "kh2_first/original/msg/us/sys.bar"
 SYSTEM = "kh2_first/original/03system.bin"
 # the PS2 disc (builder/hud/disc.py): the pictures sit in the 2D files above, at the PS2's size; only these two replace PC PNGs
 DISC_FACE = "kh2_fifth/original/menu/us/shopface/p_ex100.bin"   # the same portrait, 48 x 48 (the disc's menu/fm)
+DISC_FACE_ROXAS = "kh2_fifth/original/menu/us/shopface/p_ex110.bin"
 DISC_FONT = "kh2_first/original/msg/us/fontimage.bar"           # sys font + icons
 
 # ---------------------------------------------------------------- font / icon cells (PS2 px; the HD sheets are x2)

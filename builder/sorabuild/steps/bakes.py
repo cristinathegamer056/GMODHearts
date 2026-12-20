@@ -460,6 +460,18 @@ MICKEY = {"SORABAKE_MODEL": "P_EX200", "SORABAKE_KB_MDLX": "W_EX200", "SORABAKE_
           "SORABAKE_FORM": "mickey", "SORABAKE_PRTY": "28", "SORABAKE_PTYA": "28"}
 
 
+# the slots of builder/gmod/roxas.py MOVES (test_gmod_roxas)
+ROXAS_MOVES = ("0 2 4 6 7 8 10 11 14 18 22 24 27 30 34 38 42 46 50 54 58 62 66 70 74 78 162 164 168 172 604 608 612 616 "
+               "692 724 728 736").split()
+
+
+def _form_roxas(ctx):
+    """GMODHearts Roxas skin: his mesh and textures (P_EX110, the player's own file) and the poses of his own motions, for his hair and clothes only; his
+    body plays Sora's motions (builder/gmod/roxas.py)"""
+    run_tool(ctx, "sorabake", "model", [ctx.outp("forms/roxas_model.bin")], ROXAS)
+    run_tool(ctx, "sorabake", "pose", [ctx.outp("forms/roxas_pose.bin")], ROXAS, extra=ROXAS_MOVES)
+
+
 def _gameover(ctx):
     run_tool(ctx, "gobake", "pose", [ctx.outp("gameover_pose.bin")])
 
@@ -619,5 +631,6 @@ STEPS = [
     Step("form_final", _form("final", "lr_fbody"), outputs=form_outputs("final", "lr_fbody"), deps=["cs_build", "kh2mot"]),
     # GMODHearts anti task 1b: Anti Form (body P_EX100_HTLF, an unused Keyblade chain without a mesh, his own hit shapes)
     Step("form_anti", _form_anti, outputs=form_outputs("anti", None) + ["forms/anti_bodyvol.json"], deps=["cs_build", "kh2mot"]),
+    Step("form_roxas", _form_roxas, outputs=["forms/roxas_model.bin", "forms/roxas_pose.bin"], deps=["cs_build"]),
 ] + [Step("summon_" + n, _summon(n), outputs=summon_outputs(n), deps=["cs_build"]) for n in KEEP_SUMMONS]
 next(st for st in STEPS if st.name == "kh2mot").stale = _kh2mot_stale   # (config pose / kh2mot sources / exe changed: re-run + its dependents)

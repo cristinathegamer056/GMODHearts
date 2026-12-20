@@ -2040,6 +2040,23 @@ concommand.Add("kh2sora_dbg_mapdmg", function(ply, _, args)
 end)
 
 -- sound plan task 6: kill another player (the KO voice and GMod's muted death sound on every copy, sound_mp.live)
+-- kh2sora_dbg_screen fade|shake|punch|post 0|1 (screenfx.live): the host gets a red fade that stays 20 s, a strong shake of 5 s, a view kick, GMod's post-processing
+concommand.Add("kh2sora_dbg_screen", function(ply, _, args)
+	if not allowed(ply, "kh2sora_dbg_screen") then return end
+	local p = host(ply)
+	if not IsValid(p) then return end
+	if args[1] == "fade" then p:ScreenFade(SCREENFADE.IN, Color(255, 0, 0, 200), 1, 20)
+	elseif args[1] == "shake" then util.ScreenShake(p:GetPos(), 25, 60, 5, 5000)
+	elseif args[1] == "punch" then p:ViewPunch(Angle(-30, 20, 0))
+	elseif args[1] == "post" then -- GMod's own effects menu: strong bloom, no colour, outlines (1) | as GMod starts (0)
+		local on = args[2] == "1"
+		for k, v in pairs({ pp_bloom = on and 1 or 0, pp_bloom_multiply = on and 3 or 1, pp_colormod = on and 1 or 0, pp_colormod_color = on and 0 or 1, pp_sobel = on and 1 or 0 }) do
+			p:ConCommand(k .. " " .. v)
+		end
+	else return KH2Sora.Log("debug: ERROR usage: kh2sora_dbg_screen fade|shake|punch|post 0|1") end
+	KH2Sora.Log("debug: screen %s", args[1])
+end)
+
 concommand.Add("kh2sora_dbg_kill_as", function(ply, _, args)
 	if not testAllowed(ply, "kh2sora_dbg_kill_as") then return end
 	local p = who(args[1])

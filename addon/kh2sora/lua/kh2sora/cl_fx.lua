@@ -58,9 +58,9 @@
 --   a304 / a332 / a333) and its Aerial Recovery ("airrecover" GFR 0: valor.0, in place of base Sora's gen/fx.lua aerialrec).
 --   Revert (KS_form back to 0, no motion): sora.15..27 (Kairi FX_REVERT set, GUESS-light). Placement (FxDrive.bone_name):
 --   bone 16384 = his origin; 16387 = the drawn Keyblade's tip (Pub.tip; not drawn: the hand), 16393 = Params.soraMiddleUp above his
---   origin (both GUESS, fx hookup task 1); 16389 / 16390 = b178 / b086 (the Keyblade hands, GUESS); else body bone b%03d of the drawn
---   body (the form's body while cl_parts.lua draws a form, else the player); turned by his drawn yaw only (Kairi
---   sora_form.h fm_fx_bone_world: bone position + facing; GUESS for the bone's own turn). A bound element follows the bone
+--   origin (both GUESS, fx hookup task 1); 16389 / 16390 = the right / left Keyblade's own bone (EXE; not drawn: the hand); else body bone b%03d of the drawn
+--   body (the form's body while cl_parts.lua draws a form, else the player); placed and turned by that bone's
+--   whole matrix (finalfx, EXE: the element's own offset goes along the bone's axes). A bound element follows the bone
 --   every drawn frame (core/fxbind.lua: some take his place but not his turn, some only their start); an unbound one stays where it started. A LOOP element (sora.2..13, valor.1 / .5 / .6) ends when the
 --   motion that started it ends (pick.base / mseq change), fading DRIVE_FADE s (GUESS: Kairi fm_fx_end(FXS_ENTER, 15)).
 --   Decode: lazy per element, in slices, DRIVE_BUDGET_MS per frame (master review I5; an LZMA block of at most 512 KB raw is the longest uncut call); base Sora's drive set (change + revert) and the forms' elements
@@ -84,8 +84,8 @@
 --   An index without them: ONE "FX no ability effects for <move> ..".
 -- KH2Sora.FX.spawn(elemName, pos, yaw) -> bool   (task 6 uses it for the wall spark) pos Vector, yaw GMod degrees.
 -- KH2Sora.FX.code(ply, what, at, tag) / .code_end(ply, tag)   effects started by code (fx hookup task 4; no caller yet: Limit)
--- KH2Sora.FX.on_hit(attacker, pos)                (cl_sound.lua's receiver) the spark of the window's owner (fx hookup task 3): the
---   Keyblade's, or for a body volume / atkp Flags bit 2 the form's own (packs) / base Sora's (pack "ground" / "air")
+-- KH2Sora.FX.on_hit(attacker, pos, n, yaw)        (cl_sound.lua's receiver) the spark of the window's owner (fx hookup task 3): the
+--   Keyblade's, or for a body volume / atkp Flags & 2 the form's own (packs) / base Sora's (pack "ground" / "air")
 -- Logs: "kh2sora: FX no data (run Setup)" (once), "kh2sora: FX data elements=%d frameHz=%d blade=%d ms=%.0f" (once);
 --   with kh2sora_debug_fx 1: "kh2sora: FX spawn <elem> pos=%.0f,%.0f,%.0f", "kh2sora: FX trail on|off <motion> gfr=%d
 --   ply=%d", "kh2sora: FX hit atk=%d motion=%s f=%.1f drawn=%.1f atkp=%s elem=%s", "kh2sora: FX guard ply=%d seq=%d elem=%s snd=%s",
@@ -271,7 +271,7 @@ function Pub.draw(live)
 	local smooth = cvSmooth:GetBool()
 	for _, f in ipairs(live) do
 		local basis = f.inst and f.inst.basis
-		local fd, e = f.frame_data, smooth and not basis and f.inst and f.inst.e
+		local fd, e = f.frame_data, smooth and f.inst and f.inst.e
 		if e then
 			wantFlow(e, true)
 			if e.packed and e.packed.flow then fd = e.packed.frames[f.frame + 1] end
@@ -279,7 +279,7 @@ function Pub.draw(live)
 		for _, b in ipairs(fd.batches) do
 			local n
 			if e and b.tk then
-				n = FX.build_between(vbuf, b, f.pos, f.yaw, right, up, f.bound, f.alpha, f.u, f.scale)
+				n = FX.build_between(vbuf, b, f.pos, f.yaw, right, up, f.bound, f.alpha, f.u, f.scale, basis)
 			else
 				n = FX.build_batch(vbuf, b, f.pos, f.yaw, right, up, f.bound, f.alpha, f.scale, basis)
 			end
@@ -785,9 +785,36 @@ end
 -- the drawn body: the form's while cl_parts.lua draws one, else the player
 local boneIds = {}
 local CENTRE = Vector(0, 0, Units.khcm_to_u(Params.soraMiddleUp.value)) -- "@centre", as cl_magic.lua's
+-- KH2's axes of a bone in a converted model: +x = the matrix's y, +y = its z, +z = its x (builder/gmod/skel.py KH2_TO_SOURCE), unit vectors
+local function boneBasis(m)
+	local function col(c)
+		local v = Vector(m:GetField(1, c), m:GetField(2, c), m:GetField(3, c))
+		v:Normalize()
+		return v
+	end
+	return { x = col(2), y = col(3), z = col(1) }
+end
+-- the drawn Keyblade's W_EX010 bone 2 -> its matrix | nil
+local function gripAt(ply, left)
+	if not (KH2Sora.BladeDrawn and KH2Sora.BladeDrawn(ply)) then return nil end
+	local kb = KH2Sora.PartEnt and KH2Sora.PartEnt(ply, left and "keyblade_l" or "keyblade")
+	local b = IsValid(kb) and kb:LookupBone(left and TRAIL_BONE_L or TRAIL_BONE)
+	return b and kb:GetBoneMatrix(b) or nil
+end
+-- -> its place, its axes (finalfx; nil = only a place: turned as he is)
 local function boneAt(ply, name)
+	if name == "@root" then return at(ply), FxBind.root(yawOf(ply)) end
 	if name == "@centre" then return at(ply) + CENTRE end
-	if name == "@tip" then return KH2Sora.BladeDrawn and KH2Sora.BladeDrawn(ply) and Pub.tip(ply) or nil end
+	if name == "@right" or name == "@left" then
+		local m = gripAt(ply, name == "@left")
+		if m then return m:GetTranslation(), boneBasis(m) end
+		return nil
+	end
+	if name == "@tip" then
+		local p = KH2Sora.BladeDrawn and KH2Sora.BladeDrawn(ply) and Pub.tip(ply) or nil
+		local m = p and gripAt(ply)
+		return p, m and boneBasis(m) or nil
+	end
 	local ent = KH2Sora.FormDrawn and KH2Sora.FormDrawn(ply) and KH2Sora.PartEnt and KH2Sora.PartEnt(ply, "body") or ply
 	if not IsValid(ent) then ent = ply end
 	local mdl = ent:GetModel() or ""
@@ -803,17 +830,26 @@ local function boneAt(ply, name)
 		if not b then dbg("FX drive skip elem=- why=no bone %s on %s (his origin)", name, mdl) end
 	end
 	local m = b and ent:GetBoneMatrix(b)
-	if b and not m then -- a bone without vertices (the hand's b178 with no Keyblade)
+	if m then return m:GetTranslation(), boneBasis(m) end
+	if b then -- a bone without vertices (the hand's b178 with no Keyblade): a parent's place, not its turn
 		m = FxDrive.bone_up(b, function(i) return ent:GetBoneMatrix(i) end, function(i) return ent:GetBoneParent(i) end)
 	end
 	return m and m:GetTranslation() or nil
 end
 local function bonePos(ply, name)
-	for _, n in ipairs(FxDrive.place_order(name)) do
-		local p = boneAt(ply, n)
-		if p then return p end
+	local order = FxDrive.place_order(name)
+	for i, n in ipairs(order) do
+		local p, basis = boneAt(ply, n)
+		if p then return p, i == 1 and basis or nil end -- the hand for a Keyblade that is not drawn: its place only
 	end
 	return nil
+end
+-- finalfx: an effect on his bone stands as KH2 has it (core/fxbind.lua glue): at the bone as drawn this frame
+local function stand(inst, ply, bone)
+	local p, basis = bonePos(ply, bone)
+	if not p then return false end
+	inst.pos, inst.basis = FxBind.glue(inst.elem, inst.e.bound, p, basis)
+	return true
 end
 
 -- at (fx hookup task 3) = a point, or a function giving one (task 4): the effect stays there, its bone word is not used
@@ -822,15 +858,18 @@ local function drivePlace(ply, name, e, t0, tag, at)
 		dbg("FX drive skip elem=%s why=invisible", name)
 		return
 	end
-	local pos = at or bonePos(ply, e.boneName) or Pub.place(ply)
+	local bone = e.boneName or FxBind.offset(name) and "@root" or nil
+	local pos = at or bonePos(ply, bone) or Pub.place(ply)
 	if type(at) == "function" then
 		pos = at()
 		if not pos then return end -- gone before it was decoded
 	end
 	local follows, turns = FxBind.follows(name, e.bound) -- s9: KH2's flags: a burst stays where it started
 	follows = follows and not at
-	FX.spawn(fxp, name, pos, yawOf(ply), t0, follows and ply or nil,
-		{ e = e, owner = ply, tag = tag, bone = follows and e.boneName or nil, noturn = not turns,
+	-- finalfx: KH2 turns a tied one by its bone, or (bit 2) not at all: drawPass stands it, one tied at its start only the first time it is drawn
+	local tied = not at and (follows or FxBind.mode(name) ~= nil)
+	FX.spawn(fxp, name, pos, not at and FxBind.world(name, e.bound) and FxBind.WORLD_YAW or type(at) == "table" and at.yaw or yawOf(ply), t0, follows and ply or nil,
+		{ e = e, owner = ply, tag = tag, bone = tied and bone or nil, noturn = not turns,
 			-- review minor: his hit sparks have slots of their own (as many as the shared ones), so they never recycle his aura
 			cap = tag == "hit" and Params.fxSlots.value or DRIVE_CAP, pool = tag == "hit" and "hit" or nil })
 	if type(at) == "function" then fxp.live[#fxp.live].at = at end -- drawPass asks it every drawn frame
@@ -913,7 +952,7 @@ end
 
 local function driveCut(ply, s, now)
 	if s.dtag then
-		local n = FX.cut(fxp, ply, s.dtag, now, DRIVE_FADE)
+		local n = FX.cut(fxp, ply, s.dtag, now, DRIVE_FADE, nil, FxBind.ends)
 		if n > 0 then dbg("FX drive cut ply=%d tag=%s n=%d", ply:EntIndex(), s.dtag, n) end
 		s.dtag = nil
 	end
@@ -1062,7 +1101,8 @@ end
 
 local cvAbilA
 -- n (review I1) = the sound number of the hit message: whose window it was when both hands are live; nil = not known
-function Pub.on_hit(atk, pos, n)
+-- yaw (finalfx) = KH2's turn of the spark, from him to what he hit (GMod degrees; core/blade.lua contact); nil = his own facing
+function Pub.on_hit(atk, pos, n, yaw)
 	if not on() or not check() then return end
 	if not IsValid(atk) or not atk:IsPlayer() then
 		dbg("FX hit atk=0 motion=- f=-1 atkp=- elem=none")
@@ -1093,10 +1133,10 @@ function Pub.on_hit(atk, pos, n)
 		elem or "none", owner or "-", fkey or "-")
 	if not elem then return end
 	if owner == "body" then -- Sora's or his form's own spark (a pack element): at the hit point, no bone
-		driveSpawn(atk, elem, UnPredictedCurTime(), "hit", { x = pos.x, y = pos.y, z = pos.z })
+		driveSpawn(atk, elem, UnPredictedCurTime(), "hit", { x = pos.x, y = pos.y, z = pos.z, yaw = yaw })
 		return
 	end
-	Pub.spawn(elem, pos, yawOf(atk))
+	Pub.spawn(elem, pos, yaw or yawOf(atk))
 end
 
 -- fx hookup task 4: the effects KH2's code starts, for the form he wears (Limit's charge, shot, trail, catch, arcanum; the Limit plan
@@ -1313,11 +1353,6 @@ local function bladeStep(ply, s, now)
 	end
 	s.kbWas, s.kbAt = drawn, now
 end
--- KH2's axes of that bone in the converted model: +x = the matrix's y, +y = its z, +z = its x (builder/gmod/skel.py KH2_TO_SOURCE)
-local function bladeBasis(m)
-	local function col(c) return Vector(m:GetField(1, c), m:GetField(2, c), m:GetField(3, c)) end
-	return { x = col(2), y = col(3), z = col(1) }
-end
 
 local function drawPass()
 	local fn = FrameNumber()
@@ -1353,12 +1388,12 @@ local function drawPass()
 		if inst and inst.kb then
 			local m = IsValid(inst.kb) and per[inst.kb] and per[inst.kb].kbM
 			if m then
-				inst.pos, inst.basis = m:GetTranslation(), bladeBasis(m)
+				inst.pos, inst.basis = m:GetTranslation(), boneBasis(m)
 				f.pos = inst.pos
 			end
-		elseif inst and inst.bone and IsValid(inst.follow) then
-			local p = bonePos(inst.follow, inst.bone)
-			if p then inst.pos, f.pos = p, p end
+		elseif inst and inst.bone and IsValid(inst.owner) then
+			if stand(inst, inst.owner, inst.bone) then f.pos = inst.pos end
+			if not inst.follow then inst.bone = nil end -- tied at its start only: it stays there
 		elseif inst and inst.at then -- fx hookup task 4: a flying Keyblade or shot; nil = stay
 			local p = inst.at()
 			if p then inst.pos, f.pos = p, p end

@@ -2,8 +2,8 @@
 -- says to play when, where each element sits, and a lazy per-element decode cache. No GMod globals; cl_fx.lua is the glue.
 -- Under GMod: local FxDrive = include("kh2sora/core/fxdrive.lua"); tests: require("kh2sora.core.fxdrive").
 --   FxDrive.bone_name(bone) -> "b%03d" | nil   the recording's bone word -> the converted model's bone name: 0x4000 (16384)
---       = the actor root -> nil (his origin, DATA fxrec); 0x4005 / 0x4006 (16389 / 16390) = the right / left Keyblade hand
---       -> b178 / b086 (GUESS: Kairi sora_form.h, formfx report); < 0x4000 = a P_EX100 body bone (DATA fxrec; the
+--       = the actor root -> nil (his origin, DATA fxrec); 0x4005 / 0x4006 (16389 / 16390) -> "@right" / "@left" = the right / left
+--       Keyblade's own bone (W_EX010 bone 2: EXE; finalfx); < 0x4000 = a P_EX100 body bone (DATA fxrec; the
 --       converter names body bone n "b%03d", builder/gmod/compile.py); 0x4003 -> "@tip" (the Keyblade's tip), 0x4009 -> "@centre"
 --       (his body's centre), both GUESS (Kairi); any other 0x4000 word (0x4004) -> nil (GUESS: the origin). A hit spark's 0 means
 --       NO bone (DATA PAX flags): the glue gives it the hit point and never asks here.
@@ -57,7 +57,9 @@
 local FxDrive = {}
 
 local ROOT = 16384 -- 0x4000
-local HANDS = { [16389] = "b178", [16390] = "b086" } -- GUESS (header)
+-- EXE: 0x4005 / 0x4006 = the right / left WEAPON's own bone (its collision row type 15: bone 2 in every W_EX010*.mdlx,
+-- DATA), not his hand: Final's Keyblades float away from his hands (finalfx)
+local HANDS = { [16389] = "@right", [16390] = "@left" }
 local PLACES = { [16387] = "@tip", [16393] = "@centre" } -- GUESS (header)
 local SLOT_MOTION = { s210 = "drivein", s215 = "entry" }
 local NEVER_WRAP = 1e9
@@ -69,7 +71,7 @@ function FxDrive.bone_name(bone)
 	return string.format("b%03d", bone)
 end
 
-local orders = { ["@tip"] = { "@tip", "b178" } }
+local orders = { ["@tip"] = { "@tip", "b178" }, ["@right"] = { "@right", "b178" }, ["@left"] = { "@left", "b086" } } -- no Keyblade drawn: the hand
 local NOWHERE = {}
 -- the bone to place an effect at when bone b has no matrix (the body's b178 carries no vertices: without a Keyblade a "@tip" effect ended
 -- at his feet): the nearest parent that has one. matrix(b) -> m | nil, parent(b) -> b | -1 | nil -> m | nil, b

@@ -39,6 +39,11 @@
 --   kh2sora: DRIVE tick ply=%d left=%.0f battle=%d                  every 60 GFR in a form (kh2sora_debug_move 1)
 --   kh2sora: DRIVE revert ply=%d why=menu|empty|off|death|become|reset
 --   kh2sora: DRIVE max ply=%d bars=%d pts=%d
+-- The host's menu (player feedback s10), feature on only:
+--   kh2sora_fill_drive (the "Fill the Drive gauge" button; host / admin / console): the Drive gauge of EVERY Sora full, once.
+--   kh2sora_drive_always 1 ("always full", default 0 = KH2): every Sora's Drive gauge is filled up again each tick, also in a form.
+--   Neither touches the form gauge: a form runs out and ends as always.
+--   kh2sora: DRIVE fill by=%d soras=%d              (by = EntIndex, 0 = the console)
 -- Drive orbs (drive task 8; core/orbs.lua, entities/kh2sora_driveorb.lua), feature on only:
 --   Kill hooks OnNPCKilled / PlayerDeath: the attacker a Sora (not the victim himself), the victim a living kind
 --     (Drive.fills: npc / nextbot / player / sora, as the hit gain) -> Orbs.drop(victim:GetMaxHealth(), is_player) orbs at
@@ -72,6 +77,7 @@ local function cvBool(name)
 	return cv ~= nil and cv:GetBool()
 end
 local cvMax = GetConVar("kh2sora_drive_max")
+local cvAlways = GetConVar("kh2sora_drive_always")
 local cvDebug = GetConVar("kh2sora_debug_move") -- sh_move.lua made it (included before this file)
 local cvTools = GetConVar("kh2sora_debug_tools") -- sh_debug.lua made it (included before this file)
 
@@ -392,6 +398,18 @@ function KH2Sora.DriveFill(ply, pts)
 	publish(ply, g)
 	return g
 end
+concommand.Add("kh2sora_fill_drive", function(ply)
+	if not KH2Sora.HostOrAdmin(ply, "drive fill") then return end
+	if not on() then return KH2Sora.Log("DRIVE fill: Drive Forms is off") end
+	local n = 0
+	for _, p in ipairs(player.GetAll()) do
+		if KH2Sora.IsSora(p) and p.SetDrivePts then
+			KH2Sora.DriveFill(p, math.huge)
+			n = n + 1
+		end
+	end
+	KH2Sora.Log("DRIVE fill by=%d soras=%d", IsValid(ply) and idx(ply) or 0, n)
+end, nil, "Host / admin: fill every Sora's Drive gauge")
 function KH2Sora.DriveFormLeft(ply, gfr)
 	local g = ply.kh2sora_drive
 	if not g or g.form == 0 then return nil, "not in a form" end
@@ -406,8 +424,13 @@ hook.Add("Tick", "kh2sora_drive", function()
 		expired = 0
 	end
 	if not on() then return end
+	local always = cvAlways ~= nil and cvAlways:GetBool()
 	local gfr = engine.TickInterval() * 60 -- KH2 runs 60 GFR a second (core/clock.lua)
 	for _, ply in ipairs(player.GetAll()) do
+		if always and KH2Sora.IsSora(ply) and ply.SetDrivePts then
+			local a = gauge(ply)
+			if a.pts < Drive.cap(a) then KH2Sora.DriveFill(ply, math.huge) end
+		end
 		local g = ply.kh2sora_drive
 		if g and KH2Sora.IsSora(ply) and ply.GetDriveSeq then
 			if g.form ~= 0 and g.left > 0 then

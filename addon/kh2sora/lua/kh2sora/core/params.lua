@@ -361,6 +361,9 @@ local Params = {
 	guardWinTo = { value = 37, unit = "GFR", src = "DATA sora_hits atkp 161 window (Dusklight guard.hpp, measured 2026-12-04)" },
 	guardRcFrom = { value = 8, unit = "GFR", src = "DATA P_EX100.mset slot 692 range ALLOW_RC (Dusklight guard.hpp, measured 2026-12-04)" },
 	guardFreeFrom = { value = 52, unit = "GFR", src = "DATA P_EX100.mset slot 692 range BLEND_TO_IDLE (Dusklight guard.hpp, measured 2026-12-04)" },
+	-- frame trigger 21 at GFR 0, param 360: he faces the lock object's target at once (EXE case 0x15 -> EXE ->
+	-- EXE, none within turnNear, -> EXE); Limit's K322 (P_EX100_KH1F.mset slot 692) has the same
+	guardTurnDeg = { value = 360, unit = "deg", src = "DATA P_EX100.mset slot 692 frame trigger 21 @0" },
 	-- Reflect = slot 168 (A321, motion 42 AUTO_GUARD): 70 GFR, window GFR 0..40 (atkp 162), free from 40.
 	reflectFrames = { value = 70, unit = "GFR", src = "DATA P_EX100.mset slot 168 (Dusklight guard.hpp, measured 2026-12-04)" },
 	reflectWinTo = { value = 40, unit = "GFR", src = "DATA sora_hits atkp 162 window (Dusklight guard.hpp, measured 2026-12-04)" },

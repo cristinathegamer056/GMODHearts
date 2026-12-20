@@ -1,6 +1,7 @@
 {"what": "KH2's screen on the PS2 disc (SLPM-66675 VER 1.01), what builder/ps2/unpack.py does not take: Sora's portrait and the other command menu looks (hud/pieces.py LOOKS): [PC layout path, disc path, size, sha256], no KH2 bytes. hud/picklooks.py --iso",
  "files": [
   ["kh2_fifth/original/menu/us/shopface/p_ex100.bin", "KH2/menu/fm/shopface/p_ex100.bin", 3424, "668361f97b241dff50a997009f78261714f6c2a6cdf17365e984cd46a0c80618"],
+  ["kh2_fifth/original/menu/us/shopface/p_ex110.bin", "KH2/menu/fm/shopface/p_ex110.bin", 3424, "d0b79b82fdc1606150f1e4744b3049579fd1c2f421f1506766b65f7f1e04c43a"],
   ["kh2_fifth/original/field2d/us/zz0command.2dd", "KH2/field2d/jp/zz0command.2dd", 185780, "e367b26709dc367664ea3148264cbfe874e2c027b3548c9b7a9c5ba0136ec700"],
   ["kh2_fifth/original/field2d/us/tt5command.2dd", "000tt/field2d/jp/tt5command.2dd", 203672, "5d48580daf6e3fcbcbfe5d861f1b9ef40519685e4c76380954e26b4d8a0417e3"],
   ["kh2_first/original/field2d/us/tt4command.2dd", "000tt/field2d/jp/tt4command.2dd", 188932, "fa192b19bbaf8589bc0e4bf2aafc68ad6411cdc14ccd0dd07c1d78a6906b3cf2"],

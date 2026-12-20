@@ -58,7 +58,7 @@ end
 
 local function wear(u, ent, name) -- his skin on this model, nil = none
 	if u.ent == ent and u.name == name and (not name or IsValid(ent) and ent:GetSubMaterial(u.idx) == name) then return end
-	if IsValid(u.ent) and u.idx and (u.ent ~= ent or not name) then u.ent:SetSubMaterial(u.idx, nil) end
+	if IsValid(u.ent) and u.idx and (u.ent ~= ent or not name) then u.ent:SetSubMaterial(u.idx, KH2Sora.PlainMaterial and KH2Sora.PlainMaterial(u.ent)) end
 	u.ent, u.name, u.idx = ent, name, IsValid(ent) and slot(ent) or nil
 	if name and u.idx then ent:SetSubMaterial(u.idx, name) end
 end
@@ -116,8 +116,18 @@ local function face(ply, u, name, body, ent, p)
 end
 
 -- which body is drawn: a form's own model, else his player model with the base skin
+-- Roxas: the model with his face, his own pictures (gen/face.lua roxas) and the moves' expressions of the body he plays
+local asRoxas = {}
+local function roxas(form, ent)
+	local key = form or "sora"
+	local his, moves = data.roxas, data[key]
+	if asRoxas[key] == nil then asRoxas[key] = his and { eyes = his.eyes, mouth = his.mouth, motion = moves and moves.motion or {} } or false end
+	return "roxas", ent, asRoxas[key]
+end
 local function bodyOf(ply)
 	local form = KH2Sora.FormDrawn and KH2Sora.FormDrawn(ply) or nil
+	local skin = KH2Sora.PartEnt and KH2Sora.PartEnt(ply, "skin")
+	if skin then return roxas(form, skin) end
 	if form then return form, KH2Sora.PartEnt(ply, "body") end
 	return "sora", ply
 end
@@ -132,12 +142,12 @@ hook.Add("PreRender", "kh2sora_face", function() -- before the world: a render t
 	for _, ply in ipairs(player.GetAll()) do
 		local ok = on and KH2Sora.IsSora(ply) and ply:Alive() and not ply:IsDormant() and KH2Sora.AnimActive(ply)
 			and not (KH2Sora.StandIn and KH2Sora.StandIn(ply)) and ply:GetPos():DistToSqr(eye) < FAR * FAR
-		local name, ent, p
+		local name, ent, p, own
 		if ok then
-			name, ent = bodyOf(ply)
+			name, ent, own = bodyOf(ply)
 			p = ply.kh2sora_anim and ply.kh2sora_anim.pick -- what was drawn last (KH2Sora.Anim itself waits for the draw)
 		end
-		local body = name and data[name]
+		local body = own or name and name ~= "roxas" and data[name]
 		if body and IsValid(ent) and p and slot(ent) then
 			local u = users[ply]
 			if not u then

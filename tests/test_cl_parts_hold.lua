@@ -27,7 +27,12 @@ _G.ClientsideModel = function(path)
 	c.SetParent = function(_, p) c.sets = c.sets + 1 c.parent = IsValid(p) and p or nil end
 	c.GetParent = function() return c.says or c.parent or NULL end
 	c.AddEffects = function(_, e) c.fx = e end
-	c.LookupSequence, c.LookupBone = function() return 1 end, nop
+	c.LookupSequence = function(_, n) return (not path:find("sora_moves") or n:find("^idle") or n:find("^run")) and 1 or -1 end
+	c.LookupBone = function(_, n) return path:find("roxas/sora_[om]") and n == "rx00" and 5 or nil end
+	c.AddCallback = function(_, n, f) c.cb = f end
+	c.SetupBones = function() c.setups = (c.setups or 0) + 1 end
+	c.GetBoneMatrix = function() return c.m end
+	c.SetBoneMatrix = function(_, b, m) c.put = m end
 	c.DrawModel = function() c.drawn = c.drawn + 1 end
 	for _, n in ipairs({ "SetNoDraw", "SetPos", "SetAngles", "SetPlaybackRate", "SetCycle", "ResetSequence", "InvalidateBoneCache", "ManipulateBoneScale" }) do c[n] = nop end
 	c.Remove = function() c.gone = true end
@@ -35,7 +40,8 @@ _G.ClientsideModel = function(path)
 	return c
 end
 _G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end, GenLoad = { when = nop, get = nop },
-	AnimActive = function(p) return p.sora end, Anim = nop, KbOn = function() return keyblade ~= nil end, HeldKeyblade = function() return keyblade end, KbFallback = nop }
+	AnimActive = function(p) return p.sora end, Anim = nop, KbOn = function() return keyblade ~= nil end, HeldKeyblade = function() return keyblade end, KbFallback = nop,
+	CharacterOf = function(p) return p.char or "sora" end, HasFile = function() return true end, HideBody = function(e, on) e.hiddenBody = on end }
 dofile("addon/kh2sora/lua/kh2sora/cl_parts.lua")
 local function ply(i)
 	local p = { sora = true }
@@ -47,6 +53,49 @@ end
 local function think() hooks.Think.kh2sora_parts() end
 local function draw(p) hooks.PostPlayerDraw.kh2sora_parts(p, 1) end
 local function seen(p, s) hooks.NotifyShouldTransmit.kh2sora_parts(p, s) end
+check.run("Roxas: his parts in the places of the hair and coat, Sora's body not drawn; and back", function()
+	local p = ply(3)
+	p.char, players = "roxas", { p }
+	think(); draw(p)
+	check.eq(#made, 5); check.eq(made[5].path, "models/kh2sora/roxas/sora_moves.mdl"); check.eq(made[1].path, "models/kh2sora/roxas/sora_body.mdl"); check.eq(made[4].path, "models/kh2sora/keyblade_kingdomkey.mdl")
+	check.eq(p.hiddenBody, true); check.eq(KH2Sora.PartEnt(p, "skin"), made[1]); check.eq(KH2Sora.PartEnt(p, "fingers"), made[2])
+	p.char = "sora"
+	think()
+	check.eq(#made, 9, "made anew"); check.eq(made[1].gone, true); check.eq(made[5].gone, true); check.eq(made[6].path, "models/kh2sora/sora_fingers.mdl")
+	check.eq(p.hiddenBody, false); check.eq(KH2Sora.PartEnt(p, "skin"), nil)
+	p.gone = true; think()
+	players, made, logs = {}, {}, {}
+end)
+check.run("Roxas: KH2's own hair and clothes where he has the move, physics elsewhere, faded over the move's blend", function()
+	for i = #made, 1, -1 do made[i] = nil end
+	local now, was, p, name = 10, CurTime, ply(4), "idle"
+	_G.CurTime = function() return now end
+	_G.LerpVector = function(f, a, b) return a + (b - a) * f end
+	p.GetSequenceName = function() return name end
+	p.char, players = "roxas", { p }
+	think(); draw(p)
+	local swing, moves = made[3], made[5]
+	local function drawn() local a, b = swing.drawn, moves.drawn; draw(p); return (swing.drawn - a) .. (moves.drawn - b) end
+	check.eq(drawn(), "01", "idle: KH2's own"); check.eq(swing.setups, nil, "no fade at the start")
+	name = "roll_b8"; check.eq(drawn(), "10", "he has no roll: physics"); check.eq(moves.setups, 1, "the old one's bones for the fade")
+	local function num(v) -- a matrix with a number in the place of each vector
+		local m = { t = v }
+		m.GetForward, m.GetUp, m.GetTranslation = function() return setmetatable({}, { __add = function(a) return a end, __sub = function(a) return a end, __mul = function(a) return a end, __index = { AngleEx = function() return 0 end } }) end, nil, function() return m.t end
+		m.GetUp = m.GetForward
+		m.SetTranslation, m.SetAngles = function(_, x) m.t = x end, function() end
+		return m
+	end
+	now = 10 + 4 / 60; swing.m, moves.m = num(8), num(0); draw(p); swing.cb(swing); check.eq(math.abs(swing.put.t - 4) < 1e-6, true, "half way after 4 of 8 frames")
+	moves.put = nil; moves.cb(moves); check.eq(moves.put, nil, "the one not drawn is left alone")
+	now = 11; swing.put = nil; draw(p); swing.cb(swing); check.eq(swing.put, nil, "the fade is over")
+	name = "run"; check.eq(drawn(), "01"); now = now + 3 / 60; swing.m, moves.m = num(8), num(0); draw(p); moves.put = nil; moves.cb(moves); check.eq(math.abs(moves.put.t - 4) < 1e-6, true, "six frames at a cut too")
+	now = now + 1; name = "idle"; draw(p); check.eq(drawn(), "01"); moves.put = nil; moves.cb(moves); check.eq(moves.put, nil, "from one of his own to another: the model's own blend")
+	KH2Sora.HasFile = function(f) return not f:find("sora_moves") end
+	p.char = "sora"; think(); p.char = "roxas"; think(); draw(p)
+	check.eq(made[#made].path, "models/kh2sora/keyblade_kingdomkey.mdl", "an older build: physics only"); check.eq(made[#made - 1].drawn, 1)
+	KH2Sora.HasFile = function() return true end
+	_G.CurTime = was
+end)
 local function fresh(kb) if players[1] then players[1].gone = true think() end keyblade, made, logs = kb, {}, {} local p = ply(2) players = { p } think() draw(p) return p end
 local function allOn(p) for _, c in ipairs(made) do if not c.gone and (c.parent ~= p or c.fx ~= 1) then return false end end return true end
 

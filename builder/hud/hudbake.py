@@ -217,6 +217,13 @@ def bake(kh2, out, recipe=None, ps2=False):
         fw, fh = _copy_png(os.path.join(kh2, pieces.FONT_PNG), to("font"))
         iw, ih = _copy_png(os.path.join(kh2, pieces.ICON_PNG), to("icon"))
         font_src, icon_src = f"DATA {pieces.FONT_PNG}", f"DATA {pieces.ICON_PNG}"
+    rel = pieces.DISC_FACE_ROXAS if ps2 else pieces.FACE_ROXAS   # the Roxas skin's portrait: without it the HUD keeps Sora's
+    try:
+        b = _read(kh2, rel)
+        w, h = _disc_png(b[b.index(b"IMGD"):], to("face_roxas")) if ps2 else _dds_png(b, to("face_roxas"))
+        sheet("face_roxas", w, h, None, f"DATA {rel}")
+    except (OSError, ValueError) as e:
+        print(f"hud: no portrait of Roxas ({type(e).__name__}): Sora's is shown")
     sheet("font", fw, fh, None, font_src)
     sheets["font"]["scale"] = fw // (pieces.FONT["cols"] * pieces.FONT["cell"][0])
     sheet("icon", iw, ih, None, icon_src)

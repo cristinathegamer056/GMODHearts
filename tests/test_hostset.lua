@@ -47,7 +47,7 @@ check.run("the reason names the switch that is off, also the one it needs", func
 	check.eq(HostSet.why("master", on(DRIVE, MASTER)), nil)
 	check.eq(HostSet.why("master", on(DRIVE)), "The host has switched this off (Master Form).")
 	check.eq(HostSet.why("master", on(MASTER)), "The host has switched this off (Drive Forms).")
-	check.eq(HostSet.why("drive", on(), true), '"Drive Forms" is off (For the host: features).')
+	check.eq(HostSet.why("drive", on(), true), '"Drive Forms" is off (Features on / off).')
 	check.eq(HostSet.why("items", on("kh2sora_feature_items")), "The host has switched this off (Kingdom Hearts II's screen).", "items are used from the command menu")
 	check.eq(HostSet.help(HostSet.get("master"), on()):find('Needs "Drive Forms" as well.', 1, true) ~= nil, true)
 	check.eq(HostSet.help(HostSet.get("master"), on(DRIVE)), HostSet.get("master").help)
@@ -232,4 +232,13 @@ check.run("the restore line says what the ConVars hold afterwards, not what was 
 	values(CONSOLE); check.eq(logs[1]:find("ERROR", 1, true) ~= nil, true, "a test tool"); cv.kh2sora_debug_tools = "1"; logs = {}
 	values(ply({})); check.eq(#logs, 0, "not for a guest"); values(HOST)
 	check.eq(logs[1]:find("host values hud=0 drive=1 ", 1, true) ~= nil and logs[1]:find("kh2sora_roll_level=1", 1, true) ~= nil, true, logs[1])
+end)
+
+check.run("the stance distance and the always full switch are kept like the other settings, the menu's limits are the rule's", function()
+	local BS = require("kh2sora.core.bstance")
+	local r = HostSet.setting("kh2sora_stance_range"); check.eq(r.lo, BS.RANGE_LO); check.eq(r.hi, BS.RANGE_HI)
+	disk = {}; map(); defaults = { kh2sora_stance_range = "12" }
+	KH2Sora.HostKeep(HOST, "kh2sora_stance_range", 30); KH2Sora.HostKeep(HOST, "kh2sora_drive_always", 1); late()
+	map(); check.eq(cv.kh2sora_stance_range, "30"); check.eq(cv.kh2sora_drive_always, "1")
+	KH2Sora.HostKeep(HOST, "kh2sora_stance_range", 12); KH2Sora.HostKeep(HOST, "kh2sora_drive_always", 0); late(); check.eq(disk[FILE], nil); defaults = {}
 end)

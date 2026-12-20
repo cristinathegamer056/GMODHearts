@@ -125,6 +125,15 @@ check.run("test_cl_items_editor_gate", function() -- the camera and all else see
 	fresh(); tap(0x0200); cv.kh2sora_feature_items = 0; held = 0x1; S.ItemsMenuInput(cmd(), 0); check.eq(S.PadGate.on, false, "feature off gives it back")
 	held = 0; S.ItemsMenuInput(cmd(), 0); check.eq(S.PadGate.latch, 0)
 end)
+check.run("test_cl_items_editor_opened_by_a_held_button", function() -- the settings screen's button: Circle / Cross is still down when this opens
+	for _, layout in ipairs({ "jp", "west" }) do
+		fresh(); cv.kh2sora_layout = layout; held = 0; S.ItemsMenuInput(cmd(), 0)
+		held = B.roles(layout).confirm; cmds.kh2sora_items_menu(); check.eq(S.ItemsMenuOpen(), true)
+		S.ItemsMenuInput(cmd(), 0); S.ItemsMenuInput(cmd(), 0); held = 0; S.ItemsMenuInput(cmd(), 0)
+		tap(B.roles(layout).cancel); check.eq(S.ItemsMenuOpen(), false); check.eq(#sent, 0, "nothing was changed")
+	end
+	cv.kh2sora_layout = "jp"
+end)
 check.run("test_cl_items_editor_one_screen", function() -- HUD H4's ability screen
 	fresh(); local abil = true; S.AbilMenuOpen = function() return abil end
 	tap(0x0200); check.eq(S.ItemsMenuOpen(), false); check.eq(seen("refused why=ability"), true)

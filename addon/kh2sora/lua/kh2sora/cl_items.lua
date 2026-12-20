@@ -284,6 +284,7 @@ local function open(src)
 	ed.kbrows = kbrows
 	IM.tabs(ed, KH2Sora.ItemsOn(), kbOn())
 	panel = makePanel()
+	padL.last = nil -- what is down right now (the settings screen's button opened this) is no new press
 	if KH2Sora.PadGate then Gate.open(KH2Sora.PadGate) end
 	if KH2Sora.LiveRaw then KH2Sora.LiveRaw() end -- (what was pressed before this screen)
 	ui("submenu")

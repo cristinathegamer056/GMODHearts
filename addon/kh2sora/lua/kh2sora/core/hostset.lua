@@ -36,7 +36,7 @@ HostSet.ROWS = {
 	{ key = "wisdom", switch = "kh2sora_feature_wisdom", label = "Wisdom Form", needs = "drive",
 		help = "One more form: magic shots instead of swings, and it slides. At level 3 or higher normal Sora gets Quick Run." },
 	{ key = "limit", switch = "kh2sora_feature_limit", label = "Limit Form", needs = "drive",
-		help = "One more form: Sonic Rave, Last Arcanum, Strike Raid and Infinity, for Magic Points." },
+		help = "One more form: Sonic Blade, Ars Arcanum, Strike Raid and Ragnarok, for Magic Points." },
 	{ key = "final", switch = "kh2sora_feature_final", label = "Final Form", needs = "drive",
 		help = "One more form: two floating Keyblades, and it glides. At level 3 or higher normal Sora can glide too." },
 	{ key = "anti", switch = "kh2sora_feature_anti", label = "Anti Form", needs = "drive",
@@ -44,9 +44,11 @@ HostSet.ROWS = {
 	{ key = "formroot", switch = "kh2sora_feature_formroot", label = "Forms move by their own data", needs = "drive",
 		help = "Valor and Master Form step, turn and rise in their attacks exactly as in Kingdom Hearts II, and changing into a form hits what stands close." },
 	{ key = "aerialdodge", switch = "kh2sora_feature_aerialdodge", label = "Aerial Dodge without a form",
-		help = "Normal Sora can jump again in the air. Needs Master Form at level 3 or higher (For the host: Drive Forms); the form itself can stay off. With \"Kingdom Hearts II's screen\" on, each player switches it on the ability screen." },
+		help = "Normal Sora can jump again in the air. Needs Master Form at level 3 or higher (page Drive Forms). The form itself can stay off. With \"Kingdom Hearts II's screen\" on, each player switches it on the ability screen." },
 	{ key = "ledge", switch = "kh2sora_feature_ledge", label = "Grab ledges",
 		help = "Falling past an edge, Sora catches it. Forward climbs up, jump lets go." },
+	{ key = "guardface", switch = "kh2sora_feature_guardface", label = "Guard turns to the target",
+		help = "Sora faces the locked enemy when he blocks, or the one right by him, as in Kingdom Hearts II." },
 	{ key = "keyblades", switch = "kh2sora_feature_keyblades", label = "Choose a Keyblade",
 		help = "Every player picks one of Kingdom Hearts II's 24 Keyblades." },
 	{ key = "abilities_a", switch = "kh2sora_feature_abilities_a", label = "Ground abilities",
@@ -61,6 +63,8 @@ HostSet.ROWS = {
 		help = "Fire, Blizzard, Thunder and Cure, for Magic Points. From the command menu or with four shortcut buttons." },
 	{ key = "magic2", switch = "kh2sora_feature_magic2", label = "Magnet and Reflect", needs = "magic",
 		help = "Two more spells." },
+	{ key = "reflectrepel", switch = "kh2sora_feature_reflectrepel", label = "Reflect throws attackers back", needs = "magic2",
+		help = "Whoever hits the barrier from close by staggers, as with a block." },
 	{ key = "mpabil", switch = "kh2sora_feature_mpabil", label = "Magic abilities", needs = "magic",
 		help = "MP Rage, MP Haste, Leaf Bracer, Berserk Charge, Fire Boost and others. Players switch them on at the ability screen, which needs \"Kingdom Hearts II's screen\"." },
 	{ key = "formmagic", switch = "kh2sora_feature_formmagic", label = "Magic in Drive Forms", needs = "magic",
@@ -68,7 +72,7 @@ HostSet.ROWS = {
 	{ key = "items", switch = "kh2sora_feature_items", label = "Items", needs = "hud",
 		help = "Potions, Ethers and more, from the command menu. Used slots fill up again when you respawn." },
 	{ key = "music", switch = "kh2sora_feature_music", label = "Kingdom Hearts II's music",
-		help = "Players can hear its field and battle music. Each player also switches it on for himself, under Music." },
+		help = "Players can hear its field and battle music. Each player also switches it on under Music and sound." },
 	{ key = "duel", switch = "kh2sora_feature_duel", label = "Duels",
 		help = "Two Soras can agree to fight each other." },
 	{ key = "pvp", switch = "kh2sora_pvp", label = "Soras can always hit other players",
@@ -104,6 +108,8 @@ HostSet.SETTINGS = {
 	{ cvar = "kh2sora_mp_max", lo = 10, hi = 999 },
 	{ cvar = "kh2sora_magic_level", lo = 1, hi = 3 },
 	{ cvar = "kh2sora_drive_max", lo = 3, hi = 9 },
+	{ cvar = "kh2sora_drive_always", lo = 0, hi = 1 },
+	{ cvar = "kh2sora_stance_range", lo = 3, hi = 50 }, -- metres (core/bstance.lua RANGE_LO / RANGE_HI)
 }
 for _, key in ipairs(Forms.ORDER) do
 	local id = Forms.id_of(key)
@@ -170,7 +176,7 @@ end
 function HostSet.why(key, is_on, may)
 	local r = HostSet.off(key, is_on)
 	if not r then return nil end
-	if may then return "\"" .. r.label .. "\" is off (For the host: features)." end
+	if may then return "\"" .. r.label .. "\" is off (Features on / off)." end
 	return "The host has switched this off (" .. r.label .. ")."
 end
 

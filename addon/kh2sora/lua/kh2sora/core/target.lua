@@ -10,9 +10,10 @@
 --   Target.auto(cands, sora, face, prev_id, hold, window, gfr, range, time, down) -> id | nil, hold   (EXE, hold EXE)
 --     hold = GFR left (0 = none); window = a turn window ran last step: refills it to autoTime; while it runs (-gfr per
 --     call, default 2) the previous target is kept if it is still a candidate; else the search runs again every call.
---   Target.lock_toggle(state, cands, auto_id, sora) -> lock_id | nil   state = { id } is mutated (EXE)
---   Target.keep(state, cands, sora) -> bool   false (and the caller drops the lock) when gone / dead / surface > lockRelease
---   Target.switch(cands, cur_id, dir, sora) -> id | nil   dir +1 right / -1 left, smallest positive angle (EXE)
+--   Target.lock_toggle(state, cands, auto_id, sora, range) -> lock_id | nil   state = { id } is mutated (EXE)
+--     range here and in switch, release in keep: nil = KH2's lockRange / lockRelease (BStance.lock_cm: the stance slider)
+--   Target.keep(state, cands, sora, release) -> bool   false (and the caller drops the lock) when gone / dead / surface > lockRelease
+--   Target.switch(cands, cur_id, dir, sora, range) -> id | nil   dir +1 right / -1 left, smallest positive angle (EXE)
 --   Target.combo_ctx(cands, sora, face, lock_id) -> { targets = { {dist, dy, cos, h, locked} }, lock = index | nil }
 --     the shape core/combo.lua reads; cos is measured from the PICK DIRECTION (the lock if there is one, else `face`).
 local Params
@@ -93,19 +94,19 @@ function Target.auto(cands, sora, face, prev_id, hold, window, gfr, range, time,
 	return search_auto(cands, sora, face, range, down), 0
 end
 
-local function nearest(cands, sora)
+local function nearest(cands, sora, range)
 	local best, bd
 	for i = 1, #cands do
 		local c = cands[i]
 		if ok(c) then
 			local d = Target.surface(c, sora)
-			if d <= P("lockRange") and (best == nil or d < bd) then best, bd = c.id, d end
+			if d <= (range or P("lockRange")) and (best == nil or d < bd) then best, bd = c.id, d end
 		end
 	end
 	return best
 end
 
-function Target.lock_toggle(state, cands, auto_id, sora)
+function Target.lock_toggle(state, cands, auto_id, sora, range)
 	if state.id ~= nil then
 		state.id = nil
 		return nil
@@ -113,28 +114,28 @@ function Target.lock_toggle(state, cands, auto_id, sora)
 	if auto_id ~= nil and find(cands, auto_id) then
 		state.id = auto_id
 	else
-		state.id = nearest(cands, sora)
+		state.id = nearest(cands, sora, range)
 	end
 	return state.id
 end
 
-function Target.keep(state, cands, sora)
+function Target.keep(state, cands, sora, release)
 	local c = find(cands, state.id)
-	return c ~= nil and Target.surface(c, sora) <= P("lockRelease")
+	return c ~= nil and Target.surface(c, sora) <= (release or P("lockRelease"))
 end
 
 local function yaw_of(c, sora)
 	return math.atan2(c.x - sora.x, c.z - sora.z)
 end
 
-function Target.switch(cands, cur, dir, sora)
+function Target.switch(cands, cur, dir, sora, range)
 	local cc = find(cands, cur)
 	if cc == nil or dir == nil or dir == 0 then return nil end
 	local base = yaw_of(cc, sora)
 	local best, ba
 	for i = 1, #cands do
 		local c = cands[i]
-		if ok(c) and c.id ~= cur and Target.surface(c, sora) <= P("lockRange") then
+		if ok(c) and c.id ~= cur and Target.surface(c, sora) <= (range or P("lockRange")) then
 			local y = yaw_of(c, sora)
 			local a = wrap(dir > 0 and y - base or base - y) -- right = increasing yaw (this frame, task 11 live)
 			if a > 0 and (best == nil or a < ba) then best, ba = c.id, a end

@@ -24,7 +24,7 @@ end
 
 check.run("no_net_anim_cl_fx_on_hit", function()
 	local src = slurp("addon/kh2sora/lua/kh2sora/cl_fx.lua")
-	local body = strip_comments(block(src, "function Pub.on_hit(atk, pos, n)", "\nend\n"))
+	local body = strip_comments(block(src, "function Pub.on_hit(atk, pos, n, yaw)", "\nend\n"))
 	check.eq(body:find("KH2Sora%.Anim%f[^%w_]"), nil, "on_hit must not call KH2Sora.Anim (KH2Sora.AnimPick is fine)")
 	check.eq(body:find("%.Anim%s*%("), nil, "on_hit must not call any :Anim(")
 	-- fx hookup task 3: the pieces it calls for a body spark

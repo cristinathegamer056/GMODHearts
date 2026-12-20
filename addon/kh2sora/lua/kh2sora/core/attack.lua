@@ -20,10 +20,8 @@
 --   Attack.snap(s, deg, tgt_yaw) -> yaw   frame trigger 21 TURN_TO_LOCK @ GFR 0 (aircombo1 task 3): at most deg degrees
 --       toward tgt_yaw, wrapped (360 = at once; no turnNear / turnStepMul: a one-shot, not the per-GFR window). Pure: Loco
 --       writes s.yaw / s.want_yaw and s.ev.snap. A332 = 360 (DATA bake slots.txt trigger 21 @0; EXE case 0x15
---       not traced). Who it faces with NO lock is not settled by Ref 29 / 28.x ("TURN_TO_LOCK snap"); Dusklight
---       kairiphys.cpp ~689 snaps to its pick target (hasTarget, lock or auto) but that is Dusklight, not KH2 data.
---       GUESS: trigger 21 reads the lock only (EXE case 0x15 not traced): Loco snaps only with a lock
---       (our notes row in Task 6).
+--       -> EXE: KH2 turns him to the hard lock or, without one, the auto target). Ours: Loco snaps only with a lock
+--       (our notes D-AC1-2, D-FB-2; fbguard read the trigger 2026-12-19).
 --   Attack.step_root(s, root) -> dx, dz, dyaw, dy   one 2-GFR step of the motion's root (track of gen/rootmotion.lua, indexed by
 --       GFR, cumulative): [s.gfr, s.gfr + 2] clamped at the table end. The root yaw delta (KH2 model frame) is
 --       subtracted from s.yaw and s.want_yaw first, then the z / x delta is rotated into the world by (s.yaw + the

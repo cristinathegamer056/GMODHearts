@@ -39,7 +39,7 @@ def f(x):
 
 def write_text(names, parents, frames, triangles=None):
     """names / parents per node; frames = [[(pos, euler) per node] per frame]; triangles = [(material,
-    [(bone, pos, normal, (u, v)) x 3])] or None (an animation file)."""
+    [(bone, pos, normal, (u, v)) x 3])] or None (an animation file). bone = a node, or [(node, weight), ..]."""
     out = ["version 1", "nodes"]
     for i, (n, p) in enumerate(zip(names, parents)):
         out.append(f'{i} "{n}" {p}')
@@ -54,7 +54,8 @@ def write_text(names, parents, frames, triangles=None):
         for mat, vs in triangles:
             out.append(mat)
             for bone, pos, nrm, uv in vs:
-                out.append(f"{bone} {f(pos[0])} {f(pos[1])} {f(pos[2])} {f(nrm[0])} {f(nrm[1])} {f(nrm[2])} "
-                           f"{f(uv[0])} {f(uv[1])} 1 {bone} 1.000000")
+                links = bone if isinstance(bone, list) else [(bone, 1.0)]
+                out.append(f"{links[0][0]} {f(pos[0])} {f(pos[1])} {f(pos[2])} {f(nrm[0])} {f(nrm[1])} {f(nrm[2])} "
+                           f"{f(uv[0])} {f(uv[1])} {len(links)} " + " ".join(f"{b} {w:.6f}" for b, w in links))
         out.append("end")
     return "\n".join(out) + "\n"

@@ -11,7 +11,7 @@
 --   FxPick.hit_motion(mode_name, atk_id, name_of) -> "a300".. | nil   the attacker's swing from its netvars (p1 hit hitch)
 --   FxPick.hit_window(keys, body, frame, atkp, skip0, mine) -> atkp id, is_body, row | nil   the window a hit came from (notes at it)
 --   FxPick.hit_owner(flags, is_body) -> "key" | "body"   whose hit it is: KH2 takes the spark from the attack owner's effect set
---       (EXE, fx research 1.2): the Keyblade's, or Sora's (his form's) for a body volume or atkp Flags bit 2
+--       (EXE, fx research 1.2): the Keyblade's, or Sora's (his form's) for a body volume or atkp Flags value 2
 --   FxPick.form_hit(idx, formKey, eoh) -> element | nil   a form's own spark (gen/fxdrive.lua forms[form].hit)
 --   FxPick.hit_spark(idx, formKey, owner, eoh, missed) -> element | nil   "key" = the Keyblade's (effect_element); "body" = the
 --       form's, or base Sora's idx.bodyhit; missed = a Limit shot on a wall or an invulnerable target (limit.25; Limit plan)
@@ -63,8 +63,9 @@ FxPick.GUARD_OUT = 30
 local U0, U1 = 16 / 4096, 4080 / 4096 -- KH2 u 0x10 .. 0xFF0 in 4.12 fixed (EXE)
 local EPS = 1e-6
 
--- atkp Flags value 4 (bit 2) = the attack's owner is Sora's body, whatever window it is in (fx research 1.2; Limit plan)
-local FLAG_BODY = 4
+-- atkp Flags value 2 = the attack's owner is Sora's body, whatever window it is in (EXE: flags & 2; DATA: the Limit finishers
+-- 1861, 1867, 1879, 1889, 1895). Until finalfx this read value 4, which no row has
+local FLAG_BODY = 2
 local ELEMENT = { [1] = "hit", [2] = "hit_finish" }
 
 function FxPick.effect_element(eoh)
@@ -132,9 +133,17 @@ function FxPick.hit_element(motion, frame, atkp)
 	return row and FxPick.effect_element(row.effect) or nil, id
 end
 
+-- finalfx: Final's own spark, the hits of his finisher's burst (a303: atkp 1456, 1737 = windows of his body). DATA P_EX100_ULTF.a.us element 41:
+-- key word 1, mask 1 = EffectOnHit 1, as the other forms' in gen/fxdrive.lua `hit` (builder FORM_HIT), which has no row for him
+local OWN_HIT = { final = { [1] = "final.41" } }
 function FxPick.form_hit(idx, formKey, eoh)
 	local fd = idx and idx.forms and idx.forms[formKey]
-	return fd and fd.hit and eoh and fd.hit[eoh] or nil
+	local e = fd and eoh and (fd.hit and fd.hit[eoh] or OWN_HIT[formKey] and OWN_HIT[formKey][eoh]) or nil
+	if e and not (fd.hit and fd.hit[eoh]) then -- only one this build has
+		for _, n in ipairs(fd.elements or {}) do if n == e then return e end end
+		return nil
+	end
+	return e
 end
 
 function FxPick.hit_owner(flags, is_body)

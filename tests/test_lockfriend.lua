@@ -20,7 +20,7 @@ local function load_target(pvp, duel)
 	for _, k in ipairs(G) do saved[k] = _G[k] end
 	_G.KH2Sora = { DuelCanHit = function(a, b) return duel[b] == true end }
 	_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
-	_G.GetConVar = function() return { GetBool = function() return pvp end } end
+	_G.GetConVar = function() return { GetBool = function() return pvp end, GetInt = function() return 12 end } end
 	_G.SERVER, _G.CLIENT = true, false
 	_G.IsValid = function(e) return e ~= nil and e.valid ~= false end
 	_G.Vector = function(x, y, z) return { x = x, y = y, z = z } end

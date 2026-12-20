@@ -78,7 +78,8 @@ Sora works in Sandbox and in game modes made from it.
 The keyboard column uses Garry's Mod's normal keys. If you changed yours, use your own.
 
 Pad buttons follow the Japanese game: Circle attacks, Cross jumps. For the Western way (Cross attacks, Circle jumps),
-type `kh2sora_layout west` in the console. `kh2sora_layout jp` goes back. Your choice is saved.
+change **Attack and confirm button** on the page **Screen and controls** of the settings (section 5), or type `kh2sora_layout west` in
+the console. `kh2sora_layout jp` goes back. Your choice is saved.
 
 | What | Keyboard and mouse | PS5 pad | Xbox pad (**untested**) |
 |---|---|---|---|
@@ -113,7 +114,8 @@ Everything here is on from the start, except Garry's Mod weapons.
 | Go back from a page | Space | D-pad Left, or Cross (`west`: Circle) | D-pad Left, or A (`west`: B) |
 | Open the Items page | Left mouse button on Items | D-pad Right on Items | D-pad Right on Items |
 | **Items and Keyblades:** open / close (L1 / R1 changes the page) | No key yet, see below | Create | View |
-| **Ability screen:** open / close | No key yet, see below | OPTIONS | Menu |
+| **GMODHearts settings:** open | No key yet, see below | Hold OPTIONS for half a second | Hold Menu for half a second |
+| **Ability screen:** open / close | No key yet, see below | Press OPTIONS shortly | Press Menu shortly |
 | Move, change the group | W / S or arrows, Q / E | D-pad or left stick, L1 / R1 | D-pad or left stick, LB / RB |
 | Switch an ability on or off at once | R, or right click | Triangle | Y |
 
@@ -141,67 +143,99 @@ Circle and the left mouse button attack only while **Attack** is chosen in the c
 | Reload | R | L1 | LB |
 | Lock on with a gun | Middle mouse button | R1 | RB |
 
-To give these a key, for example G, J, K, H and V, type these once in the console:
+To give these a key, for example O, G, J, K, H and V, type these once in the console:
 
+    bind o kh2sora_settings
     bind g kh2sora_drive_menu
     bind j kh2sora_abilities
     bind k kh2sora_items_menu
     bind h kh2sora_sheath
     bind v +kh2sora_shortcut
 
-## 5. The GMODHearts menu
-Spawn menu (**Q**) > **Utilities** > **GMODHearts**. A setting that does nothing right now is grey, and the line under it says why.
+## 5. The GMODHearts settings
+**The everyday options** are in the spawn menu (**Q**) > **Utilities** > **GMODHearts**: Become Sora, your Keyblade, your abilities
+and items, the music, and a button that fills the Drive gauge.
 
-**You**
+**All options** are on their own screen. Open it with the big button **Open GMODHearts settings** there, by holding OPTIONS (Xbox:
+Menu) for half a second, or with a key of your choice (`bind o kh2sora_settings`). The game goes on behind it.
 
-| Setting | What it does |
+| What | Keyboard and mouse | PS5 pad | Xbox pad (**untested**) |
+|---|---|---|---|
+| Change the page | Q / E, or click | L1 / R1 | LB / RB |
+| Move, change a value | W A S D or arrows, or the mouse | D-pad or left stick | D-pad or left stick |
+| Choose | Enter, Space, or click | Circle (`west`: Cross) | B (`west`: A) |
+| Back | Backspace, Esc, or right click | Cross (`west`: Circle) | A (`west`: B) |
+| Close | Esc | Triangle or OPTIONS | Y or Menu |
+| Put this page back to the start values (asks first) | R, or click | Square | X |
+| Search all options | Tab, or click the box | Use the keyboard | Use the keyboard |
+
+The help for the chosen option is at the bottom. An option that does nothing right now is grey, and the help says why. The last three
+pages are for the host: everyone else sees them grey. With your own build of Sora the screen looks like Kingdom Hearts II's pause menu;
+without one it has a plain look.
+
+**Sora**
+
+| Option | What it does |
 |---|---|
 | **Become Sora** | Turns you into Sora, or back. |
+| **Character** | Sora or Roxas. Roxas has his own look, face, portrait and voice; he fights with Sora's moves, and he stays Roxas in every Drive Form. Everyone with Roxas in their build sees him; the others see Sora. Grey if your build has no Roxas: run Setup again. |
 | **Keyblade** (list) | Your Keyblade, one of 24. Each has its own strength, reach, sounds and ability. |
 | **Wear the crown** | The crown on Sora's head. It starts off. |
 | **Sora's face moves** | He blinks and speaks. It starts on. |
-| **Choose your abilities** (button) | Opens Kingdom Hearts II's ability screen. |
-| **Choose your items** (button) | What is in your eight item slots. You start with three Potions. A change counts from your next respawn. |
 
-**Command menu**
+**Abilities, items and magic**
 
-| Setting | What it does |
+| Option | What it does |
+|---|---|
+| **Abilities** (button) | Opens Kingdom Hearts II's ability screen. |
+| **Items** (button) | What is in your eight item slots. You start with three Potions. A change counts from your next respawn. |
+| **Magic shortcuts** (4 lists) | Which spell is on which shortcut button. Only for you. |
+
+**Screen and controls**
+
+| Option | What it does |
 |---|---|
 | **Look** (list) | The look of the command menu: 28 looks, from Twilight Town to Kingdom Hearts. Only you see it. A grey look is not in your build. |
+| **Garry's Mod screen effects as Sora** | The red flash when hurt, colour fades, and everything from Garry's Mod's own effects menu (bloom, blur and so on). It starts off; your own effect settings are kept and come back when you stop being Sora. |
+| **Smoother KH2 effects** | Draws Kingdom Hearts II's effects between their own 30 steps a second. Off is how the game looks. |
+| **Model for Soras without a build** (list) | The model you see for Sora if you have no build of your own. |
+| **Attack and confirm button** | Circle attacks and Cross jumps, as in the Japanese game, or the other way round. |
+| **Camera follows by itself** | The camera turns behind Sora while you run. It starts on. |
 
-**Shortcuts 1 to 4**: which spell is on which shortcut button. Only for you.
+**Music and sound**
 
-**Music**
-
-| Setting | What it does |
+| Option | What it does |
 |---|---|
-| **KH2 music (field and battle)** | Only for you: plays the music from your own Kingdom Hearts II while you are Sora. It starts off, because videos and streams with this music can be claimed or muted. Grey until the host turns the music on, below. |
-| **KH2 music volume** (0 to 1) | Only for you. 1 is Kingdom Hearts II's own level. |
-| **KH2 music from** (list) | The world whose music you hear. Only the worlds in your build are there. |
+| **KH2 music** | Only for you: plays the field and battle music from your own Kingdom Hearts II while you are Sora. It starts off, because videos and streams with this music can be claimed or muted. Grey until the host turns the music on. |
+| **Music volume** (0 to 100) | Only for you. 100 is Kingdom Hearts II's own level. |
+| **Battle music from** (3 to 50 m) | Only for you. How near an enemy must be for the battle music. 12 is Kingdom Hearts II's own distance. |
+| **World** (list) | The world whose music you hear. Only the worlds in your build are there. |
 | **Field song**, **Battle song** (lists) | Only for you. Any of Kingdom Hearts II's songs for walking around, and any for fights: boss themes, story songs and the rest too. A build made from the PS2 disc has fewer (no songs with singing, for example). "The world's own song" goes back to the world above. The same song in both plays on through a fight. |
+| **Sora's voice**, **Volume of Sora's sounds** | Only for you. |
 
-**For the host: features.** One switch for each feature. Nearly all are on at the start. Only the
-host of the game or a superadmin can change them. They count for everyone and work at once. The host's choices are remembered for
-the next map and the next time; on a dedicated server, a superadmin's too. If a switch is also in `server.cfg` (section 6), `server.cfg` wins.
+**Gameplay** and **Drive Forms** (for the host). The host or an admin can change these, and they count for every Sora.
+The host's own changes are remembered (on a dedicated server: a superadmin's); another admin's count until the map changes.
 
-**For the host: Sora** and **For the host: Drive Forms.** The host or an admin can change these, and they count for every Sora.
-The host's own changes are remembered as well (on a dedicated server: a superadmin's); another admin's count until the map changes.
-
-| Setting | What it does |
+| Option | What it does |
 |---|---|
+| **Battle stance and lock-on from** (3 to 50 m) | How near an enemy must be for Sora's fighting pose. It starts at 12, Kingdom Hearts II's own distance. Above 12, Sora can also lock on from that far. Drive Forms always keep to 12. |
 | **Dodge Roll level** (0 to 4) | How good the roll is. 0 means no roll. It starts at 4, the best one. |
-| **Health for each player** (10 to 999) | 100 is normal. |
-| **Magic Points for each player** (10 to 999) | How much magic a player can use before MP Charge. It starts at 300. |
+| **Health** (10 to 999) | 100 is normal. |
+| **Magic Points** (10 to 999) | How much magic a player can use before MP Charge. It starts at 300. |
+| **Ability Points** (0 to 999) | How many abilities a player can switch on at the ability screen. It starts at 68. |
+| **Uses of an item slot per life** (1 to 9) | How often you can use each slot before you respawn. It starts at 1. |
 | **Strength of the spells** (1 to 3) | 1 is Fire, 2 is Fira, 3 is Firaga, and so on. It starts at 3. |
 | **First Keyblade** (list) | The Keyblade new Soras start with. It starts with the Kingdom Key. |
 | **Everyone holds that Keyblade** | Nobody can pick their own. |
-| **Ability Points for each player** (0 to 999) | How many abilities a player can switch on at the ability screen. It starts at 68. |
-| **Uses of an item slot per life** (1 to 9) | How often you can use each slot before you respawn. It starts at 1. |
 | **Bars of the Drive gauge** (3 to 9) | How much Drive you can save up. It starts at 9. |
-| **Valor Form: level** (1 to 7) | A higher level makes Valor Form last longer and Sora jump higher. It starts at 7. |
-| **Wisdom, Limit and Final Form: level** (1 to 7 each) | The same for these forms: they last longer, and Quick Run, Dodge Roll and Glide get better. They start at 7. |
-| **Master Form: level** (1 to 7) | A higher level makes Master Form last longer and its Aerial Dodge better. It starts at 7. |
-| **Second Keyblade** (list, one for each form) | The Keyblade in Sora's other hand. The host picks one for Valor, Master and Final Form. |
+| **Every Sora's gauge** (button) | Fills the Drive gauge of every Sora, once. |
+| **Drive gauge always full** | Every Sora can change into a form at any time. The form itself still runs out. It starts off. |
+| **Level of the forms** (1 to 7 each) | A higher level makes the form last longer, and makes what Sora learns from it better: High Jump, Quick Run, Dodge Roll, Aerial Dodge, Glide. They start at 7. |
+| **Second Keyblade** (3 lists) | The Keyblade in Sora's other hand in Valor, Master and Final Form. |
+
+**Features on / off** (for the host). One switch for each feature. Nearly all are on at the start. Only the
+host of the game or a superadmin can change them. They count for everyone and work at once. The host's choices are remembered for
+the next map and the next time; on a dedicated server, a superadmin's too. If a switch is also in `server.cfg` (section 6), `server.cfg` wins.
 
 ## 6. Console settings
 Type the name, a space and the number. The host types the server settings; a dedicated server can keep them in
@@ -211,29 +245,31 @@ Type the name, a space and the number. The host types the server settings; a ded
 menu. Use the menu (section 5) for what should stay.
 
 **Features.** All of these are on at the start, except the last two. 0 after the name turns one off, 1 turns it on. The host can also
-switch them in the GMODHearts menu (section 5).
+switch them in the GMODHearts settings (section 5).
 
 | Type this | What you get |
 |---|---|
 | `kh2sora_feature_drive 1` | Drive: fill the gauge by hitting enemies and picking up orbs, then change into Valor Form (3 bars, on the ground). |
 | `kh2sora_feature_master 1` | Master Form (4 bars, on the ground): two Keyblades, long air combos and Aerial Dodge. Needs Drive on as well. |
 | `kh2sora_feature_wisdom 1` | Wisdom Form (3 bars): Sora shoots magic and glides over the ground. Needs Drive on as well. |
-| `kh2sora_feature_limit 1` | Limit Form (4 bars): Sonic Rave, Last Arcanum, Strike Raid, Infinity and more. They cost MP. Needs Drive on as well. |
+| `kh2sora_feature_limit 1` | Limit Form (4 bars): Sonic Blade, Ars Arcanum, Strike Raid, Ragnarok and more. They cost MP. Needs Drive on as well. |
 | `kh2sora_feature_final 1` | Final Form (5 bars): two floating Keyblades and Glide. Needs Drive on as well. |
 | `kh2sora_feature_anti 1` | Anti Form. You cannot choose it: sometimes it comes instead of the form you picked, as in Kingdom Hearts II. |
 | `kh2sora_feature_magic 1` | Fire, Blizzard, Thunder and Cure. A spell costs MP. When the MP is gone, MP Charge fills it up again, and you cannot cast until it is full. |
 | `kh2sora_feature_magic2 1` | Magnet and Reflect. Needs magic on as well. |
+| `kh2sora_feature_reflectrepel 1` | Whoever hits Reflect's barrier from close by is thrown back, as with a Guard. |
+| `kh2sora_feature_guardface 1` | Sora turns to his target when he guards: the locked enemy, else the one the game picks by itself. |
 | `kh2sora_feature_mpabil 1` | Makes the magic abilities work: MP Rage, MP Haste, Leaf Bracer, Berserk Charge and the Fire, Blizzard and Thunder Boosts. |
 | `kh2sora_feature_ledge 1` | Sora grabs ledges and climbs up. |
 | `kh2sora_feature_aerialdodge 1` | Normal Sora can use Aerial Dodge too, once Master Form's level is 3 or higher. With Kingdom Hearts II's screen on, each player switches it on the ability screen. |
-| `kh2sora_feature_keyblades 1` | Every player picks one of Kingdom Hearts II's 24 Keyblades in the GMODHearts menu. |
+| `kh2sora_feature_keyblades 1` | Every player picks one of Kingdom Hearts II's 24 Keyblades in the GMODHearts settings. |
 | `kh2sora_feature_hud 1` | Kingdom Hearts II's screen: HP gauge, Drive gauge, the HP bar of the enemy you lock on to, the command menu with its 28 looks, and the ability screen. A build made from the PS2 disc uses the disc's smaller pictures and letters. |
 | `kh2sora_feature_abilities_a 1` | Makes the ground abilities below work: Slapshot, Dodge Slash, Slide Dash, Guard Break, Flash Step and Combo Plus. |
 | `kh2sora_feature_abilities_b 1` | Makes the finishers Explosion and Vicinity Break work. |
 | `kh2sora_feature_abilities_c 1` | Makes six more attack abilities below work: Upper Slash, Horizontal Slash, Finishing Leap, Retaliating Slash, Counterguard and Magnet Burst. |
 | `kh2sora_feature_support 1` | Makes the support abilities below work: Second Chance, Once More, Damage Control, Combo Boost, Air Combo Boost and Defender. |
 | `kh2sora_feature_items 1` | Items: Potion, Hi-Potion, Ether, Elixir, Mega-Potion, Mega-Ether and Megalixir. Use them from the command menu, standing on the ground. Used slots are filled again when you respawn. |
-| `kh2sora_feature_music 1` | Players can hear Kingdom Hearts II's field and battle music. Each player also turns it on in the GMODHearts menu. A build made from the PS2 disc has the disc's own songs. |
+| `kh2sora_feature_music 1` | Players can hear Kingdom Hearts II's field and battle music. Each player also turns it on in the GMODHearts settings. A build made from the PS2 disc has the disc's own songs. |
 | `kh2sora_feature_duel 1` | Two Soras can agree to a duel. |
 | `kh2sora_feature_weapons 1` | Sora can hold and use Garry's Mod weapons. |
 | `kh2sora_pvp 1` | Soras can hit other players without a duel. |
@@ -337,18 +373,18 @@ Messages from GMODHearts in the console start with `kh2sora:`.
 | Sora does not roll | Roll while moving; standing still he guards. Check that the Dodge Roll level is not 0. |
 | The pad does nothing | See **Controller** in section 2. If the console says `kh2pad module not installed`, start `Setup.cmd` again and read its line about the controller file. |
 | The camera or buttons react twice, or a message about `joystick` appears | Garry's Mod reads your pad too. Type `joystick 0`. To use a pad in Garry's Mod without Sora later, type `joystick 1`. |
-| A setting in the GMODHearts menu is grey | The line under it says why. The host switches features on and off under **For the host: features**. |
+| A setting in the GMODHearts settings is grey | The help at the bottom says why. The host switches features on and off on the page **Features on / off**. |
 | A Potion was used up at full health | That is how it works in Kingdom Hearts II. |
 | I cannot cast a spell | Wait until MP Charge is over, and hold the Keyblade. |
 | I picked a form and became a black Sora | That is Anti Form. In it nothing heals you, and you take more damage. |
 | A setting says `refused` or `admin only` | Only the host or an admin can change it; the switches for the features only the host or a superadmin. |
 | Valor Form or Master Form has no Keyblades in his hands | Your build is older than the addon, or you and the server have different GMODHearts versions. Run Setup again; everyone on a server should use the same version. |
-| Master Form is not in the Drive list | The host switches on **Drive Forms** and **Master Form** in the GMODHearts menu (section 5). |
-| I pick a Keyblade, but still hold the Kingdom Key | The host switches on **Choose a Keyblade** in the GMODHearts menu (section 5). If it is on, **Everyone holds that Keyblade** may be ticked, or the server's build has no Keyblades. |
+| Master Form is not in the Drive list | The host switches on **Drive Forms** and **Master Form** in the GMODHearts settings (section 5). |
+| I pick a Keyblade, but still hold the Kingdom Key | The host switches on **Choose a Keyblade** in the GMODHearts settings (section 5). If it is on, **Everyone holds that Keyblade** may be ticked, or the server's build has no Keyblades. |
 | A look in the **Look** list is grey | It is not in your build. Run Setup again. |
-| The ability screen does not open | The host switches on **Kingdom Hearts II's screen** in the GMODHearts menu (section 5). You must be Sora and alive, with no other menu open. |
+| The ability screen does not open | The host switches on **Kingdom Hearts II's screen** in the GMODHearts settings (section 5). You must be Sora and alive, with no other menu open. |
 | Left mouse button or Circle does not attack | With Kingdom Hearts II's screen on, choose **Attack** in the command menu first (mouse wheel or D-pad). |
-| The Kingdom Hearts gauges do not show | The host switches on **Kingdom Hearts II's screen** in the GMODHearts menu (section 5). If the console says `no hud bake`, build again. |
+| The Kingdom Hearts gauges do not show | The host switches on **Kingdom Hearts II's screen** in the GMODHearts settings (section 5). If the console says `no hud bake`, build again. |
 
 **Not in GMODHearts yet:** summons, enemies from Kingdom Hearts II and the reaction commands against them.
 

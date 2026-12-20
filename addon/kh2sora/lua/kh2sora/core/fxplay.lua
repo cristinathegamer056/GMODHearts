@@ -15,7 +15,8 @@
 --       OLDEST instance is recycled.
 --   FX.clear(player, ownerPools) -> n   (review I3) ownerPools = true: drops every owner-pool instance (sparks stay); a
 --       function(inst): only the owner-pool ones it says true for
---   FX.cut(player, owner, tag, now, fade, all) -> n   (fxhook) ends the LOOP instances (E.loop; all = the others too) of that owner + tag: fade <= 0
+--       ends (finalfx, optional) = function(elemName) -> seconds | nil: this one ends too, loop or not, in its own time (core/fxbind.lua)
+--   FX.cut(player, owner, tag, now, fade, all, ends) -> n   (fxhook) ends the LOOP instances (E.loop; all = the others too) of that owner + tag: fade <= 0
 --       removes them, else they fade out linearly over fade seconds from now (a fading one is not cut again)
 --   FX.frames(player, now) -> { {elem, frame, u, pos, yaw, bound, frame_data, alpha, inst} }   the live instances in spawn order; frame is
 --       0-based; an instance past its last frame is freed. frame_data = elem.frames[frame + 1] for FX.build.
@@ -27,8 +28,8 @@
 --       buf[1]; what lies past 9 * n is left as it was), so a draw reuses one buffer and makes no garbage. b is plain (verts,
 --       gen/fx.lua) or packed (n, p, c, q: core/fxpack.lua); both give the same numbers.
 --       basis (optional, s9) = { x = {x,y,z}, y = .., z = .. }: where KH2's +x, +y, +z point in GMod (unit vectors), in place of
---       yaw: an element bound to a weapon's bone (the Keyblade's appearing)
---   FX.build_between(buf, b, pos, yaw, right, up, bound, alpha, u, scale) -> n   (fxsmooth) as build_batch for a packed batch with a flow
+--       yaw: an element bound to a bone (core/fxbind.lua glue; the Keyblade's appearing)
+--   FX.build_between(buf, b, pos, yaw, right, up, bound, alpha, u, scale, basis) -> n   (fxsmooth) as build_batch for a packed batch with a flow
 --       (core/fxflow.lua: b.tp, b.tc, b.tk), at the fraction u (0..1) of its frame: what has a partner in KH2's next step is on
 --       the way there. FX.frames' u = that fraction. At the moment KH2 shows a step this is build_batch's result.
 -- Rate: KH2 steps particles at 30 Hz, phase counted per effect from its start (EXE, research B);
@@ -109,16 +110,17 @@ function FX.clear(p, ownerPools)
 	return n
 end
 
-function FX.cut(p, owner, tag, now, fade, all)
+function FX.cut(p, owner, tag, now, fade, all, ends)
 	if not p or owner == nil then return 0 end
 	local n, keep = 0, {}
 	for _, inst in ipairs(p.live) do
-		local hit = inst.owner == owner and inst.tag == tag and (inst.e.loop or all) and not inst.fade0
+		local hit = inst.owner == owner and inst.tag == tag and (inst.e.loop or all or ends and ends(inst.elem) ~= nil) and not inst.fade0
+		local len = hit and (ends and ends(inst.elem) or (inst.e.loop or all) and fade) or 0
 		if hit then n = n + 1 end
-		if hit and (fade or 0) > 0 then
-			inst.fade0, inst.fadeLen = now, fade
+		if len > 0 then
+			inst.fade0, inst.fadeLen = now, len
 		end
-		if not hit or (fade or 0) > 0 then keep[#keep + 1] = inst end
+		if not hit or len > 0 then keep[#keep + 1] = inst end
 	end
 	p.live = keep
 	return n
@@ -180,18 +182,20 @@ local function axes(yaw)
 	local s, c = sin(a) / KHCM, cos(a) / KHCM
 	return s, c, c, -s, 1 / KHCM -- xx, xz, yx, yz, zy (+x = his left: the minus of Blade's to_world is in here)
 end
+-- the whole 3 x 3: by a basis, else by the yaw
+local function axes9(yaw, basis)
+	if basis then
+		local X, Y, Z, k = basis.x, basis.y, basis.z, 1 / KHCM
+		return X.x * k, Y.x * k, Z.x * k, X.y * k, Y.y * k, Z.y * k, X.z * k, Y.z * k, Z.z * k
+	end
+	local xx, xz, yx, yz, zy = axes(yaw)
+	return xx, 0, xz, yx, 0, yz, 0, zy, 0
+end
 
 function FX.build_batch(buf, b, pos, yaw, right, up, bound, alpha, scale, basis) -- scale: magic 2, nil = 1
 	alpha = alpha or 1
 	scale = scale or 1
-	local xx, xz, yx, yz, zy = axes(yaw)
-	local xy, yy, zx, zz = 0, 0, 0, 0
-	if basis then
-		local X, Y, Z, k = basis.x, basis.y, basis.z, 1 / KHCM
-		xx, yx, zx = X.x * k, X.y * k, X.z * k
-		xy, yy, zy = Y.x * k, Y.y * k, Y.z * k
-		xz, yz, zz = Z.x * k, Z.y * k, Z.z * k
-	end
+	local xx, xy, xz, yx, yy, yz, zx, zy, zz = axes9(yaw, basis)
 	local bb = (b.flags or 0) % 2 == 1 -- billboard: ox, oy are live
 	local ca = (alpha < 1 and (b.blend or 0) == 0) and alpha or 1 -- additive: the colour fades too
 	local px, py, pz = pos.x, pos.y, pos.z
@@ -248,9 +252,9 @@ for k = 0, 255 do
 	for g = 1, 4 do PART[g][k] = floor(k / 4 ^ (g - 1)) % 4 end
 end
 local WEIGHT = { [0] = 0, 0, 0, 0 }
-function FX.build_between(buf, b, pos, yaw, right, up, bound, alpha, u, scale) -- scale: magic 2 (Magnet), nil = 1
+function FX.build_between(buf, b, pos, yaw, right, up, bound, alpha, u, scale, basis) -- scale: magic 2 (Magnet), nil = 1
 	alpha, scale = alpha or 1, scale or 1
-	local xx, xz, yx, yz, zy = axes(yaw)
+	local xx, xy, xz, yx, yy, yz, zx, zy, zz = axes9(yaw, basis)
 	local bb = (b.flags or 0) % 2 == 1 and 1 / KHCM or 0
 	local ca = (alpha < 1 and (b.blend or 0) == 0) and alpha or 1
 	local px, py, pz = pos.x, pos.y, pos.z
@@ -274,9 +278,9 @@ function FX.build_between(buf, b, pos, yaw, right, up, bound, alpha, u, scale) -
 			local x, y, z, ox, oy = a1 + a2 * 256, a3 + a4 * 256, a5 + a6 * 256, a7 + a8 * 256, a9 + a10 * 256
 			x, y, z = (x + (b1 + b2 * 256 - x) * wp) * qp, (y + (b3 + b4 * 256 - y) * wp) * qp, (z + (b5 + b6 * 256 - z) * wp) * qp
 			ox, oy = (ox + (b7 + b8 * 256 - ox) * wo) * qo, (oy + (b9 + b10 * 256 - oy) * wo) * qo
-			buf[o + 1] = xx * x + xz * z + px + rx * ox + ux * oy
-			buf[o + 2] = yx * x + yz * z + py + ry * ox + uy * oy
-			buf[o + 3] = zy * y + pz + rz * ox + uz * oy
+			buf[o + 1] = xx * x + xy * y + xz * z + px + rx * ox + ux * oy
+			buf[o + 2] = yx * x + yy * y + yz * z + py + ry * ox + uy * oy
+			buf[o + 3] = zx * x + zy * y + zz * z + pz + rz * ox + uz * oy
 			a1, a2, a3, a4, a5, a6, a7, a8 = byte(cs, i * 8 + 1, i * 8 + 8)
 			b1, b2, b3, b4, b5, b6, b7, b8 = byte(ct, i * 8 + 1, i * 8 + 8)
 			a2, b2, a4, b4 = (a2 + 128) % 256 - 128, (b2 + 128) % 256 - 128, (a4 + 128) % 256 - 128, (b4 + 128) % 256 - 128

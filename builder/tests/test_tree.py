@@ -106,7 +106,7 @@ class Tree(unittest.TestCase):
         steps = sorabuild.load_steps({})
         wanted = build_steps()
         self.assertEqual(wanted, ["sora_model", "sora_mp", "sora_hits", "sounds_build", "gmod_skel", "gmod_bodyvol", "form_valor", "form_master"])
-        self.assertEqual(opt_forms(), ["wisdom", "limit", "final", "anti"])
+        self.assertEqual(opt_forms(), ["wisdom", "limit", "final", "anti", "roxas"])
         wanted = wanted + ["form_" + f for f in opt_forms()]
         run = sorabuild.order(steps, wanted)   # raises SystemExit on an unknown step or a loop
         self.assertEqual(set(run), set(steps), "a copied step nothing needs (trim it) or a needed one missing")
@@ -186,6 +186,16 @@ class Tree(unittest.TestCase):
         src = read(os.path.join(REPO, "tools", "Build-KH2.ps1"))
         kinds = re.findall(r"'([^']+)'", re.search(r"'anti' = ([^;}]*)", src).group(1))
         self.assertEqual(sorted("forms/anti_" + (k if "." in k else k + ".bin") for k in kinds), sorted(st.outputs), "every file is copied")
+
+    def test_form_roxas_step(self):   # Roxas skin task 1: his mesh and his own motions; a failure costs only him
+        from steps import bakes
+        st = sorabuild.load_steps({})["form_roxas"]
+        self.assertEqual((st.outputs, set(st.deps)), (["forms/roxas_model.bin", "forms/roxas_pose.bin"], {"cs_build"}))
+        self.assertIn("roxas", opt_forms())
+        for n in ("Steps", "Params", "FormBins"):
+            self.assertFalse([x for x in ps_list(n) if "roxas" in x], n)
+        self.assertIn("'roxas' = @('model', 'pose')", read(os.path.join(REPO, "tools", "Build-KH2.ps1")))
+        self.assertEqual(bakes.ROXAS["SORABAKE_MODEL"], "P_EX110")
 
     def test_form_anti_env(self):
         """no Keyblade mesh, his own prty / ptya / plrp rows, the shapes from the extract"""
