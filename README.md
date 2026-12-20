@@ -1,3 +1,5 @@
+<p align="center"><img src="branding/png/gmodhearts-logo-dark-1280.png" alt="GMODHearts" width="800"></p>
+
 # GMODHearts
 
 Play as Sora from Kingdom Hearts II Final Mix in Garry's Mod. It aims to play exactly like the original: speeds,
