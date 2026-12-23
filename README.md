@@ -1,19 +1,46 @@
 <p align="center"><img src="branding/png/gmodhearts-logo-readme.png" alt="GMODHearts" width="800"></p>
 
-# GMODHearts
+<h3 align="center">Play as Sora and Roxas from Kingdom Hearts II in Garry's Mod</h3>
 
-Play as Sora from Kingdom Hearts II Final Mix in Garry's Mod. It aims to play exactly like the original: speeds,
-timings, combos, reach and reactions are read from the game's own data or measured in the game.
+<p align="center"><a href="https://github.com/cristinathegamer056/GMODHearts/releases/latest"><img src="https://img.shields.io/github/v/release/cristinathegamer056/GMODHearts?style=for-the-badge&label=Download&color=c8962e&labelColor=1f1b4d" alt="Download the latest release"></a></p>
 
-**No game files come with this project.** Setup builds the models, textures, animations, sounds and data tables on
-your PC from **your own** copy of Kingdom Hearts II Final Mix. Nothing in this repository or its releases is taken
-from the game.
+<p align="center">
+<a href="#install">Install</a> &nbsp;·&nbsp;
+<a href="#controls">Controls</a> &nbsp;·&nbsp;
+<a href="#multiplayer">Multiplayer</a> &nbsp;·&nbsp;
+<a href="docs/PLAYER_GUIDE.md">Player guide</a> &nbsp;·&nbsp;
+<a href="#troubleshooting">Help</a>
+</p>
 
-> Fan project, not affiliated with or endorsed by Square Enix or Disney. Kingdom Hearts II Final Mix (c) Disney,
-> developed by Square Enix. Kingdom Hearts is a trademark of Square Enix / Disney. No game files are included.
+<p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/9ab1394a495ac3c69bf461c00cbda670d4c446ac/frontpage/data-roxas.jpg" alt="Sora and Data Roxas on the stained-glass floor" width="100%"></p>
 
+<p align="center"><b>New in 1.2.0: Data Roxas.</b> Fight him alone or with up to eight Soras, on Kingdom Hearts II's own stained-glass floor.</p>
+
+GMODHearts aims to play exactly like the original: speeds, timings, combos, reach and reactions are read from the game's own data or
+measured in the game.
+
+**No game files come with this project.** Setup builds the models, textures, animations, sounds and data tables on your PC from
+**your own** copy of Kingdom Hearts II Final Mix. Nothing in this repository or its releases is taken from the game, except what the
+pictures on this page show.
 
 ## What it adds
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/9ab1394a495ac3c69bf461c00cbda670d4c446ac/frontpage/combat.jpg" alt="Real KH2 combat"><br><b>Real KH2 combat</b><br>Ground and air combos, finishers, Guard, Dodge Roll and lock-on.</td>
+<td width="33%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/9ab1394a495ac3c69bf461c00cbda670d4c446ac/frontpage/drive-forms.jpg" alt="All Drive Forms"><br><b>All Drive Forms</b><br>Valor, Wisdom, Limit, Master and Final. And sometimes Anti Form.</td>
+<td width="33%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/9ab1394a495ac3c69bf461c00cbda670d4c446ac/frontpage/magic.jpg" alt="Magic"><br><b>Magic</b><br>Fire, Blizzard, Thunder, Cure, Magnet and Reflect, in three levels.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/9ab1394a495ac3c69bf461c00cbda670d4c446ac/frontpage/roxas.jpg" alt="Play as Roxas"><br><b>Play as Roxas</b><br>His own model, face, portrait and voice, in every form.</td>
+<td width="33%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/9ab1394a495ac3c69bf461c00cbda670d4c446ac/frontpage/together.jpg" alt="Together"><br><b>Together</b><br>Several Soras on one server, with duels and the boss fight.</td>
+<td width="33%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/9ab1394a495ac3c69bf461c00cbda670d4c446ac/frontpage/menus.jpg" alt="KH2-style menus"><br><b>KH2-style menus</b><br>24 Keyblades, 28 command menu looks, abilities, items and every option.</td>
+</tr>
+</table>
+
+<details>
+<summary><b>The whole list</b></summary>
+
 - **Sora** as the player: KH2's walk / run, jump, Dodge Roll, hurt reactions (flinch, blow-away), Aerial Recovery
   and death, with KH2's own animations.
 - **KH2 combat** with the Keyblade: ground and air combos and finishers picked like KH2 (distance, combo counter,
@@ -56,7 +83,16 @@ from the game.
   Xbox pads: **not tested**.
 - **Multiplayer**: several Soras on one server, in a game you host or on a dedicated server.
 
-## Requirements
+</details>
+
+## What you need
+- **Windows** (64-bit) and **Garry's Mod** on Steam
+- **Your own Kingdom Hearts II Final Mix**: the PC version (HD 1.5+2.5 ReMIX, Epic or Steam), or an `.iso` of your own Japanese PS2 disc
+- **Free disk space while Setup works**: 13.2 GB with the PC version, 4.9 GB with the PS2 disc
+
+<details>
+<summary><b>The exact versions, disk space and sizes</b></summary>
+
 - **Windows**, 64-bit.
 - **Garry's Mod** (Steam). The controller module needs the **64-bit** Garry's Mod (`gmod_win64.exe` in its
   folder). If Setup says yours has none, choose the **x86-64** branch (Steam > Garry's Mod >
@@ -74,7 +110,20 @@ from the game.
   removing it later builds Sora's data again, which takes a few minutes.
 - Nothing else to install: the kit brings its own Python and .NET.
 
+</details>
+
 ## Install
+1. **Download** both files from the [latest release](https://github.com/cristinathegamer056/GMODHearts/releases/latest): GMODHearts and the GMODHearts kit.
+2. **Unzip** both into one folder with a short path, best `C:\Games\GMODHearts`. If Windows asks, let it merge the `kit` folders.
+3. **Close Garry's Mod** and double-click **`Setup.cmd`**. It takes about 25 minutes.
+
+Then start Garry's Mod, hold **Q**, open **Utilities > GMODHearts** and press **Become Sora**.
+
+**Update:** unzip the new version over the old one and run `Setup.cmd` again.
+
+<details>
+<summary><b>Setup step by step: PS2 disc, options, what it touches, uninstall</b></summary>
+
 1. Download the GMODHearts release and the player kit from this repository's Releases page and unpack both into one
    folder of your own with a short path, best `C:\Games\GMODHearts`, so that `Setup.cmd` and the folder `kit` are side by side. Use
    "Extract All...": Setup does not work from inside a zip. GMODHearts already has a small `kit` folder with the licence
@@ -120,7 +169,15 @@ Setup, the `kh2sora` folder in your Garry's Mod `addons` and the controller modu
 folder you unpacked (look into `your-files-kept` first). If there is a `garrysmod\models\kh2sora` with a file
 `gmodhearts-build.txt` in it, delete that too.
 
+</details>
+
 ## Controls
+On a PS5 pad: **Circle** attacks, **Cross** jumps, **Square** rolls and guards, the **D-pad** moves in the command menu. With the
+keyboard: left mouse button, Space, Shift and the mouse wheel.
+
+<details>
+<summary><b>All controls, for the pad and the keyboard</b></summary>
+
 The PS5 buttons follow KH2's Japanese layout: Circle attacks, Cross jumps. For the Western way type `kh2sora_layout west`
 in the console: it swaps Circle and Cross everywhere in these tables. The keyboard column is Garry's Mod's normal keys.
 
@@ -170,7 +227,11 @@ one, please tell us how it goes.
 With a pad through Garry's Mod / Steam Input, set `joystick 0` while you play Sora (the addon reads the pad itself and
 says so once in the console: `JOY warning: joystick=1 while Sora (set joystick 0)`).
 
-## The GMODHearts menu
+</details>
+
+<details>
+<summary><b>The GMODHearts menu: Drive, magic and items in short</b></summary>
+
 Open the spawn menu (Q) > **Utilities > GMODHearts**. Here you become Sora and choose your Keyblade, your abilities, your items and
 the music. The button **Open GMODHearts settings** there (or OPTIONS held for half a second) opens a screen with every option and a
 search: the look of the command menu, your spell shortcuts, sound, controls and more. The host or an admin also sets the health, the
@@ -184,7 +245,15 @@ How it works in short:
 - **Magic**: a spell costs MP. When the MP is gone, MP Charge fills it up again and you cannot cast until it is full.
 - **Items**: you start with three Potions. Each slot can be used once per life and is filled again when you respawn.
 
+</details>
+
 ## Multiplayer
+Play in a game you host or on a dedicated server. **Everyone runs Setup with their own Kingdom Hearts II**, and everyone should have the
+same GMODHearts version. Please don't share built files: they are made from the game's data.
+
+<details>
+<summary><b>Hosting, duels and dedicated servers</b></summary>
+
 - **All players build Sora from their own Kingdom Hearts II**, with Setup on their own PCs. Builds are never sent over the
   network: each player's game reads the models, sounds and tables of its own build. Use the same GMODHearts version.
 - A player whose build differs from the server's can play. Builds from
@@ -210,11 +279,18 @@ How it works in short:
 
 The server does not need the controller module. Tested with a Windows server and three players; Linux servers are not tested.
 
+</details>
+
 ## Settings
 Every option is in the game: **Q > Utilities > GMODHearts > Open GMODHearts settings**. Server owners find the console commands on
 [their own page](docs/SETTINGS.md).
 
 ## Troubleshooting
+Sora is an ERROR model, doesn't attack or is silent? Close Garry's Mod and run `Setup.cmd` again. It builds what is missing.
+
+<details>
+<summary><b>Common messages</b></summary>
+
 Garry's Mod's console (`~`) shows every GMODHearts line with the prefix `kh2sora:`. The full table of messages,
 their causes and fixes is in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). The common ones:
 
@@ -225,7 +301,11 @@ their causes and fixes is in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 - Setup stops with `KH2 not found:`: pass your install folder with `-KH2`. `unsupported KH2 exe` / `unsupported PS2
   disc:`: that game version is not supported (modded exe, another region or disc version).
 
-## Known issues
+</details>
+
+<details>
+<summary><b>Known issues</b></summary>
+
 - A few minor frame-pacing differences between Sora's drawn pose and his position at high frame rates (under one
   KH2 frame).
 - Sora's mover does not know moving platforms, conveyors or wind; crouching under low openings is not supported.
@@ -234,7 +314,13 @@ their causes and fixes is in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 - Not in this release: summons, the story fight against Roxas, KH2's other bosses and its enemies.
 - Xbox pads and Linux servers are not tested.
 
+</details>
+
 ## Credits
+
+<details>
+<summary><b>Everyone whose work is in here</b></summary>
+
 - Made by **cristinathegamer056**.
 - Kingdom Hearts II Final Mix (c) Disney, developed by Square Enix. Kingdom Hearts is a trademark of Square Enix /
   Disney. Fan project, not affiliated with or endorsed by Square Enix or Disney. No game files included.
@@ -249,12 +335,20 @@ their causes and fixes is in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 Full list: [CREDITS.md](CREDITS.md).
 
-## Made with AI
+</details>
+
+<details>
+<summary><b>Made with AI</b></summary>
+
 This project was written with **Claude** (Anthropic), working as a coding agent in Claude Code (Opus and Sonnet
 models), directed, tested and reviewed in game by the author. The research (measuring Kingdom Hearts II's behaviour),
 the builder, the Lua addon, the controller module and these docs were produced that way. No AI-generated art is used.
 
-## License
-**MIT**, Copyright (c) 2026 cristinathegamer056 (see `LICENSE`). The license covers this project's own code and docs
+</details>
+
+**License:** **MIT**, Copyright (c) 2026 cristinathegamer056 (see `LICENSE`). The license covers this project's own code and docs
 only. It grants no rights to Kingdom Hearts, Disney or Square Enix, to the builder kit's programs (they keep their
 own licences) or to anything the builder makes from your game.
+
+> Fan project, not affiliated with or endorsed by Square Enix or Disney. Kingdom Hearts II Final Mix (c) Disney,
+> developed by Square Enix. Kingdom Hearts is a trademark of Square Enix / Disney. No game files are included.
