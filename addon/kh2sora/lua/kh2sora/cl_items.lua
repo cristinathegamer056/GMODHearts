@@ -23,6 +23,7 @@
 if not CLIENT then return end
 KH2Sora = KH2Sora or {}
 
+local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local Items = include("kh2sora/core/items.lua")
 local IM = include("kh2sora/core/itemmenu.lua")
 local Forms = include("kh2sora/core/forms.lua")
@@ -90,7 +91,7 @@ local function send(list)
 	local s = Items.encode(list)
 	net.Start("kh2sora_items")
 	net.WriteString(s)
-	net.SendToServer()
+	NetEnd.server()
 	KH2Sora.Log("ITEMS sent %s", s)
 end
 
@@ -396,7 +397,7 @@ end)
 concommand.Add("kh2sora_dbg_items_send", function(_, _, args)
 	net.Start("kh2sora_items")
 	net.WriteString((string.gsub(args[1] or "", "%.", ",")))
-	net.SendToServer()
+	NetEnd.server()
 end)
 concommand.Add("kh2sora_dbg_items_file", function(_, _, args) -- the loadout file only, as the editor writes it: a test's own start state
 	save(Items.decode((string.gsub(args[1] or "", "%.", ","))))

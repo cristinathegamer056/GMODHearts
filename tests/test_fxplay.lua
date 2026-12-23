@@ -39,6 +39,64 @@ check.run("fxplay_frame_index", function()
 	check.eq(frame_at(r, 10.05), 1)
 end)
 
+-- D-FX-19: KH2's own colours as the look before had them
+check.run("fxplay_cut_full", function()
+	local buf = { 1, 2, 3, 4, 5, 128, 64, 0, 200, 1, 2, 3, 4, 5, 255, 129, 1, 7, 9, 9, 9, 9, 9, 100, 100, 100, 9 }
+	FX.cut_full(buf, 2)
+	check.eq(table.concat(buf, " "), "1 2 3 4 5 255 128 0 200 1 2 3 4 5 255 255 2 7 9 9 9 9 9 100 100 100 9")
+end)
+
+-- D-FX-19: a solid draw shows its front only: clockwise as the eye sees it
+check.run("fxplay_front", function()
+	local function tri(red, ...)
+		local out = {}
+		for _, p in ipairs({ ... }) do for _, x in ipairs({ p[1], p[2], p[3], 0, 0, red, 0, 0, 255 }) do out[#out + 1] = x end end
+		return out
+	end
+	local A, B, C = { 10, 0, 0 }, { 10, 0, 1 }, { 10, 1, 0 } -- seen from the origin: B is up, C to the left
+	local buf = {}
+	for _, t in ipairs({ tri(1, A, B, C), tri(2, A, C, B), tri(3, A, B, C), tri(4, A, C, B) }) do for _, x in ipairs(t) do buf[#buf + 1] = x end end
+	local function reds(n) local r = {} for i = 1, n, 3 do r[#r + 1] = buf[(i - 1) * 9 + 6] end return table.concat(r, " ") end
+	local was = { unpack(buf) }
+	local n = FX.front(buf, 12, { x = 0, y = 0, z = 0 })
+	check.eq(n, 6); check.eq(reds(n), "2 4")
+	for i, x in ipairs(was) do buf[i] = x end
+	n = FX.front(buf, 12, { x = 20, y = 0, z = 0 })
+	check.eq(n, 6); check.eq(reds(n), "1 3", "from behind: the others")
+	check.eq(FX.front(buf, 0, P0), 0)
+end)
+
+-- kbhit: KH2 draws a part nearer in depth and leaves the picture as it is (its vertex shader: only z comes from the shifted matrix)
+check.run("fxplay_nearer", function()
+	local eye, fwd = { x = 5, y = -2, z = 40 }, { x = 0.6, y = 0, z = -0.8 }
+	local function depth(x, y, z) return (x - eye.x) * fwd.x + (y - eye.y) * fwd.y + (z - eye.z) * fwd.z end
+	local pts = { { 100, 30, -20 }, { 80, -10, 0 }, { 60, 5, 10 } }
+	local function put() local b = {} for i, p in ipairs(pts) do for k = 1, 9 do b[(i - 1) * 9 + k] = p[k] or k end end return b end
+	for _, push in ipairs({ -80, -30, 50 }) do
+		local b = put()
+		FX.nearer(b, 3, eye, fwd, push)
+		for i, p in ipairs(pts) do
+			local o = (i - 1) * 9
+			local d, n = depth(p[1], p[2], p[3]), depth(b[o + 1], b[o + 2], b[o + 3])
+			check.near(n, math.max(d + Units.khcm_to_u(push), FX.NEAREST), 1e-6, "depth")
+			for k, c in ipairs({ "x", "y", "z" }) do check.near((b[o + k] - eye[c]) / n, (p[k] - eye[c]) / d, 1e-9, "the same way from the eye") end
+			for k = 4, 9 do check.eq(b[o + k], k) end
+		end
+	end
+	local b = put()
+	b[1], b[2], b[3] = eye.x + fwd.x, eye.y, eye.z + fwd.z -- at the eye already
+	FX.nearer(b, 1, eye, fwd, -80); check.near(b[1], eye.x + fwd.x, 1e-9)
+end)
+
+check.run("fxplay_toward", function() -- a shift along the owner's axes, as far as the view goes along it
+	local z = { 0, 0, -50 } -- back to where he looks from
+	check.near(FX.toward(z, 0, nil, { x = 1, y = 0, z = 0 }), -50, 1e-9, "yaw 0 looks along +x")
+	check.near(FX.toward(z, 90, nil, { x = 1, y = 0, z = 0 }), 0, 1e-9); check.near(FX.toward(z, 90, nil, { x = 0, y = -1, z = 0 }), 50, 1e-9)
+	check.near(FX.toward({ 0, 30, 0 }, 77, nil, { x = 0, y = 0, z = -1 }), -30, 1e-9)
+	local basis = { x = { x = 0, y = 0, z = 1 }, y = { x = 1, y = 0, z = 0 }, z = { x = 0, y = 1, z = 0 } }
+	check.near(FX.toward({ 7, 30, 0 }, 77, basis, { x = 0, y = 0, z = 1 }), 7, 1e-9)
+end)
+
 check.run("fxplay_ends", function()
 	for _, hz in ipairs({ 30, 60 }) do
 		local p = FX.new(data(hz, 50), {})
@@ -246,8 +304,8 @@ check.run("fxplay_build_alpha", function()
 		{ blend = 1, flags = 0, verts = { 0, 0, 0, 0, 0, 0, 0, 200, 100, 50, 128 } } } }
 	local R, U = { x = 0, y = -1, z = 0 }, { x = 0, y = 0, z = 1 }
 	local b = FX.build(f, P0, 0, R, U, false, 0.5)
-	-- additive: colour and alpha scaled (the colour is what adds); alpha blend: alpha only
-	check.eq(b[1].verts[6], 100); check.eq(b[1].verts[7], 50); check.eq(b[1].verts[8], 25); check.eq(b[1].verts[9], 64)
+	-- the alpha only, added light too: what adds is colour x alpha (measured: kh2sora_dbg_fxcolor), both scaled would be the fade twice
+	check.eq(b[1].verts[6], 200); check.eq(b[1].verts[7], 100); check.eq(b[1].verts[8], 50); check.eq(b[1].verts[9], 64)
 	check.eq(b[2].verts[6], 200); check.eq(b[2].verts[9], 64)
 	local c = FX.build(f, P0, 0, R, U, false) -- no alpha = 1
 	check.eq(c[1].verts[6], 200); check.eq(c[1].verts[9], 128)
@@ -415,6 +473,18 @@ check.run("fxplay_between_scale: Magnet's scale with kh2sora_fx_smooth 1 as with
 	for i = 1, 27 do check.near(flow[i], step[i], 1e-5) end
 end)
 
+check.run("fxplay: hold: those it says yes to stand still for that time, their fade too; the others go on (D-BOSS-74)", function()
+	local E = { frames = {} }
+	for i = 1, 60 do E.frames[i] = { batches = {} } end
+	local p = FX.new({ frameHz = 60, elements = { a = E } })
+	FX.spawn(p, "a", { x = 0, y = 0, z = 0 }, 0, 10, nil, { owner = "me", cap = 4 }); FX.spawn(p, "a", { x = 0, y = 0, z = 0 }, 0, 10)
+	p.live[1].fade0, p.live[1].fadeLen = 10.1, 5
+	check.eq(FX.hold(p, function(i) return i.owner == "me" end, 0.25), 1)
+	local f = FX.frames(p, 10.5)
+	check.eq(f[1].frame, 15); check.eq(f[2].frame, 30); check.near(p.live[1].fade0, 10.35, 1e-9)
+	check.eq(FX.hold(nil, function() return true end, 1), 0)
+end)
+
 check.run("fxplay: basis = the axes of a weapon's bone (the Keyblade appears); no basis = the yaw, as before", function()
 	local b = { tex = "t", blend = 0, flags = 0, verts = { 10, 20, 30, 0, 0, 0, 0, 255, 255, 255, 255 } }
 	local R, U, pos, k = { x = 0, y = -1, z = 0 }, { x = 0, y = 0, z = 1 }, { x = 1, y = 2, z = 3 }, Units.KHCM_PER_UNIT
@@ -439,4 +509,237 @@ check.run("fxplay_between_basis: a bone's axes with kh2sora_fx_smooth 1 as with 
 	FX.build_batch(step, b, pos, 33, right, up, true, 1, 1, basis)
 	FX.build_between(flow, b, pos, 33, right, up, true, 1, 0.4, 1, basis)
 	for i = 1, 27 do check.near(flow[i], step[i], 1e-5) end
+end)
+
+-- D-FX-18: parts that hang where their owner was, and ribbons turned to whoever looks
+local function s16(v) v = math.floor(v + 0.5) % 65536 return string.char(v % 256, math.floor(v / 256)) end
+local ONE = { 1, 1, 1 / 1024 }
+-- line = { {x, y, z}, .. } KH cm, wide = the width: KH2's ribbon as builder/gmod/fxdata.py ribbon_rows writes it, two quads across
+local function ribbonOf(line, wide, ages)
+	local p, c, a = {}, {}, {}
+	for j = 1, #line - 1 do
+		for r = 0, 1 do
+			for _, k in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 0, 1 }, { 1, 0 }, { 1, 1 } }) do
+				local L = line[j + k[1]]
+				p[#p + 1] = s16(L[1]) .. s16(L[2]) .. s16(L[3]) .. s16(wide * (1 - r - k[2])) .. s16(0)
+				c[#c + 1] = s16(0) .. s16(0) .. string.char(255, 255, 255, 255)
+				a[#a + 1] = string.char(ages and ages[j + k[1]] * 4 or 0)
+			end
+		end
+	end
+	return { tex = "t", blend = 0, flags = ages and 137 or 9, n = #p, p = table.concat(p), c = table.concat(c), a = ages and table.concat(a), q = ONE }
+end
+local UP, K = { x = 0, y = 0, z = 1 }, Units.KHCM_PER_UNIT
+local function at(buf, v) return buf[v * 9 + 1] * K, buf[v * 9 + 2] * K, buf[v * 9 + 3] * K end
+
+check.run("fxplay_ribbon_faces_every_camera: its width lies across its way on the screen", function()
+	-- a way up along KH +y: seen from anywhere level it is `wide` to both sides, along that camera's right
+	local b = ribbonOf({ { 0, 0, 0 }, { 0, 50, 0 }, { 0, 100, 0 } }, 10)
+	for _, yaw in ipairs({ 0, 60, 150, 270 }) do
+		local r = math.rad(yaw)
+		local R, buf = { x = math.sin(r), y = -math.cos(r), z = 0 }, {}
+		check.eq(FX.draw_batch(buf, b, { pos = { x = 0, y = 0, z = 0 }, yaw = 0, alpha = 1 }, R, UP), 24)
+		for v = 0, 23 do
+			local x, y, z = at(buf, v)
+			local w = b.p:byte(v * 10 + 7) + b.p:byte(v * 10 + 8) * 256
+			w = w > 32767 and w - 65536 or w
+			check.near(math.abs(x * R.x + y * R.y), math.abs(w), 1e-3, "yaw " .. yaw .. " v" .. v)
+			check.near(x * R.y - y * R.x, 0, 1e-3, "nothing towards the camera")
+			check.near((z + 1) % 50, 1, 1e-3)
+		end
+	end
+end)
+
+check.run("fxplay_ribbon_as_recorded: at the recorder's camera its corners are the recorder's", function()
+	-- fxsolve.py: corner = c + (o J), J (x, y) -> (-y, x) in the camera's right / DOWN; o = way x width. Baked +x = the left at yaw 0 (GMod +y), so
+	-- from line 2 to line 1 the way goes 30 right, 40 down
+	local b, buf = ribbonOf({ { 0, 0, 0 }, { 30, 40, 0 } }, 10), {}
+	FX.draw_batch(buf, b, { pos = { x = 0, y = 0, z = 0 }, yaw = 0, alpha = 1 }, { x = 0, y = -1, z = 0 }, UP)
+	local _, y, z = at(buf, 0)
+	check.near(-y, -8, 1e-3, "right = -down of the way x 10")
+	check.near(-z, 6, 1e-3, "down = right of the way x 10")
+end)
+
+check.run("fxplay_left_behind: an old point hangs where its owner stood then", function()
+	local inst, R, buf = {}, { x = 0, y = -1, z = 0 }, {}
+	local b = ribbonOf({ { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } }, 10, { 0, 6, 12 })
+	for i = 0, 60 do -- the orb flies along GMod +y, 2 u a 60th of a second, drawn at 120 a second
+		local f = { pos = { x = 0, y = i, z = 7 }, yaw = 0, alpha = 1, inst = inst, t = 100 + i / 120, u = 0, hz = 60 }
+		FX.trace(f)
+		FX.draw_batch(buf, b, f, R, UP)
+	end
+	-- the way runs along the screen's x, so the width goes up and down
+	for v, e in pairs({ [0] = 0, [1] = 6, [2] = 0, [13] = 12 }) do
+		local _, y, z = at(buf, v)
+		check.near(y / K, 60 - 2 * e, 1e-3, "line of age " .. e)
+		check.near(math.abs(z - 7 * K), v == 2 and 0 or 10, 1e-3, "width at " .. v)
+	end
+end)
+
+check.run("fxplay_left_behind: a particle, the owner turned meanwhile, and no longer way back than there is", function()
+	local p = (s16(100) .. s16(0) .. s16(0) .. s16(5) .. s16(-3)):rep(3)
+	local b = { tex = "t", blend = 0, flags = 129, n = 3, p = p, c = (s16(0) .. s16(0) .. "\255\255\255\255"):rep(3), a = string.char(0, 24, 240), q = ONE }
+	local inst, buf, R = {}, {}, { x = 0, y = -1, z = 0 }
+	for i = 0, 12 do
+		local f = { pos = { x = i, y = 0, z = 0 }, yaw = i < 12 and 0 or 90, alpha = 1, inst = inst, t = i / 60, u = 0, hz = 60 }
+		FX.trace(f)
+		FX.draw_batch(buf, b, f, R, UP)
+	end
+	local want = { {}, {}, {} }
+	FX.build_batch(want[1], b, { x = 12, y = 0, z = 0 }, 90, R, UP, false, 1)
+	FX.build_batch(want[2], b, { x = 6, y = 0, z = 0 }, 0, R, UP, false, 1)
+	FX.build_batch(want[3], b, { x = 0, y = 0, z = 0 }, 0, R, UP, false, 1)
+	for v = 0, 2 do for k = 1, 9 do check.near(buf[v * 9 + k], want[v + 1][v * 9 + k], 1e-3, "v" .. v .. " " .. k) end end
+end)
+
+check.run("fxplay_left_behind: a start again on another clock forgets the old way", function()
+	local inst = {}
+	FX.trace({ pos = { x = 500, y = 0, z = 0 }, yaw = 0, inst = inst, t = 50 })
+	local f = { pos = { x = 0, y = 0, z = 0 }, yaw = 0, alpha = 1, inst = inst, t = 10, u = 0, hz = 60 }
+	FX.trace(f)
+	local b, buf = ribbonOf({ { 0, 0, 0 }, { 0, 10, 0 } }, 0, { 5, 9 }), {}
+	FX.draw_batch(buf, b, f, { x = 0, y = -1, z = 0 }, UP)
+	check.near(buf[1], 0, 1e-6)
+end)
+
+-- D-BOSS-85: an upright part (flag 4) turns about its owner's up; its oy is the way FORWARD
+local function discOf(plain, h, r)
+	local v = {}
+	for _, c in ipairs({ { -r, -r }, { r, -r }, { r, r } }) do
+		for _, n in ipairs({ 0, h, 0, c[1], c[2], 0, 0, 255, 255, 255, 255 }) do v[#v + 1] = n end
+	end
+	if plain then return { tex = "t", blend = 0, flags = 5, verts = v } end
+	local p, c = {}, {}
+	for i = 0, 2 do
+		for k = 1, 5 do p[#p + 1] = s16(v[i * 11 + k]) end
+		c[#c + 1] = s16(0) .. s16(0) .. string.char(255, 255, 255, 255)
+	end
+	p, c = table.concat(p), table.concat(c)
+	return { tex = "t", blend = 0, flags = 5, n = 3, p = p, c = c, tp = p, tc = c, tk = 0, q = ONE }
+end
+local function lookDown(yaw, pitch) -- a camera's right, up
+	local r, s = math.rad(yaw), math.rad(pitch)
+	return { x = math.sin(r), y = -math.cos(r), z = 0 }, { x = math.cos(r) * math.sin(s), y = math.sin(r) * math.sin(s), z = math.cos(s) }
+end
+local function rowOf(e, x) x = x or {} x.e = e return { pos = { x = 0, y = 0, z = 0 }, yaw = x.yaw or 0, alpha = 1, u = 0.4, inst = x } end
+local ELEM = { up = { x = 0, y = 1, z = 0 } }
+
+check.run("fxplay_upright: the light at a pillar's foot lies flat on the floor for every camera (D-BOSS-85)", function()
+	for _, b in ipairs({ discOf(true, 1, 200), discOf(false, 1, 200) }) do
+		for _, pitch in ipairs({ 0, 30, 80, 90, -40 }) do
+			for _, yaw in ipairs({ 0, 70, 200 }) do
+				for _, smooth in ipairs({ true, false }) do
+					local R, U = lookDown(yaw, pitch)
+					local buf, c, s = {}, math.cos(math.rad(yaw)), math.sin(math.rad(yaw))
+					FX.draw_batch(buf, b, rowOf(ELEM), R, U, smooth)
+					for i, w in ipairs({ { -200, -200 }, { 200, -200 }, { 200, 200 } }) do
+						local x, y, z = at(buf, i - 1)
+						check.near(z, 1, 1e-4); check.near(x, s * w[1] + c * w[2], 1e-3); check.near(y, -c * w[1] + s * w[2], 1e-3)
+					end
+				end
+			end
+		end
+	end
+	-- the elements of gen/fx.lua (items, blocks, the Kingdom Key) have it as a list (live error 2026-12-22: the Ether's glow was gone)
+	local one, two, R0, U0 = {}, {}, lookDown(70, 30)
+	FX.draw_batch(one, discOf(false, 1, 200), rowOf(ELEM), R0, U0)
+	local list = { up = { 0, 1, 0 } }
+	for _ = 1, 2 do FX.draw_batch(two, discOf(false, 1, 200), rowOf(list), R0, U0) end
+	for i = 1, 27 do check.near(two[i], one[i], 1e-9, "number " .. i) end
+	-- a pack from before: its oy is the camera's up, as it was
+	local buf, R, U = {}, lookDown(0, 30)
+	FX.draw_batch(buf, discOf(false, 1, 200), rowOf({}), R, U)
+	local _, _, z = at(buf, 0)
+	check.near(z, 1 - 200 * math.cos(math.rad(30)), 1e-3)
+end)
+
+check.run("fxplay_upright_on_its_side: the axis is its owner's, turned with him", function()
+	local e, R, U = { up = { x = 1, y = 0, z = 0 } }, lookDown(0, 20)
+	for _, x in ipairs({ { yaw = 90 }, { basis = { x = { x = -1, y = 0, z = 0 }, y = UP, z = { x = 0, y = 1, z = 0 } } } }) do
+		local buf = {}
+		FX.draw_batch(buf, discOf(false, 0, 200), rowOf(e, x), R, U)
+		for v = 0, 2 do check.near(at(buf, v), 0, 1e-3) end -- KH +x at yaw 90 = GMod -x: nothing moves along it
+		local x0, y0, z0 = at(buf, 0)
+		local x1, y1, z1 = at(buf, 1)
+		check.near(math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2 + (z1 - z0) ^ 2), 400, 1e-2)
+	end
+end)
+
+-- the ground under an effect: FX.ground(pos, probe) -> { x, y, z (its up), lift } | nil; probe(x, y, z) -> the floor's height there | nil
+local function slope(k) return function(x) return x * k end end
+check.run("fxplay_ground: a slope, a step, rough ground, the air", function()
+	local P = { x = 0, y = 0, z = 0 }
+	local g = FX.ground(P, slope(0.5))
+	check.near(g.x / g.z, -0.5, 1e-9); check.near(g.y, 0, 1e-9); check.near(g.lift, 0, 1e-9)
+	g = FX.ground(P, slope(0)); check.eq(g.z, 1); check.eq(g.lift, 0)
+	check.eq(FX.ground(P, function() end), nil, "nothing under it")
+	check.eq(FX.ground({ x = 0, y = 0, z = 40 }, slope(0)), nil, "it hangs in the air")
+	check.eq(FX.ground(P, slope(2)), nil, "steeper than anybody stands on")
+	g = FX.ground(P, function(x, y) return x == 0 and y == 0 and 0 or nil end); check.eq(g.z, 1, "a small platform")
+	g = FX.ground(P, function(x, y) return x == 0 and y == 0 and 0 or 2 end); check.eq(g.z, 1); check.near(g.lift, 2, 1e-9, "in a dip: over its rim")
+	g = FX.ground(P, function(x, y) return x == 0 and y == 0 and 0 or 20 end); check.eq(g.lift, FX.LIFT, "never more than that: no light over a wall")
+end)
+
+check.run("fxplay_on_a_slope: upright parts and flat ones lie on it, all else stays upright", function()
+	local g, R, U = FX.ground({ x = 0, y = 0, z = 0 }, slope(0.5)), lookDown(35, 30)
+	local flat = discOf(false, 1, 0)
+	local p = {}
+	for _, c in ipairs({ { -200, -200 }, { 200, -200 }, { 200, 200 } }) do p[#p + 1] = s16(c[1]) .. s16(1) .. s16(c[2]) .. s16(0) .. s16(0) end
+	flat.p, flat.flags = table.concat(p), 0
+	flat.tp = flat.p
+	check.eq(FX.flat(flat), true); check.eq(FX.flat(discOf(false, 1, 200)), false, "not one that turns")
+	for _, b in ipairs({ discOf(false, 1, 200), flat }) do
+		for _, smooth in ipairs({ true, false }) do
+			local buf = {}
+			FX.draw_batch(buf, b, rowOf(ELEM, { ground = g }), R, U, smooth)
+			for v = 0, 2 do
+				local x, y, z = at(buf, v)
+				local over = x * g.x + y * g.y + z * g.z
+				check.eq(over > 0.8 and over < 1.01, true, "over the slope: " .. over)
+				check.eq(x * x + y * y + z * z > 70000, true)
+			end
+		end
+	end
+	local tall, buf = discOf(false, 300, 0), {}
+	FX.draw_batch(buf, tall, rowOf(ELEM, { ground = g }), R, U)
+	local x, y, z = at(buf, 0)
+	check.near(x, 0, 1e-6); check.near(y, 0, 1e-6); check.near(z, 300, 1e-6, "a pillar stands")
+	tall.flags = 0
+	check.eq(FX.flat(tall), false)
+end)
+
+check.run("fxplay_forward: a billboard's forward part goes along the view (D-BOSS-87)", function()
+	local b = discOf(false, 0, 100)
+	b.flags, b.f = 1, s16(-160) .. s16(0) .. s16(159)
+	for _, smooth in ipairs({ true, false }) do
+		for _, pitch in ipairs({ 0, 30, -40 }) do
+			local R, U = lookDown(70, pitch)
+			local buf, flat = {}, {}
+			local f = b.f
+			FX.draw_batch(buf, b, rowOf({}), R, U, smooth)
+			b.f = nil; FX.draw_batch(flat, b, rowOf({}), R, U, smooth); b.f = f
+			local fx, fy, fz = U.y * R.z - U.z * R.y, U.z * R.x - U.x * R.z, U.x * R.y - U.y * R.x
+			for v, z in ipairs({ -160, 0, 159 }) do
+				local x, y, w = at(buf, v - 1)
+				local x0, y0, w0 = at(flat, v - 1)
+				check.near(x - x0, fx * z, 1e-3); check.near(y - y0, fy * z, 1e-3); check.near(w - w0, fz * z, 1e-3)
+			end
+			check.eq(fx * math.cos(math.rad(70)) > 0, true, "away from the camera")
+		end
+	end
+	local buf, half, R, U = {}, {}, lookDown(0, 0)
+	FX.draw_batch(buf, b, rowOf({}), R, U)
+	local r = rowOf({}); r.scale = 0.5
+	FX.draw_batch(half, b, r, R, U)
+	for i = 1, 3 do check.near(half[i], buf[i] / 2, 1e-6) end
+end)
+
+check.run("the loop that works the smoothed corners out has no loop in it (LuaJIT gives those up)", function()
+	local f = assert(io.open("addon/kh2sora/lua/kh2sora/core/fxplay.lua", "rb"))
+	local s = f:read("*a")
+	f:close()
+	local body = s:match("function FX.build_between(.-)\r?\nend\r?\n")
+	local n = 0
+	for _ in body:gmatch("\n%s*for ") do n = n + 1 end
+	check.eq(n, 1)
 end)

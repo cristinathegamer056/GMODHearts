@@ -792,3 +792,29 @@ check.run("the held Keyblade's Magic counts for Cure and for a spell's hit, also
 	local function kh2(...) local _, n = go(FIRE, ...) return n end
 	check.eq(kh2(), 4); check.eq(kh2(6), 6, "50 x 12"); check.eq(kh2(6, 1), 6)
 end)
+
+check.run("Reflect's bursts and Fire's ring hit a boss on his balls, not on his box (three Soras)", function()
+	-- (bossodd work round 3) a boss: the balls on his bones (sv_boss.lua BossTarget), found by name when his box is out of the search
+	local function boss(r, at)
+		local b = require("lib.boss_stub").new(V, { pos = V(100, 0, 0) })
+		r.took, r.at = {}, at
+		r.K.BossCanHit = function() return true end
+		r.K.BossTakeHit = function(e, p, _, _, _, _, ball) r.took[#r.took + 1] = p; check.eq(ball, 1, "the ball he was hit on") end
+		r.K.BossNear = function(_, l) l[#l + 1] = b return l end
+		r.K.BossTarget = function(t, kh)
+			t.at = { { x = r.at.x, y = r.at.y, z = r.at.z, r = 10 } }
+			t.balls = { { pos = kh(r.at), r = 25.4 } }
+			return t
+		end
+		return b
+	end
+	for _, c in ipairs({ { V(100, 0, 40), true }, { V(2000, 0, 40), false } }) do -- his box is beside Sora in both
+		local r = world({ players = 3 })
+		boss(r, c[1])
+		local p, z = r.players[1], npc(r, { pos = V(500, 0, 0) })
+		tick(r, 5); press(p, REFLECT); tick(r, 3); r.hurt(p, 5, CLUB, z); tick(r, 110)
+		check.eq(#r.took > 0, c[2], "Reflect, " .. #r.took); for _, q in ipairs(r.took) do check.eq(q, p) end
+		r.took, r.at = {}, V(c[1].x * 0.5, 0, 40); r.K.MPFill(p, "test"); press(p, FIRE); tick(r, 90)
+		check.eq(#r.took > 0, c[2], "Fire, " .. #r.took)
+	end
+end)

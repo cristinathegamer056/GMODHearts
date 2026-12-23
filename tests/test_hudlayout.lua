@@ -6,37 +6,43 @@ local HudLayout = require("kh2sora.core.hudlayout")
 
 local function near(a, b, msg) check.near(a, b, 0.05, msg or tostring(b)) end
 
+-- KH2's places, FOOTAGE (private, 1920 x 1080 px, measured to the pixel): PS4 longplay, Story and Data Roxas; two Twitch streams of another player at
+-- 720p agree within a pixel. The enemy bar's black end is 36 px from the right edge, its top 68 px down; the command menu starts 56 px from the left.
+-- KH2 stretches its HUD by 13 / 12 across; ours is round (decided, 2026-12-22: "it looks a little stretched like that"), each group at KH2's
+-- distance from its own edge of the screen
 check.run("test_hudlayout_169", function()
 	local L = HudLayout.frame(1920, 1080)
-	near(L.unit, 2.410714); near(L.left, 142.222); near(L.shift, 85)
-	local x, y = HudLayout.px(L, 455, 355, "right"); near(x, 1644.64); near(y, 932.95)
-	x, y = HudLayout.px(L, 28, 322, "left"); near(x, 205.45); near(y, 853.39)
-	x, y = HudLayout.px(L, 498, 31, "right"); near(x, 1748.30); near(y, 151.88)
+	near(L.unit, 2.596154); near(L.ux, L.unit, "round"); near(L.top, 0); near(L.shift, 85)
+	local x, y = HudLayout.px(L, 500, 31, "right"); near(1920 - x, 1920 - 1885.31, "KH2's distance from the right"); near(y, 80.48)
+	local x2, y2 = HudLayout.px(L, 455, 355, "right"); near(x - x2, 45 * L.unit, "within the group: round"); near(y2, 921.63)
+	x = HudLayout.px(L, 20, 322, "left"); near(x, 57.19, "KH2's distance from the left"); x2 = HudLayout.px(L, 120, 0, "left"); near(x2 - x, 100 * L.unit)
 	x = HudLayout.px(L, 256, 0, "centre"); near(x, 960)
-	near(HudLayout.size(L, 10), 24.10714)
+	near(HudLayout.size(L, 10), 25.96154)
+	local S = HudLayout.frame(1280, 720)
+	for _, p in ipairs({ { 500, "right" }, { 455, "right" }, { 28, "left" }, { 100, "centre" } }) do near((HudLayout.px(S, p[1], 0, p[2])) * 1.5, (HudLayout.px(L, p[1], 0, p[2]))) end
 end)
 
 check.run("test_hudlayout_43", function()
 	local L = HudLayout.frame(1024, 768)
-	near(L.unit, 1.714286); near(L.shift, 42.667)
-	local x, y = HudLayout.px(L, 455, 355, "right"); near(x, 926.29); near(y, 663.43)
-	x = HudLayout.px(L, 28, 322, "left"); near(x, 48.0) -- frame flush left, on screen
+	near(L.unit, 1.846154); near(L.shift, 0); near(L.top, 0)
+	near((HudLayout.px(L, 500, 0, "right")), 1000, "KH2's place: 500 of 512"); near((HudLayout.px(L, 20, 0, "left")), 40)
 end)
 
-check.run("test_hudlayout_219", function()
-	local L = HudLayout.frame(2560, 1080); near(L.shift, 85)
-	local x = HudLayout.px(L, 455, 355, "right"); check.eq(x < 2560, true, "on screen")
+check.run("test_hudlayout_1610_219", function()
+	local L = HudLayout.frame(1920, 1200)
+	near(L.shift, 51.2); near(1920 - (HudLayout.px(L, 500, 0, "right")), 12 * 3.125); near((HudLayout.px(L, 20, 0, "left")), 20 * 3.125)
+	for _, s in ipairs({ { 2560, 1080 }, { 3440, 1440 }, { 3840, 1080 } }) do -- wider: as far from the middle as on 16:9 (ours, as before)
+		L = HudLayout.frame(s[1], s[2]); near(L.shift, 85)
+		near((HudLayout.px(L, 500, 0, "right")) - s[1] / 2, (1885.31 - 960) * s[2] / 1080)
+	end
 end)
 
-check.run("test_hudlayout_small", function() -- a 960 x 540 copy window
-	local L = HudLayout.frame(960, 540)
-	local x, y = HudLayout.px(L, 455, 355, "right")
-	near(x, 822.32); near(y, 466.47)
-end)
-
-check.run("test_hudlayout_narrow", function() -- narrower than 4:3: no negative shift, the frame still centred
-	local L = HudLayout.frame(500, 1000)
-	check.eq(L.shift, 0, "shift clamp at 0")
+check.run("test_hudlayout_narrow", function() -- narrower than 4:3: smaller, on the screen's bottom
+	for _, s in ipairs({ { 1280, 1024 }, { 500, 1000 } }) do
+		local L = HudLayout.frame(s[1], s[2])
+		check.eq(L.shift, 0, "no shift"); check.eq((HudLayout.px(L, 7, 0, "left")) >= 0, true); check.eq((HudLayout.px(L, 505, 0, "right")) <= s[1], true)
+		near(select(2, HudLayout.px(L, 0, 416)), s[2], "its bottom")
+	end
 	check.eq(HudLayout.frame(0, 0).unit > 0, true, "no divide by zero")
 end)
 

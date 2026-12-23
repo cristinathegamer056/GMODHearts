@@ -36,7 +36,7 @@
 -- Log (kh2sora_debug_combat 1):
 --   kh2sora: SWING %s d74=%d d75=%d wep=%s len=%.1f k=%.3f   per swing start (motion name, combo counters after the
 --       press, the weapon class, its length (u) and the sphere scale: 33.5 / 1.000 for the Keyblade)
---   kh2sora: HIT swing=%d win=%d atkp=%d ent=%s kh2=%d gmod=%.1f react=%s wep=%s
+--   kh2sora: HIT swing=%d win=%d atkp=%d ent=%s kh2=%d gmod=%.1f react=%s wep=%s (a boss: kh2=boss gmod=boss, his numbers are the BOSS hit line)
 --       react = push | blow | none (class 0 / 2: damage only) | killed (the hit killed it: GMod's death, the force)
 --   sv_react.lua adds kh2sora: REACT end ... per finished push / blow drive.
 --   drive task 7: in a form the HIT line ends with " hand=<key>_r|<key>_l" (valor_r / valor_l).
@@ -97,6 +97,7 @@ local React = need("kh2sora/core/react.lua")
 local Strike = need("kh2sora/core/strike.lua")
 local Damage = need("kh2sora/core/damage.lua")
 local Units = need("kh2sora/core/units.lua")
+local Actor = need("kh2sora/core/actor.lua")
 local Params = need("kh2sora/core/params.lua")
 local M = need("kh2sora/core/movemath.lua")
 local WK = need("kh2sora/core/weaponkind.lua")
@@ -105,6 +106,7 @@ local Drive = need("kh2sora/core/drive.lua") -- drive task 7 fix 1: Drive.fills
 local Support = need("kh2sora/core/support.lua") -- support_a task 4
 local Abil = need("kh2sora/core/abil.lua")
 local BodyVol = need("kh2sora/core/bodyvol.lua") -- abilities_b task 6
+local BossBody = need("kh2sora/core/bossbody.lua") -- bossodd work: where a boss is hit
 
 -- the blade data (gen/blade.lua, KH2-derived build output, git-ignored): may be absent -> no hits
 -- (release task 1: read through KH2Sora.GenLoad, sh_gen.lua; on the server that is its own file, as before)
@@ -286,7 +288,7 @@ cvars.AddChangeCallback("kh2sora_hp_max", function()
 	local max = soraMax()
 	for _, p in ipairs(player.GetAll()) do
 		local old = p:GetMaxHealth()
-		if p.kh2sora_hp and p:Alive() and old ~= max then
+		if p.kh2sora_hp and p:Alive() and old ~= max and not p.kh2sora_bosshp then -- a boss fighter: his level's max (sv_boss.lua A1)
 			local hp = Damage.keep_share(p:Health(), old, max)
 			p:SetMaxHealth(max)
 			p:SetHealth(hp)
@@ -364,8 +366,11 @@ local LIVING = { npc = true, nextbot = true, player = true, sora = true }
 
 -- duel plan task 2 (Review Focus 3): a player is hit only with kh2sora_pvp 1 or while he is my duel opponent, asked
 -- again at apply time (a duel may end between the sweep and the damage)
+local function pvp(ply, ent) -- (never among the fighters of one boss: D-BOSS-93)
+	return cvPvp and cvPvp:GetBool() and not (KH2Sora.BossFriends and KH2Sora.BossFriends(ply, ent)) or false
+end
 function KH2Sora.CanHitPlayer(ply, ent)
-	return (cvPvp and cvPvp:GetBool()) or KH2Sora.DuelCanHit(ply, ent)
+	return pvp(ply, ent) or KH2Sora.DuelCanHit(ply, ent)
 end
 
 local function kindOf(ply, ent)
@@ -374,14 +379,15 @@ local function kindOf(ply, ent)
 	local isPly = ent:IsPlayer()
 	local kind = React.kind({
 		is_npc = ent:IsNPC(), is_nextbot = ent:IsNextBot(), is_player = isPly,
+		is_boss = ent.kh2sora_boss and KH2Sora.BossCanHit and KH2Sora.BossCanHit(ply, ent) or false, -- plan 2 Task 7 (sv_boss.lua: fighters only)
 		is_sora = isPly and KH2Sora.IsSora(ent) or false, phys = phys, is_self = false, is_world = ent:IsWorld(),
-		pvp = cvPvp and cvPvp:GetBool() or false,
+		pvp = isPly and pvp(ply, ent),
 		duel = isPly and KH2Sora.DuelCanHit(ply, ent) or false, -- duel plan task 2 (sh_duel.lua)
 	})
 	if not kind then return nil end
 	if ent:IsNPC() and KH2Sora.IsFriendly(ply, ent) then return nil end -- s6: never a party member
 	if LIVING[kind] and KH2Sora.IsDead(ent) then return nil end
-	if ent:IsNPC() or ent:IsNextBot() then
+	if ent:IsNPC() or ent:IsNextBot() then -- (a boss: never; seenBox puts him where the attacker saw him)
 		if not ent.kh2sora_lc then
 			ent.kh2sora_lc = true
 			ent:SetLagCompensated(true)
@@ -516,9 +522,13 @@ local function applyHit(ply, h)
 	end
 	local scale = cvScale and cvScale:GetFloat() or 1
 	-- KH2's order (EXE): the element Boost (magic 2 task 7), then Combo Boost (support_a task 4, inside Strike.damage)
-	if sup and KH2Sora.MpBoost then sup.elem = function(k) return (KH2Sora.MpBoost(ply, k, 0, row, scale)) end end
-	local kh2, gmod, supInfo = Strike.damage(KH2Sora.MpRow and KH2Sora.MpRow(ply, row) or row, isSora, scale, attack, sup) -- magic 2 task 6: Berserk Charge
-	if not sup and KH2Sora.MpBoost then kh2, gmod = KH2Sora.MpBoost(ply, kh2, gmod, row, scale) end
+	local mpBoost = KH2Sora.MpBoost
+	local elem = mpBoost and function(k) return (mpBoost(ply, k, 0, row, scale)) end
+	local boss = h.kind == "boss" -- his numbers are sv_boss.lua's own (kh2 below = the plain non-boss sum, no element Boost: one MPABIL line)
+	if sup and not boss then sup.elem = elem end
+	local mrow = KH2Sora.MpRow and KH2Sora.MpRow(ply, row) or row -- magic 2 task 6: Berserk Charge
+	local kh2, gmod, supInfo = Strike.damage(mrow, isSora, scale, attack, sup)
+	if not sup and mpBoost and not boss then kh2, gmod = mpBoost(ply, kh2, gmod, row, scale) end
 	local plan = React.plan(row)
 	-- the push / blow direction: Sora -> the target on the ground plane (KH2 pushes away from the attacker); on top of
 	-- him: his facing
@@ -555,7 +565,7 @@ local function applyHit(ply, h)
 	dmg:SetDamage(gmod)
 	dmg:SetDamageForce(force)
 	dmg:SetDamagePosition(h.pos)
-	local refused
+	local refused, immune
 	if isPly then
 		-- sh_duel.lua: the consent hook (PlayerShouldTakeDamage) and the win message read the hit in progress; pcall so
 		-- the bracket always closes
@@ -585,11 +595,18 @@ local function applyHit(ply, h)
 			end
 			return "blocked", combo.blocked
 		end
+	elseif boss then
+		-- plan 2 Task 7: the boss fight's own numbers (sv_boss.lua: Sora level, the boss's Defense, group HP, karma); no
+		-- GMod damage on the entity
+		-- bossboost work: KH2 runs the same damage function for a boss (EXE), so his Berserk Charge (mrow.str_add) and
+		-- the steps after the boss's resistance (element Boost, then Combo Boost: Strike.boosts) are this attacker's, on this hit
+		local bits = row.boost
+		immune = KH2Sora.BossTakeHit(ent, ply, mrow, attack, kh2, function(k) return Strike.boosts(k, bits, sup, elem) end, h.ball)
 	else
 		ent:TakeDamageInfo(dmg)
 	end
 	if sup and debug() then -- support_a task 4
-		if supInfo.pct > 0 then
+		if supInfo.pct > 0 and not boss then -- a boss: the BOSS hit line's boost=
 			KH2Sora.Log("SUPPORT boost swing=%s d74=%d pct=%d in=%d out=%d", tostring(h.atk), h.d74 or 0, supInfo.pct, supInfo.base, kh2)
 		end
 		if supInfo.def then KH2Sora.Log("SUPPORT defender ply=%d hp=%d def=%d", ent:UserID(), sup.hp, supInfo.def) end
@@ -600,7 +617,8 @@ local function applyHit(ply, h)
 	if sw.melee and sw.hit and IsValid(ent) then ent:EmitSound(sw.hit) end
 	-- sound plan Task 6: the KH2 hit SE (atkp sound = se500 #n) at the hit point, Keyblade hits only (sv_sound.lua).
 	-- fx final review I1: h.pos (main's spot) unless kh2sora_feature_fx 1, then the spark's contact point h.at (SndEvent.hit_pos)
-	if KH2Sora.SoundSrv and not h.spell and not h.shot then KH2Sora.SoundSrv.hit(h.pos, row, not sw.melee, ply, h.win.atkp, h.at, refused, h.atYaw) end
+	-- a boss immune to the hit: KH2 plays neither its SE (EXE) nor its spark (EXE: system.18 instead, not in our build)
+	if KH2Sora.SoundSrv and not h.spell and not h.shot and not immune then KH2Sora.SoundSrv.hit(h.pos, row, not sw.melee, ply, h.win.atkp, h.at, refused, h.atYaw, h.rel, h.ball, h.hand ~= nil and h.hand:sub(-2) == "_l", h.bvol ~= nil or h.win.r ~= nil, h.form) end
 	local label
 	if not IsValid(ent) then
 		label = "killed"
@@ -612,8 +630,8 @@ local function applyHit(ply, h)
 	end
 	if h.swing == ply:GetKS_swing() then ply:SetKS_connected(true) end -- the combo gate's hit bit (Loco latches it)
 	if debug() then
-		KH2Sora.Log("HIT swing=%d win=%d atkp=%d ent=%s kh2=%d gmod=%.1f react=%s wep=%s%s%s%s%s", h.swing, h.win.index,
-			h.win.atkp, tostring(ent), kh2, gmod, label, sw.class,
+		KH2Sora.Log("HIT swing=%d win=%d atkp=%d ent=%s kh2=%s gmod=%s react=%s wep=%s%s%s%s%s", h.swing, h.win.index,
+			h.win.atkp, tostring(ent), boss and "boss" or string.format("%d", kh2), boss and "boss" or string.format("%.1f", gmod), label, sw.class,
 			h.g and string.format(" sub=%d n=%d g=%d", h.sub, h.n, h.g) or "",
 			(h.bvol and (" bvol=" .. h.bvol) or "") .. (h.hand and (" hand=" .. h.hand) or h.spell and (" spell=" .. h.spell) or ""), -- drive task 7: a form's blade (<key>_r / <key>_l)
 			(h.win.r and " body=1" or "") .. (h.motion and " src=motion m=" .. h.motion or ""),
@@ -711,8 +729,21 @@ hook.Add("Tick", "kh2sora_seen", function()
 		end
 	end
 end)
+-- -> mins, maxs, balls | nil   balls: a boss is hit on those (sv_boss.lua BossBalls), the box is round them then
 local function seenBox(ply, ent)
 	local mn, mx = ent:WorldSpaceAABB()
+	if ent.kh2sora_boss and (KH2Sora.BossSeen or KH2Sora.BossBalls) then -- drawn from his own places too (core/bossclock.lua): the server's history of them
+		local c = not ply:IsBot() and ply:GetCurrentCommand()
+		local l = KH2Sora.BossBalls and KH2Sora.BossBalls(ent, c and ply or nil, c and c:TickCount() or nil)
+		if l then
+			local a, b = BossBody.box(l)
+			return vec(a), vec(b), l
+		end
+		if not KH2Sora.BossSeen then return mn, mx end
+		local d = c and KH2Sora.BossSeen(ply, ent, c:TickCount()) or nil
+		if d then return mn + d, mx + d end
+		return mn, mx
+	end
 	local seen = ent.kh2sora_seen
 	if not seen or ply:IsBot() or not (cvDOrg and cvDOrg:GetBool() and cvDSm and cvDSm:GetBool()) or not KH2Sora.IsSora(ent) then return mn, mx end
 	local cmd = ply:GetCurrentCommand()
@@ -724,9 +755,37 @@ local function seenBox(ply, ent)
 	return mn + d, mx + d
 end
 
+-- a sphere (h: an upright ellipsoid) meets what seenBox gave -> the ball's number, 0 = the box | nil
+local function met(c, r, h, mn, mx, balls)
+	if balls then return BossBody.touch(balls, c, r, h) end
+	return Blade.sphere_box(c, r, mn, mx, h) and 0 or nil
+end
+-- where a volume at c (u) meets t, a target of Spells.hits / Shots.hits / LimitShot.hits: the nearest point of the ball i of a boss, else of his box
+function KH2Sora.HitNear(t, c, i)
+	if t.at and t.at[i] then return vec(BossBody.nearest(t.at[i], c)) end
+	return Vector(math.Clamp(c.x, t.mn.x, t.mx.x), math.Clamp(c.y, t.mn.y, t.mx.y), math.Clamp(c.z, t.mn.z, t.mx.z))
+end
+
 -- finalfx: the hit spark's place and turn (core/blade.lua contact = KH2's EXE). What KH2 has no like of (props, doors, the world:
 -- no round body, often long and thin) keeps the nearest point of its box. -> Vector, yaw
-local function contact(ply, kind, c, mn, mx)
+-- A boss: the ball he was hit on (balls, i: met above). A client that draws him puts it on that ball as drawn (cl_boss.lua BossContact),
+-- from rel = the blade's ball c from his place then. Without balls (an old build) his box stands over a bent body, so the ellipsoid of
+-- his lock-on part (core/actor.lua). -> .., rel, i
+local function contact(ply, kind, c, mn, mx, ent, balls, i)
+	if kind == "boss" and balls and balls[i] then
+		local b = balls[i]
+		local p = Blade.contact(c, { x = b.x - b.r, y = b.y - b.r, z = b.z - b.r }, { x = b.x + b.r, y = b.y + b.r, z = b.z + b.r }, b)
+		local from, o = ply:GetPos(), balls.place
+		local yaw = (o.x - from.x) ^ 2 + (o.y - from.y) ^ 2 > 1e-6 and math.deg(math.atan2(o.y - from.y, o.x - from.x)) or nil
+		return vec(p), yaw, vec(c) - o, i
+	end
+	if kind == "boss" and ent and ent.OBBMins then
+		local place = mn - ent:OBBMins() -- where the attacker saw him (seenBox)
+		local m, t = Actor.point_at(ent, place), Actor.target(ent)
+		local r, h = Units.khcm_to_u(t.r), Units.khcm_to_u(t.h)
+		local p, yaw = Blade.contact(c, m - Vector(r, r, h), m + Vector(r, r, h), ply:GetPos())
+		return vec(p), yaw, vec(c) - place, 0
+	end
 	local p, yaw = Blade.contact(c, mn, mx, ply:GetPos())
 	return vec(LIVING[kind] and p or Blade.box_nearest(c, mn, mx)), yaw
 end
@@ -773,12 +832,13 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 		else
 			ply.kh2sora_motion = nil
 		end
+		if a.cast and wsw.melee then name = nil end -- finalair: a cast swings no other melee weapon
 		if name then
 			local cs = ac and (a.form or 0) == 0 and Abil.C_MOTIONS[name] or nil -- a stage C swing of base Sora
 			if started then
 				hitsStart(ply, a.swing)
 				local fd = Forms.DEFS[a.form or 0]
-				if af or ab or cs or fd and fd.bodyHits then serialStart(ply, a.swing) end
+				if af or ab or cs or a.cast or fd and fd.bodyHits then serialStart(ply, a.swing) end
 				kbStart(ply, a.swing, a.form)
 				if wsw.melee and wsw.swingSnd and IsValid(wsw.wep) then wsw.wep:EmitSound(wsw.swingSnd) end
 				if debug() then
@@ -821,7 +881,7 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 				local gs = {}
 				for i, s in ipairs(ks) do gs[i] = toGmod(s) end
 				sweeps[#sweeps + 1] = { swing = a.swing, yaw = a.yaw, spheres = gs, body = body, form = a.form, wsw = wsw, atk = name, d74 = a.d74, kb = kb,
-					rep = cs } -- rep: KH2's repeat hits (Retaliating Slash, atkp 1582) without kh2sora_feature_airfinish too
+					rep = cs or a.cast, cast = a.cast } -- rep: KH2's repeat hits (Retaliating Slash, atkp 1582; a cast's) without kh2sora_feature_airfinish too
 			end
 		end
 	end
@@ -843,16 +903,19 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 			local c, r = Strike.enclose(all)
 			local hs = hitsFor(ply, sw.key or sw.swing)
 			local serial = (af or sw.rep or #body > 0) and serialFor(ply, sw.key or sw.swing)
-			for _, ent in ipairs(ents.FindInSphere(vec(c), r + HIT_MARGIN + SEEN_REACH)) do
+			local near = ents.FindInSphere(vec(c), r + HIT_MARGIN + SEEN_REACH)
+			if KH2Sora.BossNear then near = KH2Sora.BossNear(ply, near) end -- (a slide in 0.2 s of ping goes farther than SEEN_REACH)
+			for _, ent in ipairs(near) do
 				local kind = IsValid(ent) and kindOf(ply, ent)
 				if kind and (af or sw.rep) then
 					-- aircombo2 task 4: KH2 repeat hits. Spheres come in g order (Blade.step); per window the first
 					-- touching sphere whose g the target's timer allows lands
-					local mn, mx = seenBox(ply, ent)
+					local mn, mx, balls = seenBox(ply, ent)
 					local landed = {} -- window index -> landed this step
 					for _, s in ipairs(sw.spheres) do
 						local wi = handWi(s) -- drive task 7 (R11): the left blade's own windows; base = the index
-						if not landed[wi] and Blade.sphere_box(s.c, s.r, mn, mx, s.h) then
+						local ball = not landed[wi] and met(s.c, s.r, s.h, mn, mx, balls)
+						if ball then
 							local book = ent.kh2sora_rehit
 							if not book then
 								book = Rehit.new()
@@ -865,24 +928,28 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 								local atk = atkRow(s.win, sw.form)
 								local row, sub = Rehit.row(atk, n)
 								Rehit.land(book, key, s.g, row.interval or 0, clockG)
-								hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
-									pos = s.c, at = s.c, mn = mn, mx = mx, sw = sw.wsw,
+								-- finalair: beside the spell, and the other hand, on the same target: KH2's rule for two attacks
+								local st = sw.cast and (ent.kh2sora_spellst or {}) or nil
+								if st then ent.kh2sora_spellst = st end
+								if not st or Rehit.meet(st, "kb:" .. key, clockG, kind == "player" or kind == "sora") then hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
+									pos = s.c, at = s.c, mn = mn, mx = mx, balls = balls, ball = ball, sw = sw.wsw,
 									row = row, sub = sub, n = n, g = s.g, form = sw.form, hand = s.hand, atk = sw.atk, d74 = sw.d74,
-									kb = sw.kb, motion = sw.motion }
+									kb = sw.kb, motion = sw.motion } end
 							end
 						end
 					end
 				elseif kind then
-					local mn, mx = seenBox(ply, ent)
+					local mn, mx, balls = seenBox(ply, ent)
 					local tried = {} -- window index -> asked h:first already (the first touching sphere of a window decides)
 					for _, s in ipairs(sw.spheres) do
 						local wi = handWi(s) -- drive task 7 (R11)
-						if not tried[wi] and Blade.sphere_box(s.c, s.r, mn, mx, s.h) then
+						local ball = not tried[wi] and met(s.c, s.r, s.h, mn, mx, balls)
+						if ball then
 							tried[wi] = true
 							if hs:first(ent:EntIndex(), sw.key or sw.swing, wi) then
 								-- at: the spark's contact point comes from mn, mx after the sweep (contact above)
 								hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
-									pos = s.c, at = s.c, mn = mn, mx = mx, sw = sw.wsw, form = sw.form, hand = s.hand,
+									pos = s.c, at = s.c, mn = mn, mx = mx, balls = balls, ball = ball, sw = sw.wsw, form = sw.form, hand = s.hand,
 									atk = sw.atk, d74 = sw.d74, kb = sw.kb,
 									motion = sw.motion }
 							end
@@ -890,15 +957,16 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 					end
 				end
 				if kind and #body > 0 then -- the shapes come in g order, the target's timers decide (abilities_b task 6, anti task 6)
-					local mn, mx = seenBox(ply, ent)
+					local mn, mx, balls = seenBox(ply, ent)
 					for _, s in ipairs(body) do
-						if BodyVol.touch(s, mn, mx) then
+						local ball = balls and met(s.c, s.r, s.kind == "ellipsoid" and s.h or nil, mn, mx, balls) or not balls and BodyVol.touch(s, mn, mx) and 0
+						if ball then
 							ent.kh2sora_rehit = ent.kh2sora_rehit or Rehit.new()
 							local row, n, sub = BodyVol.land(ent.kh2sora_rehit, Rehit.key(ply:UserID(), serial, s.wi), s.g,
 								atkRow(s.win, sw.form), clockG)
 							if row then
 								hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
-									pos = s.c, at = s.c, mn = mn, mx = mx, sw = sw.wsw, row = row, sub = sub, n = n, g = s.g,
+									pos = s.c, at = s.c, mn = mn, mx = mx, balls = balls, ball = ball, sw = sw.wsw, row = row, sub = sub, n = n, g = s.g,
 									form = sw.form, bvol = s.group, atk = sw.atk, d74 = sw.d74, kb = sw.kb }
 							end
 						end
@@ -915,7 +983,7 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 	local t1 = t0 and SysTime()
 
 	for _, h in ipairs(hits) do
-		h.at, h.atYaw = contact(ply, h.kind, h.at, h.mn, h.mx)
+		h.at, h.atYaw, h.rel, h.ball = contact(ply, h.kind, h.at, h.mn, h.mx, h.ent, h.balls, h.ball)
 		-- a target an earlier hit of this command killed is not hit again
 		if IsValid(h.ent) and not (LIVING[h.kind] and KH2Sora.IsDead(h.ent)) then applyHit(ply, h) end
 	end

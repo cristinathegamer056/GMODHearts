@@ -1,0 +1,140 @@
+-- sv_ring.lua (KH2Sora.RingFind) with small GMod traces over a made-up map of boxes: the ring goes to the nearest good place that still has the
+-- spawner in it. The platform is gm_flatgrass' (read from the map: 2048 x 2048 u, 512 u over the grass).
+local check = require("lib.check")
+local logs, said, boxes, traces = {}, {}, {}, 0
+local V = {}
+V.__index = V
+_G.Vector = function(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, V) end
+V.__unm = function(a) return Vector(-a.x, -a.y, -a.z) end
+_G.SERVER, _G.MASK_PLAYERSOLID, _G.MASK_SOLID_BRUSHONLY = true, 1, 2
+_G.IsValid = function(e) return e ~= nil end
+_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
+local radius = 500
+_G.GetConVar = function() return { GetFloat = function() return radius end } end
+_G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end, IsSora = function(p) return p.sora end }
+local function sweep(a, b, mn, mx)
+	mn, mx = mn or Vector(), mx or Vector()
+	traces = traces + 1
+	local best, solid = 1, false
+	for _, r in ipairs(boxes) do
+		local t0, t1, inside = 0, 1, true
+		for i, k in ipairs({ "x", "y", "z" }) do
+			local lo, hi, p, d = r[i] - mx[k], r[i + 3] - mn[k], a[k], b[k] - a[k]
+			if p <= lo or p >= hi then inside = false end
+			if math.abs(d) < 1e-9 then if p <= lo or p >= hi then t0, t1 = 1, 0 end
+			else
+				local u, v = (lo - p) / d, (hi - p) / d
+				if u > v then u, v = v, u end
+				t0, t1 = math.max(t0, u), math.min(t1, v)
+			end
+		end
+		if inside then best, solid = 0, true elseif t0 < t1 then best = math.min(best, t0) end
+	end
+	return { Hit = best < 1, StartSolid = solid, Fraction = best, HitPos = Vector(a.x + (b.x - a.x) * best, a.y + (b.y - a.y) * best, a.z + (b.z - a.z) * best) }
+end
+_G.util = { TraceLine = function(t) return sweep(t.start, t.endpos) end, TraceHull = function(t) return sweep(t.start, t.endpos, t.mins, t.maxs) end }
+assert(loadfile("addon/kh2sora/lua/kh2sora/sv_ring.lua"))()
+local FLATGRASS = { { -1024, -1024, -12304, 1024, 1024, -12288 }, { -15000, -15000, -13000, 15000, 15000, -12800 } }
+local function who(x, y, z, sora)
+	return { sora = sora ~= false, IsPlayer = function() return true end, Alive = function() return true end, GetPos = function() return Vector(x, y, z) end,
+		ChatPrint = function(_, s) said[#said + 1] = s end }
+end
+local function find(at, p, map) boxes, logs, said, traces = map, {}, {}, 0; return KH2Sora.RingFind(at, p) end
+local function off(ring, x, y) return math.sqrt((ring.x - x) ^ 2 + (ring.y - y) ^ 2) end
+
+check.run("gm_flatgrass, at the spawn points and looking over the edge: the ring lies on the platform, he is in it, no complaint", function()
+	for _, c in ipairs({ { 11, -576 }, { -512, 576 }, { 512, -576 }, { -512, 0 } }) do
+		for _, look in ipairs({ { 0, 0 }, { 0, -200 }, { 200, 0 }, { -140, 140 } }) do
+			local ring = find(Vector(c[1] + look[1], c[2] + look[2], -12288), who(c[1], c[2], -12288), FLATGRASS)
+			check.eq(ring ~= nil, true, table.concat(logs)); check.eq(ring.z, -12288)
+			check.eq(math.abs(ring.x) <= 524 and math.abs(ring.y) <= 524, true, "on the platform"); check.eq(off(ring, c[1], c[2]) <= 452, true); check.eq(#said, 0)
+		end
+	end
+	find(Vector(11, -576, -12288), who(11, -576, -12288), FLATGRASS); check.eq(logs[1]:find("moved=6[23]") ~= nil, true, logs[1])
+	local ring = find(Vector(0, 3000, -12800), who(0, 2900, -12800), FLATGRASS); check.eq(ring.y, 3000, "on the grass: where he asked"); check.eq(logs[1]:find("moved"), nil)
+end)
+
+check.run("under a wall: the ring moves away from it, never through it to the other side", function()
+	local map = { { -9000, -9000, -10, 9000, 9000, 0 }, { -9000, 0, 0, 9000, 20, 400 } }
+	local ring = find(Vector(0, -2, 40), who(0, -150, 0), map) -- he looks at the wall
+	check.eq(ring ~= nil and ring.y <= -500, true); check.eq(off(ring, 0, -150) <= 452, true)
+end)
+
+check.run("no good place near: one clear line, one log line; and not for ever", function()
+	local map = { { -300, -300, -10, 300, 300, 0 } }
+	check.eq(find(Vector(0, 0, 0), who(0, 0, 0), map), nil)
+	check.eq(#said, 1); check.eq(said[1], "Not enough flat ground here. Try a more open place."); check.eq(#logs, 1); check.eq(logs[1]:find("^BOSS ring refused uneven") ~= nil, true)
+	check.eq(traces < 4000, true, "traces " .. traces)
+	local posts = { { -9000, -9000, -10, 9000, 9000, 0 } } -- a forest
+	for x = -1500, 1500, 250 do for y = -1500, 1500, 250 do posts[#posts + 1] = { x, y, 0, x + 40, y + 40, 200 } end end
+	check.eq(find(Vector(100, 100, 0), who(100, 100, 0), posts), nil); check.eq(said[1], "Walls or props are in the way here. Try a more open place."); check.eq(traces < 8000, true, "traces " .. traces)
+end)
+
+check.run("a host who is no Sora: near where he looks; nobody (the console): the same", function()
+	local ring = find(Vector(0, -900, -12288), who(0, -400, -12288, false), FLATGRASS); check.eq(ring ~= nil and off(ring, 0, -900) <= 438, true)
+	check.eq(find(Vector(0, -700, -12288), nil, FLATGRASS) ~= nil, true); check.eq(#said, 0)
+end)
+
+check.run("a small ring of the host's: he is still in it", function()
+	radius = 200
+	local ring = find(Vector(1000, 0, -12288), who(900, 0, -12288), FLATGRASS); check.eq(ring ~= nil and off(ring, 900, 0) <= 152, true); check.eq(ring.r, 200)
+	radius = 500
+end)
+
+-- who is put out of the ring
+local now = 0
+_G.CurTime = function() return now end
+local GROUND = { -9000, -9000, -10, 9000, 9000, 0 }
+local function body(x, y, z)
+	local p = who(x, y, z or 0)
+	p.pos = Vector(x, y, z or 0)
+	p.GetPos = function(s) return s.pos end
+	p.SetPos = function(s, v) s.pos = v end
+	p.OBBMins, p.OBBMaxs = function() return Vector(-16, -16, 0) end, function() return Vector(16, 16, 72) end
+	return p
+end
+local function put(map, p, toward) boxes, logs, traces = map, {}, 0; local r = { x = 0, y = 0, z = 0, r = 500 }; return KH2Sora.RingPushOut(r, p, toward), r end
+local function deg(p) return math.deg(math.atan2(p.pos.y, p.pos.x)) end
+
+check.run("put out: straight, on open ground; somebody in the air stays as high", function()
+	local p = body(300, 0); check.eq(put({ GROUND }, p), true); check.eq(p.pos.x, 516); check.eq(p.pos.y, 0); check.eq(p.pos.z, 0)
+	p = body(300, 0, 90); put({ GROUND }, p); check.eq(p.pos.x, 516); check.eq(p.pos.z, 90)
+	check.eq(put({ GROUND }, body(600, 0)), false, "not inside")
+end)
+
+check.run("put out: never behind a thin wall while another side is open", function()
+	local p = body(300, 0); put({ GROUND, { 505, -120, 0, 509, 120, 300 } }, p)
+	check.eq(p.pos.x < 505, true, "x " .. p.pos.x); check.eq(math.abs(deg(p)) < 46, true, "the nearest open side: " .. deg(p)); check.eq(off({ x = 0, y = 0 }, p.pos.x, p.pos.y) > 500, true)
+end)
+
+check.run("put out: never over a ledge; a step like the ring's own is a floor, and he stands on it", function()
+	local p = body(300, 0); put({ { -9000, -9000, -10, 505, 9000, 0 }, { -9000, -9000, -900, 9000, 9000, -890 } }, p)
+	check.eq(p.pos.x < 522, true, "x " .. p.pos.x); check.eq(math.abs(p.pos.y) > 100, true)
+	p = body(300, 0); put({ GROUND, { 498, -9000, 0, 9000, 9000, 12 } }, p); check.eq(p.pos.x, 516); check.eq(p.pos.z >= 12 and p.pos.z < 14, true, "z " .. p.pos.z)
+end)
+
+check.run("put out: walls all round: a floor behind them; no floor anywhere: he stays, asked again only now and then", function()
+	local walls = { GROUND }
+	for i = 0, 127 do local x, y = 505 * math.cos(i * math.pi / 64), 505 * math.sin(i * math.pi / 64); walls[#walls + 1] = { x - 14, y - 14, 0, x + 14, y + 14, 300 } end
+	local p = body(300, 0); check.eq(put(walls, p), true); check.eq(p.pos.x > 516, true)
+	p = body(300, 0)
+	local ok, ring = put({ { -350, -350, -10, 350, 350, 0 } }, p); check.eq(ok, false); check.eq(p.pos.x, 300); check.eq(#logs, 1)
+	traces = 0; now = now + 0.1; check.eq(KH2Sora.RingPushOut(ring, p), false); check.eq(traces, 0)
+	boxes = { GROUND }; now = now + 1; check.eq(KH2Sora.RingPushOut(ring, p), true); check.eq(p.pos.x, 516)
+end)
+
+check.run("put out: the boss and other bodies between are no wall", function()
+	local real, asked = util.TraceHull, nil
+	util.TraceHull = function(t) if type(t.filter) == "function" then asked = t.filter end return real(t) end
+	put({ GROUND }, body(300, 0)); util.TraceHull = real
+	local function e(o) return { IsPlayer = function() return o == "player" end, IsNPC = function() return o == "npc" end, kh2sora_boss = o == "boss" or nil } end
+	check.eq(asked(e("player")), false); check.eq(asked(e("npc")), false); check.eq(asked(e("boss")), false); check.eq(asked(e("prop")), true)
+end)
+
+check.run("put out toward a duel's other one, from across the ring: beside him, not in him", function()
+	local a, b = body(300, 0), body(-300, 20)
+	put({ GROUND }, a); local at = a.pos
+	put({ GROUND, { at.x - 16, at.y - 16, 0, at.x + 16, at.y + 16, 72 } }, b, at)
+	local d = off(at, b.pos.x, b.pos.y)
+	check.eq(d >= 32 and d < 250, true, "apart " .. d); check.eq(off({ x = 0, y = 0 }, b.pos.x, b.pos.y) > 500, true)
+end)

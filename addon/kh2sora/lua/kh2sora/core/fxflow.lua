@@ -6,12 +6,16 @@
 -- holds both, and a dot's place can change on one and its size on the other). So the step is found per triangle and per value group.
 -- The next step is already known (a recording), so nothing is delayed: on the frame where KH2 shows a step the same values are
 -- shown, and from there they run to the next step's, reached when KH2 shows it.
---   FxFlow.build(E, pause) -> st   E = a packed element (core/fxpack.lua). Gives its batches b.tp / b.tc = the packed strings of where every
---       vertex of b goes (the same 10 + 8 bytes; the same string as a later frame's where nothing was born or died) and b.tk =
+--   FxFlow.build(E, pause) -> st   E = a packed element (core/fxpack.lua). Gives its batches where every triangle of b goes: b.tk =
 --       one byte per triangle (or one number when they are all the same): place + 4 x offset + 16 x colour + 64 x uv, each 0 =
---       stays, 1 = the first half of a step (0 -> 1/2), 2 = the second half (1/2 -> 1), 3 = a step of one frame (0 -> 1).
+--       stays, 1 = the first half of a step (0 -> 1/2), 2 = the second half (1/2 -> 1), 3 = a step of one frame (0 -> 1); and
+--       whose values it runs to: b.n1p / b.n1c (classes 2, 3) and b.n2p / b.n2c (class 1) = the packed strings of the next frame, of
+--       the one after it (their own, not copies: a flow holds 1 to 5 bytes a triangle), b.j1 / b.j2 = which triangle in them: a number
+--       = this one's + that, or two bytes each. uv: the short way of its first corner's step, for all three.
 --       b.tk nil = the batch only steps. E.flow = true at the end; pause() is called often (a coroutine's yield). st = counts
 --       { tris, paired, moved, blended, bytes = the new strings } for the tests and the tools; E.bytes grows by bytes.
+--       -> false, "cut": E.flow was set by somebody else, before or during the work (core/bossfxload.lua takes the late frames of
+--       a large element away, E is no whole one any more): what is not done yet plays in KH2's steps.
 --   FxFlow.packed(e) -> E   a plain element of gen/fx.lua (the sparks) in the packed form, made once
 --   FxFlow.W = { [class] = { from, slope } }: the weight in a frame = from + slope x (the frame's fraction)
 -- A triangle has a partner only when its group (same texture and blend) goes on, the order of the triangles is kept, its texture
@@ -22,6 +26,9 @@ local byte, char, floor, abs, sqrt = string.byte, string.char, math.floor, math.
 local concat, unpack = table.concat, unpack or table.unpack
 
 local FxFlow = {}
+-- raise it with EVERY change of what comes out of FxFlow.build: what players' PCs have kept of the old rules is thrown away then (core/fxstore.lua;
+-- tests/test_fxstore.lua fails when this file has changed and the number has not been looked at)
+FxFlow.RULES = 1
 FxFlow.W = { [0] = { 0, 0 }, { 0, 0.5 }, { 0.5, 0.5 }, { 0, 1 } }
 
 local FAR = 160      -- cm a step, the longest move of a triangle whose last step is not known (DATA fxrec: the rings' 140)
@@ -29,12 +36,22 @@ local GAP = 80       -- cm, what a birth or a death costs against a move when th
 local NEAR = 25      -- cm, surely the same triangle
 local CELLS = 60000  -- the largest line-up table; longer lists go by runs
 local UV_SHAPE = 0.012
+local LONG = 16      -- triangles: a longer piece (a trail) may lose or gain some at its ends
 local UV_SPRITE, UV_MESH = 0.2, 0.45 -- the fastest texture scroll a step
 
 -- ---- a batch as numbers ----
 -- pos[i * 5 + 1 ..] = x, y, z, ox, oy; col[i * 6 + 1 ..] = u, v, r, g, b, a (i16 / u8); kept per packed string while in use
-local function read_pos(p, n, pause)
-	local t, o = {}, 0
+-- W = a build's own store of tables: the ones of a frame that is through are filled again for the next (a large element: 550 MB of
+-- tables before, all garbage). What is taken from it holds old values: write every value, or false
+local function fresh(W)
+	local n = #W
+	local t = W[n]
+	if not t then return {} end
+	W[n] = nil
+	return t
+end
+local function read_pos(p, n, pause, W)
+	local t, o = fresh(W), 0
 	for i = 0, n - 1 do
 		local a1, a2, a3, a4, a5, a6, a7, a8, a9, a10 = byte(p, i * 10 + 1, i * 10 + 10)
 		a1, a3, a5, a7, a9 = a1 + a2 * 256, a3 + a4 * 256, a5 + a6 * 256, a7 + a8 * 256, a9 + a10 * 256
@@ -50,8 +67,8 @@ local function read_pos(p, n, pause)
 	return t
 end
 
-local function read_col(c, n, pause)
-	local t, o = {}, 0
+local function read_col(c, n, pause, W)
+	local t, o = fresh(W), 0
 	for i = 0, n - 1 do
 		local a1, a2, a3, a4, r, g, b, a = byte(c, i * 8 + 1, i * 8 + 8)
 		a1, a3 = a1 + a2 * 256, a3 + a4 * 256
@@ -71,28 +88,68 @@ local function groups(frame)
 	for _, b in ipairs(frame.batches) do
 		local fl = b.flags or 0
 		local bill = fl % 2
-		if g and g.tex == b.tex and g.blend == b.blend and g.flags == fl - bill then
+		if b.a then fl = fl - 128 end -- (its ages come and go: still the same group)
+		if g and g.tex == b.tex and g.blend == b.blend and g.flags == fl - bill and g.push == b.push then
 			g.n, g.p, g.c = g.n + b.n, g.p .. b.p, g.c .. b.c
 			g.bill = math.max(g.bill, bill)
 			g.parts[#g.parts + 1] = b
+			g.deep = g.deep or b.f ~= nil
 		else
-			g = { tex = b.tex, blend = b.blend, flags = fl - bill, n = b.n, p = b.p or "", c = b.c or "", q = b.q, bill = bill, parts = { b } }
+			g = { tex = b.tex, blend = b.blend, flags = fl - bill, n = b.n, p = b.p or "", c = b.c or "", q = b.q, bill = bill, push = b.push, deep = b.f ~= nil, parts = { b } }
 			out[#out + 1] = g
+		end
+	end
+	for _, x in ipairs(out) do
+		if x.deep then -- its corners' ways forward (core/fxpack.lua f), 0 where a part has none
+			local s = {}
+			for i, b in ipairs(x.parts) do s[i] = b.f or string.rep("\0", 2 * b.n) end
+			x.f = concat(s)
 		end
 	end
 	return out
 end
 
+FxFlow.groups = groups -- (core/fxstore.lua)
+
+-- The pieces of a group: triangles in a row of which each has a corner in common with the ones before it (his defeat's lightning, a ring, a ball). KH2 moves a piece as one, so it runs as one here or steps: triangle by triangle, most of a bolt's glow ran to its next shape while a part of
+-- it stood, with a straight edge between them, seen in slow motion. ends[first triangle] = the last one | nil: every triangle for itself (a ribbon, which has its own rule)
+local sub = string.sub
+local function pieces(v, pause)
+	local b = v.b
+	if floor(b.flags / 8) % 2 == 1 then return nil end
+	local ends, seen, first, p, f = {}, {}, 1, b.p, b.f
+	for t = 1, v.m do
+		local o = (t - 1) * 30
+		local k1, k2, k3 = sub(p, o + 1, o + 10), sub(p, o + 11, o + 20), sub(p, o + 21, o + 30)
+		if f then
+			o = (t - 1) * 6
+			k1, k2, k3 = k1 .. sub(f, o + 1, o + 2), k2 .. sub(f, o + 3, o + 4), k3 .. sub(f, o + 5, o + 6)
+		end
+		if not (seen[k1] == first or seen[k2] == first or seen[k3] == first) then
+			if t > 1 then ends[first] = t - 1 end
+			first = t
+		end
+		seen[k1], seen[k2], seen[k3] = first, first, first
+		if t % 64 == 0 then pause() end
+	end
+	if v.m > 0 then ends[first] = v.m end
+	return ends
+end
+
 -- view of a group: { b, m = triangles, pos, col, quads, sprite }
-local function view(b, prev, pause)
+local function view(b, prev, pause, W)
 	local v = { b = b, m = floor(b.n / 3) }
 	for _, w in ipairs(prev) do -- the same string as a frame before: the same numbers
-		if w.b.p == b.p then v.pos, v.sprite = w.pos, w.sprite end
+		if w.b.p == b.p then
+			v.pos, v.sprite = w.pos, w.sprite
+			if w.b.f == b.f then v.ends = w.ends end
+		end
 		if w.b.c == b.c then v.col = w.col end
 		if v.pos and v.col and w.b.p == b.p and w.b.c == b.c then v.quads = w.quads end
 	end
-	v.pos = v.pos or read_pos(b.p, b.n, pause)
-	v.col = v.col or read_col(b.c, b.n, pause)
+	v.pos = v.pos or read_pos(b.p, b.n, pause, W)
+	v.ends = v.ends or pieces(v, pause)
+	v.col = v.col or read_col(b.c, b.n, pause, W)
 	if v.sprite == nil then
 		v.sprite = false
 		if b.bill == 1 then
@@ -276,6 +333,22 @@ local function pair_tris(A, B, q, vel, pause)
 			for o = 0, cell - 1 do map[i + o] = 0 end
 		end
 	end
+	-- a piece goes to a piece: one whose triangles were lined up with parts of another one (a dying light with the new one behind it) has no partner
+	if A.ends and B.ends then
+		local s = 1
+		while s <= A.m do
+			local e, shift, ok = A.ends[s], nil, true
+			for i = s, e do
+				if map[i] > 0 then
+					shift = shift or map[i] - i
+					if map[i] - i ~= shift then ok = false break end
+				elseif e - s < LONG then ok = false break end
+			end
+			if ok and e - s < LONG and B.ends[s + shift] ~= e + shift then ok = false end
+			if not ok then for i = s, e do map[i] = 0 end end
+			s = e + 1
+		end
+	end
 	pause()
 	local all = n0 == m0
 	for i = 1, A.m do
@@ -315,8 +388,16 @@ local function differs(g, A, i, B, j)
 	return false
 end
 
--- may it run from i of A to j of B in one step; uv: last = { du, dv } its step before. -> bool, du, dv (uv: what is added)
-local function may(g, A, i, B, j, q, last)
+-- the same for the way forward of a mesh with a depth of its own
+local function deeper(A, i, B, j)
+	local a, b = A.b.f, B.b.f
+	if not (a and b) then return a ~= b end
+	for k = 1, 6 do if byte(a, (i - 1) * 6 + k) ~= byte(b, (j - 1) * 6 + k) then return true end end
+	return false
+end
+
+-- may it run from i of A to j of B in one step; uv: lu, lv = its step before (lu nil / false = none). -> bool, du, dv (uv: what is added)
+local function may(g, A, i, B, j, q, lu, lv)
 	if g == COLOUR then return true end
 	local a, b = (i - 1) * 15, (j - 1) * 15
 	if g == PLACE then
@@ -331,14 +412,38 @@ local function may(g, A, i, B, j, q, last)
 		if A.b.bill ~= 1 or B.b.bill ~= 1 or sa <= 0 or sb <= 0 then return false end
 		return sb <= 4 * sa and sa <= 4 * sb and dot > 0.5 * sqrt(sa * sb)
 	end
-	if not last then return false end
+	if not lu then return false end
 	local qu = q[3]
 	local du, dv = (B.col[(j - 1) * 18 + 1] - A.col[(i - 1) * 18 + 1]) * qu, (B.col[(j - 1) * 18 + 2] - A.col[(i - 1) * 18 + 2]) * qu
 	du, dv = du - floor(du + 0.5), dv - floor(dv + 0.5) -- the texture repeats: the short way
-	local d, e = math.max(abs(du), abs(dv)), math.max(abs(du - last[1]), abs(dv - last[2]))
+	local d, e = math.max(abs(du), abs(dv)), math.max(abs(du - lu), abs(dv - lv))
 	if d > (A.sprite and UV_SPRITE or UV_MESH) or e > 0.35 * d + 0.004 then return false end
 	if abs(d - 0.125) < 0.006 and e < 0.002 then return false end -- the pictures of an 8 x 8 sheet, one a step
 	return true, du, dv
+end
+
+-- A mesh that faces the camera (it has a depth of its own: the Drive's ball) goes on as ONE piece or steps as KH2 does: with each triangle asked for
+-- itself some ran and their neighbours stood, and it had holes with hard edges. It goes on when no corner turns by more than TURN (cosine) or
+-- changes its distance more than 2 x: a chord through a wider turn would make it smaller half way
+local TURN = 0.95
+local function whole(A, B, map, pause)
+	local f, g, m = A.b.f, B.b.f, A.m
+	if not (f and g and map) or A.m ~= B.m then return false end
+	local ap, bp = A.pos, B.pos
+	for i = 1, m do
+		local j = go(map, i)
+		if j == 0 then return false end
+		for v = 0, 2 do
+			local s, t = (i - 1) * 3 + v, (j - 1) * 3 + v
+			local z1, h1, z2, h2 = byte(f, s * 2 + 1), byte(f, s * 2 + 2), byte(g, t * 2 + 1), byte(g, t * 2 + 2)
+			z1, z2 = z1 + ((h1 + 128) % 256 - 128) * 256, z2 + ((h2 + 128) % 256 - 128) * 256
+			local ax, ay, bx, by = ap[s * 5 + 4], ap[s * 5 + 5], bp[t * 5 + 4], bp[t * 5 + 5]
+			local a, b = ax * ax + ay * ay + z1 * z1, bx * bx + by * by + z2 * z2
+			if a > 4 * b or b > 4 * a or ax * bx + ay * by + z1 * z2 < TURN * sqrt(a * b) then return false end
+		end
+		if i % 64 == 0 then pause() end
+	end
+	return true
 end
 
 local function u16c(v) return v % 256, floor(v / 256) % 256 end
@@ -380,90 +485,157 @@ end
 
 local function nothing() end
 
+-- triangles at + 1 .. at + k run to the triangles js[] of group G -> the strings they are read from, and where in them: a number
+-- (partner = own number + it) or two bytes a triangle (0-based). nil = none of them asks. The strings are the other frame's own
+-- (nothing is copied), but where they lie in several of its batches: then the list of all of them, made once
+local function partner(G, js, at, k, st)
+	local lo, hi, step = nil, nil, nil
+	for i = at + 1, at + k do
+		local j = js[i]
+		if j > 0 then
+			lo, hi = math.min(lo or j, j), math.max(hi or j, j)
+			local d = j - i
+			if step == nil then step = d elseif step ~= d then step = false end
+		end
+	end
+	if not lo then return nil end
+	local from, p, c, f = 0, nil, nil, nil -- the triangles before the batch they lie in
+	for _, part in ipairs(G.b.parts) do
+		local n = floor(part.n / 3)
+		if lo > from and hi <= from + n then p, c, f = part.p, part.c, part.f break end
+		from = from + n
+	end
+	if not p then
+		p, c, f, from = G.b.p, G.b.c, G.b.f, 0
+		if not G.b.held then G.b.held, st.bytes = true, st.bytes + #p + #c end
+	end
+	if step then return p, c, step + at - from, f end
+	local parts, o = {}, 0
+	for i = at + 1, at + k do
+		buf[o + 1], buf[o + 2] = u16c(math.max(0, js[i] - 1 - from))
+		o = o + 2
+		if o == 2 * RUN or i == at + k then
+			parts[#parts + 1] = char(unpack(buf, 1, o))
+			o = 0
+		end
+	end
+	st.bytes = st.bytes + 2 * k
+	return p, c, concat(parts), f
+end
+
 -- where the triangles of batch V go: N / M = the next frame's batch and the map to it, N2 / M2 the one after, P / Mi = the frame
--- before and the map back to it; uvl = V's last texture steps { [i] = { du, dv } }
-local function flow_batch(V, N, M, N2, M2, P, Mi, uvl, q, st, pause)
+-- before and the map back to it; uvl = V's last texture steps { du, dv of triangle 1, 2 .. (false = none) }. W = this build's own tables, used again
+-- (core/fxplay.lua build_between) a triangle's class 1 value groups run to its partner in N2, 2 and 3 to the one in N
+local function flow_batch(V, N, M, N2, M2, P, Mi, uvl, q, st, pause, W)
 	local b, m = V.b, V.m
 	st.tris = st.tris + m
-	if not N or M == nil then return end
-	local tp, tc, ks, any = nil, nil, {}, false
-	local useP, useC = nil, nil -- the one string every triangle's values come from, false = none
-	for i = 1, m do
-		local j = go(M, i)
-		local key = 0
-		if j > 0 then
-			st.paired = st.paired + 1
-			local j2 = N2 and go(M2, j) or 0
-			local p = P and Mi and go(Mi, i) or 0
-			for g = 1, 4 do
-				local to, at, cls = nil, 0, 0
-				if differs(g, V, i, N, j) then
-					to, at = N, j
-					cls = (p > 0 and not differs(g, V, i, P, p)) and 2 or 3
-				elseif j2 > 0 and differs(g, V, i, N2, j2) then
-					to, at, cls = N2, j2, 1
+	if not N or M == nil or m > 65535 then return end
+	local one, two = nil, nil -- a mesh with a depth: may all of it run to N, to N2
+	if b.f then
+		one = whole(V, N, M, pause)
+		two = false
+		if one and N2 and M2 then
+			local M3 = M2
+			if M ~= true or M2 ~= true then
+				M3 = {}
+				for i = 1, m do local j = go(M, i) M3[i] = j > 0 and go(M2, j) or 0 end
+			end
+			two = whole(V, N2, M3, pause)
+		end
+	end
+	local ks, j1, j2, any = W.ks, W.j1, W.j2, false -- key; partner in N, in N2 (1-based in its group), 0 = not asked
+	local uvs = W.uvs
+	-- one value group of the triangles s .. e (a piece): where to and in which class; 0 = it steps. All of them, or none
+	local function decide(g, s, e)
+		local deep = g == OFFSET and one ~= nil
+		local toN, late, toN2 = false, false, false
+		for i = s, e do
+			local j = go(M, i)
+			if j > 0 then
+				if differs(g, V, i, N, j) or deep and deeper(V, i, N, j) then
+					toN = true
+				elseif not toN and not toN2 and N2 then
+					local k = go(M2, j)
+					toN2 = k > 0 and (differs(g, V, i, N2, k) or deep and deeper(V, i, N2, k))
 				end
-				if to then
-					st.moved = st.moved + 1
-					local ok, du, dv = may(g, V, i, to, at, q, g == UV and uvl[i] or nil)
-					if ok and g == UV then -- A + the short way, in the pack's numbers
-						for v = 0, 2 do
-							for k = 1, 2 do
-								local w = V.col[((i - 1) * 3 + v) * 6 + k] + floor((k == 1 and du or dv) / q[3] + 0.5)
-								if w < -32768 or w > 32767 then ok = false end
-							end
-						end
-					end
-					if ok then
-						st.blended = st.blended + 1
-						any = true
-						key = key + cls * MUL[g]
-						local x, y = (i - 1) * 3, (at - 1) * 3
-						if g <= OFFSET then
-							if not tp then tp = {} for k = 1, b.n * 5 do tp[k] = V.pos[k] end end
-							for v = 0, 2 do
-								for k = g == PLACE and 1 or 4, g == PLACE and 3 or 5 do tp[(x + v) * 5 + k] = to.pos[(y + v) * 5 + k] end
-							end
-						else
-							if not tc then tc = {} for k = 1, b.n * 6 do tc[k] = V.col[k] end end
-							for v = 0, 2 do
-								if g == COLOUR then
-									for k = 3, 6 do tc[(x + v) * 6 + k] = to.col[(y + v) * 6 + k] end
-								else
-									tc[(x + v) * 6 + 1] = V.col[(x + v) * 6 + 1] + floor(du / q[3] + 0.5)
-									tc[(x + v) * 6 + 2] = V.col[(x + v) * 6 + 2] + floor(dv / q[3] + 0.5)
-								end
-							end
-						end
-					end
+				if not late then
+					local p = P and Mi and go(Mi, i) or 0
+					late = p == 0 or differs(g, V, i, P, p) or deep and deeper(V, i, P, p)
 				end
 			end
 		end
-		ks[i] = key
-		if i % 64 == 0 then pause() end
+		if not toN and not toN2 then return 0 end
+		local ok = true
+		for i = s, e do
+			local j = go(M, i)
+			local to, at = N, j
+			if not toN then to, at = N2, j > 0 and go(M2, j) or 0 end
+			if j > 0 and at > 0 and (differs(g, V, i, to, at) or deep and deeper(V, i, to, at)) then
+				st.moved = st.moved + 1
+				if ok then
+					local fine, du, dv = may(g, V, i, to, at, q, g == UV and uvl[i * 2 - 1], uvl[i * 2])
+					if deep then fine = toN and one or not toN and two end
+					if fine and g == UV then -- A + the short way, in the pack's numbers
+						local au, av = floor(du / q[3] + 0.5), floor(dv / q[3] + 0.5)
+						for v = 0, 2 do
+							local o = ((i - 1) * 3 + v) * 6
+							local x, y = V.col[o + 1] + au, V.col[o + 2] + av
+							if x < -32768 or x > 32767 or y < -32768 or y > 32767 then fine = false end
+						end
+					end
+					ok = fine and true or false
+				end
+			end
+		end
+		return not ok and 0 or not toN and 1 or late and 3 or 2
+	end
+	local s = 1
+	while s <= m do
+		local e = V.ends and V.ends[s] or s
+		for g = 1, 4 do uvs[g] = decide(g, s, e) end
+		for i = s, e do
+			local j = go(M, i)
+			local key, a1, a2 = 0, 0, 0
+			if j > 0 then
+				st.paired = st.paired + 1
+				local to2 = N2 and go(M2, j) or 0
+				for g = 1, 4 do
+					local cls = uvs[g]
+					local to, at = N, j
+					if cls == 1 then to, at = N2, to2 end
+					if cls > 0 and at > 0 and (differs(g, V, i, to, at) or g == OFFSET and one ~= nil and deeper(V, i, to, at)) then
+						st.blended = st.blended + 1
+						any = true
+						key = key + cls * MUL[g]
+						if cls == 1 then a2 = at else a1 = at end
+					end
+				end
+			end
+			ks[i], j1[i], j2[i] = key, a1, a2
+			if i % 64 == 0 then pause() end
+		end
+		s = e + 1
 	end
 	if not any then return end
-	local gp = tp and pack_pos(tp, b.n, pause) or b.p
-	local gc = tc and pack_col(tc, b.n, pause) or b.c
-	if gp ~= b.p and not (N.b.p == gp) then st.bytes = st.bytes + #gp end
-	if gc ~= b.c and not (N.b.c == gc) then st.bytes = st.bytes + #gc end
 	local at = 0 -- triangles before this part
 	for _, part in ipairs(b.parts) do
 		local k = floor(part.n / 3)
-		if #b.parts == 1 then
-			part.tp, part.tc = gp, gc
-		else
-			part.tp, part.tc = gp:sub(at * 30 + 1, at * 30 + part.n * 10), gc:sub(at * 24 + 1, at * 24 + part.n * 8)
-		end
-		local same, parts = true, {}
+		local same = true
 		for i = at + 2, at + k do if ks[i] ~= ks[at + 1] then same = false break end end
 		if same then
-			part.tk = ks[at + 1] or 0
+			part.tk = k > 0 and ks[at + 1] or 0
 		else
+			local parts = {}
 			for from = at + 1, at + k, RUN do parts[#parts + 1] = char(unpack(ks, from, math.min(from + RUN - 1, at + k))) end
 			part.tk = concat(parts)
+			st.bytes = st.bytes + k
 		end
-		if part.tk == 0 then part.tp, part.tc, part.tk = nil, nil, nil end
+		if part.tk == 0 then
+			part.tk = nil
+		else
+			part.n1p, part.n1c, part.j1, part.n1f = partner(N, j1, at, k, st)
+			part.n2p, part.n2c, part.j2, part.n2f = partner(N2, j2, at, k, st)
+		end
 		at = at + k
 	end
 end
@@ -479,7 +651,10 @@ end
 
 function FxFlow.build(E, pause)
 	pause = pause or nothing
+	local NONE = {}
+	if E.flow then return false, "cut" end
 	local st = { tris = 0, paired = 0, moved = 0, blended = 0, bytes = 0 }
+	local W = { ks = {}, j1 = {}, j2 = {}, uvs = {} }
 	local frames = E.frames
 	-- per frame: v = views, to = batch -> batch of the next frame, map = the triangle maps, back = { batch before, map back },
 	-- vel = the last step but one of every triangle (its group steps every second frame), uvl = its last texture step
@@ -487,7 +662,7 @@ function FxFlow.build(E, pause)
 	local function views(f, prev)
 		local out = { v = {}, back = {} }
 		out.g = groups(frames[f])
-		for j, b in ipairs(out.g) do out.v[j] = view(b, prev and prev.v or {}, pause) end
+		for j, b in ipairs(out.g) do out.v[j] = view(b, prev and prev.v or {}, pause, W) end
 		return out
 	end
 	-- the maps from frame f to f + 1, and what f + 1's triangles did on the way
@@ -502,9 +677,10 @@ function FxFlow.build(E, pause)
 			if map then
 				local inv = inverse(map, b.m)
 				B.back[k] = { j, inv }
-				b.vel, b.uvl, b.mov = {}, {}, {}
+				b.vel, b.uvl, b.mov = fresh(W), fresh(W), fresh(W)
 				for t = 1, b.m do
 					local i = go(inv, t)
+					b.vel[t * 3 - 2], b.mov[t * 3 - 2], b.uvl[t * 2 - 1] = false, false, false
 					if i > 0 then
 						local o, x, y = (t - 1) * 3, (i - 1) * 15, (t - 1) * 15
 						local dx, dy, dz = b.pos[y + 1] - a.pos[x + 1], b.pos[y + 2] - a.pos[x + 2], b.pos[y + 3] - a.pos[x + 3]
@@ -515,9 +691,9 @@ function FxFlow.build(E, pause)
 						b.mov[o + 1], b.mov[o + 2], b.mov[o + 3] = dx, dy, dz
 						local du, dv = (b.col[(t - 1) * 18 + 1] - a.col[(i - 1) * 18 + 1]) * q[3], (b.col[(t - 1) * 18 + 2] - a.col[(i - 1) * 18 + 2]) * q[3]
 						if du ~= 0 or dv ~= 0 then
-							b.uvl[t] = { du - floor(du + 0.5), dv - floor(dv + 0.5) }
-						else
-							b.uvl[t] = a.uvl and a.uvl[i] or nil
+							b.uvl[t * 2 - 1], b.uvl[t * 2] = du - floor(du + 0.5), dv - floor(dv + 0.5)
+						elseif a.uvl then
+							b.uvl[t * 2 - 1], b.uvl[t * 2] = a.uvl[i * 2 - 1], a.uvl[i * 2]
 						end
 					end
 					if t % 64 == 0 then pause() end
@@ -527,11 +703,13 @@ function FxFlow.build(E, pause)
 	end
 	local n = #frames
 	if n > 0 then win[1] = views(1) end
+	if E.flow then return false, "cut" end -- (looked at after every pause, before a frame is read)
 	if n > 1 then
 		win[2] = views(2, win[1])
 		link(1)
 	end
 	for f = 1, n - 1 do
+		if E.flow then return false, "cut" end
 		if f + 2 <= n then
 			win[f + 2] = views(f + 2, win[f + 1])
 			link(f + 1)
@@ -542,13 +720,30 @@ function FxFlow.build(E, pause)
 			local k2 = k and B.to and B.to[k]
 			local back = A.back[j]
 			flow_batch(V, k and B.v[k], k and A.map[j], k2 and C and C.v[k2], k2 and B.map[k], back and win[f - 1] and win[f - 1].v[back[1]],
-				back and back[2], V.uvl or {}, V.b.q, st, pause)
+				back and back[2], V.uvl or {}, V.b.q, st, pause, W)
+		end
+		for _, v in ipairs(win[f - 1] and win[f - 1].v or NONE) do -- through: its tables again, but those a later frame looks at too
+			local pos, col = v.pos, v.col
+			for g = f, f + 2 do
+				for _, w in ipairs(win[g] and win[g].v or NONE) do
+					if w.pos == pos then pos = nil end
+					if w.col == col then col = nil end
+				end
+			end
+			for _, w in ipairs(win[f - 1].v) do -- (each once)
+				if w ~= v and w.pos == pos then w.pos = nil end
+				if w ~= v and w.col == col then w.col = nil end
+			end
+			W[#W + 1] = pos
+			W[#W + 1] = col
+			if v.vel then W[#W + 1], W[#W + 2], W[#W + 3] = v.vel, v.uvl, v.mov end
+			v.pos, v.col, v.vel, v.uvl, v.mov = nil, nil, nil, nil, nil
 		end
 		win[f - 1] = nil
 		pause()
 	end
 	E.flow = true
-	E.bytes = (E.bytes or 0) + st.bytes
+	E.bytes, E.flowBytes = (E.bytes or 0) + st.bytes, st.bytes
 	return st
 end
 
@@ -581,7 +776,7 @@ function FxFlow.packed(e)
 				c[o + 1], c[o + 2] = r(v[k + 6], q[3]), r(v[k + 7], q[3])
 				for g = 3, 6 do c[o + g] = math.max(0, math.min(255, floor(v[k + 5 + g] + 0.5))) end
 			end
-			bs[j] = { tex = b.tex, blend = b.blend, flags = b.flags, n = n, p = pack_pos(p, n, nothing), c = pack_col(c, n, nothing), q = q }
+			bs[j] = { tex = b.tex, blend = b.blend, flags = b.flags, n = n, p = pack_pos(p, n, nothing), c = pack_col(c, n, nothing), q = q, push = b.push }
 		end
 		E.frames[f] = { batches = bs }
 	end

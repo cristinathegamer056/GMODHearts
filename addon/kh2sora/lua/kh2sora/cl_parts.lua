@@ -166,6 +166,24 @@ local function ragAttach(ply, rag, k)
 	end
 end
 
+-- how a dead Sora is put together elsewhere (cl_float.lua): his parts but the Keyblade, the one with his face when he is no Sora, his last drawn pose
+function KH2Sora.DeathLook(ply)
+	local k = kids[ply]
+	local out = { mdls = {}, char = k and k.char or KH2Sora.CharacterOf(ply), skin = k and k.named and k.named.skin or nil, name = k and k.lastName or nil, cycle = k and k.lastCyc or 0 }
+	if out.char ~= "sora" then out.moves = Character.moves(out.char, KH2Sora.HasFile) end -- the last of mdls again, with KH2's own motion of hair and clothes
+	local his = not k and Character.models(out.char, "sora", KH2Sora.HasFile) -- (never drawn here: he died before this player came)
+	if his then
+		for i, m in ipairs(his) do
+			out.mdls[i] = m[2]
+			if m[1] == "body" then out.skin = m[2] end
+		end
+		return out
+	end
+	local mdls = k and k.mdls or PARTS
+	for i = 1, #mdls - 1 do out.mdls[i] = mdls[i] end
+	return out
+end
+
 local function scaleTargets(ply, list)
 	local out = {}
 	if not keys then return out end
@@ -353,10 +371,10 @@ local function standIn(ply) return KH2Sora.StandIn ~= nil and KH2Sora.StandIn(pl
 
 hook.Add("Think", "kh2sora_parts", function()
 	for ply, r in pairs(rags) do
-		if not IsValid(ply) or not IsValid(r.rag) or ply:GetRagdollEntity() ~= r.rag then ragRemove(ply) end
+		if not IsValid(ply) or not IsValid(r.rag) or ply:GetRagdollEntity() ~= r.rag or KH2Sora.FloatOf and KH2Sora.FloatOf(ply) then ragRemove(ply) end
 	end
 	for ply, k in pairs(kids) do
-		if IsValid(ply) and not ply:Alive() and not rags[ply] then
+		if IsValid(ply) and not ply:Alive() and not rags[ply] and not (KH2Sora.FloatOf and KH2Sora.FloatOf(ply)) then -- (he floats: cl_float.lua)
 			local rag = ply:GetRagdollEntity()
 			if IsValid(rag) then ragAttach(ply, rag, k) end
 		end
@@ -431,7 +449,9 @@ local function applyScale(ply, k, targets, allKeys, p)
 				-- last frame (main never asks past them)
 				if i0 + 3 > #a then i0 = math.max(0, 3 * (math.floor(#a / 3) - 1)) end
 				local i1 = (3 * (f0 + 1) < #a) and 3 * (f0 + 1) or i0
-				local v = Vector(Lerp(w, a[i0 + 1], a[i1 + 1]), Lerp(w, a[i0 + 2], a[i1 + 2]), Lerp(w, a[i0 + 3], a[i1 + 3]))
+				local v = t.scale -- (one Vector a bone, used again: the engine copies it)
+				if not v then v = Vector(1, 1, 1) t.scale = v end
+				v.x, v.y, v.z = Lerp(w, a[i0 + 1], a[i1 + 1]), Lerp(w, a[i0 + 2], a[i1 + 2]), Lerp(w, a[i0 + 3], a[i1 + 3])
 				ent:ManipulateBoneScale(t[2], v)
 				if probe and ply == LocalPlayer() and RealTime() >= (k.probeAt or 0) then
 					-- the bone matrix is from the last bone setup (the previous frame)
@@ -556,6 +576,35 @@ formRemove = function(k)
 	end
 end
 
+-- a form's fingers, hair and coat (Roxas: his own three) -> { { path, skin = it is his body } .. }
+local function formParts(char, key)
+	local as, out = Character.models(char, key, hasModel), {} -- Roxas stays Roxas in a form (user 2026-12-19)
+	for i, part in ipairs({ "fingers", "hair", "coat" }) do
+		out[i] = { as and as[i][2] or "models/kh2sora/" .. key .. "_" .. part .. ".mdl", skin = as ~= nil and as[i][1] == "body" }
+	end
+	return out
+end
+-- before a boss fight (cl_fxready.lua, D-FX-26): what this player's form `want` will draw -> { path .. } | nil: no Drive, no such body. The first
+-- model of a kind is read from the disk when it is made; so one is made and removed at once (KH2Sora.FormWarm), the engine keeps what it read
+function KH2Sora.FormNeeds(ply, want)
+	local k, key = kids[ply], Forms.name(want)
+	local bodyPath = key and "models/kh2sora/" .. key .. "_body.mdl"
+	if not (k and key and driveOn() and hasModel(bodyPath)) then return nil end
+	local main = KH2Sora.KbOn and KH2Sora.KbOn() and KH2Sora.HeldKeyblade(ply) or nil
+	local plan, out = Forms.draw_plan(want, true, formKbSet(want), hasModel, main), { bodyPath }
+	for _, p in ipairs(formParts(k.char, key)) do out[#out + 1] = p[1] end
+	if not Forms.DEFS[want].noKeyblade then out[#out + 1] = plan.kb_r or "models/kh2sora/kb/00_" .. key .. "_r.mdl" end
+	out[#out + 1] = plan.kb_l
+	return out
+end
+function KH2Sora.FormWarm(path)
+	local c = hasModel(path) and ClientsideModel(path, RENDERGROUP_OPAQUE)
+	if not IsValid(c) then return end
+	c:SetNoDraw(true)
+	c:Remove()
+end
+KH2Sora.FormKeys = formScaleKeys
+
 -- Think: make / drop the form's models when the wanted form or the left set changes (no file read with the feature 0)
 function KH2Sora.FormEnsure(ply, k)
 	local want = driveOn() and ply.GetKS_form and ply:GetKS_form() or 0
@@ -581,11 +630,10 @@ function KH2Sora.FormEnsure(ply, k)
 	end
 	if f.body then
 		f.list[1] = f.body
-		local as = Character.models(k.char, key, hasModel) -- Roxas stays Roxas in a form (user 2026-12-19)
-		for i, part in ipairs({ "fingers", "hair", "coat" }) do
-			local c = formModel(as and as[i][2] or "models/kh2sora/" .. key .. "_" .. part .. ".mdl", f.body)
+		for _, p in ipairs(formParts(k.char, key)) do
+			local c = formModel(p[1], f.body)
 			if c then
-				if as and as[i][1] == "body" then f.skin = c end
+				if p.skin then f.skin = c end
 				f.list[#f.list + 1] = c
 				f.parts[#f.parts + 1] = c
 			end
@@ -653,6 +701,7 @@ end
 local function away(ply) return KH2Sora.KbAway ~= nil and KH2Sora.KbAway(ply) end -- L3 (sh_sheath.lua)
 local function drawForm(ply, k, f, p, flags)
 	if KH2Sora.ApplyDrawOrigin then KH2Sora.ApplyDrawOrigin(ply) end
+	k.lastName, k.lastCyc = p.seq, p.cycle -- (as drawParts: what he dies in)
 	local body = f.body
 	body:SetPos(ply:GetPos())
 	body:SetAngles(ply:GetRenderAngles())
@@ -687,6 +736,7 @@ local formErr = {}
 hook.Add("PrePlayerDraw", "kh2sora_parts", function(ply, flags)
 	local k = kids[ply]
 	if drawing or not k then return end
+	if KH2Sora.ArenaSkip and KH2Sora.ArenaSkip(ply, ply.DrawModel, ply) then return true end -- a fighter on the glass platform: a little later (cl_arena.lua)
 	-- drive task 9: the form drawn instead of the player (only with kh2sora_feature_drive 1: k.form exists only then)
 	local f = k.form
 	if f and IsValid(f.body) and driveOn() then

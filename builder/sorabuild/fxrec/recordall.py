@@ -136,6 +136,28 @@ def read_list(path):
     return out
 
 
+# GMODHEARTS CHANGE (D-BOSS-55): files whose loops another object's script ends. Not in loopend.py: its text is in every file's signature
+SCRIPT_OF = {"obj/W_EX010_ROXAS_LIGHT.a.us": "obj/B_EX390.a.us", "obj/W_EX010_ROXAS_DARK.a.us": "obj/B_EX390.a.us"}
+
+
+def script_of(name):
+    """the file whose script is asked whether it ends the loops of effect file `name`"""
+    return SCRIPT_OF.get(name, name)
+
+
+def tails_arg(tailat):
+    """--tails: the recorder takes loop ends below this frame only (GMODHEARTS CHANGE, plan 5 Task 3: was 120 for every file, which
+    stays so where it is enough: the argument is in the file's signature)"""
+    return str(max([120] + [int(t.split(":")[1]) + 1 for t in tailat]))
+
+
+def sort_out(rows, optional):
+    """(how many files failed, the failed ones the keep list calls "optional": left out, the rest is written) (GMODHEARTS CHANGE, kbhit)"""
+    bad = [pre for _n, pre, st, _s in rows if st not in ("ok", "skipped (done)")]
+    out = {p for p in bad if p in optional}
+    return len(bad) - len(out), out
+
+
 def find_sh(want):
     for c in (want, shutil.which("bash"), os.path.join(os.environ.get("ProgramFiles", ""), "Git", "bin", "bash.exe")):
         if c and os.path.isfile(c):
@@ -232,7 +254,7 @@ def main():
         f = locate(name)
         if not f:
             return name, pre, "NOT IN KH2 EXTRACT", 0
-        le = subprocess.run([sys.executable, "-E", "-P", os.path.join(HERE, "loopend.py"), name], env=env, capture_output=True, text=True)
+        le = subprocess.run([sys.executable, "-E", "-P", os.path.join(HERE, "loopend.py"), script_of(name)], env=env, capture_output=True, text=True)
         m = re.search(r" loop_end=([01])", le.stdout)
         if not m:
             return name, pre, "loopend.py failed: " + (le.stderr or le.stdout)[-200:], 0
@@ -248,6 +270,7 @@ def main():
                 x = []             # no kept tail in this file: no tail recording at all
             x += ["--only", ",".join(map(str, ids))]
             if ta:
+                x[1] = tails_arg(ta)
                 x += ["--tailat", ",".join(ta)]
         if name == "obj/PRIZE.mdlx":
             x += ["--pool", "0"]
@@ -279,12 +302,15 @@ def main():
         return name, pre, "ok", time.time() - t0
 
     print("recordall: %d files (%d heavy, run alone), %d at a time, code %s" % (len(files), sum(f[2] for f in files), a.jobs, chash), flush=True)
-    bad = 0
+    rows = []
     with cf.ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
         for name, pre, st, secs in ex.map(one, files):
             print("FILE %-28s %-14s %s (%d s)" % (name, pre, st, secs), flush=True)
-            if st not in ("ok", "skipped (done)"):
-                bad += 1
+            rows.append((name, pre, st, secs))
+    bad, out = sort_out(rows, (keep or {}).get("optional", ()))
+    for pre in sorted(out):
+        print("recordall: WARNING %s could not be recorded: left out" % pre, flush=True)
+    files = [f for f in files if f[1] not in out]
     if bad:
         raise SystemExit("recordall: %d file(s) failed, kh2_fx.bin not written" % bad)
     # safety: phf2write opens kh2_fx.bin "wb". Never let that happen in place on a file that may be hard-linked to a PHH cache:

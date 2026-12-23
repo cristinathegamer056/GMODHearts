@@ -1,0 +1,355 @@
+-- cl_camera.lua's CalcView hook under small GMod stubs: the KH2 camera's view, and the boss fight's intro shot over it
+-- (D-BOSS-32: KH2Sora.BossIntroOn / BossIntroView, cl_boss.lua; here a stand-in for them).
+local check = require("lib.check")
+local hooks, frame = {}, 0
+local V = {}
+V.__index = V
+local function Vector(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, V) end
+V.__add = function(a, b) return Vector(a.x + b.x, a.y + b.y, a.z + b.z) end
+V.__sub = function(a, b) return Vector(a.x - b.x, a.y - b.y, a.z - b.z) end
+V.__mul = function(a, k) return Vector(a.x * k, a.y * k, a.z * k) end
+function V:LengthSqr() return self.x ^ 2 + self.y ^ 2 + self.z ^ 2 end
+function V:Length2DSqr() return self.x ^ 2 + self.y ^ 2 end
+function V:Distance(b) return math.sqrt((self - b):LengthSqr()) end
+function V:Angle() return { p = math.deg(math.atan2(-self.z, math.sqrt(self:Length2DSqr()))), y = math.deg(math.atan2(self.y, self.x)), r = 0 } end
+_G.Vector, _G.Angle = Vector, function(p, y, r) return { p = p, y = y, r = r } end
+_G.LerpVector = function(t, a, b) return a + (b - a) * t end
+_G.Lerp = function(t, a, b) return a + (b - a) * t end
+local cvs = { kh2sora_feature_camera = "1", kh2sora_debug_cam_blend_slow = "1" }
+local function cv(n)
+	return { GetBool = function() return (tonumber(cvs[n]) or 0) ~= 0 end, GetFloat = function() return tonumber(cvs[n]) or 0 end }
+end
+_G.GetConVar, _G.CreateClientConVar, _G.GetConVarNumber = cv, cv, function() return 0 end
+_G.CLIENT, _G.NULL, _G.MASK_SOLID = true, nil, 3
+_G.IN_FORWARD, _G.IN_BACK, _G.IN_MOVERIGHT, _G.IN_MOVELEFT = 8, 16, 1024, 512
+_G.IsValid = function(e) return e ~= nil and e ~= false end
+_G.FrameNumber, _G.FrameTime = function() return frame end, function() return 1 / 60 end
+_G.RealTime, _G.CurTime = function() return 0 end, function() return 0 end
+_G.hook = { Add = function(ev, id, fn) hooks[ev .. "/" .. id] = fn end }
+_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
+_G.util = { TraceHull = function() return { Hit = false } end, TraceLine = function() return { Hit = false } end }
+_G.table.Copy = _G.table.Copy or function(t) local c = {}; for k, v in pairs(t) do c[k] = v end return c end
+local me = { alive = true, vehicle = false }
+function me:Alive() return self.alive end
+function me:InVehicle() return self.vehicle end
+function me:EyeAngles() return Angle(0, 0, 0) end
+me.pos = Vector(0, 0, 0)
+function me:GetPos() return self.pos end
+function me:GetVelocity() return Vector(0, 0, 0) end
+function me:GetNW2Int(_, d) return d end
+me.GetNW2Float = me.GetNW2Int
+function me:KeyDown() return false end
+_G.LocalPlayer = function() return me end
+_G.KH2Sora = { Log = function() end, IsSora = function() return true end }
+dofile("addon/kh2sora/lua/kh2sora/cl_camera.lua")
+local function view()
+	frame = frame + 1
+	return hooks["CalcView/kh2sora_camera"](me, Vector(0, 0, 64), Angle(0, 0, 0), 90)
+end
+
+check.run("the camera goes through a boss, a prop stops it", function()
+	local got, line, hull = {}, _G.util.TraceLine, _G.util.TraceHull
+	_G.util.TraceHull = function(t) got[#got + 1] = t.filter return hull(t) end
+	_G.util.TraceLine = function(t) got[#got + 1] = t.filter return line(t) end
+	for _ = 1, 3 do view() end
+	_G.util.TraceLine, _G.util.TraceHull = line, hull
+	local no = function() return false end
+	local prop, b = { IsPlayer = no, IsNPC = no, IsNextBot = no }, require("lib.boss_stub").new(Vector, { pos = Vector(0, 0, 0) })
+	check.eq(#got > 0, true)
+	for _, f in ipairs(got) do check.eq(f(b), false); check.eq(f(prop), true) end
+end)
+
+check.run("its traces ask the engine for no new tables (speed, 2026-12-22): the same requests and one result, used again", function()
+	local line, hull = _G.util.TraceLine, _G.util.TraceHull
+	local wall, reqs, outs, n = true, {}, {}, 0
+	local function trace(t) -- as GMod: the result goes into t.output; the hull starts in a wall every second time: then the line is asked
+		n = n + 1
+		reqs[t], outs[t.output or {}] = true, true
+		local o = t.output or {}
+		o.StartSolid, o.Hit = t.mins ~= nil and n % 4 < 2, wall
+		o.HitPos, o.HitNormal = t.start + (t.endpos - t.start) * 0.5, Vector(0, 0, 1)
+		if not t.output then return o end
+	end
+	_G.util.TraceLine, _G.util.TraceHull = trace, trace
+	for _ = 1, 40 do view() end
+	_G.util.TraceLine, _G.util.TraceHull = line, hull
+	local function count(t) local k = 0 for _ in pairs(t) do k = k + 1 end return k end
+	check.eq(n > 60, true, n .. " traces"); check.eq(count(outs), 1, "results"); check.eq(count(reqs) <= 6, true, "requests: " .. count(reqs))
+	for _ = 1, 60 do view() end
+end)
+
+-- gm_construct's red wall (live 2026-12-22, four players: a dark slab over the picture): x 1024 to 1040, with a window hole 168 wide and 32 high.
+-- The lock camera is low (Roxas hangs in the air), so it went into the hole, under its lintel, and out again as Sora moved
+local function box(x0, y0, z0, x1, y1, z1) return { { 1, 0, 0, x1 }, { -1, 0, 0, -x0 }, { 0, 1, 0, y1 }, { 0, -1, 0, -y0 }, { 0, 0, 1, z1 }, { 0, 0, -1, -z0 } } end
+local function boxTrace(world) -- the engine's: a box against boxes, 1/32 off their faces
+	return function(t)
+		local a, b, m = t.start, t.endpos, t.maxs or Vector(0, 0, 0)
+		local best, bn, solid = 1, nil, false
+		for _, br in ipairs(world) do
+			local from, to, n, out, miss = -1, 1, nil, false, false
+			for _, p in ipairs(br) do
+				local d = p[4] + m.x * math.abs(p[1]) + m.y * math.abs(p[2]) + m.z * math.abs(p[3])
+				local d1, d2 = a.x * p[1] + a.y * p[2] + a.z * p[3] - d, b.x * p[1] + b.y * p[2] + b.z * p[3] - d
+				if d1 > 0 then out = true end
+				if d1 > 0 and d2 >= d1 then miss = true break end
+				if d1 > d2 and d1 > 0 then
+					local f = math.max(0, (d1 - 1 / 32) / (d1 - d2))
+					if f > from then from, n = f, p end
+				elseif d2 > d1 and d2 > 0 then
+					to = math.min(to, -d1 / (d2 - d1))
+				end
+			end
+			if not miss and not out then solid, best = true, 0 end
+			if not miss and out and n and from < to and from < best then best, bn = from, n end
+		end
+		local o = t.output or {}
+		o.StartSolid, o.Hit, o.Fraction = solid, best < 1, best
+		o.HitPos = a + (b - a) * best
+		o.HitNormal = bn and Vector(bn[1], bn[2], bn[3]) or Vector(0, 0, 0)
+		if not t.output then return o end
+	end
+end
+local FLOOR = box(0, -2000, -160, 3000, 2000, -144)
+local function inWorld(world, lock, fn)
+	local line, hull = _G.util.TraceLine, _G.util.TraceHull
+	_G.util.TraceLine, _G.util.TraceHull = boxTrace(world), boxTrace(world)
+	KH2Sora.BossIntroOn, KH2Sora.DrawYaw = nil, function() return 180 end
+	local eyes = me.EyeAngles
+	me.EyeAngles = function() return Angle(0, 180, 0) end -- he looks away from the wall
+	me.alive = false; view(); me.alive = true
+	if lock then
+		cvs.kh2sora_feature_lockon = "1"
+		local boss = {}
+		me.GetLockTarget = function() return boss end
+		V.ToScreen = function() return { x = 0, y = 0 } end
+		KH2Sora.BossCenter = function() return Vector(560, -150, -60) end
+		KH2Sora.HasKeyblade = function() return true end
+		_G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
+		_G.input, _G.MOUSE_RIGHT = { IsMouseDown = function() return false end }, 108
+	end
+	local ok, err = pcall(fn)
+	me.EyeAngles = eyes
+	_G.util.TraceLine, _G.util.TraceHull = line, hull
+	cvs.kh2sora_feature_lockon, me.GetLockTarget, KH2Sora.BossCenter, KH2Sora.DrawYaw = nil, nil, nil, nil
+	me.pos = Vector(0, 0, 0); me.alive = false; view(); me.alive = true
+	if not ok then error(err, 0) end
+end
+local function wallWith(y0, y1, z0, z1) -- a wall with one hole
+	return { FLOOR, box(1024, -2000, -144, 1040, y0, 200), box(1024, y1, -144, 1040, 2000, 200), box(1024, y0, -144, 1040, y1, z0), box(1024, y0, z1, 1040, y1, 200) }
+end
+local function furthest(x, from, to, step)
+	local most, jump, last = -1e9, 0, nil
+	for _ = 1, 200 do me.pos = Vector(x, from, -144); view() end
+	for y = from, to, step do
+		me.pos = Vector(x, y, -144)
+		local e = view().origin
+		if last then jump = math.max(jump, math.abs(e.x - last)) end
+		most, last = math.max(most, e.x), e.x
+	end
+	return most, jump
+end
+
+check.run("a hole too narrow for Sora is a wall for the camera (live 2026-12-22)", function()
+	for _, x in ipairs({ 895, 960, 1008 }) do -- (1008: he stands against the wall)
+		inWorld(wallWith(-428, -260, -100, -68), true, function() -- the window: 32 high
+			local most, jump = furthest(x, -600, -100, 3)
+			check.eq(most < 1024, true, ("x %d: the eye stays outside: %.1f"):format(x, most))
+			check.eq(jump < 3, true, ("x %d: no jump at the hole's ends: %.1f"):format(x, jump))
+		end)
+	end
+	local splayed = wallWith(-432, -256, -104, -64) -- as it is on the map: 40 high at the wall's face, 32 inside
+	local s = math.sqrt(0.5)
+	splayed[#splayed + 1] = box(1024, -432, -68, 1040, -256, -64); splayed[#splayed][7] = { -s, 0, -s, (-1024 + 64) * s }
+	splayed[#splayed + 1] = box(1024, -432, -104, 1040, -256, -100); splayed[#splayed][7] = { -s, 0, s, (-1024 - 104) * s }
+	splayed[#splayed + 1] = box(1024, -432, -104, 1040, -428, -64); splayed[#splayed][7] = { -s, s, 0, (-1024 - 432) * s } -- its side
+	inWorld(splayed, true, function() -- slanting along the wall past the window's side: the eye stays at the wall
+		me.EyeAngles = function() return Angle(0, 160, 0) end
+		me.alive = false; view(); me.alive = true
+		local _, jump = furthest(895, -303, -303, 1)
+		local last
+		for i = 1, 120 do
+			me.pos = Vector(895, -303 - i * 3, -144)
+			local e = view().origin
+			if last then jump = math.max(jump, math.abs(e.x - last)) end
+			last = e.x
+		end
+		check.eq(jump < 5, true, ("past its side: %.1f"):format(jump))
+	end)
+	for _, x in ipairs({ 895, 1008 }) do inWorld(splayed, true, function()
+		local most, jump = furthest(x, -600, -100, 3)
+		check.eq(most < 1024.5, true, ("splayed, x %d: %.1f"):format(x, most)); check.eq(jump < 3, true, ("splayed, x %d: no jump: %.1f"):format(x, jump))
+	end) end
+	inWorld(wallWith(-350, -326, -144, 0), true, function() -- a slit, 24 wide
+		check.eq(furthest(895, -600, -100, 3) < 1024, true, "a slit")
+	end)
+end)
+
+check.run("a door, a rail and a low wall stop the camera no more than before", function()
+	inWorld(wallWith(-380, -300, -144, -20), true, function()
+		check.eq(furthest(1000, -345, -335, 0.1) > 1040, true, "it goes through a door 80 wide")
+	end)
+	inWorld({ FLOOR, box(1024, -2000, -144, 1040, 2000, -104) }, true, function() -- a wall 40 high, open above
+		check.eq(furthest(960, -400, -300, 3) > 1040, true, "over a low wall")
+	end)
+	inWorld({ FLOOR, box(1024, -2000, -60, 1040, 2000, 0) }, true, function()
+		check.eq(furthest(960, -400, -300, 3) > 1040, true, "under a beam")
+	end)
+end)
+
+check.run("without the boss files: the KH2 camera's own view", function()
+	local v = view()
+	check.eq(v ~= nil and v.drawviewer, true)
+end)
+
+check.run("CameraOn: the KH2 camera is this player's view (cl_boss.lua: his event camera runs on after a hold only then)", function()
+	check.eq(KH2Sora.CameraOn(me), true)
+	cvs.kh2sora_feature_camera = "0"; check.eq(KH2Sora.CameraOn(me), false, "off = first person"); cvs.kh2sora_feature_camera = "1"
+	me.alive = false; check.eq(KH2Sora.CameraOn(me), false); me.alive = true
+end)
+
+check.run("D-BOSS-32: the hook hands its finished view to the intro and shows what comes back", function()
+	local on, w, asked = true, 1, 0
+	KH2Sora.BossIntroOn = function(p) return p == me and on end
+	KH2Sora.BossIntroView = function(p, base)
+		asked = asked + 1
+		check.eq(p, me); check.eq(#base.pos, 3); check.eq(#base.ang, 3); check.eq(base.fov > 10, true, "degrees")
+		return { pos = { 1, 2, 3 }, ang = { 4, 5, 6 }, fov = 60 }, w
+	end
+	local v = view()
+	check.eq(asked, 1)
+	check.eq(v.origin.x, 1); check.eq(v.origin.z, 3); check.eq(v.angles.y, 5); check.eq(v.fov, 60); check.eq(v.drawviewer, true)
+	w = 0
+	v = view()
+	check.eq(asked, 2); check.eq(v.fov ~= 60, true, "weight 0: his own view")
+	on = false
+	view(); check.eq(asked, 2, "M2: no start time: not asked")
+	on, w = true, 1
+	me.alive = false; view(); me.alive = true
+	me.vehicle = true; view(); me.vehicle = false
+	KH2Sora.BossViewOn = function() return true end; check.eq(view(), nil); KH2Sora.BossViewOn = nil
+	check.eq(asked, 2, "dead, in a vehicle, a boss view: not asked")
+end)
+
+-- after a clash (live 2026-12-21 r4: about 2 s without Sora in the picture). KH2: when the event's camera ends the field camera starts anew
+-- behind the player, there at once (EXE), at its normal distance (EXE: +0x58 = +0xCC), not the one it had
+check.run("the KH2 camera after a boss's hold: behind Sora where he stands now, in the first frame", function()
+	KH2Sora.BossIntroOn = nil
+	for _, yaw in ipairs({ 90, -135 }) do
+		me.pos = Vector(0, 0, 0)
+		for _ = 1, 120 do view() end
+		local dist = 420 / 2.54
+		local held = true
+		KH2Sora.BossViewOn = function() return held end
+		KH2Sora.BossHoldView = function() return held end
+		KH2Sora.DrawYaw = function() return yaw end
+		me.pos = Vector(700, -400, 0)
+		for _ = 1, 200 do
+			check.eq(view(), nil, "the hold's own view")
+			hooks["InputMouseApply/kh2sora_camera"]({ SetViewAngles = function() end }, 40, 0, nil) -- (the mouse moves meanwhile)
+		end
+		held = false
+		local f = { x = math.cos(math.rad(yaw)), y = math.sin(math.rad(yaw)) }
+		for i = 1, 30 do
+			local v = view()
+			local dx, dy = me.pos.x - v.origin.x, me.pos.y - v.origin.y
+			local d = math.sqrt(dx * dx + dy * dy)
+			check.eq((dx * f.x + dy * f.y) / d > 0.99, true, "frame " .. i .. ": behind him")
+			check.near(d, dist, 0.5, "frame " .. i .. ": KH2's own distance")
+			check.eq(math.abs(((v.angles.y - yaw + 180) % 360) - 180) < 5, true, "frame " .. i .. ": looks at him")
+		end
+		KH2Sora.BossViewOn, KH2Sora.BossHoldView, KH2Sora.DrawYaw = nil, nil, nil
+	end
+end)
+
+check.run("a wall close behind Sora when it starts anew: never behind that wall, from the first frame on", function()
+	local WALL = -60 -- solid from x -60 on (u); Sora at 0 looks along +x
+	local function trace(t)
+		if t.start.x <= WALL then return { Hit = true, StartSolid = true, HitPos = t.start, HitNormal = Vector(0, 0, 0) } end
+		if t.endpos.x >= WALL then return { Hit = false } end
+		local f = (WALL - t.start.x) / (t.endpos.x - t.start.x)
+		return { Hit = true, HitPos = t.start + (t.endpos - t.start) * f, HitNormal = Vector(1, 0, 0) }
+	end
+	local line, hull = _G.util.TraceLine, _G.util.TraceHull
+	me.pos = Vector(900, 0, 0)
+	for _ = 1, 60 do view() end
+	_G.util.TraceLine, _G.util.TraceHull = trace, trace
+	KH2Sora.BossViewOn, KH2Sora.BossHoldView, KH2Sora.DrawYaw = function() return true end, function() return true end, function() return 0 end
+	me.pos = Vector(0, 0, 0)
+	view()
+	KH2Sora.BossViewOn, KH2Sora.BossHoldView = nil, nil
+	for i = 1, 60 do
+		local v = view()
+		check.eq(v.origin.x > WALL, true, "frame " .. i .. ": " .. v.origin.x)
+		check.eq(v.origin.x < -10, true, "frame " .. i .. ": still behind him")
+	end
+	_G.util.TraceLine, _G.util.TraceHull, KH2Sora.DrawYaw = line, hull, nil
+end)
+
+check.run("his camera ends with an ease (EXE with 1): from its last picture over to behind Sora, no jump", function()
+	KH2Sora.DrawYaw = function() return 0 end
+	me.pos = Vector(0, 0, 0)
+	for _ = 1, 60 do view() end
+	local on = true
+	KH2Sora.BossViewOn, KH2Sora.BossHoldView = function() return on end, function() return on end
+	KH2Sora.BossHoldAngles = function() return Angle(10, 77, 0) end
+	view()
+	local cmd; hooks["CreateMove/kh2sora_camera"]({ SetViewAngles = function(_, a) cmd = a end })
+	check.eq(cmd.y, 77, "the stick goes by the picture that is shown (EXE reads the live camera)")
+	on = false
+	KH2Sora.BossCamLast = function() KH2Sora.BossCamLast = nil; return { ease = true, eye = Vector(-60, 200, 90), look = Vector(0, 0, 45), roll = -21, fov = 53.65 } end
+	local before = { origin = Vector(-60, 200, 90), angles = { r = -21 }, fov = 53.65 }
+	for i = 1, 240 do
+		local v = view()
+		check.eq(v.origin:Distance(before.origin) < 40, true, "frame " .. i .. ": a step of " .. v.origin:Distance(before.origin))
+		check.eq(math.abs(v.angles.r - before.angles.r) < 6, true, "roll"); check.eq(math.abs(v.fov - before.fov) < 8, true, "width")
+		if i == 1 then check.eq(v.angles.r < -10, true, "starts with its roll") end
+		before = v
+	end
+	check.eq(math.abs(before.origin.y) < 2 and before.origin.x < -100, true, "behind him"); check.near(before.angles.r, 0, 0.1); check.near(before.fov, math.deg(1.5), 0.1)
+	KH2Sora.BossViewOn, KH2Sora.BossHoldView, KH2Sora.BossHoldAngles, KH2Sora.DrawYaw = nil, nil, nil, nil
+end)
+
+-- live 2026-12-22: a lock-on half a second before the clash left the camera at 462 cm, or at 276 cm looking 28 degrees up, until Sora moved
+check.run("whatever the lock-on camera was doing before the hold: 420 cm and about 11 degrees down after it, and it stays there", function()
+	local target = { GetPos = function() return Vector(100, 0, 0) end, OBBCenter = function() return Vector(0, 0, 36) end, LocalToWorld = function() local v = Vector(100, 0, 36); v.ToScreen = function() return { x = 0, y = 0 } end; return v end }
+	KH2Sora.HasKeyblade = function() return false end
+	KH2Sora.DrawYaw = function() return 0 end
+	_G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
+	cvs.kh2sora_feature_lockon = "1"
+	local zoom = 0
+	KH2Sora.Pad = { BTN = { R3 = 1 }, Read = function() return { lx = 0, ly = 0, rx = 0, ry = zoom, r2 = 0, buttons = 0 } end }
+	for _, c in ipairs({ { 1, 60 }, { -1, 60 }, { 1, 5 }, { 0, 30 } }) do
+		me.pos = Vector(0, 0, 0)
+		zoom = c[1]; for _ = 1, c[2] do view() end
+		me.GetLockTarget = function() return target end
+		zoom = 0; for _ = 1, 30 do view() end -- 0.5 s of lock-on
+		KH2Sora.BossViewOn, KH2Sora.BossHoldView = function() return true end, function() return true end
+		view(); me.GetLockTarget = nil; view()
+		KH2Sora.BossViewOn, KH2Sora.BossHoldView = nil, nil
+		for i = 1, 120 do
+			local v = view()
+			check.near(math.sqrt(v.origin.x ^ 2 + v.origin.y ^ 2) * 2.54, 420, 1, "zoom " .. c[1] .. " frame " .. i)
+			check.near(v.angles.p, math.deg(math.atan2(81.2, 420)), 0.5)
+		end
+	end
+	KH2Sora.HasKeyblade, KH2Sora.DrawYaw, KH2Sora.Pad, cvs.kh2sora_feature_lockon = nil, nil, nil, nil
+end)
+
+check.run("R3 just before a lock-on: the turn behind Sora goes on in the lock-on camera (EXE: the same +0x5C / +0x60)", function()
+	local target = { OBBCenter = function() return Vector(0, 0, 36) end, LocalToWorld = function() local v = me.pos + Vector(0, 150, 36); v.ToScreen = function() return { x = 0, y = 0 } end; return v end }
+	KH2Sora.HasKeyblade = function() return false end
+	_G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
+	local btn = 0
+	KH2Sora.Pad = { BTN = { R3 = 1 }, Read = function() return { lx = 0, ly = 0, rx = 0, ry = 0, r2 = 0, buttons = btn } end }
+	local vel = me.GetVelocity
+	KH2Sora.BossViewOn, KH2Sora.BossHoldView, KH2Sora.DrawYaw = function() return true end, function() return true end, function() return 0 end
+	view(); KH2Sora.BossViewOn, KH2Sora.BossHoldView, KH2Sora.DrawYaw = nil, nil, nil
+	for _ = 1, 5 do view() end -- behind him, looking along +x
+	me.GetVelocity = function() return Vector(0, 200, 0) end -- he faces +y now
+	btn = 1; view(); btn = 0; view()
+	me.GetLockTarget = function() return target end; cvs.kh2sora_feature_lockon = "1"
+	local v
+	for _ = 1, 120 do v = view() end
+	check.near(v.angles.y, 90, 5, "all the way round")
+	me.GetLockTarget, me.GetVelocity, KH2Sora.HasKeyblade, KH2Sora.Pad, cvs.kh2sora_feature_lockon = nil, vel, nil, nil, nil
+end)

@@ -9,6 +9,9 @@ switches DATA <model>.mset; the rule is KH2's (EXE: before the first switch the 
 Output: the same file kh2mot.exe makes on a PC (SKKM v1, builder/gmod/kh2mot.py), read by compile.py as <Bake>/out/sora_kh2mot.skkm.
 The Drive Forms' files go next to it (kh2mot.FORM_MODELS): <dir of --out>/forms/<form>_kh2mot.skkm.
   python conposes.py --sorabake <sorabake.exe> --kh2 <extract> --out <file.skkm> [--dotnet <root>]
+The motions of a boss's file (his own, and Sora's halves of his reaction commands) are not in kh2mot.exe's list. The boss step poses them
+again the same way, on PC and disc builds alike, right in the pose bake (into; D-BOSS-48): sorabake's SORABAKE_* come from the environment
+  python conposes.py --sorabake <sorabake.exe> --into <pose.bin> --mset <the mset it was posed from>
 """
 import argparse
 import os
@@ -106,9 +109,9 @@ def patched(b, jobs):
     return bytes(r)
 
 
-def poses(mset, pose):
-    """mset bytes, pose(mset bytes, slots) -> skrp-like object with .slot(s) (frames, bones, 4, 4) -> {slot: frames}"""
-    want = plan(mset)
+def poses(mset, pose, want=None):
+    """mset bytes, pose(mset bytes, slots) -> skrp-like object with .slot(s) (frames, bones, 4, 4) -> {slot: frames}; want = a part of plan's"""
+    want = plan(mset) if want is None else want
     runs = {s: list(dict.fromkeys(per)) for s, (_n, per, _p) in want.items()}     # the sets of flags, in the order they come
     out = {}
     for k in range(max(map(len, runs.values()), default=0)):
@@ -141,6 +144,31 @@ def write(path, frames, bones):
     os.replace(path + ".tmp", path)
 
 
+def into(path, mset, pose):
+    """the pose bake at `path` (skrp) with its motions that switch a constraint posed as KH2 does, every bone of them; the others stay.
+    -> {slot: {gfr: (first, last that moved), cm: farthest, bones: how many moved}}; ValueError = the file is as it was"""
+    old = skrp.Pose(path)
+    has = {s: v for s, v in plan(mset).items() if s in old.dir}
+    if not has:
+        return {}
+    with open(path, "rb") as f:
+        b = bytearray(f.read())
+    told = {}
+    for s, fr in poses(mset, pose, has).items():
+        n, off = old.dir[s]
+        if fr.shape[:2] != (n, old.n_bones):
+            raise ValueError(f"slot {s}: {fr.shape[0]} frames of {fr.shape[1]} bones posed, the bake has {n} of {old.n_bones}")
+        d = np.linalg.norm(fr[:, :, :3, 3] - old.slot(s)[:, :, :3, 3], axis=2)
+        mv = np.nonzero(d.max(axis=1) > 0.1)[0]
+        told[s] = {"gfr": (int(mv[0]), int(mv[-1])) if len(mv) else None, "cm": float(d.max()), "bones": int((d.max(axis=0) > 0.1).sum())}
+        rows = np.swapaxes(fr[:, :, :3, :], -1, -2).astype("<f4").tobytes()
+        b[off:off + len(rows)] = rows
+    with open(path + ".con", "wb") as f:
+        f.write(b)
+    os.replace(path + ".con", path)
+    return told
+
+
 def _obj(kh2, name):
     for part in ("kh2_sixth", "kh2_first"):
         p = os.path.join(kh2, part, "original", "obj", name)
@@ -149,15 +177,10 @@ def _obj(kh2, name):
     raise ValueError(f"{name} is not in {kh2}")
 
 
-def make(tool, kh2, out, model="P_EX100", dotnet="", bones=228):
-    """-> the slots written"""
-    with open(_obj(kh2, model + ".mset"), "rb") as f:
-        mset = f.read()
+def _runner(tool, env, out):
+    """-> a new folder next to `out` (the caller removes it), pose(mset bytes, slots) as poses() wants it: sorabake with this environment"""
     tmp = tempfile.mkdtemp(prefix="conposes", dir=os.path.dirname(os.path.abspath(out)))
-    env = dict(os.environ, SORABAKE_KH2=kh2.replace("\\", "/"), SORABAKE_MODEL=model, SORABAKE_MSET=tmp.replace("\\", "/") + "/m.mset")
-    env.pop("SORABAKE_KH2MOT", None)
-    if dotnet:
-        env["DOTNET_ROOT"] = dotnet
+    env = dict(env, SORABAKE_MSET=tmp.replace("\\", "/") + "/m.mset")
 
     def pose(b, slots):
         with open(os.path.join(tmp, "m.mset"), "wb") as f:
@@ -167,7 +190,18 @@ def make(tool, kh2, out, model="P_EX100", dotnet="", bones=228):
         if r.returncode:
             raise ValueError("sorabake pose: " + r.stdout.decode("utf-8", "replace").strip()[-400:])
         return skrp.Pose(p)
+    return tmp, pose
 
+
+def make(tool, kh2, out, model="P_EX100", dotnet="", bones=228):
+    """-> the slots written"""
+    with open(_obj(kh2, model + ".mset"), "rb") as f:
+        mset = f.read()
+    env = dict(os.environ, SORABAKE_KH2=kh2.replace("\\", "/"), SORABAKE_MODEL=model)
+    env.pop("SORABAKE_KH2MOT", None)
+    if dotnet:
+        env["DOTNET_ROOT"] = dotnet
+    tmp, pose = _runner(tool, env, out)
     try:
         got = poses(mset, pose)
         write(out, got, bones)
@@ -179,10 +213,30 @@ def make(tool, kh2, out, model="P_EX100", dotnet="", bones=228):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--sorabake", required=True)
-    ap.add_argument("--kh2", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--kh2", default="")
+    ap.add_argument("--out", default="")
     ap.add_argument("--dotnet", default="")
+    ap.add_argument("--into", default="")
+    ap.add_argument("--mset", default="")
     a = ap.parse_args(argv)
+    if a.into:
+        tmp = None
+        try:
+            with open(a.mset, "rb") as f:
+                mset = f.read()
+            tmp, pose = _runner(a.sorabake, os.environ, a.into)
+            told = into(a.into, mset, pose)
+        except (ValueError, OSError, struct.error) as e:
+            print(f"conposes: FAILED: {a.into}: {e}")
+            return 1
+        finally:
+            if tmp:
+                shutil.rmtree(tmp, ignore_errors=True)
+        for s, i in sorted(told.items()):
+            print(f"conposes: {os.path.basename(a.into)} slot {s}: a constraint switches, GFR {i['gfr']}: {i['bones']} bones, up to {i['cm']:.1f} cm")
+        return 0
+    if not (a.kh2 and a.out):
+        ap.error("--kh2 and --out, or --into and --mset")
     from gmod import kh2mot   # (it imports this module)
     jobs = [("P_EX100", a.out)] + [(m, kh2mot.form_file(a.out, f)) for f, m in kh2mot.FORM_MODELS.items()]
     rc = 0

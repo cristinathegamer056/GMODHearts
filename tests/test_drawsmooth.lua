@@ -433,3 +433,51 @@ check.run("drawclock: snap-back just over DS.SNAP_HOLD_S steps back", function()
 	check.eq(st2.snap_holds, 1)
 	check.near(t2, 100 - 0.5 * TG, 1e-9)
 end)
+
+-- D-BOSS-71: Sora in the end scene of a beaten boss: his clock stands, runs, then runs at a tenth
+check.run("a clock that stands and crawls: drawn even, at the render time, at every frame rate", function()
+	local BossFinish = require("kh2sora.core.bossfinish")
+	local T0 = 100
+	local first = math.ceil(T0 / TI) -- the tick his clock is told of it
+	local raws, rates = {}, {} -- what each tick ran, as sh_move.lua does
+	raws[first - 100] = 0
+	for k = first - 99, first + 700 do
+		rates[k] = k >= first and BossFinish.tick(T0, k * TI, TI) or nil
+		raws[k] = raws[k - 1] + (rates[k] or TG)
+	end
+	local function clock(t) local k = math.floor(t / TI + 1e-4); return raws[k - 1] + (raws[k] - raws[k - 1]) * (t / TI - k) end
+	for _, fps in ipairs({ 30, 60, 100, 144, 300 }) do
+		for _, kq in ipairs({ false, true }) do
+			local st, stand, n, off = DS.new(), 0, 0, 0
+			local last
+			for f = math.floor(-0.4 * fps), 9 * fps do
+				local t = T0 + f / fps
+				local tick = math.floor(t / TI + 1e-4)
+				local raw = raws[tick]
+				local d = DS.draw(st, t / TI - 1, tick, "a", kq and raw + 1 or raw, 0, TG, nil, 1, kq, rates[tick])
+				if kq then d = d - 1 end
+				off = math.max(off, math.abs(d - clock(t)))
+				if last and (t - T0) * 60 > 130 then n = n + 1; if d - last < 0.5 * 6 / fps then stand = stand + 1 end end
+				if last then check.eq(d >= last - 1e-9, true, "never back") end
+				last = d
+			end
+			check.eq(stand, 0, fps .. " fps: frames that stood in the slow part, of " .. n)
+			check.eq(off < 0.35, true, fps .. " fps: off the clock by " .. off)
+		end
+	end
+end)
+
+check.run("a motion that began just before its clock stops does not go back to its first frame", function()
+	local st, last = DS.new(), 0
+	DS.draw(st, 99.5, 100, "a", 30, 0, TG, nil, 1, true)
+	local seen
+	for i = 0, 40 do
+		local tick = 101 + math.floor(i / 2)
+		local run = math.min(tick - 100, 4) -- four ticks, then it stands
+		local raw = run * TG
+		local d = DS.draw(st, tick - 1 + (i % 2) / 2, tick, "b", raw < 1 and 2 * raw or raw + 1, 0, TG, nil, 2, true, tick > 104 and 0 or nil)
+		if seen then check.eq(d >= last, true, "never back: " .. d) end
+		seen, last = d > 0, d
+	end
+	check.eq(last > 2, true)
+end)

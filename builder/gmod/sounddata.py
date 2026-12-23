@@ -25,7 +25,9 @@ _IDX = re.compile(r"#(\d+)$")
 
 
 # HUD H1 task 6: the recipe "system" sounds the HUD plays (names of builder/sorabuild/sounds/mine/mine_misc.py SYSTEM)
-UI = ("cursor", "decide", "submenu", "cancel", "error", "danger", "page", "drive_bar", "drive_full")
+UI = ("cursor", "decide", "submenu", "cancel", "error", "danger", "page", "drive_bar", "drive_full",
+      "game_over",    # D-BOSS-82: se000 #19, Sora beaten by a boss (cl_soradown.lua)
+      "boss_finish")  # plan 3 Task 6: se000 #23, a boss's finish (cl_boss.lua)
 
 
 MAGIC_FX = re.compile(r"^(fire|blizzard|thunder|cure|magnet|reflect)_[123]\.\d+$")
@@ -59,7 +61,32 @@ def actor_rows(recipe, actor):
     return a if a and a.get("slots") else None
 
 
-def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=None, ps2_baked=False, actor="0", shoots=False):
+WEAPON = 500   # a sound id 500000 + n: cue n of the hand's weapon bank (EXE); no such bank: the id as it is
+
+
+def boss_section(snd, table, use):
+    """a boss's sounds (plan 5 Task 7) from his json's "snd" (builder/boss/<name>.py) -> gen/sounds.lua boss.<name>:
+      se = {[KH2 id] = files key}: every cue of his own bank this build has a clip for, and the 500xxx ids he uses
+      voice = {[cue] = files key}: every cue of his voice bank with a clip
+      trig = {[motion name] = {{GFR, "se" | "voice" | "step" | "row", id}, ..}}, len = {[motion name] = {len, loop_top}} (GFR)
+    An id or cue without a clip is in neither map: silent, as in KH2 (se393 37 / 51 / 61 / 62: DATA)."""
+    def cues(bank):
+        return {int(k[len(bank) + 1:]): k for k in table if k.startswith(bank + "#")}
+    own = cues("se/se%d.win32.scd" % snd["bank"]) if snd.get("bank") else {}
+    se = {snd["bank"] * 1000 + i: use(own[i]) for i in sorted(own)}
+    # which hand: GUESS (light first). Roxas uses no such id and his Keyblades have no bank (DATA)
+    hand = next((b for b in ((snd.get("kb") or {}).get(h) for h in ("light", "dark")) if b), WEAPON)
+    for i in snd.get("se") or ():
+        key = "se/se%d.win32.scd#%d" % (hand, i % 1000)
+        if i // 1000 == WEAPON and key in table:
+            se[i] = use(key)
+    vo = cues("voice/us/battle/%s.win32.scd" % snd["voice"])
+    trig = snd.get("trig") or {}
+    return {"se": se, "voice": {i: use(vo[i]) for i in sorted(vo)}, "trig": {n: r["rows"] for n, r in trig.items()},
+            "len": {n: [r["len"], r["loop_top"]] for n, r in trig.items()}}
+
+
+def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=None, ps2_baked=False, actor="0", shoots=False, bosses=None):
     """-> dict (the table gen/sounds.lua returns).
     actor: the recipe actor (drive task 3: "10" = Valor -> gen/valor_sounds.lua, same shape; slots = the form's picked slots).
       A voice trigger whose vtbl row the actor's own vtbl lacks (Valor's recipe has none) gets the row the trigger itself
@@ -200,6 +227,9 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
         if k in table:
             use(k)
 
+    # --- the bosses' own sounds (plan 5 Task 7): bosses = {name: his json's "snd"}
+    boss = {n: boss_section(s, table, use) for n, s in (bosses or {}).items()}
+
     # --- the files the keys above need
     for key in used:
         e = table.get(key)
@@ -212,6 +242,8 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
         ent = {"file": SOUND_ROOT + "/" + e["file"], "src": src, "vol": 1.0 if ps2_baked else float(e.get("volume", 1.0))}
         if ps2_stereo and key.startswith("se/"):
             ent["file"] = ")" + ent["file"]
+        if boss and e.get("loop"):   # a boss's looping cue (se393 #63): the client starts it again while its effect lives
+            ent["loop"] = True
         if e.get("variants"):
             ent["variants_src"] = ["sounds/" + v for v in e["variants"]]
             ent["variants"] = [(")" if ps2_stereo and key.startswith("se/") else "") + SOUND_ROOT + "/" + v
@@ -225,6 +257,8 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
 
     out = {"version": 1, "se_present": bool(se_present), "files": files, "motions": motions, "vtbl": vtbl,
            "step": step, "lock": lock, "hit": hit, "effects": effects, "ui": ui, "magic": magic}
+    if boss:
+        out["boss"] = boss
     return dict(out, roxas_vtbl=roxas) if roxas else out
 
 

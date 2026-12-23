@@ -8,6 +8,11 @@
 --                                          writes it; drawing / prediction only, every hit is decided by the server)
 --   KH2Sora.DuelCanHit(a, b) -> bool       DuelOn and b is a's current duel opponent (both valid players). Not pvp:
 --                                          callers OR it with kh2sora_pvp themselves.
+--   KH2Sora.InBossFight(ply) -> bool       no duel for him (decided, 2026-12-22; D-BOSS-92): a fighter from the boss's call on (sv_boss.lua's
+--                                          kh2sora_introt: not the boss's entity, which a client far away may not have), in the end
+--                                          scene, or beaten and not yet dead. Asks only for new duels: a running one goes on
+--   KH2Sora.BossFriends(a, b) -> bool      two players in the same boss fight (one fight a server): with kh2sora_pvp 1 too they neither
+--                                          hit, push nor lock each other, and are friends for a Mega item (decided, 2026-12-22; D-BOSS-93)
 -- Server only:
 --   PlayerShouldTakeDamage "kh2sora_duel" (consent rule, spec 3): returns true only while sv_combat.lua applies a
 --     KH2 combo hit (Keyblade or a combo melee weapon: DuelHitBegin's combo flag, weapons task 8 fix 1) whose attacker is the victim's current duel opponent per the
@@ -44,6 +49,16 @@ function KH2Sora.DuelOpp(ply)
 	end
 	if IsValid(o) then return o end
 	return nil
+end
+
+function KH2Sora.InBossFight(ply)
+	if not IsValid(ply) then return false end
+	return ply:GetNW2Float("kh2sora_introt", 0) ~= 0 or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(ply) > 0
+		or KH2Sora.BossScene ~= nil and KH2Sora.BossScene(ply) ~= nil
+end
+
+function KH2Sora.BossFriends(a, b)
+	return a ~= b and KH2Sora.InBossFight(a) and KH2Sora.InBossFight(b)
 end
 
 function KH2Sora.DuelCanHit(a, b)

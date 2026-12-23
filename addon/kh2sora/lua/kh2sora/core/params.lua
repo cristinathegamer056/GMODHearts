@@ -143,6 +143,7 @@ local Params = {
 	camMouseZoomPerRad = { value = 8 / (3 * math.pi / 180), unit = "cm/rad", src = "GUESS" },
 	-- GMod glue (cl_camera.lua), not KH2: half-size of the hull for the target pass (KH2 traces a line; the hull keeps
 	-- GMod's near plane out of walls). 4 GMod units = 10.16 KH cm.
+	camGap = { value = 101.6, unit = "cm", src = "GUESS" }, -- 40 u: a hole in a wall narrower than this is closed for the camera (Sora is 32 u wide, a door 48 and more)
 	camHull = { value = 10.16, unit = "cm", src = "GUESS" },
 	-- R2 counts as "held" (KH2 pad bit 32, no auto turn) above this trigger value. The DualSense R2 is analog.
 	camR2Held = { value = 0.5, unit = "trigger", src = "GUESS" },
@@ -521,6 +522,8 @@ local Params = {
 	hudHpPx = { value = 3.0, unit = "HUD units of bar per KH2 HP above hudHpRing", src = "EXE, constant EXE" },
 	hudHpCapKh2 = { value = 120, unit = "KH2 HP", src = "GUESS: ours (KH2 has no cap); the gauge stops growing past this" },
 	hudLowDiv = { value = 4, unit = "low = KH2 HP <= floor(max / this)", src = "EXE" },
+	hudFaceAg = { value = { { normal = 3, low = 0, ko = 2, hurt = 1 } }, unit = "anim group ids of the actor's 'face' SEQD",
+		src = "EXE (state 0 -> ag 3, low -> 0, KO -> 2) / EXE (ag 1 once, then the state's); DATA P_EX100.a.us 'face'" },
 	hudHpAg = { value = { { back = 122, back_bar = 125, cap = 123, ghost = 126, ghost_bar = 127, frame = 137, frame_low = 132 } }, unit = "anim group ids of es0field 'gaug'",
 		src = "DATA es0field 'gaug' (back / back_bar / frame_low = the low HP loops)" },
 	-- HUD plan H1 task 5 (core/drivegauge.lua): KH2's Drive plate. The form gauge's GFR per bar = driveTime (stage 1's row).
@@ -566,6 +569,8 @@ local Params = {
 	blizzardFrom = { value = { { 0.1, 102.9, 116.3 }, { 0.5, 94.5, 131.4 }, { -3.7, 144.4, 166.2 } }, unit = "cm",
 		src = "DATA that tip in A360 GFR 16 / A361 GFR 40 / A370 GFR 36, KH2's own pose (2026-12-15); other Keyblades: the Kingdom Key's (GUESS-light)" },
 	-- Fire: the attack sits where the ring element is (trap_effect_pos): bone word 0x4000 = his root, plus the element's own offset
+	fireTime = { value = { 44, 42 }, unit = "GFR, the script's time, then what KH2 uses at 60 steps a second",
+		src = "EXE: script `fire`, word 309, only when it is 44 (EXE) and the step is under 2 (EXE): - 2" },
 	fireUp = { value = { 92.88, 86.33, 72 }, unit = "cm", src = "DATA FIRE_1..3.mag element 2 (ground), EXE" },
 	fireUpAir = { value = { 116.2, 115.89, 95.74 }, unit = "cm", src = "DATA FIRE_1..3.mag element 5 (in the air)" },
 	-- formmagic: the Drive Forms' elements, the same way

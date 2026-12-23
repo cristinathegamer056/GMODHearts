@@ -13,8 +13,8 @@ local function rig()
 	_G.hook = { Add = function(ev, _, fn) if ev == "Think" then S.think = fn else S.spawn = fn end end }
 	_G.player = { GetAll = function() return S.plys end }
 	local m
-	_G.net = { Start = function() m = {} end, WriteUInt = function(v, b) assert(v >= 0 and v < 2 ^ b); m[#m + 1] = v end, WriteInt = function(v) m[#m + 1] = v end,
-		Send = function(p) S.sent[#S.sent + 1] = { p = p, unpack(m) } end }
+	_G.net = require("lib.netend_stub")({ Start = function() m = {} end, WriteUInt = function(v, b) assert(v >= 0 and v < 2 ^ b); m[#m + 1] = v end, WriteInt = function(v) m[#m + 1] = v end,
+		Send = function(p) S.sent[#S.sent + 1] = { p = p, unpack(m) } end })
 	_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
 	_G.KH2Sora = { Log = function(f, ...) S.logs[#S.logs + 1] = string.format(f, ...) end, IsSora = function(p) return p.sora end,
 		DuelCanHit = function(a, b) return S.duel[a] == b end }
@@ -64,6 +64,8 @@ check.run("test_sv_ehud_player", function()
 	local S = rig()
 	local a, b = S.ent(1, 100, 100, true), S.ent(2, 80, 100, true); S.ent(3, 100, 100, true); a.lock = b
 	S.tick(3); check.eq(#S.sent, 0, "no pvp"); S.cv.kh2sora_pvp = 1; S.tick(); local _, l = S.of(a); check.eq(l[2], 80)
+	KH2Sora.BossFriends = function(x, y) return x == a and y == b end; S.tick(); _, l = S.of(a); check.eq(l[1], 0, "a friend in a boss fight")
+	KH2Sora.BossFriends = nil; S.tick(); _, l = S.of(a); check.eq(l[2], 80)
 	S.cv.kh2sora_pvp = 0; S.tick(); _, l = S.of(a); check.eq(l[1], 0); S.duel[a] = b; S.tick(); _, l = S.of(a); check.eq(l[1], 2, "duel opponent"); check.eq(S.of(b), 0)
 end)
 

@@ -58,6 +58,12 @@
 --   abila review I1: in a Drive Form (kh2sora_feature_drive 1, KS_form ~= 0) the lookup reads the form's hands
 --   (KH2Sora.CombatHands, Blade.deflect_hands: Valor a304 40..65 / a332 29..46 atkp 162, DATA gen/valor_blade.lua), never
 --   base Sora's rows.
+-- A boss's attack (plan 3 Task 4; sv_boss.lua brackets its TakeDamageInfo with KH2Sora.BossAtk = core/bosshits.lua's
+--   bracket, attacker = the boss entity): the hurt mapping takes the atkp row's react / ks1 / ks2; the Guard judges it as
+--   KH2 does: a Type 1 row (unguardable) passes every Guard / deflect window like a Sora's Type 1 swing ("magic", EXE
+--   EXE), and the front test uses the attack's own place (bracket pos), not the boss's body. Whatever stops it
+--   is written back: .blocked = the kind (window / reflect / deflect / invuln / barrier / leaf / aerial), .refused =
+--   invulnerable frames (roll, the 80 after a block); sv_boss.lua then counts no hit for his script.
 -- Support abilities stage A, the victim's side (support_a task 4, kh2sora_feature_support 1; rules core/support.lua): Damage
 --   Control, then Second Chance / Once More on a deadly hit, with the victim's own set (KH2Sora.AbilSet) and GMod's health = KH2's HP.
 --   Two hooks (review C1). The engine's order for a player (server.dll, read 2026-12-15; live test open): EntityTakeDamage, the
@@ -65,7 +71,7 @@
 --   armor), then the health. So:
 --   1. EntityTakeDamage: HurtTake as ever; Once More's "in a combo" is read BEFORE it queues this hit's own reaction: his Loco mode, or
 --      an earlier hit of class 2+ that still waits for its move step (KH2 starts it at once). Kept for step 2 of this hit, this tick only.
---   2. HandlePlayerArmorReduction: KH2Sora.SupportTake on the damage that really comes. Returns nothing: the gamemode's armor runs
+--   2. HandlePlayerArmorReduction: KH2Sora.SupportTake on the damage that really comes. Returns nothing (but in a boss fight, sv_soradown.lua): the gamemode's armor runs
 --      after it, on what is left (with armor he keeps more than KH2's 1 HP). A hit that skipped step 1 (another addon's hook answered
 --      first): his state is read here.
 --   Not seen by either: kill / ply:Kill() (the health goes to 0 with no damage) and SetHealth: they always kill.
@@ -218,9 +224,17 @@ end
 -- clears the netvar on that path.
 -- iframehit: a Sora's combo hit (the GuardCombo bracket) his invulnerable frames refuse (roll, the 80 after a block; KH2 has one test
 -- for all, EXE): sv_combat.lua reads .refused, the attacker still connects. Not .blocked (a Guard block)
-local function refuseCombo(ent)
+local function refuseCombo(ent, att)
 	local combo = KH2Sora.GuardCombo
 	if combo and combo.ent == ent then combo.refused = true end
+	local ba = att and KH2Sora.BossAtk
+	if ba and ba.ent == att then ba.refused = true end
+end
+
+-- plan 3 Task 4: the boss bracket when this damage is his attack (nil otherwise)
+local function bossAtk(att)
+	local ba = KH2Sora.BossAtk
+	return ba and att ~= nil and att == ba.ent and ba or nil
 end
 
 local function guardInv(ent)
@@ -313,6 +327,8 @@ local function aerialParry(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 		return nil
 	end
 	if combo then combo.blocked = "aerial" end
+	local ba = bossAtk(att)
+	if ba then ba.blocked = "aerial" end
 	if debug() then
 		KH2Sora.Log("AERIAL parry ent=%s type=%d dist=%.0f dmg=%d dir=%.2f,%.2f att=%s", tostring(srcEnt), dtype, dist or -1,
 			dmg:GetDamage(), dx, dy, tostring(att))
@@ -332,6 +348,12 @@ local function guardHit(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 	local _, srcPos, dx, dy = srcAndDir(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 	local combo = KH2Sora.GuardCombo
 	combo = combo and combo.ent == ent and combo or nil
+	local ba = bossAtk(att)
+	if ba and ba.pos then -- plan 3 Task 4: the boss's attack is judged where it is (a ball / line of his script)
+		srcPos = ba.pos
+		local l = math.sqrt((sp.x - srcPos.x) ^ 2 + (sp.y - srcPos.y) ^ 2)
+		if l > 0 then dx, dy = (sp.x - srcPos.x) / l, (sp.y - srcPos.y) / l end
+	end
 	local state = {
 		mode = mode, gfr = mode and ent:GetModeGFR() or nil, inv = inv, face = M.cam_yaw(ent:GetYaw()),
 		pos = khxy(sp), air = mode and AIR_MODES[mode] or false, queued = queued,
@@ -375,7 +397,7 @@ local function guardHit(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 		end
 	end
 	local r, kind, why, row = Guard.decide(state, { type = dtype, has_source = hasAtt or hasInf, src = srcPos and khxy(srcPos) or nil,
-		magic = combo and (combo.magic or combo.spell) }) -- type1guard: a Sora's Type 1 swing, a spell
+		magic = combo and (combo.magic or combo.spell) or ba and ba.unguardable }) -- type1guard: a Sora's Type 1 swing, a spell; a boss's Type 1 row
 	if r ~= "block" then
 		if debug() and (GUARD_MODES[mode] or inv > 0 or state.deflect) then
 			KH2Sora.Log("GUARD pass why=%s mode=%s gfr=%s inv=%d dmg=%d type=%d", why, tostring(mode),
@@ -394,7 +416,8 @@ local function guardHit(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 		ent.kh2sora_spark_tick = tick
 		KH2Sora.QueueSpark(ent, dx, dy)
 	end
-	if kind == "invuln" then refuseCombo(ent) elseif combo then combo.blocked = kind end
+	if kind == "invuln" then refuseCombo(ent, att) elseif combo then combo.blocked = kind end
+	if ba and kind ~= "invuln" then ba.blocked = kind end
 	if debug() then
 		KH2Sora.Log("GUARD block kind=%s dmg=%d type=%d dir=%.2f,%.2f queued=%d att=%s combo=%d mode=%s gfr=%s inv=%d%s", kind,
 			dmg:GetDamage(), dtype, dx, dy, q and 1 or 0, tostring(att), combo and 1 or 0, tostring(mode),
@@ -416,6 +439,8 @@ local function magicTake(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 		local r = reflect(ent, { type = combo and Guard.DMG.CLUB or dtype, has_source = src ~= nil, src_id = src and src:EntIndex() or 0 })
 		if r then
 			if combo then combo.blocked = "barrier" end
+			local ba = bossAtk(att)
+			if ba then ba.blocked = "barrier" end
 			-- fbguard: what an attacker does when he is blocked is his own attack's, whatever it met (EXE reads only his
 			-- row; a Sora's, EXE, the block's RefactOther, 0 for 573 as for 161): the Guard's repel. The bubble's test: a Type 1 swing meets
 			-- Type 3 too, a spell or projectile repels nobody ("void" = no melee hit)
@@ -429,6 +454,8 @@ local function magicTake(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 	end
 	if leaf and leaf(ent) then
 		if combo then combo.blocked = "leaf" end
+		local ba = bossAtk(att)
+		if ba then ba.blocked = "leaf" end
 		if debug() then KH2Sora.Log("LEAF block type=%d dmg=%d att=%s", dtype, dmg:GetDamage(), tostring(att)) end
 		if hasAtt and not (combo and (combo.magic or combo.spell)) and (combo or bit.band(dtype, Guard.DMG.CLUB + Guard.DMG.SLASH) ~= 0) then
 			local _, _, dx, dy = srcAndDir(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
@@ -456,7 +483,16 @@ function KH2Sora.HurtTake(ent, dmg)
 	local forceV = dmg:GetDamageForce()
 	local force = forceV:Length()
 	local hit = HitMap.from_damage(dtype, dmg:GetDamage(), force, hasAtt, fromTrigger)
+	-- plan 2 Task 7: a boss's attack (entities/kh2sora_boss.lua brackets its TakeDamageInfo) brings its own atkp row's
+	-- reaction (DATA atkp of the boss: react, ks1, ks2) instead of the GMod damage type's guess
+	local ba = KH2Sora.BossAtk
+	if ba and att == ba.ent then hit = { react = ba.react or 0, ks1 = ba.ks1 or 0, ks2 = ba.ks2 or 0 } end
 	if not hit then return end
+	-- a boss holds him (its reaction command): a part of that motion cannot be hit, by nobody
+	if KH2Sora.BossHitHeld and KH2Sora.BossHitHeld(ent, true) == "refused" then
+		refuseCombo(ent, att)
+		return true
+	end
 	-- cratefix: a prop his own movement shoves (a Keyblade lunge into a crate) is no attack: no damage, no reaction
 	if hasAtt and att == inf and att.GetMoveType and att:GetMoveType() == MOVETYPE_VPHYSICS and bit.band(dtype, HitMap.DMG.CRUSH) ~= 0 then
 		local v, pp, sp0, sv = att:GetVelocity(), att:GetPos(), ent:GetPos(), ent:GetVelocity()
@@ -470,7 +506,7 @@ function KH2Sora.HurtTake(ent, dmg)
 	end
 	if aerialParry(ent, dmg, att, inf, fromTrigger, hasAtt, dtype) then return true end -- aerial task 3
 	if ent:GetKS_iframes() > 0 and not (KH2Sora.LimitStale and KH2Sora.LimitStale(ent)) then -- rolling: no damage either
-		refuseCombo(ent)
+		refuseCombo(ent, att)
 		return true
 	end
 	-- guard fix round 1: in the Guard's 80 invulnerable frames the Loco refuses every hit (Loco.hit, EXE /
@@ -483,7 +519,7 @@ function KH2Sora.HurtTake(ent, dmg)
 			KH2Sora.Log("GUARD block kind=invuln why=nosource dmg=%d type=%d inv=%d", dmg:GetDamage(), dtype,
 				inv80)
 		end
-		refuseCombo(ent)
+		refuseCombo(ent, att)
 		return true
 	end
 	local dpos = dmg:GetDamagePosition()
@@ -496,6 +532,7 @@ function KH2Sora.HurtTake(ent, dmg)
 		local a = math.rad(ent:GetYaw()) -- on top of him: push him backwards
 		dx, dy = -math.cos(a), -math.sin(a)
 	end
+	if KH2Sora.BossHitHeld and Hurt.class(hit.react) >= 2 then KH2Sora.BossHitHeld(ent, false) end -- the hold ends, then the blow
 	KH2Sora.QueueHit(ent, hit, dx, dy)
 	if cvDebug and cvDebug:GetBool() then
 		KH2Sora.Log("HURT dmg=%d force=%.0f react=%d dir=%.2f,%.2f", dmg:GetDamageType(), force, hit.react, dx, dy)
@@ -522,10 +559,11 @@ local function reacting(ply)
 	return Support.in_combo({ hurt_mode = mode, queued = ply.kh2sora_react_wait and fresh(ply.kh2sora_react_wait) or nil })
 end
 
--- damage nobody who fights deals: the world, a trigger_hurt, a door, a prop, fire, a barrel with no one named
+-- damage nobody who fights (a player, NPC, NextBot, boss) deals: the world, a trigger_hurt, a door, a prop, fire, a barrel with no one named
+local Actor = include("kh2sora/core/actor.lua")
 local function fromMap(att, inf)
 	if isTrigger(att) or isTrigger(inf) or not IsValid(att) then return true end
-	return not (att:IsPlayer() or att:IsNPC() or att:IsNextBot())
+	return not Actor.is(att)
 end
 
 -- his HP before the first hit of this tick from this attacker with this weapon (a heal between two of them counts)
@@ -583,6 +621,7 @@ local function antiTake(ent, dmg)
 end
 
 hook.Add("EntityTakeDamage", "kh2sora_hurt", function(ent, dmg)
+	if ent.kh2sora_dying then return end -- sv_soradown.lua: he was beaten before, this is only GMod's death
 	if not supportOn() or not KH2Sora.IsSora(ent) then
 		local r = KH2Sora.HurtTake(ent, dmg)
 		if not r then antiTake(ent, dmg) end
@@ -617,10 +656,13 @@ local function comboOf(ply, dmg)
 end
 
 hook.Add("HandlePlayerArmorReduction", "kh2sora_support", function(ply, dmg)
-	if not supportOn() or not KH2Sora.IsSora(ply) then return end
-	local inCombo = comboOf(ply, dmg)
-	if inCombo == nil then inCombo = reacting(ply) end
-	KH2Sora.SupportTake(ply, dmg, inCombo)
+	if ply.kh2sora_dying or not KH2Sora.IsSora(ply) then return end
+	if supportOn() then
+		local inCombo = comboOf(ply, dmg)
+		if inCombo == nil then inCombo = reacting(ply) end
+		KH2Sora.SupportTake(ply, dmg, inCombo)
+	end
+	if KH2Sora.DownTake then return KH2Sora.DownTake(ply, dmg) end -- D-BOSS-80 (true: the armour was asked in there)
 end)
 
 -- the last server tick a command of his ran in (a lagging or frozen client: none)

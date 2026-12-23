@@ -73,6 +73,10 @@ def _atkp_row(r):
             # support_a task 2: byte +0x2E (baked as Kind), the Boost gate bits (EXE): 1 = Combo Boost (ground
             # finishers), 2 = Air Combo Boost (air finishers), 4 = Reaction Boost
             "boost": r.get("Kind", 0)}
+    if r.get("Element"):   # task 10 fix round 1 (I1): the raw Element (any, not only a Boost's) for a boss's resistance bytes
+        e["res_el"] = r["Element"]   # (his sheet +0x1A8 + Element, EXE; sv_boss.lua takeHit)
+    if r.get("RevengeDamage"):   # plan 2 Task 7: byte 0x2A, what one hit adds to a boss's karma meter (EXE)
+        e["revenge"] = r["RevengeDamage"]
     if "RefactSelf" in r:   # repel work: what happens to each side when two attacks meet (EXE)
         e["refself"], e["refother"] = r["RefactSelf"], r["RefactOther"]
     if r["EnemyReaction"] == 5:   # a catch: OpenKH's "Unknown" field = the sideways whirl, cm per GFR (EXE +0xd04)

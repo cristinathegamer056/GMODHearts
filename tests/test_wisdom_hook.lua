@@ -142,6 +142,40 @@ check.run("shots_hit_with_magic", function()
 end)
 
 -- kh2sora_feature_keyblades 1: the Magic of the Keyblade he held at the swing's start (a bullet lands later)
+check.run("shots_home_on_a_bosss_lock_on_part", function()
+	local W = world(true)
+	local p = W.player({ id = 1 })
+	local b = require("lib.boss_stub").new(V, { pos = V(300, 0, 40), dead = false })
+	W.ents[#W.ents + 1] = b
+	W.KH.BossCanHit = function() return true end
+	W.KH.BossTakeHit = function(e) W.took = (W.took or 0) + (e == b and 1 or 0) end
+	into_wisdom(W, p)
+	local Shots, seen = require("kh2sora.core.shots"), {}
+	local real = Shots.step
+	Shots.step = function(s, t) seen[#seen + 1] = t return real(s, t) end
+	local ok, err = pcall(function()
+		for i = 1, 200 do W.tick({ [p] = i < 5 and hold({ IN_ATTACK }) or {} }) end
+	end)
+	Shots.step = real
+	if not ok then error(err, 0) end
+	check.eq(#seen > 0, true, "homing"); check.near(seen[1].y, 40 * 2.54 + 72, 1e-6); check.eq((W.took or 0) > 0, true, "and it lands")
+	-- the balls on his bones (sv_boss.lua BossTarget): none on the way = none hit, though every bullet crosses his box
+	local at, asked = V(300, 400, 80), 0
+	W.KH.BossTarget = function(t, kh)
+		asked = asked + 1
+		t.at = { { x = at.x, y = at.y, z = at.z, r = 10 } }; t.balls = { { pos = kh(at), r = 25.4 } }
+		return t
+	end
+	W.KH.BossNear = function(_, l) return l end
+	W.KH.BossTakeHit = function(_, _, _, _, _, _, ball) W.took = W.took + 1; check.eq(ball, 1) end
+	W.took = 0
+	for i = 1, 200 do W.tick({ [p] = i < 5 and hold({ IN_ATTACK }) or {} }) end
+	check.eq(asked > 0, true); check.eq(W.took, 0)
+	at = V(300, 0, 40 + 72 / 2.54)
+	for i = 1, 200 do W.tick({ [p] = i < 5 and hold({ IN_ATTACK }) or {} }) end
+	check.eq(W.took > 0, true)
+end)
+
 check.run("shots_use_the_held_keyblades_magic", function()
 	local W, p = shooter()
 	local e = W.box({ pos = V(300, 0, 0) })

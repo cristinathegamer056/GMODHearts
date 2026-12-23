@@ -55,16 +55,28 @@ local function hasArt(d)
 	return artOk
 end
 
--- the entity to show, or nil
+-- the entity to show and its record ({ id, hp, max }), or nil
+local boss = { id = 0, hp = 0, max = 0 }
 local function target()
 	if not KH2Sora.HudOn() or not hasArt(KH2Sora.Hud.data) then return nil end
-	if got.id == 0 or (KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen()) then return nil end -- H4: the Abilities page is over it
+	if KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then return nil end -- H4: the Abilities page is over it
+	-- plan 3 Task 5: a boss fight's bar (cl_bosshud.lua KH2Sora.BossBar: his fighters only, spec 4.4), whatever is locked.
+	-- GUESS: the same bar as an enemy's (ag 38..46), KH2's boss bar not looked at side by side yet
+	if KH2Sora.BossGrip and KH2Sora.BossGrip() then return nil end
+	if KH2Sora.BossBar then
+		local b, hp, max = KH2Sora.BossBar()
+		if b then
+			boss.id, boss.hp, boss.max = b:EntIndex(), hp, max
+			return b, boss
+		end
+	end
+	if got.id == 0 then return nil end
 	local me = LocalPlayer()
 	local ent = me.GetLockTarget and me:GetLockTarget() or NULL
 	if not IsValid(ent) or ent:EntIndex() ~= got.id then return nil end
 	local kind = Ehud.kind(ent)
-	if not Ehud.shows(kind, cvPvp and cvPvp:GetBool(), kind == "player" and KH2Sora.DuelCanHit(me, ent)) then return nil end
-	return ent
+	if not Ehud.shows(kind, cvPvp and cvPvp:GetBool() and not (KH2Sora.BossFriends and KH2Sora.BossFriends(me, ent)), kind == "player" and KH2Sora.DuelCanHit(me, ent)) then return nil end
+	return ent, got
 end
 
 local layoutW, layoutH, layout = nil, nil, nil
@@ -79,7 +91,7 @@ local function drawPips(ox, oy, u, _, pips, on)
 end
 
 hook.Add("HUDPaint", "kh2sora_ehud", function()
-	local ent = target()
+	local ent, rec = target()
 	if not ent then
 		if shown then
 			shown = false
@@ -89,7 +101,7 @@ hook.Add("HUDPaint", "kh2sora_ehud", function()
 		return
 	end
 	shown = true
-	local ev = Ehud.track(st, got.id, got.hp, got.max)
+	local ev = Ehud.track(st, rec.id, rec.hp, rec.max)
 	if ev == "hit" then HudSeq.restart(ghostSt, AG.ghost) end
 	local d = KH2Sora.Hud.data
 	local gf = 0
@@ -107,9 +119,10 @@ hook.Add("HUDPaint", "kh2sora_ehud", function()
 	local HudDraw = KH2Sora.HudDraw
 	local u, part = layout.unit, HudDraw.part
 	local ox, oy = HudLayout.px(layout, 0, 0, "right")
+	HudDraw.ux = layout.ux
 	local an = part(SEQ, AG.frame, 0, ox, oy, u)
-	if not an then return end
-	ox, oy = ox + an.x * u, oy + an.y * u
+	if not an then HudDraw.ux = nil return end
+	ox, oy = ox + an.x * layout.ux, oy + an.y * u
 	if v.second then part(SEQ, AG.second, 0, ox, oy, u) end
 	-- the back, ghost and green are 100 units long in the art, their right ends at the anchor less their length
 	part(SEQ, AG.back, 0, ox, oy, u, v.len / 100, -v.len)
@@ -121,4 +134,5 @@ hook.Add("HUDPaint", "kh2sora_ehud", function()
 		HudDraw.keep(pipRow, v.pips, v.pips_on, ox, oy, u, drawPips) -- the row as one: up to 16 of them, the same until one goes
 		for i = v.pips_on, math.min(v.pips, v.pips_lost) - 1 do part(SEQ, AG.pip_lost, gf, ox, oy, u, 1, -step * i) end
 	end
+	HudDraw.ux = nil
 end)

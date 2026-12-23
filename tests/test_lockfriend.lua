@@ -87,3 +87,16 @@ check.run("test_lockfriend_players", function()
 	ids = picked(true, {}, { p, bot })
 	check.eq(ids[p.id], true, "pvp on")
 end)
+
+check.run("pvp 1 in a boss fight: the lock never takes a friend of the same fight, nor keeps one it had; outsiders as ever (D-BOSS-93)", function()
+	local K, restore = load_target(true, {})
+	local me, mate, out, npc, on = ent("player"), ent("player"), ent("player"), ent("npc", 1), true
+	K.BossFriends = function(a, b) return on and a == me and b == mate end
+	_G.ents.list = { mate, out, npc }
+	local function ids(keep) local r = {}; for _, c in ipairs((K.TargetCands(me, { x = 0, y = 0, z = 0 }, keep))) do r[c.id] = true end return r end
+	local r = ids(mate)
+	check.eq(r[mate.id], nil); check.eq(r[out.id], true); check.eq(r[npc.id], true); check.eq(K.TargetRow(me, mate), nil)
+	on = false
+	check.eq(ids()[mate.id], true, "after the fight")
+	restore()
+end)

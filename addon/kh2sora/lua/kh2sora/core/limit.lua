@@ -243,6 +243,7 @@ function Limit.decide(m, idx, c, MP)
 	if c.form ~= Limit.FORM then return nil, "noform" end
 	if not c.data then return nil, "nodata" end
 	if c.running then return nil, "limit" end
+	if c.over then return nil, "over" end -- the fight is decided (EXE, D-HUD-65)
 	local st = c.st
 	if not st or not st.grounded then return nil, "air" end
 	if not st.free then return nil, "busy" end

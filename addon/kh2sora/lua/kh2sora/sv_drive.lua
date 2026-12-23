@@ -169,10 +169,11 @@ function KH2Sora.DriveRequest(ply, op, form, src)
 	local g = gauge(ply)
 	local st = KH2Sora.DriveState and KH2Sora.DriveState(ply) or nil
 	local ok, why = Drive.decide(g, op, form, {
-		st = st or { grounded = true, free = false }, -- no Loco state yet (Mode 0): busy
+		st = st or { cmd = false }, -- no Loco state yet (Mode 0): busy
 		seq = ply:GetDriveSeq(), done = ply:GetKS_drive_done(),
 		data = KH2Sora.FormData ~= nil and KH2Sora.FormData[form] == true,
 		battle = ply:GetKS_bmode() == 1, -- anti task 4: no Revert out of Anti in battle
+		over = KH2Sora.FightOver ~= nil and KH2Sora.FightOver(ply),
 		enabled = Forms.enabled(form, cvBool), -- master1 review I1: false must reach Drive.decide (Revert / badform first)
 	})
 	local to = form
@@ -243,6 +244,7 @@ end
 
 -- sh_player_class.lua: before the Sora vars are zeroed (reason on / off / spawn / death / class / tp ...)
 function KH2Sora.DriveReset(ply, reason)
+	ply.kh2sora_held_form = nil -- plan 4 Task 7 fix N1: a form a boss hold saved (sh_move.lua) never outlives a reset
 	if reason == "spawn" then return end -- the death before it already ended the form
 	local why = (reason == "death") and "death" or ((reason == "on" or reason == "off" or reason == "class") and "become")
 		or "reset"
@@ -435,8 +437,10 @@ hook.Add("Tick", "kh2sora_drive", function()
 		if g and KH2Sora.IsSora(ply) and ply.GetDriveSeq then
 			if g.form ~= 0 and g.left > 0 then
 				local battle = ply:GetKS_bmode() == 1
-				Drive.tick(g, gfr, battle)
-				g.tick_acc = (g.tick_acc or 0) + gfr
+				-- (the end scene of a beaten boss: KH2's whole world stands or crawls, the form gauge too; D-BOSS-71)
+				local n = KH2Sora.BossSceneTick and KH2Sora.BossSceneTick(ply, CurTime()) or gfr
+				if n > 0 then Drive.tick(g, n, battle) end
+				g.tick_acc = (g.tick_acc or 0) + n
 				if g.tick_acc >= TICK_LOG then
 					g.tick_acc = g.tick_acc - TICK_LOG
 					if dbg() then KH2Sora.Log("DRIVE tick ply=%d left=%.0f battle=%d", idx(ply), math.max(0, g.left), battle and 1 or 0) end

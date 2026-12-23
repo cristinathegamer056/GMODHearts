@@ -23,7 +23,7 @@ PS2 source (plan Task 6; recipe mined from a PS2 extract, sounds/mine/ps2snd.py)
             model, 48 kHz stereo, dry, a fresh driver random generator per sound), one pool task per bank; prints
             "ps2 sound effects: N rendered (S s)" and one "ps2 loop <key>: ..." line per looping sound (window, seam).
             A looping sound's wav is [0, loop end) with a RIFF smpl loop over its window; its "loop" flag in
-            mined/kh2_sounds.kh.json follows the PC rule (mine_sounds.LOOP_ONLY_SYSTEM), the flag from
+            mined/kh2_sounds.kh.json follows the PC rule (keeps_loop), the flag from
             ps2snd.loop_flag_from_render (P3: the miner never parses an SE body). Without --ps2-sfx the run says
             "ps2 sound effects: N skipped (--ps2-sfx off)" and writes no wav for them.
 """
@@ -66,8 +66,8 @@ def scd_audio_streams(d):
     vgmstream's subsong numbering (subsong N = the N-th such stream; empty slots and other codecs are skipped; proven by the
     bit-exact compare in recon/S156_HELPER_SOUNDS.md)."""
     hs = struct.unpack_from("<H", d, 0x0E)[0]
-    nsnd, ntrk, nattr, _, otrk, osnd = struct.unpack_from("<HHHHII", d, hs)
-    offs = struct.unpack_from("<%dI" % nsnd, d, osnd)
+    _nsnd, _ntrk, naud, _, _otrk, oaud = struct.unpack_from("<HHHHII", d, hs)   # the audio table has its own count (n_roxas: 30 sounds, 37 streams)
+    offs = struct.unpack_from("<%dI" % naud, d, oaud)
     out = []
     for i, o in enumerate(offs):
         if o:
@@ -239,6 +239,12 @@ def _ps2_job(task):
     return out
 
 
+def keeps_loop(key, sys_keys):
+    """does a rendered looping sound keep its "loop" mark: the PC miner's rule (mine_sounds.py: system sounds, a boss's own banks)"""
+    import mine_sounds
+    return key in sys_keys or not mine_sounds.LOOP_ONLY_SYSTEM or key.split("#")[0] in mine_sounds.RUNTIME_BANKS
+
+
 def clear_takes(dst):
     """remove the old random takes <NNN>_v<k>.wav beside dst (<NNN>.wav); -> how many"""
     d, stem = os.path.split(dst[:-4])
@@ -374,7 +380,6 @@ def main():
             info = render_ps2seb(a.kh2, ps2seb, rc["sounds"], out, a.jobs or max(1, (os.cpu_count() or 2) - 1))
             print("ps2 sound effects: %d rendered (%.0f s)" % (len(info), time.time() - t1), flush=True)
             sys.path.insert(0, os.path.join(HERE, "mine"))
-            from mine_sounds import LOOP_ONLY_SYSTEM
             sys_keys = {v["sound"] for v in rc["system"].values()}
             var = {k: i["variants"] for k, i in info.items() if i["variants"]}
             print("ps2 variants: %d sounds draw from the driver random generator, %d extra takes (%d sounds; %.1f MB; "
@@ -388,8 +393,8 @@ def main():
                     key, i["start"], i["end"], i["start"] / 48000, i["end"] / 48000,
                     "exact" if i["exact"] else "not exact (%s)" % i["why"], sm.get("jump", 0), sm.get("drift", 0),
                     ", crossfade %s -> jump %d" % (sm["fade"], sm["jump_after"]) if sm.get("fade") else "",
-                    "on" if key in sys_keys or not LOOP_ONLY_SYSTEM else "off (not a system sound)"), flush=True)
-                if key in sys_keys or not LOOP_ONLY_SYSTEM:
+                    "on" if keeps_loop(key, sys_keys) else "off (not a system or boss sound)"), flush=True)
+                if keeps_loop(key, sys_keys):
                     v = snd[key]
                     snd[key] = {f: v[f] for f in ("file", "rate", "channels", "volume")}
                     snd[key]["loop"] = True

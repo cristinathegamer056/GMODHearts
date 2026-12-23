@@ -82,6 +82,49 @@ class Conposes(unittest.TestCase):
             np.testing.assert_array_equal(kh2mot.frames(f, 692), m[:, :3])
             np.testing.assert_array_equal(kh2mot.frames(f, 30), m[:2, :3])
 
+    def test_into_a_pose_bake(self):
+        """into(): only the motions of that file that switch a constraint are posed again, whole (every bone, the Keyblade's too), the rest
+        and the file's form stay; what moved is told"""
+        mset = bar([(0x11, bar([(9, motion([(0, 1, [])]))])), (0x11, bar([(9, motion([(0, 1, []), (3, 1, SW)]))])),
+                    (0x11, bar([(9, motion([(3, 1, SW)]))]))])
+        old = {0: np.zeros((6, 3, 4, 3), "<f4"), 1: np.ones((6, 3, 4, 3), "<f4")}      # slot 2 is not in this bake
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "pose.bin")
+            head, body, off = struct.pack("<4I", 0x50524B53, 1, 2, 3), b"", 16 + 16
+            for s, a in old.items():
+                head += struct.pack("<HHI", s, 6, off + len(body))
+                body += a.tobytes()
+            with open(p, "wb") as f:
+                f.write(head + body)
+
+            def pose(b, slots):
+                self.assertEqual(slots, [1])
+                at = [m for t, m, _z in conposes._bar(b, *conposes._bar(b, 0, len(b))[1][1:]) if t == 9][0]
+                n = len(conposes.motion(b, at)[2])
+                m = np.zeros((6, 3, 4, 4))
+                m[..., 3, 3], m[:, :, :3, :3], m[:, 2, 0, 3] = 1, 1, 1 + 10 * (2 - n)
+                m[:, :, :3, 3] += 1
+                return type("P", (), {"slot": lambda self, s: m})()
+
+            told = conposes.into(p, mset, pose)
+            self.assertEqual(list(told), [1])
+            self.assertEqual((told[1]["gfr"], told[1]["bones"]), ((0, 5), 1))
+            q = conposes.skrp.Pose(p)
+            self.assertEqual((q.n_bones, {s: n for s, (n, _o) in q.dir.items()}), (3, {0: 6, 1: 6}))
+            np.testing.assert_array_equal(q.slot(0)[:, :, :3], 0)
+            self.assertEqual(q.slot(1)[:, 2, 0, 3].tolist(), [2, 2, 12, 12, 2, 2])
+            self.assertEqual(os.listdir(d), ["pose.bin"])
+            with open(p, "rb") as f:
+                was = f.read()
+            self.assertEqual(conposes.into(p, bar([(0x11, bar([(9, motion([(0, 1, [])]))]))]), None), {}, "nothing switches: nothing is run")
+
+            def short(b, slots):
+                return type("P", (), {"slot": lambda self, s: np.zeros((6, 2, 4, 4))})()
+            with self.assertRaisesRegex(ValueError, "slot 1"):
+                conposes.into(p, mset, short)
+            with open(p, "rb") as f:
+                self.assertEqual(f.read(), was, "the file stays as it was")
+
     def test_the_forms_files_stand_next_to_soras(self):
         """kh2mot.py main: after Sora's file one per form, each asked for exactly the slots its own mset switches; a failure = plain arms"""
         asked = []

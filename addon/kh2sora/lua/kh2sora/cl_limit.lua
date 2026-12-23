@@ -26,6 +26,8 @@ local Units = include("kh2sora/core/units.lua")
 local Params = include("kh2sora/core/params.lua")
 local Glyph = include("kh2sora/core/glyph.lua")
 local Keyblades = include("kh2sora/core/keyblades.lua")
+local Dim = include("kh2sora/core/limitdim.lua")
+local BossCmd = include("kh2sora/core/bosscmd.lua")
 assert(Limit and Attack and M and Units and Params and Glyph and Keyblades, "kh2sora: cl_limit.lua deps did not load")
 
 local BLADE = "models/kh2sora/keyblade_kingdomkey.mdl" -- every build has it (Limit's own Keyblade is the Kingdom Key: DATA W_EX010_KH1F)
@@ -201,10 +203,28 @@ function KH2Sora.LimitPrompt()
 	return Limit.offer(s, motionRow(s.atk))
 end
 
+-- the local player's Limit that runs now, 1..4 (its last shots too) | nil
+local lastRun = nil
+function KH2Sora.LimitRuns()
+	local ply = LocalPlayer()
+	local AP = KH2Sora.AnimPick
+	if not IsValid(ply) or not AP or not ply.GetKS_atk or not ply:Alive() then return nil end
+	if Limit.takes_react(AP.mode_name(ply:GetMode())) then lastRun = Limit.cmd_of(Attack.motion_name(ply:GetKS_atk())) or lastRun
+	elseif not KH2Sora.LimitShotsOut(ply) then lastRun = nil end
+	return lastRun
+end
+
 local KEY = { ps = "", xbox = "Y  ", kb = "E  " } -- before the name in the plain box (its picture is a Triangle)
 local shown = nil
+local lit = { cmd = nil, t = 0 } -- a pressed one stays in the slot, as KH2's (FOOTAGE; core/bosscmd.lua LIT)
+function KH2Sora.LimitPressed() if shown then lit.cmd, lit.t = shown, UnPredictedCurTime() + BossCmd.LIT end end
 local function prompt()
 	local cmd = KH2Sora.LimitPrompt()
+	if not cmd and lit.cmd then
+		local me = LocalPlayer()
+		if UnPredictedCurTime() < lit.t and IsValid(me) and me:Alive() then return end
+		lit.cmd = nil
+	end
 	local RS = KH2Sora.ReactionSlot
 	if cmd and RS then
 		local kh2 = KH2Sora.CMenuActive ~= nil and KH2Sora.CMenuActive()
@@ -217,12 +237,47 @@ local function prompt()
 	shown = cmd
 end
 
+-- the map gets darker on his own screen while his Limit runs (core/limitdim.lua). KH2 dims the map's colours and nothing else: here the picture of
+-- the map and the sky, before anything else is in it (props that belong to the map are drawn later and stay as they are)
+local cvDim = CreateClientConVar and CreateClientConVar("kh2sora_limit_dim", "1", true, false, "1 = the map gets darker while your Limit runs or you Drive, as in KH2 (this client only)", 0, 1)
+local dim, dimAt, dimMat = Dim.new(), nil, nil
+local function dimNow()
+	local r, g, b = Dim.colour(dim)
+	if KH2Sora.DriveDark and (not cvDim or cvDim:GetBool()) then -- the Drive's (cl_smear.lua): KH2 multiplies all of them
+		local x, y, z = Dim.colour(KH2Sora.DriveDark)
+		if x then r, g, b = (r or 128) * x / 128, (g or 128) * y / 128, (b or 128) * z / 128 end
+	end
+	return r, g, b
+end
+function KH2Sora.MapDim() -- -> r, g, b (1 = as it is) | nil: not darker (the glass platform, cl_arena.lua)
+	local r, g, b = dimNow()
+	if r then return r / 128, g / 128, b / 128 end
+end
+hook.Add("PreDrawOpaqueRenderables", "kh2sora_limit_dim", function(depth, sky, sky3d)
+	local r, g, b = dimNow()
+	if depth or sky or sky3d or not r or render.GetRenderTarget and render.GetRenderTarget() then return end
+	dimMat = dimMat or CreateMaterial("kh2sora_limit_dim", "UnlitGeneric", { ["$basetexture"] = "vgui/white", ["$vertexcolor"] = 1, ["$ignorez"] = 1 })
+	render.OverrideBlend(true, BLEND_ZERO, BLEND_SRC_COLOR, BLENDFUNC_ADD) -- the picture x the colour
+	local ok, err = pcall(function()
+		cam.Start2D()
+		surface.SetMaterial(dimMat)
+		surface.SetDrawColor(math.min(255, r * 2), math.min(255, g * 2), math.min(255, b * 2), 255)
+		surface.DrawTexturedRect(0, 0, ScrW(), ScrH())
+		cam.End2D()
+	end)
+	render.OverrideBlend(false)
+	if not ok then dim.w = 0; if KH2Sora.DriveDark then KH2Sora.DriveDark.w = 0 end; KH2Sora.Log("LIMIT dim failed: %s", tostring(err)) end
+end)
+
 hook.Add("Think", "kh2sora_limit", function()
 	local now = UnPredictedCurTime()
 	for _, ply in ipairs(player.GetAll()) do
 		if IsValid(ply) and KH2Sora.IsSora(ply) and not ply:IsDormant() then watch(ply, now) elseif per[ply] then drop(ply) end
 	end
 	prompt()
+	local gfr = dimAt and math.max(0, math.min(now - dimAt, 0.25)) * 60 or 0
+	dimAt = now
+	Dim.step(dim, cvDim and cvDim:GetBool() and KH2Sora.LimitRuns() or nil, gfr)
 end)
 
 -- ---------------------------------------------------------------- drawing
@@ -277,16 +332,20 @@ local function drawBlade(p, ply)
 	blade:DrawModel()
 end
 
-hook.Add("PostDrawOpaqueRenderables", "kh2sora_limit", function(depth, sky, sky3d)
-	if depth or sky or sky3d then return end
+local function blades()
 	for ply, st in pairs(per) do
 		for _, p in ipairs(IsValid(ply) and st.list or {}) do
 			if p.kind == "throw" then drawBlade(p, ply) end
 		end
 	end
+end
+hook.Add("PostDrawOpaqueRenderables", "kh2sora_limit", function(depth, sky, sky3d)
+	if depth or sky or sky3d or KH2Sora.ArenaSkip and KH2Sora.ArenaSkip("limit", blades) then return end
+	blades()
 end)
 
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_limit", function(depth, sky, sky3d)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
 	if depth or sky or sky3d then return end
 	for ply, st in pairs(per) do
 		for _, p in ipairs(IsValid(ply) and st.list or {}) do

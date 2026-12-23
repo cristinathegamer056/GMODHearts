@@ -20,6 +20,9 @@
 --                                              rule (EXE; guesses-ghidra 1.5), of which the list index above is the
 --                                              short form: among the rows with SubId high byte = tier, the last with low byte
 --                                              <= n and Switch 0, or Switch 1 / 2 with n - low byte even / odd
+--   Rehit.meet(st, group, now, is_player) -> bool   two attacks on one target (EXE): another group's hit starts the count n again; a
+--                                              hit PLAYER refuses every other group for 30 GFR (false; the attack is used up all the
+--                                              same). st = the target's table of core/spells.lua Spells.take, which counts the same way
 --   Rehit.key(uid, serial, wi) -> key         "<attacker UserID>:<swing serial>:<window index>" (sv_combat.lua; the
 --                                              serial never restarts: Review Focus 4; UserID, not EntIndex, so a player
 --                                              reconnecting on the same slot is not blocked by an old record: task 4 review)
@@ -42,6 +45,13 @@ end
 
 function Rehit.key(uid, serial, wi)
 	return uid .. ":" .. serial .. ":" .. wi
+end
+
+function Rehit.meet(st, group, now, is_player)
+	if st.till and now < st.till and st.group ~= group then return false end
+	st.group, st.n = group, (st.group == group and st.n or 0) + 1
+	st.till = is_player and now + Params.spellPlayerImmune.value or nil
+	return true
 end
 
 function Rehit.can(book, key, g)

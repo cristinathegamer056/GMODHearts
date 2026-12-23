@@ -53,7 +53,7 @@ Header 16 bytes: `"BAR\x01"`, int32 entry count, 8 bytes. Entries of 16 bytes fr
 duplicate, char[4] name (NUL padded), uint32 offset, uint32 size (from the archive start). A table is the first entry
 with its name. `pref` in `03system.bin` is itself a BAR (entries `plyr fmab prty sstm magi`).
 
-Entries used: `00battle.bin`: `atkp fmlv lvup plrp limt sumn magc`; `03system.bin`: `cmd item`, `pref/prty`,
+Entries used: `00battle.bin`: `atkp fmlv lvup plrp bons btlv limt sumn magc`; `03system.bin`: `cmd item`, `pref/prty`,
 `pref/fmab`, `pref/sstm`.
 
 ## Common table shape ("version/count" tables)
@@ -71,6 +71,8 @@ others are ints. Enum-typed OpenKH fields are written as their raw number.
 | limt | 00battle.bin limt | 64 | Id B, Character B, Summon B, Group B, FileName 32 bytes (text up to the first NUL, ASCII), SpawnId I, Command H, Limit H, World H, _ 18 | row 0 `00 05 01 00 "auron.bar"...` = `[0, 5, 1, 0, "auron.bar", 0, 82, 204, 0]` |
 | magc | 00battle.bin magc | 56 | Id B, Level B, World B, _ 1, FileName 32 bytes, Item H, Command H, GroundMotion h, GroundBlend h, FinishMotion H, FinishBlend h, AirMotion h, AirBlend h, Voice b, VoiceFinisher b, VoiceSelf b, _ 1 | row 0 = `[0, 1, 0, "magic/FIRE_1.mag", 21, 49, 56, 8, 57, 8, 58, 8, 7, 11, -1]` |
 | sumn | 00battle.bin sumn | 64 | Command H, Item H, Entity1 I, Entity2 I, LimitCommand H, _ 50 | row 0 `bf01 7f01 c8060000 00000000 1102` = `[447, 383, 1736, 0, 529]` |
+| bons | 00battle.bin bons | 16 | RewardId B, CharacterId B, HpIncrease B, MpIncrease B, DriveGaugeUpgrade B, ItemSlotUpgrade B, AccessorySlotUpgrade B, ArmorSlotUpgrade B, BonusItem1 H, BonusItem2 H, _ 4 | v2, 179 rows (8 + 179 x 16 = 2872 = the entry size); PUBLIC OpenKH Bons; boss fix wave A1 (`builder/gmod/soralevel.py`: Sora's HP per level) |
+| btlv | 00battle.bin btlv | 32 | Id i, ProgressFlag i, Levels 19 x B (one nested list: the worlds in OpenKH Btlv order ZZ ES TT DI HB BB HE AL MU PO LK LM DC WI NM WM CA TR EH), _ 5 | v1, 20 rows (8 + 20 x 32 = 648); row Id 0 EH = 49; PUBLIC OpenKH Btlv; boss fix wave A1 |
 | fmlv | 00battle.bin fmlv | 8 | byte 0 = Form (high 4 bits) and Level (low 4 bits), Growth B, Ability H, Exp i; output columns `Form, Level, Growth, Ability, Exp` | row 0 `01 00 0000 06000000` = `[0, 1, 0, 0, 6]` (OpenKH Fmlv: FormId = bits 4..7, FormLevel = bits 0..3 of Unk0) |
 
 ### item (03system.bin item): two version/count tables back to back

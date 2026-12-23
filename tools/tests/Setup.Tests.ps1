@@ -70,7 +70,20 @@ try {
     Check 'a wrong -KH2 says so' ($r.Code -eq 2 -and $r.Out -match 'KH2 not found' -and $r.Out.Contains("$root\nosuch"))
     $iso = "$root\my disc\KH2FM.iso"; Put $iso
     $r = Run-Ps $setup @('-WhatIf', '-PS2Iso', $iso)
-    Check 'ps2iso_passes' ($r.Code -eq 0 -and $r.Out.Contains($iso) -and -not $r.Out.Contains($kh2s))
+    # (the player's own PC copy, when there is one, gives the portraits in HD: user 2026-12-22)
+    Check 'ps2iso_passes' ($r.Code -eq 0 -and $r.Out.Contains("II:  your PS2 disc image: $iso"))
+    Check 'ps2iso: the portrait from the own PC copy' ($r.Out -match "Sora's portrait: +in HD, from your own Kingdom Hearts II on this PC" -and $r.Out.Contains($kh2s))
+    Move-Item "$kh2s\$exe" "$kh2s\away.exe"
+    $r = Run-Ps $setup @('-WhatIf', '-PS2Iso', $iso)
+    Check 'ps2iso: no PC copy, the disc, and how to get HD' ($r.Code -eq 0 -and $r.Out -match "Sora's portrait: +from your disc" -and $r.Out -match 'takes it from there in HD')
+    Move-Item "$kh2s\away.exe" "$kh2s\$exe"
+    # Common.ps1 Get-Kh2Faces, in a window of its own (Common.ps1 has a $Repo and a $Root too)
+    Put "$root\faces.ps1" '. "$($args[0])\tools\Common.ps1"; $d = $args[1]; $f = "$d\$Kh2Exe"
+"A " + (Get-Kh2Faces $d).Why; "B " + (Get-Kh2Faces "").Why; "C [" + (Get-Kh2Faces "$d\nosuch").Image + "]"
+$Kh2Accepted[(Get-FileHash -Algorithm SHA1 -LiteralPath $f).Hash] = "Epic"; "D " + (Get-Kh2Faces $d).Why
+[void][IO.Directory]::CreateDirectory("$d\Image\en"); [IO.File]::WriteAllText("$d\Image\en\kh2_first.hed", "x"); $g = Get-Kh2Faces $d; "E " + ($g.Image -eq "$d\Image\en") + " [" + $g.Why + "]"'
+    $r = Run-Ps "$root\faces.ps1" @($pl, $kh2s)
+    Check 'faces: which PC copy can be used' ($r.Out -match '(?m)^A .*another version' -and $r.Out -match '(?m)^B no Kingdom Hearts II' -and $r.Out -match '(?m)^C \[\]' -and $r.Out -match '(?m)^D no kh2_first.hed' -and $r.Out -match '(?m)^E True \[\]')
     $r = Run-Ps $setup @('-WhatIf', '-PS2Iso', $iso, '-KH2', $kh2)
     Check 'ps2iso and KH2 together -> exit 2' ($r.Code -eq 2)
     $r = Run-Ps $setup @('-WhatIf', '-Kit', "$root\nokit")
@@ -111,9 +124,9 @@ try {
     Check 'setup_cmd run from inside the zip says unzip first' ($r.Code -eq 2 -and $r.Out -match 'unzip|extract')
 
     # fake build scripts: the order of the steps, what is copied, what a second run does
-    Put "$pl\tools\Build-KH2.ps1" 'param($KH2,$PS2Iso,$Out,$Kit,$Work,$Music); [IO.File]::WriteAllText("$PSScriptRoot\music.txt","music=$Music"); [IO.Directory]::CreateDirectory($Out) | Out-Null; [IO.File]::WriteAllText("$Out\skel.txt","s"); [IO.File]::WriteAllText("$Out\build-info.txt","source: PC x y"); Write-Output "[progress] 1/2 sora_model 3 s"; Add-Content "$PSScriptRoot\calls.txt" "build"; if (Test-Path "$PSScriptRoot\fail.txt") { Write-Output "Build-KH2: FAILED: boom"; exit 1 }; exit 0'
+    Put "$pl\tools\Build-KH2.ps1" 'param($KH2,$PS2Iso,$Out,$Kit,$Work,$Music,$FacesFrom); [IO.File]::WriteAllText("$PSScriptRoot\music.txt","music=$Music"); [IO.File]::WriteAllText("$PSScriptRoot\faces.txt","faces=$FacesFrom"); [IO.Directory]::CreateDirectory($Out) | Out-Null; [IO.File]::WriteAllText("$Out\skel.txt","s"); [IO.File]::WriteAllText("$Out\build-info.txt","source: PC x y"); Write-Output "[progress] 1/2 sora_model 3 s"; Write-Output "glass platform: another copy, used"; Add-Content "$PSScriptRoot\calls.txt" "build"; if (Test-Path "$PSScriptRoot\fail.txt") { Write-Output "Build-KH2: FAILED: boom"; exit 1 }; exit 0'
     Add-Content "$pl\tools\Build-KH2.ps1" "`n`$OptForms = @('wisdom', 'final')"
-    Put "$pl\tools\Convert-Sora.ps1" 'param($GMod,$Bake,$Kit,$Work,$KH2,$Out); $o=$(if ($Out) { $Out } else { "$GMod\garrysmod\addons\kh2sora" }); if (Test-Path -LiteralPath "$o\sound\kh2sora") { Remove-Item -LiteralPath "$o\sound\kh2sora" -Recurse }; New-Item -ItemType Directory -Force "$o\sound\kh2sora" | Out-Null; [IO.File]::WriteAllText("$o\sound\kh2sora\a.wav","a"); New-Item -ItemType Directory -Force "$o\models\kh2sora","$o\lua\kh2sora\gen" | Out-Null; [IO.File]::WriteAllText("$o\models\kh2sora\sora_body.mdl","m"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\combat.lua","c"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\final_combat.lua","c"); if (-not (Test-Path "$PSScriptRoot\nohud.txt")) { [IO.File]::WriteAllText("$o\lua\kh2sora\gen\hud.lua","h") }; Write-Output "recordall: 3 files (0 heavy, run alone), 1 at a time"; Write-Output "FILE obj/X.a.us   sora   ok (7 s)"; Write-Output "convert: root motion x"; Start-Sleep 4; Add-Content "$PSScriptRoot\calls.txt" "convert code=$(Test-Path -LiteralPath "$GMod\garrysmod\addons\kh2sora\lua\autorun\kh2sora_init.lua")"; exit 0'
+    Put "$pl\tools\Convert-Sora.ps1" 'param($GMod,$Bake,$Kit,$Work,$KH2,$Out); $o=$(if ($Out) { $Out } else { "$GMod\garrysmod\addons\kh2sora" }); if (Test-Path -LiteralPath "$o\sound\kh2sora") { Remove-Item -LiteralPath "$o\sound\kh2sora" -Recurse }; New-Item -ItemType Directory -Force "$o\sound\kh2sora" | Out-Null; [IO.File]::WriteAllText("$o\sound\kh2sora\a.wav","a"); New-Item -ItemType Directory -Force "$o\models\kh2sora","$o\lua\kh2sora\gen" | Out-Null; [IO.File]::WriteAllText("$o\models\kh2sora\sora_body.mdl","m"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\combat.lua","c"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\final_combat.lua","c"); if (Test-Path "$PSScriptRoot\glass.txt") { [IO.File]::WriteAllText("$o\lua\kh2sora\gen\arena.lua","a") }; if (-not (Test-Path "$PSScriptRoot\nohud.txt")) { [IO.File]::WriteAllText("$o\lua\kh2sora\gen\hud.lua","h") }; Write-Output "recordall: 3 files (0 heavy, run alone), 1 at a time"; Write-Output "FILE obj/X.a.us   sora   ok (7 s)"; Write-Output "convert: root motion x"; Write-Output "convert: glass platform: packing"; Start-Sleep 4; Add-Content "$PSScriptRoot\calls.txt" "convert code=$(Test-Path -LiteralPath "$GMod\garrysmod\addons\kh2sora\lua\autorun\kh2sora_init.lua")"; exit 0'
     $dst = "$gmod\garrysmod\addons\kh2sora"
     $oldSrc = "$pl\addon\kh2sora\lua\kh2sora\old_file.lua"; Put $oldSrc 'old'   # a code file the next version no longer has
     Put "$dst\lua\autorun\my_own_binds.lua" 'mine'
@@ -132,11 +145,16 @@ try {
     Check 'setup builds, copies the code, converts' ($r.Code -eq 0 -and $calls -eq 'build,convert code=False' -and $r.Out.Contains("Setup done: GMODHearts built into $dst"))
     Check 'progress lines' ($r.Out -match 'part 1 of 2 done' -and $r.Out -match 'effects: 1 of 3 ready')
     Check 'a form that could not be built is named, a built one is not' ($r.Out.Contains('(Wisdom Form could not be made') -and $r.Out -notmatch 'Final Form')
+    Check 'what the build says about the glass platform is shown as it is' ($r.Out -match '(?m)^\s+glass platform: another copy, used')
+    Check 'end: a build without the glass platform says so plainly' ($r.Out -match 'KH2''s glass platform .*could not be made.*normal map' -and $r.Out.Contains("To try again, delete the folder $pl\build and start Setup again. Details:"))
+    Check 'the long part of the glass platform is announced' ($r.Out -match '(?m)^\s+glass platform: packing')
     Check 'still_working: repeated while the models compile' ([regex]::Matches($r.Out, 'still working: compiling the models takes about 5 minutes').Count -ge 2)
     Check 'end: how to switch on what is off, only that' ($r.Out -match 'kh2sora_feature_hud 1 ' -and $r.Out -notmatch 'kh2sora_feature_drive')
     Check 'end: the build folder may be deleted, and what that costs' ($r.Out.Contains("You may delete the folder $pl\build (") -and $r.Out -match 'takes longer')
     $env:GMODHEARTS_BEAT = ''
-    Put "$pl\tools\nohud.txt"; $r0 = $r; $r = Run-Ps $setup @()
+    Put "$pl\tools\nohud.txt"; Put "$pl\tools\glass.txt"; $r0 = $r; $r = Run-Ps $setup @()
+    Check 'end: no word about the glass platform when it is there' ($r.Code -eq 0 -and $r.Out -notmatch 'could not be made.*normal map')
+    Remove-Item "$pl\tools\glass.txt"
     Check 'end: no word about the HUD when the build has none (PS2 disc)' ($r.Code -eq 0 -and $r.Out -notmatch 'kh2sora_feature_hud')
     Remove-Item "$pl\tools\nohud.txt"; Put "$pl\addon\kh2sora\lua\kh2sora\core\hostset.lua"; $r = Run-Ps $setup @()
     Check 'end: with switches on the settings page Setup names the page' ($r.Code -eq 0 -and $r.Out.Contains('Utilities > GMODHearts > Open GMODHearts settings > "Features on / off"') -and $r.Out -notmatch 'kh2sora_feature_')
@@ -233,6 +251,7 @@ try {
 
     # I4: a PS2 disc and the PC game never share a work folder
     $r = Run-Ps $setup @('-PS2Iso', $iso)
+    Check 'ps2iso: Build-KH2 gets the PC copy for the portraits' ([IO.File]::ReadAllText("$pl\tools\faces.txt") -match '^faces=.+')
     Check 'I4_ps2: its own folder, the PC build stays' ($r.Code -eq 0 -and (Test-Path "$pl\build\kh2-ps2\skel.txt") -and (Test-Path "$pl\build\kh2\skel.txt"))
     Remove-Item "$pl\tools\calls.txt"
     $r = Run-Ps $setup @()
@@ -249,12 +268,33 @@ try {
     $ErrorActionPreference = 'Stop'; $env:OneDriveConsumer = $savedOne
 
     # space on both drives, also when an earlier build is there (tests give the drives with GMODSORA_FREE)
-    $env:GMODSORA_FREE = "$pl=9;$gmod=0.1"
+    $env:GMODSORA_FREE = "$pl=20;$gmod=0.1"
     $r = Run-Ps $setup @('-WhatIf')
     Check 'space: the drive of Garry''s Mod is checked' ($r.Code -eq 2 -and $r.Out -match 'too little free space')
     $env:GMODSORA_FREE = "$pl=0.1;$gmod=9"
     $r = Run-Ps $setup @('-WhatIf')
     Check 'space: checked when the build exists too' ($r.Code -eq 2 -and $r.Out -match 'too little free space')
+    # what a whole build takes on the way (measured for 1.2.0): PC 12.6 GB + 0.6 for the addon, PS2 disc 4.4 + 0.5; -Work: a folder with nothing in it
+    foreach ($c in @(@('PC, work folder too small', "$root=12.5;$gmod=1", $false, 2, '12\D5 GB free, Setup needs about 12\D6 GB'), @('PC, enough on both', "$root=12.7;$gmod=0.7", $false, 0, 'only a preview'),
+                     @('PC, addon too small', "$root=20;$gmod=0.5", $false, 2, '0\D5 GB free, Setup needs about 0\D6 GB'),
+                     @('disc, work folder too small', "$root=4.3;$gmod=1", $true, 2, '4\D3 GB free, Setup needs about 4\D4 GB'), @('disc, enough', "$root=4.5;$gmod=0.6", $true, 0, 'only a preview'))) {
+        # (the longer path wins: Garry's Mod's folder lies below $root)
+        $p = $c[1].Split(';'); $env:GMODSORA_FREE = "$($p[1]);$($p[0])"
+        $r = Run-Ps $setup $(if ($c[2]) { @('-WhatIf', '-Work', "$root\w9", '-PS2Iso', $iso) } else { @('-WhatIf', '-Work', "$root\w9") })
+        Check "space: $($c[0])" ($r.Code -eq $c[3] -and $r.Out -match $c[4])
+    }
+    $env:GMODSORA_FREE = "$root=13.1"   # one drive for both: the sum, 13.2
+    $r = Run-Ps $setup @('-WhatIf', '-Work', "$root\w9")
+    Check 'space: one drive for both, the sum' ($r.Code -eq 2 -and $r.Out -match '13\D1 GB free, Setup needs about 13\D2 GB' -and $r.Out.Contains("drive $root"))
+    # an older build is replaced as Setup goes on: its size counts for the player (a file of 3 GB without content; NTFS)
+    Put "$root\w8\kh2\big.bin"; $fs = [IO.File]::OpenWrite("$root\w8\kh2\big.bin"); $fs.Close(); $null = fsutil sparse setflag "$root\w8\kh2\big.bin"
+    $fs = [IO.File]::OpenWrite("$root\w8\kh2\big.bin"); $fs.SetLength(3GB); $fs.Close(); Put "$root\w8\kh2\skel.txt"; Put "$root\w8\kh2\gmodhearts-build.txt"
+    foreach ($c in @(@(10.1, 2), @(10.3, 0))) {
+        $env:GMODSORA_FREE = "$root=$($c[0].ToString([Globalization.CultureInfo]::InvariantCulture))"
+        $r = Run-Ps $setup @('-WhatIf', '-Work', "$root\w8")
+        Check "space: an old build of 3 GB is replaced, $($c[0]) GB free" ($r.Code -eq $c[1] -and ($r.Out -match 'needs about 10\D2 GB') -eq ($c[1] -eq 2))
+    }
+    Remove-Item "$root\w8" -Recurse -Force
     $env:GMODSORA_FREE = $null
 
     $r = Run-Ps $setup @('-WhatIf', '-Work', ("$root\" + ('long' * 40)))
@@ -336,8 +376,8 @@ try {
     $r = Run-Ps $setup @()
     @(Get-Process srcds -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq "$gmod\srcds.exe" }) | ForEach-Object { $_.Kill(); $_.WaitForExit() }
     Check 'step3_running: nothing changes while a server runs' ($r.Code -eq 2 -and $r.Out -match 'is running' -and -not (Test-Path "$dst\lua\kh2sora\step3.lua") -and [IO.File]::ReadAllText("$dst\gmodhearts-setup.txt") -ceq $was -and -not (Test-Path "$g\gmodhearts-new"))
-    Put "$root\free.txt" "$pl=9;$gmod=9"; $env:GMODSORA_FREE = "@$root\free.txt"
-    Put "$pl\tools\Convert-Sora.ps1" $conv0.Replace('exit 0', "[IO.File]::WriteAllText('$($root.Replace("'", "''"))\free.txt', '$($pl.Replace("'", "''"))=9;$($gmod.Replace("'", "''"))=0.01'); exit 0")
+    Put "$root\free.txt" "$pl=20;$gmod=20"; $env:GMODSORA_FREE = "@$root\free.txt"
+    Put "$pl\tools\Convert-Sora.ps1" $conv0.Replace('exit 0', "[IO.File]::WriteAllText('$($root.Replace("'", "''"))\free.txt', '$($pl.Replace("'", "''"))=20;$($gmod.Replace("'", "''"))=0.01'); exit 0")
     $r = Run-Ps $setup @(); $env:GMODSORA_FREE = $null
     Check 'step3_full: too little space is said before the first change' ($r.Code -eq 2 -and $r.Out -match 'too little free space' -and [IO.File]::ReadAllText("$dst\gmodhearts-setup.txt") -ceq $was)
     Put "$pl\tools\Convert-Sora.ps1" $conv0

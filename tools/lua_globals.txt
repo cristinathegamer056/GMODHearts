@@ -10,10 +10,11 @@ CHAN_AUTO CHAN_VOICE CHAN_WEAPON SoundDuration isvector sound
 ACT_INVALID ACT_MP_STAND_IDLE AddCSLuaFile Angle CLIENT COLLISION_GROUP_PLAYER_MOVEMENT ClientsideModel Color 
 CreateClientConVar CreateConVar CurTime DMG_BLAST DMG_CLUB DMG_CRUSH DMG_DROWN DMG_GENERIC D_HT D_LI D_NU DamageInfo EF_BONEMERGE ErrorNoHalt EyePos FCVAR_NONE 
 CreateSound
+Entity DrawMotionBlur
 FCVAR_REPLICATED FrameNumber FrameTime GAMEMODE FindMetaTable GetConVar GetConVarNumber IN_ATTACK IN_ATTACK2 IN_BACK IN_BULLRUSH 
 IN_FORWARD IN_JUMP IN_MOVELEFT IN_MOVERIGHT IN_RELOAD IN_SPEED IN_USE IN_WALK IN_WEAPON1 IN_WEAPON2 
 IsFirstTimePredicted IsValid Lerp LerpVector LocalPlayer LocalToWorld RealFrameTime MASK_NPCSOLID MASK_PLAYERSOLID MASK_SHOT MASK_SOLID 
-MASK_SOLID_BRUSHONLY COLLISION_GROUP_DEBRIS COLLISION_GROUP_DEBRIS_TRIGGER COLLISION_GROUP_WEAPON MOUSE_RIGHT MOVETYPE_NOCLIP MOVETYPE_NONE MOVETYPE_VPHYSICS MOVETYPE_WALK Matrix NULL 
+MASK_SOLID_BRUSHONLY MASK_WATER COLLISION_GROUP_DEBRIS COLLISION_GROUP_DEBRIS_TRIGGER COLLISION_GROUP_WEAPON MOUSE_RIGHT MOVETYPE_NOCLIP MOVETYPE_NONE MOVETYPE_VPHYSICS MOVETYPE_WALK Matrix NULL 
 PLAYERANIMEVENT_ATTACK_PRIMARY PLAYERANIMEVENT_ATTACK_SECONDARY PLAYERANIMEVENT_RELOAD Player RENDERGROUP_OPAQUE 
 RENDERGROUP_OTHER RealTime RunConsoleCommand SERVER SOLID_VPHYSICS SWEP ScrH ScrW SysTime TEXT_ALIGN_CENTER 
 TEXT_ALIGN_LEFT UnPredictedCurTime Vector angle_zero chat color_white concommand constraint cvars draw engine ents file game 
@@ -21,7 +22,7 @@ TEXT_ALIGN_LEFT UnPredictedCurTime Vector angle_zero chat color_white concommand
 CPPI
 cam hook input isfunction istable kh2pad killicon net physenv player player_manager render scripted_ents surface timer util 
 spawnmenu vector_origin SCHED_FLINCH_PHYSICS SCHED_FORCED_GO_RUN
-CreateMaterial EyeAngles MATERIAL_QUADS MATERIAL_TRIANGLES mesh
+CreateMaterial EyeAngles MATERIAL_QUADS MATERIAL_TRIANGLES MATERIAL_FOG_NONE mesh
 include
 system
 # ---- ours (globals the addon defines on purpose)
@@ -49,11 +50,11 @@ ACT_IDLE
 # release task 1: GenLoad hashes / the server mode (sh_gen.lua)
 GetGlobal2String SetGlobal2String FCVAR_ARCHIVE
 # HUD H1 task 7: KH2 additive / subtractive sprite blends (cl_hud.lua render.OverrideBlend)
-BLEND_SRC_ALPHA BLEND_ONE BLENDFUNC_ADD BLENDFUNC_REVERSE_SUBTRACT
+BLEND_SRC_ALPHA BLEND_ZERO BLEND_SRC_COLOR BLEND_ONE BLENDFUNC_ADD BLENDFUNC_REVERSE_SUBTRACT
 # ---- wisdom tasks 8 / 9: the map (a bullet stops at it), the bullets' damage type
 DMG_GENERIC SOLID_BSP SOLID_BBOX
 # HUD cost: polygons as meshes (cl_hudmesh.lua), their check (cl_hudcmp.lua)
-Mesh MATERIAL_QUADS GetRenderTarget
+Mesh MATERIAL_QUADS GetRenderTarget GetHUDPanel
 
 # ---- limit task 9 (the follow-up press of a Limit command; a GMod IN_ enum)
 IN_GRENADE1 IN_GRENADE2
@@ -62,10 +63,22 @@ KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT KEY_W KEY_A KEY_S KEY_D KEY_ENTER KEY_PAD_ENT
 # HUD H4: the ability screen (cl_abilmenu.lua); the rest above
 KEY_Q KEY_E KEY_R gui
 KEY_TAB
+GetHUDPanel
 GetRenderTargetEx
 RT_SIZE_NO_CHANGE
 MATERIAL_RT_DEPTH_NONE
 IMAGE_FORMAT_BGRA8888
 TEXFILTER
+TRANSMIT_ALWAYS
 # ---- GMod's screen effects (cl_screenfx.lua; DOF_*: garrysmod/lua/postprocess/dof.lua)
 SCREENFADE DOF_Ents DOF_Kill DOF_Start
+# plan 2 Task 7 (sv_boss.lua, entities/kh2sora_boss.lua)
+DMG_SLASH COLLISION_GROUP_NPC SIMPLE_USE
+EF_NOINTERP
+DONT_BLEED
+# D-BOSS-80 (sv_soradown.lua)
+DMG_NEVERGIB FL_NOTARGET gmod
+# D-BOSS-89 (cl_float.lua)
+LerpAngle OBS_MODE_DEATHCAM CONTENTS_WATER
+# D-FX-26 (cl_fxready.lua): whom this player fought last
+cookie

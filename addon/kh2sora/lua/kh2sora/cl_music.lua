@@ -11,17 +11,27 @@
 --   KH2Sora.MusicStatus() -> text for the menu          KH2Sora.MusicSets() -> {{id, name}, ...} of this build ({} with the feature at 0)
 -- Tests (kh2sora_debug_tools 1 on this client; tests/live/music.live): kh2sora_dbg_music menu <s> opens the pause menu for that
 -- long; kh2sora_dbg_music freeze <ms> <at> stops the game that long once the field track's intro file is at <at> s.
--- Logs: MUSIC none ... | load <id> | field start | battle | battle back | field | dead | leave | join <n> off=<ms> | stop <why> | ERROR ...
+-- Boss fights (plan 3 Task 6, spec rule 11): a fighter (NW2Entity kh2sora_boss, sv_boss.lua; to the end of the finish scene:
+-- KH2Sora.BossFinishSong, cl_boss.lua) hears the boss's song (core/bossgen.lua BossGen.SONGS) for field and battle; the music
+-- before it goes out in BOSS_FADE and stops, the song starts from 0 s; after the fight the same back to the world's set (from
+-- 0 s). A watcher hears the world's music. A song this build lacks: the world's music, one line.
+-- Logs: MUSIC none ... | load <id> | field start | battle | battle back | field | dead | leave | join <n> off=<ms> | stop <why> |
+-- boss <song> | boss end | boss song <n> is not in this build ... | ERROR ...
 if not CLIENT then return end
 
 local Music = include("kh2sora/core/music.lua")
 local Params = include("kh2sora/core/params.lua")
+local BossGen = include("kh2sora/core/bossgen.lua")
+-- s: the music before / after a boss's song goes out (KH2's area change fades 4.0 or 1.0 s, EXE; which one his
+-- room uses is not read: GUESS 1.0, D-BOSS-24); a director told "other" fades both its tracks out in 1 s (core/music.lua)
+local BOSS_FADE = 1
 local GEN = "kh2sora/gen/music.lua"
 
 local cvFeature, cvOn = GetConVar("kh2sora_feature_music"), GetConVar("kh2sora_music")
 local cvVol, cvSet = GetConVar("kh2sora_music_volume"), GetConVar("kh2sora_music_set")
 local cvField, cvBattle = GetConVar("kh2sora_music_field"), GetConVar("kh2sora_music_battle") -- his own songs (decided s9)
-local function choice() return cvSet:GetString() .. "|" .. cvField:GetString() .. "|" .. cvBattle:GetString() end
+local function choice(song) return cvSet:GetString() .. "|" .. cvField:GetString() .. "|" .. cvBattle:GetString() .. "|" .. (song or "") end
+local function songOf(id) return id and id:match("|([^|]*)$") or "" end
 
 -- after a live file ran this again: the old channels must not play on
 if KH2Sora.MusicStop then KH2Sora.MusicStop("reload") end
@@ -31,6 +41,8 @@ local director, status    -- status: nil (idle) | "Loading" | "Playing: ..." | "
 local loading, setId      -- the load that counts ({} per load; a file that comes for another one is stopped), its choice()
 local last, thought = nil, false
 local menuEnd, freeze     -- kh2sora_dbg_music
+local fading = {}         -- directors going out after a boss's song came or went: { d, last, left }
+local lacks = {}          -- boss songs this build lacks (their line was written)
 
 local function featureOn() return cvFeature ~= nil and cvFeature:GetBool() end
 local function log(fmt, ...) KH2Sora.Log("MUSIC " .. fmt, ...) end
@@ -39,7 +51,8 @@ local function stop(why)
 	if director or loading then log("stop %s", why) end
 	if loading then for _, c in pairs(loading) do if c:IsValid() then c:Stop() end end end
 	if director then director:stop() end -- Stop() first: a channel without a Lua reference plays on
-	director, loading, status, last = nil, nil, nil, nil
+	for _, f in ipairs(fading) do f.d:stop() end
+	director, loading, status, last, fading = nil, nil, nil, nil, {}
 end
 KH2Sora.MusicStop = stop
 
@@ -49,9 +62,9 @@ local function fail(fmt, ...)
 	status = "Error, see the console"
 end
 
-local function start(set)
+local function start(set, song)
 	local chans, n = {}, 0
-	loading, setId, status = chans, choice(), "Loading"
+	loading, setId, status = chans, choice(song), "Loading"
 	log("load %s field=%s battle=%s", set.id, set.field, set.battle)
 	local nums = set.field ~= set.battle and { set.field, set.battle } or { set.field } -- the same song twice: it plays on through a fight
 	local function track(num) return Music.track(gen.tracks[num], chans[num .. "intro"], chans[num .. "loop"], num) end
@@ -93,27 +106,67 @@ local function inFight(ply)
 	return ply:GetKS_bmode() == 1
 end
 
+-- this player's boss song (a fighter, or his finish scene still on) when this build has it
+local function bossSong(ply)
+	local song = KH2Sora.BossFinishSong and KH2Sora.BossFinishSong() or nil
+	if not song and ply.GetNW2Entity then
+		local e = ply:GetNW2Entity("kh2sora_boss")
+		if IsValid(e) and e.GetBossName then song = BossGen.SONGS[e:GetBossName()] end
+	end
+	if song and not Music.boss(gen, song) then
+		if not lacks[song] then lacks[song] = true; log("boss song %s is not in this build: the world's music", song) end
+		return nil
+	end
+	return song
+end
+
+-- load his song's set, else the chosen world set
+local function begin(song)
+	local set = song and Music.boss(gen, song)
+		or Music.choose(gen, cvSet:GetString(), cvField:GetString(), cvBattle:GetString())
+	if not set then return fail("set %s: a track is missing", cvSet:GetString()) end
+	return start(set, song)
+end
+
+local function fadeTick(vol)
+	local t = SysTime()
+	for i = #fading, 1, -1 do
+		local f = fading[i]
+		local dt = t - f.last
+		f.last, f.left = t, f.left - dt
+		f.d:tick(dt, "other", false, vol)
+		if f.left <= 0 then f.d:stop(); table.remove(fading, i) end
+	end
+end
+
 local function update()
 	if not (featureOn() and cvOn and cvOn:GetBool()) then
-		if status then stop("off") end
+		if status or #fading > 0 then stop("off") end
 		return
 	end
 	local ply = LocalPlayer()
 	if not IsValid(ply) then return end
 	local sora = KH2Sora.IsSora(ply)
+	if #fading > 0 then fadeTick(Params.musVol.value / (gen and gen.level or 1) * cvVol:GetFloat()) end
 	if not director then
 		if not sora or status then return end -- loading, or an error: the switch tries again
 		readGen()
 		if not gen then return end
-		local set = Music.choose(gen, cvSet:GetString(), cvField:GetString(), cvBattle:GetString())
-		if not set then return fail("set %s: a track is missing", cvSet:GetString()) end
-		return start(set)
+		return begin(bossSong(ply))
 	end
-	if choice() ~= setId then return stop("set") end
+	local song = bossSong(ply)
+	if choice(song) ~= setId then
+		if songOf(setId) == (song or "") then return stop("set") end
+		-- his song came or went: the music now goes out in BOSS_FADE, the other one loads at once
+		log(song and "boss %s" or "boss end", song)
+		fading[#fading + 1] = { d = director, last = SysTime(), left = BOSS_FADE }
+		director, status, last = nil, nil, nil
+		return begin(song)
+	end
 	if not director:ok() then return fail("a channel died") end
 	local t = SysTime()
 	local vol = Params.musVol.value / (gen.level or 1) * cvVol:GetFloat()
-	director:tick(last and t - last or 0, not sora and "other" or ply:Alive() and "sora" or "dead", inFight(ply), vol)
+	director:tick(last and t - last or 0, not sora and "other" or ply:Alive() and not (KH2Sora.DownT0 and KH2Sora.DownT0(ply) > 0) and "sora" or "dead", inFight(ply), vol)
 	last = t
 	if freeze and director.f.on and director.f.st ~= "loop" and director.f.a:GetTime() >= freeze.at then
 		log("freeze %d ms at %.3f", freeze.ms, director.f.a:GetTime())

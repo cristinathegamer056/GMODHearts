@@ -285,6 +285,33 @@ function Sound.play_key(target, key, class)
 	return emit(target, key, class)
 end
 
+-- plan 5 Task 7 (cl_bosssnd.lua). boss(name) -> this build's section gen/sounds.lua boss.<name> { se, voice, trig, len } | nil, why ("wait" =
+-- the table is not read yet, "off" = no sounds at all here, "none" = a build older than his); clip(key) -> path, volume (with
+-- kh2sora_snd_gain), seconds, loops | nil (no clip); weapon_key(id) -> the se500 clip of a KH2 id 500xxx whose weapon has no bank
+-- (EXE: the id stays) | nil; play_step(ply, step) -> key | nil: a footstep trigger (se705 #step) at a Sora
+function Sound.boss(name)
+	if not (cvFeature and cvFeature:GetBool()) then return nil, "wait" end
+	if not check() then return nil, state == "off" and "off" or "wait" end
+	local b = type(data.boss) == "table" and data.boss[name]
+	if type(b) ~= "table" or type(b.se) ~= "table" or type(b.voice) ~= "table" or type(b.trig) ~= "table" then return nil, "none" end
+	return b
+end
+function Sound.clip(key)
+	if not (cvFeature and cvFeature:GetBool()) or not check() then return nil end
+	local f = data.files[key]
+	local path = f and SndVariant.pick(f)
+	if not path then return nil end
+	return path, (f.vol or 1) * cvGain:GetFloat(), f.dur or 0, f.loop == true
+end
+function Sound.weapon_key(id)
+	return data ~= nil and data.hit ~= nil and id >= 500000 and id < 501000 and data.hit[id - 500000] or nil
+end
+function Sound.play_step(ply, step)
+	if not (cvFeature and cvFeature:GetBool()) or not check() or not seOn or not data.step then return nil end
+	local key = data.step[SndTrig.step_index(stOf(ply).trig, step)]
+	return key and emit(ply, key, "step") and key or nil
+end
+
 local function fire(ply, s, motion, t, tbl)
 	local key, why, ok, own
 	if t.kind == "voice" then
@@ -335,6 +362,7 @@ function formTable(form)
 	end
 	return (SndCheck.form_table(data, formTbls, form, Forms.name(form)))
 end
+function KH2Sora.Sound.form_ready(form) if cvFeature:GetBool() then formTable(form) end end -- before a boss fight (cl_fxready.lua)
 
 local function tickPly(ply, now)
 	local s = stOf(ply)
@@ -526,11 +554,26 @@ net.Receive("kh2sora_snd", function()
 	local ent = net.ReadEntity()
 	local pos = net.ReadVector()
 	local n = net.ReadUInt(SndEvent.N_BITS)
-	local yaw = kind == SndEvent.KIND_HIT and SndEvent.yaw_in(net.ReadUInt(SndEvent.YAW_BITS)) or nil
+	local yaw = (kind == SndEvent.KIND_HIT or kind == SndEvent.KIND_HIT_BOSS) and SndEvent.yaw_in(net.ReadUInt(SndEvent.YAW_BITS)) or nil
+	if kind == SndEvent.KIND_HIT_BOSS then -- a hit on a boss: its place is on his body as this client draws it, else the server's
+		local rel, ball = net.ReadVector(), net.ReadUInt(SndEvent.BALL_BITS)
+		local boss = IsValid(ent) and KH2Sora.BossOf and KH2Sora.BossOf(ent) or nil
+		if boss and KH2Sora.BossContact then
+			local ok, p = pcall(KH2Sora.BossContact, boss, rel, ball)
+			pos = ok and p or pos
+		end
+		kind = SndEvent.KIND_HIT
+	end
+	local left = kind == SndEvent.KIND_HIT and net.ReadUInt(SndEvent.HAND_BITS) == 1
+	local eoh, body, form -- finalair: which spark, as the server says; nil from a server of an older version
+	if kind == SndEvent.KIND_HIT then
+		local bits = net.BytesLeft and select(2, net.BytesLeft())
+		if not bits or bits >= SndEvent.SPARK_BITS then eoh, body, form = SndEvent.spark_in(net.ReadUInt(SndEvent.SPARK_BITS)) end
+	end
 	-- fx plan task 5: the hit spark (cl_fx.lua) rides on the same message, whatever kh2sora_feature_sound is
 	-- (pcall: an effect error never costs the hit sound)
 	if kind == SndEvent.KIND_HIT and KH2Sora.FX and KH2Sora.FX.on_hit then
-		local ok, e = pcall(KH2Sora.FX.on_hit, ent, pos, n, yaw)
+		local ok, e = pcall(KH2Sora.FX.on_hit, ent, pos, n, yaw, left, eoh, body, form)
 		if not ok then ErrorNoHalt("kh2sora: FX hit error: " .. tostring(e) .. "\n") end
 	end
 	if (kind == SndEvent.KIND_HIT or kind == SndEvent.KIND_HIT_SE) and KH2Sora.LimitDrawnHit and IsValid(ent) then KH2Sora.LimitDrawnHit(ent, pos) end -- limit task 10
@@ -590,7 +633,7 @@ hook.Add("Think", "kh2sora_guardclang", function()
 		if IsValid(ply) and ply.GetBlockSeq and KH2Sora.IsSora(ply) then
 			local seen = clang[ply] or {}
 			clang[ply] = seen
-			local function watch(elem, seq, dir)
+			local function watch(elem, seq, dirOf) -- dirOf: its getter, asked only when one is heard
 				local rose = seen[elem] ~= nil and seq > seen[elem] and not ply:IsDormant()
 				if rose and fxPlays == nil then
 					fxPlays = (KH2Sora.FX and KH2Sora.FX.guard_plays and KH2Sora.FX.guard_plays()) and true or false
@@ -599,13 +642,13 @@ hook.Add("Think", "kh2sora_guardclang", function()
 				seen[elem] = keep
 				if fire then
 					local yaw = KH2Sora.DrawYaw and KH2Sora.DrawYaw(ply) or ply:GetAngles().y
-					local p = FxPickG.guard_spot(ply:GetPos(), dir, yaw)
+					local p = FxPickG.guard_spot(ply:GetPos(), dirOf(ply), yaw)
 					local key = Sound.play_effect(Vector(p.x, p.y, p.z), elem)
 					dbg("SND guardclang ply=%d seq=%d key=%s", ply:EntIndex(), seq, key and tostring(key) or "none")
 				end
 			end
-			watch(GuardClang.ELEM, ply:GetBlockSeq(), ply:GetBlockDir())
-			if ply.GetSparkSeq then watch(GuardClang.SPARK_ELEM, ply:GetSparkSeq(), ply:GetSparkDir()) end
+			watch(GuardClang.ELEM, ply:GetBlockSeq(), ply.GetBlockDir)
+			if ply.GetSparkSeq then watch(GuardClang.SPARK_ELEM, ply:GetSparkSeq(), ply.GetSparkDir) end
 		elseif IsValid(ply) then
 			clang[ply] = nil -- not Sora now: a later Sora is a first sight
 		end

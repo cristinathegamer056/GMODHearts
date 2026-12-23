@@ -1,7 +1,9 @@
 """builder/gmod/face.py: Sora's eye and mouth pictures. Made-up data, plus pins on the user's own extract when there is one."""
+import json
 import os
 import struct
 import sys
+import tempfile
 import unittest
 
 import numpy as np
@@ -71,8 +73,18 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(got, {30: 0, 36: 6, 42: 10, 73: 10, 76: 10, 78: 19})
         self.assertEqual(face.roxas_slots("eyes", {0: 0, 75: 19}), {0: 0, 66: 19, 68: 19})
 
+    def test_capture_rows(self):
+        """the motions a boss puts him into are in the boss's file: their faces (range trigger 23, one value) under the sequence's name"""
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(face.captures(d), {})
+            b = os.path.join(d, "out", "boss", "roxas")
+            os.makedirs(b)
+            rg = [[13, 0, -1, []], [23, 0, 73, [42]], [23, 0, 73, [41]], [23, 100, 197, [1]], [23, 5, 9, [1, 2]], [26, 0, -1, [672]]]
+            with open(os.path.join(b, "roxas.json"), "w", encoding="utf-8") as f:
+                json.dump({"captures": {"254": {"rg": rg}, "256": {"rg": [[23, 0, 122, [3]]]}, "255": {"rg": []}}}, f)
+            self.assertEqual(face.captures(d), {"roxas_cap254": [(0, 73, 42), (0, 73, 41), (100, 197, 1)], "roxas_cap256": [(0, 122, 3)]})
+
     def test_no_extract(self):
-        import tempfile
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(face.build(os.path.join(d, "none"), d, {}, log=lambda *_: None), "none")
 

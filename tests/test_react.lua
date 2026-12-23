@@ -185,3 +185,10 @@ check.run("test_react_catch_move_solid: out of another actor, not out of the wor
 	x = React.catch_move(function(_, q) return q[1], q[2], q[3], 1, 0, 0, 0, true, nil end, { 1, 2, 3 }, { 10, 0, 0 })
 	check.eq(x, 11)
 end)
+
+check.run("plan 2 Task 7: a boss entity is its own kind (the boss fight takes the hit, no push); it fills the Drive gauge", function()
+	check.eq(React.kind({ is_boss = true }), "boss")
+	check.eq(React.kind({ is_boss = true, phys = true }), "boss", "before prop")
+	check.eq(React.kind({ is_boss = true, is_self = true }), nil)
+	check.eq(require("kh2sora.core.drive").fills("boss"), true)
+end)

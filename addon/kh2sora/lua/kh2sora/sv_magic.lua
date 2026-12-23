@@ -119,7 +119,9 @@ local function heal(ply, lv, form)
 	KH2Sora.Log("MAGIC heal ply=%d add=%d hp=%d", ply:EntIndex(), to - hp, to)
 end
 
+local Actor = include("kh2sora/core/actor.lua")
 local function aimPoint(ent)
+	if Actor.boss(ent) then return kh(Actor.point_now(ent)) end
 	if ent:IsPlayer() then
 		local p = kh(ent:GetPos())
 		p.y = p.y + Params.soraPartUp.value
@@ -223,8 +225,10 @@ local function body(ply, ent)
 	local kind = IsValid(ent) and KH2Sora.HitKind(ply, ent)
 	if not kind then return nil end
 	local mn, mx = ent:WorldSpaceAABB()
-	return { ent = ent, kind = kind, pos = kh((mn + mx) * 0.5), r = Units.u_to_khcm(math.min(mx.x - mn.x, mx.y - mn.y) * 0.5),
+	local t = { ent = ent, kind = kind, pos = kh((mn + mx) * 0.5), r = Units.u_to_khcm(math.min(mx.x - mn.x, mx.y - mn.y) * 0.5),
 		h = Units.u_to_khcm((mx.z - mn.z) * 0.5), mn = mn, mx = mx }
+	if ent.kh2sora_boss and KH2Sora.BossTarget then return KH2Sora.BossTarget(t, kh) end -- the balls on his bones
+	return t
 end
 
 -- KH2 pushes away from the attack: the shard along its flight, the others out from their centre (GUESS)
@@ -267,7 +271,9 @@ local function strike(ply, o, vols)
 	end
 	if not lo then return end
 	local targets = {}
-	for _, ent in ipairs(ents.FindInSphere((lo + hi) * 0.5, (hi - lo):Length() * 0.5 + MARGIN)) do
+	local found = ents.FindInSphere((lo + hi) * 0.5, (hi - lo):Length() * 0.5 + MARGIN)
+	if KH2Sora.BossNear then found = KH2Sora.BossNear(ply, found) end -- (his balls may reach out of his box)
+	for _, ent in ipairs(found) do
 		targets[#targets + 1] = body(ply, ent)
 	end
 	local now = CurTime() * GFR_S
@@ -286,10 +292,9 @@ local function strike(ply, o, vols)
 				else row = KH2Sora.MagnetHeld(ent) and drawnRow(row) or row.react > 7 and plainRow(row) or row end
 			end
 			if row and caught ~= "skip" then
-				local c = gm(v.c)
-				local near = Vector(math.Clamp(c.x, t.mn.x, t.mx.x), math.Clamp(c.y, t.mn.y, t.mx.y), math.Clamp(c.z, t.mn.z, t.mx.z))
+				local near = KH2Sora.HitNear(t, gm(v.c), h.ball)
 				if o.kind == "magnet" and not second and caught ~= "pull" then row = caught and drawnRow(row) or plainRow(row) end
-				local res = KH2Sora.SpellHit(ply, { ent = ent, kind = t.kind, row = row, atkp = v.atkp, spell = o.kind, mag = o.mag, swing = o.swing,
+				local res = KH2Sora.SpellHit(ply, { ent = ent, ball = h.ball, kind = t.kind, row = row, atkp = v.atkp, spell = o.kind, mag = o.mag, swing = o.swing,
 					sub = row.sub, n = n, g = v.g, pos = near, at = near, dir = pushDir(o, t, v), yaw = o.yaw, vol = v })
 				if caught == "pull" and (res ~= "hit" or not IsValid(ent) or KH2Sora.IsDead(ent)) then KH2Sora.MagnetDrop(o, ent) end
 				if res == "blocked" then

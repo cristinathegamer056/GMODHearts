@@ -56,6 +56,8 @@ hook.Add("Think", "kh2sora_crown", function()
 			apply(ply, off)
 			if KH2Sora.PartEnt then apply(KH2Sora.PartEnt(ply, "body"), off) end -- a Drive Form's own body
 			if not ply:Alive() then apply(ply:GetRagdollEntity(), off) end
+			local fl = not ply:Alive() and KH2Sora.FloatOf and KH2Sora.FloatOf(ply)
+			if fl then apply(fl.body, off) end -- D-BOSS-89
 		elseif hidden[ply] then
 			apply(ply, false) -- no hole in his next model
 		end

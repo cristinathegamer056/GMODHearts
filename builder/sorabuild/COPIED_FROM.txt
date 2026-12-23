@@ -50,8 +50,9 @@ Not copied: dusk/, fxrec/ (except files82.txt), hud/, ragmap/, ours/hud, ours/kb
 verify.py, targets.txt, sounds/fetch_vgmstream.py (the kit has the pinned vgmstream-cli), sounds/mine/cmp_part.py.
 
 fx plan Task 1 (2026-12-12): effect recorder added. Source: Dusklight Hearts, HEAD 6274f5ca2feb6031431a4a43948de9a9e73e3e26.
-  fxrec/{runfile.sh,fxsolve.py,fxvbin.py,hdtab.py,loopend.py,phf2write.py}   byte-identical (runfile.sh with LF line ends: .gitattributes)
-  fxrec/recordall.py   one change: CODE (the signature of a recording) no longer lists Dusklight's C sources (fxrec_boot.c ...): the
+  fxrec/{runfile.sh,fxvbin.py,hdtab.py,loopend.py,phf2write.py}   byte-identical (runfile.sh with LF line ends: .gitattributes)
+  fxrec/fxsolve.py     two changes (plan 5 Task 3, Roxas' B_EX390 24..35 and 13): FAR_TOL and common_draws(); marked GMODHEARTS CHANGES.
+  fxrec/recordall.py   two changes: tails_arg (plan 5 Task 3: a loop end later than frame 119), and CODE (the signature of a recording) no longer lists Dusklight's C sources (fxrec_boot.c ...): the
                        recorder is the kit's prebuilt tools/fxrec_boot/fxrec_boot.exe; marked GMODHEARTS CHANGE.
   Not copied: fxrec/{*.c,*.h,build.sh,README.md,files_party.txt,test_recordall_gate.py} (no clang build here).
   steps/fxrec.py       OURS, not a copy: Dusklight's steps/fxrec.py is a sorabuild Step over all 82 files and needs sb; this one

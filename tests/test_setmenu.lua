@@ -3,7 +3,7 @@ local check = require("lib.check")
 local M, HostSet, Forms, MenuStyle = require("kh2sora.core.setmenu"), require("kh2sora.core.hostset"), require("kh2sora.core.forms"), require("kh2sora.core.menustyle")
 local START = { kh2sora_layout = "jp", kh2sora_magic_shortcuts = "fire,blizzard,thunder,cure", kh2sora_keyblade = "00", kh2sora_my_keyblade = "", kh2sora_cmd_style = MenuStyle.DEFAULT,
 	kh2sora_roll_level = "4", kh2sora_stance_range = "12", kh2sora_hp_max = "100", kh2sora_mp_max = "300", kh2sora_ap_max = "68", kh2sora_item_uses = "1", kh2sora_magic_level = "3",
-	kh2sora_drive_max = "9", kh2sora_music_range = "12", kh2sora_music_volume = "1", kh2sora_snd_gain = "1", kh2sora_standin_model = "a.mdl", kh2sora_valor_keyblade = "30",
+	kh2sora_drive_max = "9", kh2sora_music_range = "12", kh2sora_music_volume = "1", kh2sora_snd_gain = "1", kh2sora_fx_bright = "100", kh2sora_standin_model = "a.mdl", kh2sora_valor_keyblade = "30", kh2sora_boss_arena = "1",
 	kh2sora_master_keyblade = "10", kh2sora_final_keyblade = "30", kh2sora_music_set = "", kh2sora_music_field = "", kh2sora_music_battle = "" }
 for _, r in ipairs(HostSet.ROWS) do START[r.switch] = "1" end
 for _, d in pairs(Forms.DEFS) do if d.lvCvar then START[d.lvCvar] = "7" end end
@@ -42,6 +42,11 @@ check.run("his own song stays marked in the list after a restart (GMod saves 052
 	cv.kh2sora_music_set = "tt"; check.eq(row("world").get(env), "tt")
 end)
 
+check.run("D-BOSS-32: the intro camera's row says what skips it", function()
+	fresh()
+	check.eq(M.say(row("bossintro").help, env):find("Any action button skips it", 1, true) ~= nil, true)
+end)
+
 check.run("every option of the old page and the six console ones has one place", function()
 	fresh()
 	local seen, ids = {}, {}
@@ -54,8 +59,8 @@ check.run("every option of the old page and the six console ones has one place",
 	end
 	for _, r in ipairs(HostSet.ROWS) do check.eq(seen[r.switch], true, r.switch) end
 	for _, r in ipairs(HostSet.SETTINGS) do check.eq(seen[r.cvar], true, r.cvar) end
-	for _, c in ipairs({ "my_keyblade", "crown", "face", "gmod_effects", "cmd_style", "magic_shortcuts", "music", "music_volume", "music_range", "music_set", "music_field", "music_battle",
-		"layout", "camera_auto", "snd_voice", "snd_gain", "fx_smooth", "standin_model" }) do check.eq(seen["kh2sora_" .. c], true, c) end
+	for _, c in ipairs({ "my_keyblade", "crown", "float", "face", "gmod_effects", "cmd_style", "magic_shortcuts", "music", "music_volume", "music_range", "music_set", "music_field", "music_battle",
+		"layout", "camera_auto", "boss_intro", "boss_arena", "snd_voice", "snd_gain", "fx_smooth", "fx_bright", "fast_code", "standin_model" }) do check.eq(seen["kh2sora_" .. c], true, c) end
 	for _, id in ipairs({ "become", "abilities", "items", "fill" }) do check.eq(ids[id], true, id) end
 	local n = 0
 	for _, g in ipairs(M.GROUPS) do for i = 2, #g do n = n + 1; check.eq(HostSet.get(g[i]) ~= nil, true, g[i]) end end
@@ -68,9 +73,9 @@ check.run("what is sent: the menu's own commands", function()
 		fill = "kh2sora_menu_drive_fill", feature_pvp = "kh2sora_menu_feature pvp 0", abilities = "kh2sora_abilities menu", items = "kh2sora_items_menu" }) do
 		go(id); check.eq(cmd(ev({ confirm = true })), want, id)
 	end
-	for id, want in pairs({ stance = "kh2sora_menu_stance_range 13", hp = "kh2sora_menu_hp_max 101", valor_level = "kh2sora_menu_form_level valor 6", volume = "kh2sora_music_volume 0.95" }) do
+	for id, want in pairs({ stance = "kh2sora_menu_stance_range 13", hp = "kh2sora_menu_hp_max 101", valor_level = "kh2sora_menu_form_level valor 6", volume = "kh2sora_music_volume 0.95", fxbright = "kh2sora_fx_bright 95" }) do
 		local r = go(id)
-		local out = ev((id == "valor_level" or id == "volume") and { left = true } or { right = true })
+		local out = ev((id == "valor_level" or id == "volume" or id == "fxbright") and { left = true } or { right = true })
 		check.eq(out.later, true, id .. " waits until it stands still"); check.eq(line(r.args(env, out.set[2])), want, id)
 	end
 	go("keyblade"); ev({ confirm = true }); ev({ down = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_menu_keyblade " .. Forms.KEYBLADES[2].set)
@@ -147,7 +152,7 @@ check.run("Sora or Roxas: grey with the reason without him in the build", functi
 end)
 
 check.run("cursor, pages and scrolling: the cursor's row is always on the screen", function()
-	fresh(); ev({ up = true }); check.eq(st.cur, 5, "round"); ev({ down = true }); check.eq(st.cur, 1)
+	fresh(); ev({ up = true }); check.eq(st.cur, 6, "round"); ev({ down = true }); check.eq(st.cur, 1)
 	ev({ prev = true }); check.eq(st.cat, 7); ev({ next = true }); check.eq(st.cat, 1); ev({ cat = 5 }); check.eq(st.cat, 5)
 	for c = 1, #M.CATS do
 		st = M.new(); st.cat = c
@@ -198,4 +203,46 @@ check.run("OPTIONS: a short press and a held one", function()
 	check.eq(M.hold(s, true, true, 0), nil); check.eq(M.hold(s, false, true, 0.3), nil); check.eq(M.hold(s, false, false, 0.4), "tap"); check.eq(M.hold(s, false, false, 0.5), nil)
 	M.hold(s, true, true, 1); check.eq(M.hold(s, false, true, 1.5), "hold"); check.eq(M.hold(s, false, true, 3), nil, "once"); check.eq(M.hold(s, false, false, 3.1), nil, "letting go is no tap")
 	check.eq(M.hold(s, true, false, 4), "tap", "shorter than a frame")
+end)
+
+check.run("the Story fight's two sliders: only for a developer, in the page and in the search", function()
+	local rows, st = M.rows(), M.new()
+	for i, c in ipairs(M.CATS) do if c.key == "play" then st.cat = i end end
+	local function ids(env) local t = {}; for _, r in ipairs(M.list(st, rows, env)) do t[r.id] = true end return t end
+	local function env(dev) return { dev = dev, str = function() return "1" end, def = function() return "1" end, on = function() return true end, may_set = true, may_switch = true } end
+	local t = ids(env(false)); check.eq(t.boss_level or t.sora_level, nil); check.eq(t.sora_level_data and t.boss_ring, true)
+	t = ids(env(true)); check.eq(t.boss_level and t.sora_level and t.sora_level_data, true)
+	st.query = "story"; t = ids(env(false)); check.eq(t.boss_level or t.sora_level, nil, "not found either")
+end)
+
+check.run("who can call a boss: three words, sent as -1, 0 and 1", function()
+	fresh({ kh2sora_boss_admins = "-1" })
+	local r = row("boss_admins")
+	check.eq(r.kind, "list"); check.eq(M.entry(r, r.get(env), env), "Automatic")
+	for v, w in pairs({ ["-1"] = "Automatic", ["0"] = "Everyone", ["1"] = "Only admins" }) do
+		cv.kh2sora_boss_admins = v
+		check.eq(M.entry(r, r.get(env), env), w); check.eq(table.concat(r.args(env, r.get(env)), " "), "kh2sora_menu_boss_admins " .. v)
+	end
+end)
+
+check.run("the boss arena: the player's own choice, two words; where nothing makes the setting it is grey and sends nothing (D-BOSS-97)", function()
+	fresh()
+	local r = row("bossarena")
+	check.eq(r.label, "Boss arena"); check.eq(r.host, nil); check.eq(r.cat, "screen"); check.eq(r.head, row("bossintro").head, "beside the boss's other one of his own")
+	env.may_set, env.may_switch = false, false; check.eq(M.why(r, env), nil, "a guest may")
+	check.eq(M.entry(r, r.get(env), env), "Glass platform"); check.eq(line(r.args(env, "0")), "kh2sora_boss_arena 0")
+	check.eq(#M.reset(rows, "screen", env), 0, "the start value")
+	cv.kh2sora_boss_arena = "0"; check.eq(M.entry(r, r.get(env), env), "Normal map")
+	local back = M.reset(rows, "screen", env); check.eq(#back, 1); check.eq(line(back[1]), "kh2sora_boss_arena 1")
+	for _, w in ipairs({ "boss", "glass", "arena", "roxas map" }) do
+		st = M.new(); st.query = w
+		local hit = false; for _, x in ipairs(M.list(st, rows, env)) do hit = hit or x.id == "bossarena" end
+		check.eq(hit, true, w)
+	end
+	-- cl_setmenu.lua's answers for a ConVar that is not there
+	local str, def = env.str, env.def
+	env.str = function(n) if n == "kh2sora_boss_arena" then return "" end return str(n) end
+	env.def = function(n) if n == "kh2sora_boss_arena" then return nil end return def(n) end
+	check.eq(M.entry(r, r.get(env), env), "Glass platform"); check.eq(type(M.why(r, env)), "string"); check.eq(#M.reset(rows, "screen", env), 0)
+	go("bossarena"); check.eq(cmd(ev({ confirm = true })), nil); check.eq(st.drop, nil)
 end)

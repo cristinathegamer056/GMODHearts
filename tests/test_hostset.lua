@@ -68,6 +68,29 @@ check.run("the saved text: round trip, the table's order; what is no row or no 0
 	check.eq(next(HostSet.decode(nil)), nil); check.eq(next(HostSet.decode(("x"):rep(9000) .. "\ndrive 1\n")), nil, "not our file: too long")
 end)
 
+check.run("boss rows (plan 2 Task 7): the switch parses 0 / 1, the boss sliders keep their own ranges", function()
+	local r, v = HostSet.parse("bosses", "1")
+	check.eq(r and r.switch, "kh2sora_feature_bosses"); check.eq(v, 1)
+	check.eq(select(2, HostSet.parse("bosses", "0")), 0); check.eq(HostSet.parse("bosses", "2"), nil)
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	check.eq(init:match('CreateConVar%("kh2sora_feature_bosses", "(%d)"'), "1", "on from the start")
+	for cvar, want in pairs({ kh2sora_boss_admins = { -1, 1, "-1" }, kh2sora_boss_level = { 1, 99, "49" }, kh2sora_sora_level = { 1, 99, "50" }, kh2sora_sora_level_data = { 1, 99, "99" },
+		kh2sora_boss_ring = { 200, 3000, "500" }, kh2sora_boss_max = { 1, 8, "8" } }) do
+		local s = HostSet.setting(cvar)
+		check.eq(s ~= nil and s.lo == want[1] and s.hi == want[2], true, cvar)
+		check.eq(HostSet.value(cvar, want[1]), tostring(want[1])); check.eq(HostSet.value(cvar, want[2]), tostring(want[2]))
+		check.eq(HostSet.value(cvar, want[1] - 1), nil, cvar .. " below"); check.eq(HostSet.value(cvar, want[2] + 1), nil, cvar .. " above")
+		local line = init:match('CreateConVar%("' .. cvar .. '", "([^"]+)", ([^\n]*)')
+		check.eq(line, want[3], cvar .. ": made in kh2sora_init.lua with its default")
+		check.eq(init:find('CreateConVar%("' .. cvar .. '", "[^"]+", [^\n]*FCVAR_REPLICATED[^\n]*, ' .. tostring(want[1]):gsub('%-', '%%-') .. ', ' .. want[2] .. '%)') ~= nil, true,
+			cvar .. ": replicated, same limits")
+	end
+	check.eq(HostSet.value("kh2sora_boss_admins", "-1"), "-1"); check.eq(HostSet.value("kh2sora_boss_admins", "-0"), "0"); check.eq(HostSet.value("kh2sora_boss_admins", "--1"), nil)
+	check.eq(HostSet.decode("kh2sora_boss_admins 0\n").kh2sora_boss_admins, "0", "everyone, chosen: kept, also on a dedicated server"); check.eq(HostSet.decode("kh2sora_boss_admins 1\n").kh2sora_boss_admins, "1")
+	local t = HostSet.decode("bosses 1\nkh2sora_boss_level 60\nkh2sora_boss_max 9\n")
+	check.eq(t.bosses, 1); check.eq(t.kh2sora_boss_level, "60"); check.eq(t.kh2sora_boss_max, nil, "9 > 8 is left out")
+end)
+
 local cmd, ran, logs, clock, single = nil, {}, {}, 0, false
 local disk, cv, defaults, writes, dedicated = {}, {}, {}, 0, false
 _G.file = { Exists = function(p, w) assert(w == "DATA"); return disk[p] ~= nil end, Read = function(p, w) assert(w == "DATA"); return disk[p] end,

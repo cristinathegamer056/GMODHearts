@@ -2,7 +2,7 @@
 local check = require("lib.check")
 local Stub = require("lib.hud_stub")
 
-local GROUPS = { { 5, { rect = { 0, -3, 10, 3 }, col4 = { 0x80000080, 0x80000080, 0x8040c0ff, 0x8040c0ff }, f1 = 99, flags = 0x7033, tx = 4, ty = 7 } },
+local GROUPS = { { 5, { rect = { 0, -3, 10, 3 }, col4 = { 0x80000080, 0x80000080, 0x8040c0ff, 0x8040c0ff }, f1 = 99, flags = 0x7033, tx = 4, ty = 7, c1 = 0x80909090 } },
 	{ 6, { rect = { 2, 2, 8, 8 }, c0 = 0x80ffffff, f1 = 2000 } } }
 local function rig(o)
 	o = o or {}
@@ -207,4 +207,290 @@ check.run("test_mesh_no_garbage", function()
 	end
 	S.cost(); S.cost()
 	check.eq(math.min(S.cost(), S.cost(), S.cost()) < 0.1, true, "KB a frame: " .. S.cost())
+end)
+
+-- the speed job (2026-12-22): a calm HUD sends no corners at all, its HP gauge and Drive fill are kept like the rest
+local function fresh() package.loaded["kh2sora.cl_hudmesh"] = nil end -- (test_mesh_none_left leaves it without meshes)
+local function hudRig()
+	fresh()
+	local S = Stub.new({ cv = { kh2sora_debug_hud = 0, kh2sora_feature_drive = 1 }, groups = { { 122, {} }, { 125, {} }, { 126, { f1 = 90 } }, { 127, { f1 = 90 } }, { 132, { f1 = 40, c0 = 0x80000080, c1 = 0x80ffffff } } } })
+	S.me.hp, S.me.max, S.me.pts = 100, 100, 350
+	S.think()
+	function S.sent(n) local b = 0 for _ = 1, n or 1 do S.built, S.draws = 0, 0 S.paint() b = math.max(b, S.built) end return b end
+	return S
+end
+
+check.run("test_gauges_at_rest_send_nothing", function()
+	local S = hudRig()
+	S.sent(400)
+	check.eq(S.sent(120), 0, "calm: only kept meshes")
+	S.me.hp = 60; check.eq(S.sent(1) > 0, true, "a hit: the red ghost runs")
+	S.sent(400); check.eq(S.sent(120), 0, "calm again at 60")
+	S.me.pts = 420; check.eq(S.sent(1) > 0, true, "the Drive fill moved")
+	S.sent(400); check.eq(S.sent(120), 0)
+	S.me.hp = 20; S.sent(400); check.eq(S.sent(120), 0, "low HP: its 41 steps are kept")
+end)
+
+check.run("test_gauges_kept_same_picture", function() -- the kept gauge = the gathered one, corner by corner
+	local function lines(S)
+		local t = {}
+		for _, p in ipairs(S.polys) do
+			for i = 2, #p - 1, 2 do -- (a polygon = the quads core/hudbatch.lua makes of it)
+				local s = ("%s %d %d %d %d %d"):format(p.mat, p.blend, p.r, p.g, p.b, math.floor(p.a))
+				for k = 1, 4 do local c = p[k == 1 and 1 or math.min(#p, i + k - 2)] s = s .. (" %.3f %.3f %.4f %.4f"):format(c[1], c[2], c[3], c[4]) end
+				t[#t + 1] = s
+			end
+		end
+		table.sort(t)
+		return table.concat(t, "\n")
+	end
+	local a, b = {}, {}
+	for k, o in ipairs({ a, b }) do
+		local S = hudRig()
+		S.cv.kh2sora_test_hudpoly = k == 2 and 1 or 0 -- 1 = polygon by polygon
+		for i = 1, 900 do
+			if i == 300 then S.me.hp = 73 elseif i == 500 then S.me.hp = 18 elseif i == 700 then S.me.hp, S.me.pts = 90, 510 end
+			S.paint()
+			if i % 37 == 0 or i == 301 or i == 701 then o[#o + 1] = lines(S) end
+		end
+	end
+	for i = 1, #a do check.eq(a[i], b[i], "picture " .. i) end
+end)
+
+check.run("test_still_groups_one_mesh", function() -- a group that looks the same in all its frames is one mesh, not one a frame
+	fresh() local S = rig()
+	local D = S.D
+	Stub.add_ag(S.bake, 9, { rect = { 0, 0, 4, 4 }, f1 = 59 })
+	S.shape(function() D.part("gauge", 9, 0, 0, 0, 1) end)
+	local n = S.alive
+	for f = 1, 59 do S.shape(function() D.part("gauge", 9, f, 0, 0, 1) end); check.eq(S.built, 0, "frame " .. f) end
+	check.eq(S.alive, n)
+	S.shape(function() D.part("gauge", 5, 1, 0, 0, 1) end); local m = S.alive
+	S.shape(function() D.part("gauge", 5, 2, 0, 0, 1) end); check.eq(S.alive > m, true, "one that moves: a mesh each")
+end)
+
+check.run("test_added_passes_one_draw", function() -- equal added passes lie in one mesh when they are few
+	fresh() local S = rig()
+	S.shape(function(D) D.part("gauge", 5, 3, 0, 0, 1) end)
+	local _, n = S.shape(function(D) D.part("gauge", 5, 3, 0, 0, 1) end)
+	check.eq(S.draws <= 2, true, "the plain pass, the added ones: " .. S.draws .. " draws of " .. n)
+end)
+
+check.run("test_gauge_slow_healing_builds_little", function() -- low HP: the pulsing back is the same whatever HP is; a new value is the green alone
+	local S = hudRig()
+	S.me.hp = 10; S.sent(400)
+	local M = S.K.HudDraw.mesh
+	local made = M.made
+	for hp = 11, 24 do S.me.hp = hp; S.sent(110) end
+	check.eq(M.made - made <= 14, true, "one mesh a value, not 41: " .. M.made - made)
+end)
+
+check.run("test_still_is_asked_at_load", function() -- up to 2 ms for one group: not in the first picture that shows it
+	local Seq = require("kh2sora.core.hudseq")
+	fresh()
+	local S = Stub.new({ cv = { kh2sora_debug_hud = 0, kh2sora_feature_drive = 1 }, groups = { { 122, {} }, { 125, {} }, { 132, {} }, { 137, {} } } })
+	S.me.hp, S.me.max, S.me.pts = 100, 100, 350
+	S.think()
+	local built = Seq.looked()
+	check.eq(built > 0, true, "at load")
+	for _ = 1, 200 do S.paint() end
+	S.me.hp = 20; for _ = 1, 200 do S.paint() end
+	check.eq(Seq.looked(), built, "nothing left to find out while it draws")
+end)
+
+-- the second speed job (2026-12-22, the user in Drive forms): a form that runs down, blows, the burst
+local function formHud(o)
+	fresh()
+	local function strip(ag, l, r, loop) return { ag, { rect = l, col4 = r, f1 = loop, flags = 0x7033, c0 = 0x80a0a0a0, c1 = 0x80808080 } } end
+	local g = { { 122, {} }, { 125, {} }, { 126, { f1 = 90 } }, { 127, { f1 = 90 } }, { 137, { rect = { -37, -37, 37, 37 } } },
+		{ 132, { rect = { -37, -37, 37, 37 }, f1 = 40, c0 = 0x80000080, c1 = 0x80ffffff } },
+		{ 50, { flags = 0x7033, rect = { 0, 0, 20, 10 }, noloop = 1, f1 = 9 } }, { 51, { flags = 0x7033, rect = { 0, 0, 20, 10 } } },
+		-- KH2's own fill (DATA ag 49): 49 units wide, its colour runs from left to right and pulses, over 1.0
+		{ 49, { rect = { -1, -22, 48, 1 }, col4 = { 0x80c8f0f0, 0x80507878, 0x80c8f0f0, 0x80507878 }, f1 = 59, c0 = 0x80a0a0a0, c1 = 0x80808080 } },
+		{ 130, { noloop = 1, f1 = 40, rect = { -50, -50, 50, 50 }, c0 = 0x80ffffff, c1 = 0x00808080 } }, { 53, { noloop = 1, f1 = 40, rect = { -9, -9, 9, 9 } } } }
+	for i = 0, 9 do g[#g + 1] = { 54 + i, { rect = { 0, 0, 3, 3 } } } end
+	local S = Stub.new({ cv = { kh2sora_debug_hud = 0, kh2sora_feature_drive = 1, kh2sora_test_hudpoly = o and o.poly or 0 }, groups = g, edit = function(T)
+		local d = T.pieces.drive
+		d.mask_dx, d.mask_dy, d.mask_w, d.mask_h, d.rad_per_point = 50, 100, 50, 120, 0.004014257 -- DATA / EXE: the bake's
+	end })
+	S.me.hp, S.me.max, S.me.pts, S.me.form, S.me.left, S.me.total = 100, 100, 350, 0, 0, 0
+	S.think()
+	function S.warm() for _ = 1, 3000 do S.hooks["Think/kh2sora_hud"]() end end
+	function S.calls(n) local b = 0 for _ = 1, n or 1 do S.built = 0 S.paint() b = math.max(b, S.built) end return b end
+	return S
+end
+
+-- what a pixel shows: every polygon over its centre in drawing order, with its colour and its place in the picture. Equal lists = equal pixels
+local function pixel(S, x, y)
+	local out = {}
+	for _, p in ipairs(S.polys) do
+		for i = 2, #p - 1 do
+			local a, b, c = p[1], p[i], p[i + 1]
+			local det = (b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2])
+			if math.abs(det) > 1e-9 then
+				local s = ((x - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (y - a[2])) / det
+				local t = ((b[1] - a[1]) * (y - a[2]) - (x - a[1]) * (b[2] - a[2])) / det
+				if s >= 0 and t >= 0 and s + t <= 1 then
+					out[#out + 1] = ("%s %d %d %d %d %d %.3f %.3f"):format(p.mat, p.blend, p.r, p.g, p.b, math.floor(p.a),
+						a[3] + (b[3] - a[3]) * s + (c[3] - a[3]) * t, a[4] + (b[4] - a[4]) * s + (c[4] - a[4]) * t)
+					break
+				end
+			end
+		end
+	end
+	-- (a plain pass and its added ones are one colour's; the added ones of two bands never meet in one pixel)
+	return table.concat(out, "|")
+end
+
+check.run("test_form_runs_down_same_picture", function()
+	local shots = {}
+	for k = 1, 2 do
+		local S = formHud({ poly = k - 1 })
+		S.calls(5)
+		S.me.form, S.me.left, S.me.total = 1, 1800, 1800
+		local L = {}
+		shots[k] = L
+		for i = 1, 1500 do -- from full to empty, with a blow now and then
+			S.me.left = math.max(0, 1800 - i * 1.3)
+			if i % 210 == 0 then S.me.hp = S.me.hp - 9 end
+			S.paint()
+			if i % 11 == 0 then
+				local x0, y0, x1, y1 = S.box(function(p) return p.mat:find("gauge", 1, true) ~= nil end)
+				local t = {}
+				for a = 0, 40 do for b = 0, 12 do -- (off the edges two polygons share)
+					t[#t + 1] = pixel(S, math.floor(x0 + (x1 - x0) * a / 40) + 0.4987, math.floor(y0 + (y1 - y0) * b / 12) + 0.5013)
+				end end
+				L[#L + 1] = t
+			end
+		end
+	end
+	check.eq(#shots[1] > 100, true)
+	for i, t in ipairs(shots[2]) do for k = 1, #t do check.eq(shots[1][i][k], t[k], ("picture %d, pixel %d"):format(i, k)) end end
+end)
+
+local function runDown(S, from, to)
+	local most, sum, n = 0, 0, 0
+	for left = from, to, -1 do
+		S.me.left = left
+		local b = S.calls(1)
+		most, sum, n = math.max(most, b), sum + b, n + 1
+	end
+	return sum / n, most
+end
+
+check.run("test_form_runs_down_sends_only_the_edge", function()
+	local S = formHud()
+	S.warm()
+	S.me.form, S.me.left, S.me.total = 1, 1800, 1800
+	local avg = runDown(S, 1700, 1101)
+	check.eq(avg < 100, true, ("%.0f corners a picture (they were 152)"):format(avg))
+	S.me.hp = 10; S.me.left = 1100; S.calls(400)
+	local low = runDown(S, 1099, 501)
+	check.eq(low < avg + 10, true, ("low HP pulses beside it: %.0f, %.0f without"):format(low, avg))
+end)
+
+check.run("test_burning_digit_is_kept", function() -- KH2's last bar: 301 steps of many quads, in passes; they were sent anew in every picture
+	fresh()
+	local S = Stub.new({ groups = { { 9, { rect = { 0, 0, 30, 30 }, col4 = { 0x80ffffff, 0x80ffffff, 0x80c0c0c0, 0x80c0c0c0 }, f1 = 300, ty = 0, c0 = 0x80ffffff, c1 = 0x80f0f0f0 } } }, edit = function(d)
+		local q = d.seqs.gauge -- nine such parts, not one
+		local g = q.sgroups[#q.sgroups]
+		local p = q.parts[g[1]]
+		for _ = 2, 9 do q.parts[#q.parts + 1] = p end
+		g[2] = 9
+	end })
+	S.think()
+	local D, M = S.K.HudDraw, S.K.HudDraw.mesh
+	for f = 0, 300 do D.part("gauge", 9, f, 0, 0, 1) end
+	S.built = 0
+	for f = 0, 300 do D.part("gauge", 9, f, 0, 0, 1) end
+	check.eq(S.built, 0, "the second round: nothing sent anew"); check.eq(M.freed, 0)
+end)
+
+check.run("test_equal_frames_one_mesh", function() -- a loop that shows its picture twice: one mesh for both
+	fresh()
+	local S = Stub.new({ groups = { { 9, { f0 = 0, f1 = 40 } } }, edit = function(d)
+		local a = d.seqs.gauge.anims
+		a[#a][3] = 5 -- frames 0 to 4: nothing there yet, equal ones
+	end })
+	S.think()
+	local D, M = S.K.HudDraw, S.K.HudDraw.mesh
+	local Seq = require("kh2sora.core.hudseq")
+	check.eq(Seq.first(S.bake, "gauge", 9, 3), 0); check.eq(Seq.first(S.bake, "gauge", 9, 20), 5); check.eq(Seq.first(S.bake, "gauge", 9, 5), 5)
+	local made = M.made
+	for f = 5, 40 do D.part("gauge", 9, f, 0, 0, 1) end
+	check.eq(M.made - made, 1)
+end)
+
+check.run("test_blows_send_only_the_ghost", function()
+	local S = formHud()
+	S.calls(200)
+	local M = S.K.HudDraw.mesh
+	S.me.hp = 90; S.calls(2)
+	local made = M.made
+	local b = S.calls(60)
+	check.eq(b <= 40, true, "the ghost alone: " .. b); check.eq(M.made, made, "nothing built while it runs")
+end)
+
+check.run("test_burst_is_built_before", function() -- its steps are 3 to 5 ms each when they are first drawn
+	local S = formHud()
+	S.calls(200)
+	S.warm()
+	local M = S.K.HudDraw.mesh
+	S.calls(70); local made = M.made
+	S.me.form, S.me.total = 1, 1800
+	for i = 1, 60 do S.me.left = 1800 - i; S.calls(1) end -- (a form always runs: a fill at rest is kept)
+	check.eq(M.made - made <= 12, true, "only the plate's intro and the digit are new: " .. M.made - made)
+	-- a new screen: all over again
+	local alive = S.alive
+	M.drop(); check.eq(S.alive, 0)
+	S.warm()
+	check.eq(S.alive > alive / 2, true, "built again: " .. S.alive .. " of " .. alive)
+end)
+
+check.run("test_built_ahead_in_small_pieces", function() -- not a step's 3 to 5 ms in one picture
+	local now, real = 0, SysTime
+	_G.SysTime = function() return now end
+	local S = formHud(); S.calls(2)
+	_G.SysTime = real
+	local M, B, D = S.K.HudDraw.mesh, _G.mesh.Begin, S.K.HudDraw
+	local one -- quads in this Think
+	_G.mesh.Begin = function(t, k, n) now = now + (n or k) * 4e-6; one = one + 1; return B(t, k, n) end -- 4 us a quad (ours)
+	local begin = M.begin
+	M.begin = function(...) now = now + 0.0008 return begin(...) end -- its polygons: 0.8 ms
+	local worst, sum, thinks, last = 0, 0, 0, M.made
+	for i = 1, 3000 do
+		one = 0
+		local t = now
+		S.hooks["Think/kh2sora_hud"]()
+		worst, sum = math.max(worst, now - t), sum + now - t
+		if now > t then thinks = i end
+	end
+	check.eq(M.made > last + 100, true, "built")
+	check.eq(worst < 0.0013, true, ("at most a step's polygons and one mesh: %.2f ms"):format(worst * 1000))
+	check.eq(sum / thinks < 0.00031, true, ("%.2f ms a picture on average"):format(sum / thinks * 1000))
+	M.begin, _G.mesh.Begin = begin, B
+	-- drawn while it is half built, thrown away while it is: nothing left over, nothing freed twice (the stub asserts)
+	M.drop(); check.eq(S.alive, 0)
+	local o = S.bake.seqs.gauge
+	local function put() M.begin(); M.add({ n = "x" }, 0, quad(0), 1, 2, 3, 255, 1); M.add({ n = "y" }, 0, quad(0), 1, 2, 3, 255, 1) end
+	put(); M.aside(o, 7, 1); check.eq(M.piece(), false); check.eq(S.alive, 1)
+	put(); M.store(o, 7, 1); check.eq(S.alive, 3)
+	check.eq(M.piece(), true); check.eq(S.alive, 2, "the half one let go")
+	put(); M.aside(o, 7, 2); M.piece(); check.eq(S.alive, 3); M.drop(); check.eq(S.alive, 0); check.eq(M.piece(), true)
+	put(); M.aside(o, 7, 3); M.piece(); check.eq(M.piece(), true); check.eq(M.find(o, 7, 3).n, 2)
+	S.nomem = true
+	put(); M.aside(o, 7, 4); check.eq(M.piece(), true); check.eq(S.alive, 0); check.eq(M.ready(), false)
+	check.eq(S.calls(1) >= 0, true, "polygons from now on"); check.eq(D ~= nil, true)
+end)
+
+check.run("test_scissor_never_stays", function() -- an error while the strip is cut: the next picture is whole
+	local S = formHud()
+	S.me.form, S.me.left, S.me.total = 1, 1500, 1800; S.calls(200)
+	local M = S.K.HudDraw.mesh
+	local real = M.paint
+	M.paint = function(...) if S.scissor then error("made up") end return real(...) end
+	S.me.left = 1490
+	pcall(S.paint); M.paint = real
+	check.eq(S.scissor ~= nil, true, "it was on")
+	S.K.HudDraw.abort(); check.eq(S.scissor, nil); check.eq(S.calls(1) >= 0, true)
 end)

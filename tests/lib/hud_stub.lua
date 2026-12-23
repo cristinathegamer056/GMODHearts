@@ -146,13 +146,10 @@ function M.new(o)
 	function S.cost()
 		rec = false
 		S.run(300)
-		collectgarbage(); collectgarbage("stop")
-		local k0 = collectgarbage("count")
-		S.run(200)
-		local k1 = collectgarbage("count"); collectgarbage("restart")
+		local low = require("lib.garbage")(S.paint)
 		rec = true
 		K.HudDraw.mesh.drop() -- those meshes hold nothing
-		return (k1 - k0) / 200
+		return low
 	end
 	function S.shot(name)
 		local dir = os.getenv("SHOT")

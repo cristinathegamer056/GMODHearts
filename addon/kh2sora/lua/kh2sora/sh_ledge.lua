@@ -9,7 +9,8 @@ local Ledge = include("kh2sora/core/ledge.lua")
 local Units = include("kh2sora/core/units.lua")
 local M = include("kh2sora/core/movemath.lua")
 local Params = include("kh2sora/core/params.lua")
-assert(Ledge and Units and M and Params, "kh2sora: a ledge core file failed to load")
+local Actor = include("kh2sora/core/actor.lua")
+assert(Ledge and Units and M and Params and Actor, "kh2sora: a ledge core file failed to load")
 local function U(k) return Units.khcm_to_u(Params[k].value) end
 local FLOOR_NZ, WALL_NZ = 0.7, 0.3 -- a floor as sh_move.lua's; a face nearer to upright than 17 deg is a wall (GUESS)
 local MASK = MASK_SOLID
@@ -17,7 +18,7 @@ local IN = 2 -- u behind the face for the ray down (GUESS)
 local cvOn, cvDebug = GetConVar("kh2sora_feature_ledge"), nil
 
 local function solidFor(ply)
-	return function(e) return e ~= ply and not (e:IsPlayer() or e:IsNPC() or e:IsNextBot()) end
+	return function(e) return e ~= ply and not Actor.is(e) end
 end
 local function hullTr(s, e, mins, maxs, filter)
 	return util.TraceHull({ start = s, endpos = e, mins = mins, maxs = maxs, mask = MASK, filter = filter, collisiongroup = COLLISION_GROUP_PLAYER_MOVEMENT })

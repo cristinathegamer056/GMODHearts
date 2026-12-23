@@ -4,11 +4,12 @@ The PC build runs the PC exe's effect runtime and records it (steps/fxrec.py -> 
 has no PC exe. record() plays the same keep list with ppp.Player and writes the same two files, so everything behind them
 (fxdata, fxpack, the addon) is the same code and the same element names. Differences from a PC recording:
   pictures   the disc's own 8-bit pages (a PC build has the HD ones), as plain 32-bit DDS; their numbers follow our own order
-  sampler    only the two clamp words are set (fxdata reads no other); fog and depth words stay 0 (nothing reads them)
+  sampler    only the two clamp words are set (fxdata reads no other); fog and depth words stay 0 (nothing reads them), but the depth
+             test of a draw over everything (ppp.OVER): 8 = ALWAYS, as recorded
   dice       ppp's, from srand(1) as the recordings start (GUESS for a PS2's own dice, see ppp.py)
 A draw without a picture: the recordings give it the number of the last page bound (DATA: every such draw of the kept elements
 but limit.58's first frame), and in an effect with a pass over the screen the screen itself (number 0xFFFE, the addon then draws
-plain colour). last_page() does the same, so both builds look alike. What an untextured draw looks like in KH2 itself is not checked.
+plain colour). last_page() does the same, so both builds look alike. In KH2 it is plain colour (Roxas' white sky): fxdata.boss_frames knows it by its texture point.
 Draws marked ppp.LEFT_OUT and Player.unshown are in neither build.
 """
 import json
@@ -23,6 +24,7 @@ from . import fxdata, ppp
 
 MOST = 600                  # frames of one recording, as fxrec records them
 NO_TEX, SCREEN_TEX = 0xFFFF, 0xFFFE
+ALWAYS = fxdata.Z_ALWAYS
 SEEN = 15                   # the flag bits a recording has: 1 offsets, 2 sorted, 4 upright, 8 ribbon
 COMMON = "effect/texcommon.dpd"
 ROW = np.dtype([("p", "<f4", 3), ("o", "<f4", 3), ("uv", "<f4", 2), ("age", "<u2"), ("zero", "<u2"), ("c", "<u2", 4)])
@@ -109,7 +111,7 @@ def frame_bytes(frame, pages, none):
             continue
         clamp = 1 if state[2] & ppp.CLAMP else 0
         up = np.ravel(state[7]).tolist() if len(state) > 7 else [0.0] * 9
-        out.append(fxdata.BATCH.pack(none if page is None else page, state[1], state[2] & SEEN, *state[3:7], 0, 0, 0, 0, 0, clamp, clamp, 0,
+        out.append(fxdata.BATCH.pack(none if page is None else page, state[1], state[2] & SEEN, *state[3:7], 0, 0, ALWAYS if state[2] & ppp.OVER else 0, 0, 0, clamp, clamp, 0,
                                      0.0, *[0.0] * 4, *[0.0] * 4, *[0.0] * 3, *[0.0] * 3, *[0.0] * 3, *up, 0, len(rows)))
         v = np.zeros(len(rows), ROW)
         v["p"], v["o"], v["uv"] = rows[:, :3], rows[:, 3:6], rows[:, 6:8]
@@ -155,7 +157,8 @@ def _job(job):
         if rel not in W["pax"]:
             W["pax"] = {rel: ppp.Pax(read(W["kh2"], rel))}
         pax = W["pax"][rel]
-        return one(pax, W["numbers"][rel][pax.rows[pax.elements[ident]][0]], ident, tail)
+        with np.errstate(over="ignore", invalid="ignore"):      # some sizes run over in KH2 too: its numbers, not our build's worry
+            return one(pax, W["numbers"][rel][pax.rows[pax.elements[ident]][0]], ident, tail)
     except (ValueError, KeyError, struct.error, IndexError) as e:
         return "%s: %s" % (type(e).__name__, e)
 

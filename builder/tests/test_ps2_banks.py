@@ -240,5 +240,36 @@ class MergeTests(unittest.TestCase):
             self.assertEqual(mklist.keep_banks(new, os.path.join(d, "none.json")), new)
 
 
+class ShippedListTests(unittest.TestCase):
+    """builder/sorabuild/kit/kh2_files_ps2.json, the list the PS2 build unpacks from: Roxas' two sound banks (plan 5 Task 8)"""
+    AFM = {"file": "obj/B_EX390.a.us", "ps2": "KH2/obj/B_EX390.a.fm"}
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(ROOT, "builder", "sorabuild", "kit", "kh2_files_ps2.json"), encoding="utf-8") as f:
+            cls.lst = json.load(f)
+
+    def test_his_sound_bank(self):
+        r = self.lst["banks"].get("se/se393.win32.scd")
+        self.assertIsNotNone(r, "no row")
+        self.assertEqual((r["kind"], r["where"], r["proven"]), ("se", "a.fm type 31", True))
+        self.assertEqual((r["seb"], r["wd"]), (dict(self.AFM, bar_type=31), dict(self.AFM, bar_type=32)))
+        self.assertEqual((r["pc_count"], r["count"], r["max_id"], r["ps2_present"], r["excluded_ids"]), (101, 101, 101, 71, [37, 51, 61, 62]), "71 on the disc, less the 4 the PC has no audio for: 67 as on the PC")
+
+    def test_his_voice_bank(self):
+        r = self.lst["banks"].get("voice/us/battle/n_roxas.win32.scd")
+        self.assertIsNotNone(r, "no row")
+        self.assertEqual((r["kind"], r["where"], r["proven"]), ("voice", "a.fm type 34", True))
+        self.assertEqual(r["vsb"], dict(self.AFM, bar_type=34))
+        self.assertEqual((r["count"] == r["pc_count"] == r["max_id"], r["ps2_present"], r["excluded_ids"]), (True, 22, []))
+
+    def test_every_source_is_unpacked(self):
+        """each bank's files are rows of the list (files or sources), so unpack.py brings them"""
+        have = {x[1] for x in self.lst["files"] + self.lst["sources"]}
+        for rel, r in self.lst["banks"].items():
+            for src in [r[k] for k in ("seb", "wd", "vsb") if k in r] + r.get("slot_wd", []) + r.get("wd_more", []):
+                self.assertIn(src["ps2"], have, rel)
+
+
 if __name__ == "__main__":
     unittest.main()

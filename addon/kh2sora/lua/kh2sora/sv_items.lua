@@ -22,6 +22,7 @@
 if not SERVER then return end
 KH2Sora = KH2Sora or {}
 
+local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local Items = include("kh2sora/core/items.lua")
 local Forms = include("kh2sora/core/forms.lua")
 local Params = include("kh2sora/core/params.lua")
@@ -85,7 +86,7 @@ cvars.AddChangeCallback("kh2sora_feature_items", function()
 end, "kh2sora_items")
 
 net.Receive("kh2sora_items", function(len, ply)
-	if not IsValid(ply) or not KH2Sora.ItemsOn() or len > (LIST_MAX + 1) * 8 then return end
+	if not IsValid(ply) or not KH2Sora.ItemsOn() or len > (LIST_MAX + 1) * 8 + NetEnd.BITS then return end
 	local now, r = CurTime(), ply.kh2sora_items_rate
 	if not r or now - r.t0 >= 1 then
 		r = { t0 = now, n = 0 }
@@ -115,7 +116,7 @@ local function fx(ent, el)
 	net.Start("kh2sora_itemfx")
 	net.WriteEntity(ent)
 	net.WriteUInt(el, 3)
-	net.SendPVS(ent:WorldSpaceCenter())
+	NetEnd.pvs(ent:WorldSpaceCenter())
 end
 
 -- one target of an item: hp / mp by his own max, the user's Item Boost

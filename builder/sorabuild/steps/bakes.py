@@ -14,7 +14,7 @@ import time
 import sb
 from sb import Step
 
-CS_TOOLS = ["sorabake", "partybake"]   # (GmodSora) gobake dropped: no game-over pose
+CS_TOOLS = ["sorabake", "partybake"]   # (GmodSora) gobake dropped: step floating poses the Game Over motion with sorabake
 BK = os.path.join(sb.HERE, "bakes")
 
 
@@ -470,10 +470,9 @@ def _form_roxas(ctx):
     body plays Sora's motions (builder/gmod/roxas.py)"""
     run_tool(ctx, "sorabake", "model", [ctx.outp("forms/roxas_model.bin")], ROXAS)
     run_tool(ctx, "sorabake", "pose", [ctx.outp("forms/roxas_pose.bin")], ROXAS, extra=ROXAS_MOVES)
+    _constraints(ctx, "skin roxas", ctx.outp("forms/roxas_pose.bin"), dict(ROXAS, SORABAKE_MSET="%s/kh2_first/original/obj/P_EX110.mset" % ctx.kh2.replace("\\", "/")))
 
 
-def _gameover(ctx):
-    run_tool(ctx, "gobake", "pose", [ctx.outp("gameover_pose.bin")])
 
 
 # ---------------------------------------------------------------- summons: chicken stitch peterpan tink genie
@@ -601,7 +600,140 @@ def _final(part):
     return run
 
 
-# (GmodSora) steps dusk_kh2mot and gameover are dropped (no skkm / game-over pose in GMod; builder/sorabuild/COPIED_FROM.txt).
+# ---------------------------------------------------------------- GMODHearts plan 3 (Organization XIII bosses): a boss of his own
+# step boss_<name>: his AI bytes + tables (builder/boss/<name>.py -> boss/<name>/<name>.json, ai.bdx; contract builder/gmod/bossdata.py)
+# and his body (sorabake: model, skel, motion + pose of set 1 = <obj>.mset, motion_2 + pose_2 of the hooked set 2 = <set2>.mset:
+# its slots that differ from set 1). Built last by Build-KH2 ($Bosses): a failure is one WARNING line and costs only that boss.
+# Boss objects outside kh2_sixth / kh2_first: sorabake (prebuilt in the kit) searches only those two but takes a full path
+# (the boss spike's ACTOR_PKG); B_EX390 lives in kh2_fifth (DATA kh2pick probe of the Epic install, s16; the PS2 list puts it there too)
+BOSS_PKG = {"B_EX390": "kh2_fifth"}
+BOSSES = {"roxas": {"obj": "B_EX390", "set2": "B_EX390_2", "hook": 161, "script": "roxas.py"}}   # DATA (research 2026-12-20 section 2)
+BOSS_FILES = ["%s.json", "ai.bdx", "model.bin", "skel.txt", "motion.bin", "pose.bin", "motion_2.bin", "pose_2.bin"]
+# plan 4 Task 7: capture_pose.bin = his capture entries (the motions his script puts the player into: Roxas DATA B_EX390.mset
+# 252..256 AR10 / AR11 / AR12 / AR22 / AR20, nested BARs) on Sora's own skeleton, for Sora's models (builder/gmod/bosscap.py).
+# Fix round 1 (M2): an extra, not a step output. If it fails, one "WARNING boss <name>: capture motions not baked" line and
+# the boss is kept (Sora's models then get no capture sequence; the held fighter keeps his own motion, sh_anim.lua)
+# D-BOSS-55: ally_<hand>_*.bin = his two Keyblades as models of their own (they fight for Sora after The End), the same kind of extra
+ALLY_FILES = ["model.bin", "pose.bin", "skel.txt"]
+BOSS_EXTRA = ["capture_pose.bin"] + ["ally_%s_%s" % (h, f) for h in ("light", "dark") for f in ALLY_FILES]
+CONPOSES = os.path.join(os.path.dirname(sb.HERE), "gmod", "conposes.py")
+BOSS_PY = os.path.join(os.path.dirname(sb.HERE), "boss")
+
+
+def boss_outputs(name):
+    return ["boss/%s/%s" % (name, f % name if "%s" in f else f) for f in BOSS_FILES]
+
+
+def _constraints(ctx, who, pose, env):
+    """D-BOSS-48: the motions of this pose bake that switch a constraint (ConstraintActivations: The End lets Sora's left hand go of the
+    Keyblade; Roxas' own 140, 208, 210), posed again as KH2 does (builder/gmod/conposes.py into). OpenKH's motion code takes every constraint
+    as always on. PC and disc builds alike: sorabake only, no KH2 exe. Not possible = one WARNING, the plain bake stays"""
+    try:
+        ctx.py(CONPOSES, "--sorabake", exe(ctx, "sorabake"), "--into", pose, "--mset", env["SORABAKE_MSET"], env=kenv(ctx, env))
+    except (Exception, SystemExit) as e:
+        ctx.log("WARNING %s: %s: constraint switches not posed (%s): those motions keep the plain bake's arms" % (who, os.path.basename(pose), e))
+
+
+def _floating(ctx):
+    """D-BOSS-89: KH2's Game Over motion of Sora, DATA obj/GAMEOVER.mset slot 252, entry 2 = "0010" (228 bones = his own body P_EX100): flattened as a
+    boss's capture entries, posed on Sora's skeleton (no SORABAKE_MODEL = P_EX100). builder/gmod/floating.py makes the sequence of it"""
+    src = os.path.join(ctx.kh2, "kh2_fifth", "original", "obj", "GAMEOVER.mset")
+    ctx.need(src)
+    flat, out = os.path.join(wd(ctx, "floating"), "flat.mset"), ctx.outp("floating_pose.bin")
+    ctx.py(os.path.join(BK, "flatten_summon_mset.py"), src, flat, "252:2")
+    env = {"SORABAKE_MSET": flat, "SORABAKE_FORM": "floating"}
+    run_tool(ctx, "sorabake", "pose", [out], env, extra=["252"])
+    _constraints(ctx, "floating", out, env)
+    # the Roxas skin: KH2 has a Game Over motion of his own there (entry 14 = "0140": 229 bones = P_EX110, DATA). Only his hair and clothes are taken
+    # of it (builder/gmod/roxas.py). An extra: without it one WARNING, they swing by physics as before
+    rx, flat = ctx.outp("floating_roxas_pose.bin"), os.path.join(wd(ctx, "floating"), "flat_roxas.mset")
+    if os.path.exists(rx):
+        os.remove(rx)   # never an older bake's
+    try:
+        ctx.py(os.path.join(BK, "flatten_summon_mset.py"), src, flat, "252:14")
+        env = dict(ROXAS, SORABAKE_MSET=flat, SORABAKE_FORM="floatingroxas")
+        run_tool(ctx, "sorabake", "pose", [rx], env, extra=["252"])
+        _constraints(ctx, "floating roxas", rx, env)
+    except (Exception, SystemExit) as e:
+        for f in (rx, rx + ".tmp"):
+            if os.path.exists(f):
+                os.remove(f)
+        ctx.log("WARNING floating: Roxas' own motion not baked (%s): his hair and clothes do not move with it" % e)
+
+
+def _allies(ctx, name, rows, o):
+    """the mesh, skeleton and poses of a boss's own weapons (<name>.json "ally": {hand: {model, motions}}), each from its own .mdlx / .mset"""
+    for h, r in sorted(rows.items(), reverse=True):   # light, dark
+        base = "%s/kh2_sixth/original/obj/%s" % (ctx.kh2.replace("\\", "/"), r["model"])
+        files = ["ally_%s_%s" % (h, f) for f in ALLY_FILES]
+        for f in files:
+            if os.path.exists(o(f)):
+                os.remove(o(f))   # never an older bake's
+        # KB_JOINT: sorabake hangs W_EX010 on a hand bone of the body (178 of Sora's); these have 12 bones
+        env = {"SORABAKE_MODEL": base + ".mdlx", "SORABAKE_MSET": base + ".mset", "SORABAKE_KB_NOMESH": "1", "SORABAKE_KB_JOINT": "0",
+               "SORABAKE_FORM": "boss%sally%s" % (name, h)}
+        try:
+            run_tool(ctx, "sorabake", "model", [o(files[0])], env)
+            run_tool(ctx, "sorabake", "pose", [o(files[1])], env, extra=sorted(r["motions"], key=int))
+            run_tool(ctx, "sorabake", ["skel", env["SORABAKE_MODEL"]], [o(files[2])], env)
+        except (Exception, SystemExit) as e:
+            for f in files:
+                for p in (o(f), o(f) + ".tmp"):
+                    if os.path.exists(p):
+                        os.remove(p)
+            ctx.log("WARNING boss %s: his %s Keyblade not baked (%s): it does not fight for Sora after The End" % (name, h, e))
+
+
+def _boss(name):
+    def run(ctx):
+        import json
+        b = BOSSES[name]
+        o = lambda k: ctx.outp("boss/%s/%s" % (name, k))   # noqa: E731
+        pkg = BOSS_PKG[b["obj"]]
+        base = "%s/%s/original/obj/" % (ctx.kh2.replace("\\", "/"), pkg)
+        js, bdx = o(name + ".json"), o("ai.bdx")
+        os.makedirs(os.path.dirname(js), exist_ok=True)
+        ctx.py(os.path.join(BOSS_PY, b["script"]), "--kh2", ctx.kh2, "--pkg", pkg, "--json", js + ".tmp", "--bdx", bdx + ".tmp")
+        ctx.commit(js + ".tmp", js)
+        ctx.commit(bdx + ".tmp", bdx)
+        with open(js, encoding="utf-8") as f:
+            t = json.load(f)
+        slots1 = sorted(int(s) for s in t["motions"])
+        slots2 = sorted(int(s) for s, r in t["motion_sets"][str(b["hook"])].items() if not r.get("same"))
+        env = {"SORABAKE_MODEL": base + b["obj"] + ".mdlx", "SORABAKE_MSET": base + b["obj"] + ".mset",
+               "SORABAKE_KB_NOMESH": "1", "SORABAKE_FORM": "boss" + name}
+        w = wd(ctx, "boss_" + name)
+        run_tool(ctx, "sorabake", "bake", [o("motion.bin"), os.path.join(w, "params.h")], env)
+        run_tool(ctx, "sorabake", "model", [o("model.bin")], env)
+        run_tool(ctx, "sorabake", "pose", [o("pose.bin")], env, extra=[str(s) for s in slots1])
+        _constraints(ctx, "boss " + name, o("pose.bin"), env)
+        run_tool(ctx, "sorabake", ["skel", env["SORABAKE_MODEL"]], [o("skel.txt")], env)
+        env2 = dict(env, SORABAKE_MSET=base + b["set2"] + ".mset")
+        run_tool(ctx, "sorabake", "bake", [o("motion_2.bin"), os.path.join(w, "params_2.h")], env2)
+        run_tool(ctx, "sorabake", "pose", [o("pose_2.bin")], env2, extra=[str(s) for s in slots2])
+        _constraints(ctx, "boss " + name, o("pose_2.bin"), env2)
+        # plan 4 Task 7: the capture entries, flattened as the summons' call motions (the first non-empty inner motion: "0010",
+        # the one with the triggers; GUESS-light, as builder/boss/roxas.py capture_rows), then posed on Sora's skeleton: no
+        # SORABAKE_MODEL = sorabake's own P_EX100 (as sora_pose.bin); no kh2mot graft (its slots are Sora's own mset's), _constraints instead
+        caps = sorted(int(s) for s in t.get("captures", {}))
+        flat, cap = os.path.join(w, "capture.mset"), o("capture_pose.bin")
+        if os.path.exists(cap):
+            os.remove(cap)   # never an older bake's next to this one
+        try:
+            ctx.py(os.path.join(BK, "flatten_summon_mset.py"), env["SORABAKE_MSET"], flat, *[str(s) for s in caps])
+            env3 = {"SORABAKE_MSET": flat, "SORABAKE_FORM": "boss" + name + "cap"}
+            run_tool(ctx, "sorabake", "pose", [cap], env3, extra=[str(s) for s in caps])
+            _constraints(ctx, "boss " + name, cap, env3)
+        except (Exception, SystemExit) as e:   # M2: costs only the capture motions
+            for f in (cap, cap + ".tmp"):
+                if os.path.exists(f):
+                    os.remove(f)
+            ctx.log("WARNING boss %s: capture motions not baked (%s): Sora's models get no capture sequence" % (name, e))
+        _allies(ctx, name, t.get("ally", {}), o)
+    return run
+
+
+# (GmodSora) steps dusk_kh2mot and gameover are dropped (no skkm in GMod; the Game Over motion: step floating; builder/sorabuild/COPIED_FROM.txt).
 # Dusklight Hearts keeps only the steps its targets need (builder/README.md). The three summon steps stay because the fx/sfx
 # chain (fxsfx_sumdata, sounds_mine) reads their motions; their forms/*.bin outputs are not targets.
 KEEP_SUMMONS = ("genie", "peterpan", "tink")
@@ -632,5 +764,9 @@ STEPS = [
     # GMODHearts anti task 1b: Anti Form (body P_EX100_HTLF, an unused Keyblade chain without a mesh, his own hit shapes)
     Step("form_anti", _form_anti, outputs=form_outputs("anti", None) + ["forms/anti_bodyvol.json"], deps=["cs_build", "kh2mot"]),
     Step("form_roxas", _form_roxas, outputs=["forms/roxas_model.bin", "forms/roxas_pose.bin"], deps=["cs_build"]),
+    # D-BOSS-89: KH2's Game Over motion (Sora floats where he died)
+    Step("floating", _floating, outputs=["floating_pose.bin"], deps=["cs_build"]),
+    # GMODHearts plan 3 Task 1: Roxas the boss (B_EX390: AI bytes, both motion sets, tables, body)
+] + [Step("boss_" + n, _boss(n), outputs=boss_outputs(n), deps=["cs_build"]) for n in BOSSES
 ] + [Step("summon_" + n, _summon(n), outputs=summon_outputs(n), deps=["cs_build"]) for n in KEEP_SUMMONS]
 next(st for st in STEPS if st.name == "kh2mot").stale = _kh2mot_stale   # (config pose / kh2mot sources / exe changed: re-run + its dependents)

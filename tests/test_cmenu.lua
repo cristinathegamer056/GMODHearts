@@ -97,7 +97,7 @@ check.run("test_cmenu_anti_revert_grey", function() -- anti task 4: KH2 greys Re
 	st.drive_rows = { { id = "revert", grey = false } }
 	check.eq(CMenu.rows(m, st)[4].state, 0, "battle over"); check.eq(CMenu.confirm(m, st).kind, "revert")
 	st.form, st.drive_rows = 0, { { id = "valor", grey = true, why = "bars" } }
-	check.eq(CMenu.rows(m, st)[4].state, 0, "base: a grey form does not grey Drive"); check.eq(CMenu.confirm(m, st).kind, "open")
+	check.eq(CMenu.rows(m, st)[4].state, 1, "base: no form can be used: dim (D-HUD-65)"); check.eq(CMenu.confirm(m, st).kind, "open")
 end)
 
 -- items plan task 5: the Items page
@@ -181,6 +181,16 @@ check.run("test_cmenu_limit_page", function()
 	CMenu.picked(m); check.eq(m.page .. m.cur, "top1")
 	m.cur = 4; check.eq(CMenu.confirm(m, st).kind, "revert")
 end)
+-- KH2's row state 1 (EXE: nothing usable inside) is grey. FOOTAGE (Limit Form, 61.0 .. 64.2 s): from the moment a Limit starts to its end, and in the air
+check.run("test_cmenu_limit_grey", function()
+	local m = CMenu.new()
+	local function s(why, o) local r = lst(o); for _, e in ipairs(r.drive_rows) do if e.id ~= "revert" then e.grey, e.why = why ~= nil, why end end return CMenu.rows(m, r)[2].state end
+	check.eq(s(nil), 0); check.eq(s("limit"), 1, "shots of the last one still fly"); check.eq(s("air"), 1); check.eq(s("nodata"), 1)
+	check.eq(s("busy"), 0, "a swing: white (FOOTAGE)"); check.eq(s("busy", { limit_runs = true }), 1, "a Limit runs")
+	check.eq(s("limit", { mp_charge = true }), 5)
+	local r = lst(); r.drive_rows[1].grey, r.drive_rows[1].why = true, "air"; check.eq(CMenu.rows(m, r)[2].state, 0, "one of them is left")
+end)
+
 check.run("test_cmenu_limit_key", function() -- the Drive key opens the Limit list (project decision 2)
 	local m, st = CMenu.new(), lst()
 	check.eq(CMenu.go_drive(m, st).id, "limit"); check.eq(m.page .. m.cur, "limit2")
@@ -204,5 +214,62 @@ check.run("test_cmenu_limit_grey_revert", function() -- (Anti's: the Revert row'
 	local st = lst(); st.drive_rows[5] = { id = "revert", grey = true, why = "anti" }
 	local r = CMenu.rows(CMenu.new(), st)[4]; check.eq(r.state, 5); check.eq(r.why, "anti")
 	local m = CMenu.new(); m.cur = 4; check.eq(CMenu.confirm(m, st).why, "anti")
-	check.eq(CMenu.rows(m, { form = 0, drive_on = true, drive_rows = { { id = "valor", grey = true, why = "bars" } } })[4].state, 0)
+	check.eq(CMenu.rows(m, { form = 0, drive_on = true, drive_rows = { { id = "valor", grey = true, why = "bars" } } })[4].state, 1)
+end)
+
+-- plan 3 Task 5: a boss's command_override_top (core/bosscmd.lua): the four rows are his commands (st.boss_top = ids,
+-- st.boss_names = their texts); a confirm = { kind = "bosscmd", cmd, slot = the row }; without it the rows come back
+check.run("test_cmenu_boss_override", function()
+	local m = CMenu.new()
+	local st = { form = 0, drive_on = true, drive_rows = {}, boss_top = { 104, 104, 672, 104 }, boss_names = { "?", "?", "The End", "?" } }
+	local r = CMenu.rows(m, st)
+	check.eq(#r, 4)
+	check.eq(r[3].id .. ":" .. r[3].cmd .. ":" .. r[3].label .. ":" .. r[3].state, "bosscmd:672:The End:0")
+	check.eq(r[1].label, "?")
+	CMenu.move(m, 2, st)
+	local a = CMenu.confirm(m, st)
+	check.eq(a.kind .. ":" .. a.cmd .. ":" .. a.slot, "bosscmd:672:3")
+	CMenu.move(m, -2, st)
+	a = CMenu.confirm(m, st)
+	check.eq(a.kind .. ":" .. a.cmd .. ":" .. a.slot, "bosscmd:104:1", "a '?' row sends too (the server decides)")
+	st.boss_top, st.boss_names = nil, nil
+	check.eq(CMenu.rows(m, st)[1].id, "attack", "the override over: Attack again")
+	check.eq(CMenu.rows(m, st)[1].label, nil)
+end)
+check.run("test_cmenu_boss_override_closes_page", function()
+	local m = CMenu.new()
+	local st = { form = 0, drive_on = true, drive_rows = { { id = "valor" } } }
+	CMenu.move(m, 3, st); CMenu.confirm(m, st)
+	check.eq(m.page, "drive")
+	st.boss_top, st.boss_names = { 104, 672, 104, 104 }, { "?", "The End", "?", "?" }
+	CMenu.rows(m, st)
+	check.eq(m.page, "top", "GUESS: an override shows the top page (KH2 overrides the top rows)")
+end)
+
+-- D-HUD-65: "Drive" is dim when no form in it can be used (EXE: every command of the page in state 4 or more -> 1), and from the moment
+-- a fight is decided no form and no Limit can (EXE: the commands without flag 0x20), whoever won (PUBLIC DP 350.0, DC 91.3, 232.3, 275.1, 380.5, 521.4 s)
+check.run("test_cmenu_drive_dim", function()
+	local function row(o) local s = { form = 0, drive_on = true } for k, v in pairs(o) do s[k] = v end return CMenu.rows(CMenu.new(), s)[4] end
+	local low = { { id = "valor", grey = true, why = "bars" }, { id = "master", grey = true, why = "bars" } }
+	check.eq(row({ drive_rows = low }).state, 1, "the gauge is too low for every form (PUBLIC SN 82 s, gauge 1)")
+	check.eq(row({ drive_rows = { low[1], { id = "limit" } } }).state, 0, "one will do")
+	check.eq(row({ drive_rows = { { id = "valor", why = "busy" } } }).state, 0, "a motion that takes no command does not grey it")
+	check.eq(row({ drive_rows = { { id = "valor" } }, over = true }).state, 1, "the fight is decided")
+	local r = row({ form = 1, drive_rows = { { id = "revert" } }, over = true })
+	check.eq(r.id .. r.state, "revert0", "Revert has the flag")
+	local m, s = CMenu.new(), { form = 0, drive_on = true, drive_rows = low }
+	CMenu.move(m, 3, s); check.eq(CMenu.confirm(m, s).kind, "open", "dim, not grey: the page still opens (state 1 < 4)")
+end)
+
+check.run("test_cmenu_limit_dim_when_decided", function() -- PUBLIC DC 521.4 s: "Limit" dim, Items and Revert white
+	local rows = { { id = "sonic_rave", mp = 60 }, { id = "revert" } }
+	local r = CMenu.rows(CMenu.new(), { form = 3, drive_on = true, limit = true, drive_rows = rows, over = true, items_rows = { { id = 1 } } })
+	check.eq(r[2].id .. r[2].state .. r[3].state .. r[4].id .. r[4].state, "limit10revert0")
+end)
+
+check.run("test_cmenu_boss_rows_look", function() -- PUBLIC DP 294 s: the "?" (command 104, EXE: always 5) grey, his real command white, no icon
+	local st = { form = 0, drive_on = true, drive_rows = {}, boss_top = { 104, 672, 104, 104 }, boss_names = { "?", "The End", "?", "?" } }
+	local r = CMenu.rows(CMenu.new(), st)
+	check.eq(r[1].state .. "," .. r[2].state .. "," .. r[3].state .. "," .. r[4].state, "5,0,5,5")
+	for i = 1, 4 do check.eq(r[i].icon, nil) end
 end)

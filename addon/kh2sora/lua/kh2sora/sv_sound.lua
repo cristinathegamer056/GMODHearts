@@ -20,8 +20,10 @@ KH2Sora = KH2Sora or {}
 KH2Sora.SoundSrv = KH2Sora.SoundSrv or {}
 local SoundSrv = KH2Sora.SoundSrv
 
+local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local SndEvent = include("kh2sora/core/sndevent.lua")
-assert(SndEvent, "kh2sora: core/sndevent.lua did not load")
+local FxPick = include("kh2sora/core/fxpick.lua") -- whose spark a row's is
+assert(SndEvent and FxPick, "kh2sora: core/sndevent.lua / fxpick.lua did not load")
 
 util.AddNetworkString("kh2sora_snd")
 
@@ -41,7 +43,7 @@ local function dbg(fmt, ...)
 	if cvDebug and cvDebug:GetBool() then KH2Sora.Log(fmt, ...) end
 end
 
-local function send(kind, ent, pos, n, yaw)
+local function send(kind, ent, pos, n, yaw, rel, ball, left, spark)
 	local rf = RecipientFilter()
 	rf:AddPAS(pos)
 	net.Start("kh2sora_snd")
@@ -49,8 +51,16 @@ local function send(kind, ent, pos, n, yaw)
 	net.WriteEntity(ent)
 	net.WriteVector(pos)
 	net.WriteUInt(n, SndEvent.N_BITS)
-	if kind == SndEvent.KIND_HIT then net.WriteUInt(SndEvent.yaw_out(yaw), SndEvent.YAW_BITS) end
-	net.Send(rf)
+	if kind == SndEvent.KIND_HIT or kind == SndEvent.KIND_HIT_BOSS then net.WriteUInt(SndEvent.yaw_out(yaw), SndEvent.YAW_BITS) end
+	if kind == SndEvent.KIND_HIT_BOSS then
+		net.WriteVector(rel)
+		net.WriteUInt(ball or 0, SndEvent.BALL_BITS)
+	end
+	if kind == SndEvent.KIND_HIT or kind == SndEvent.KIND_HIT_BOSS then
+		net.WriteUInt(left and 1 or 0, SndEvent.HAND_BITS)
+		net.WriteUInt(spark or 0, SndEvent.SPARK_BITS)
+	end
+	NetEnd.to(rf)
 end
 
 function SoundSrv.on()
@@ -65,14 +75,18 @@ end
 -- at = the spark's contact point (sv_combat): the position only while fx is on (final review I1; fx 0 = main: pos)
 -- nospark (iframehit) = a hit refused by i-frames: KH2 plays its SE and draws no spark
 -- yaw (finalfx) = the spark's turn, GMod degrees (nil: the client takes his facing)
-function SoundSrv.hit(pos, row, keyblade, atk, atkp, at, nospark, yaw)
+-- rel = a boss was hit: where the blade was from his place (sv_combat.lua contact), ball = which of his balls (core/bossbody.lua; 0 = not known); only for the spark
+-- left (kbhit) = the Keyblade in his left hand hit
+-- body (finalair) = a volume of his body hit, form = the form he hit in: with the row's EffectOnHit and Flags the client's spark
+function SoundSrv.hit(pos, row, keyblade, atk, atkp, at, nospark, yaw, rel, ball, left, body, form)
 	local fx = fxOn() and not nospark
 	pos = SndEvent.hit_pos(pos, isvector(at) and at or nil, fx)
 	if not (on() or fx) or not isvector(pos) then return end
 	local n, why = SndEvent.hit_send(row, keyblade, on(), fx)
 	dbg("SNDSRV hit atk=%d n=%s atkp=%s why=%s", IsValid(atk) and atk:EntIndex() or 0, n and tostring(n) or "-",
 		tostring(atkp), why or "sent")
-	if n then send(nospark and SndEvent.KIND_HIT_SE or SndEvent.KIND_HIT, atk, pos, n, yaw) end
+	if n then send(nospark and SndEvent.KIND_HIT_SE or fx and isvector(rel) and SndEvent.KIND_HIT_BOSS or SndEvent.KIND_HIT, atk, pos, n, yaw, rel, ball, left,
+		row and SndEvent.spark_out(row.effect, FxPick.hit_owner(row.flags, body) == "body", form)) end
 end
 
 -- Sora died (sv_death.lua PlayerDeath)

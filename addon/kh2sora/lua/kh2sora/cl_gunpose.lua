@@ -367,11 +367,12 @@ local function worldPos(ply, id)
 	local m = ply:GetBoneMatrix(id)
 	return m and v3(m:GetTranslation()) or nil
 end
+local Actor = include("kh2sora/core/actor.lua")
 local aimEase = setmetatable({}, { __mode = "k" }) -- fix round 4: per player { y, p offset (deg), t }
 local function aimOf(ply)
 	local lock = ply.GetLockTarget and ply:GetLockTarget()
 	if IsValid(lock) then
-		local a = (lock:WorldSpaceCenter() - ply:EyePos()):Angle()
+		local a = (Actor.point_drawn(lock) - ply:EyePos()):Angle()
 		return a.y, math.NormalizeAngle(a.p)
 	end
 	-- task 9 fix 1 ("aim at the crosshair"): with the shoulder camera on, toward the crosshair point (the same point

@@ -1,5 +1,5 @@
 -- Target marker (phase 3 task 11). Client. KH2's own marks (s9, user) from the player's own build: tt0field 'fiel' (Params.hudMarkAg,
--- core/lockmark.lua; KH2Sora.Hud.mark), at KH2's HUD size whatever the distance. Without them (kh2sora_feature_hud 0, no build, one
+-- core/lockmark.lua; KH2Sora.Hud.mark), at KH2's size (half the HUD's) whatever the distance. Without them (kh2sora_feature_hud 0, no build, one
 -- made before s9) the plain diamonds below. Only with kh2sora_feature_lockon 1 (the auto mark too: combat alone draws nothing). While
 -- the local player is Sora with the Keyblade out (weapons task 10: or any weapon that can lock, KH2Sora.LockWeapon:
 -- kh2sora_feature_weapons 1), HUDPaint draws it at the
@@ -25,12 +25,12 @@ assert(LockMark and HudLayout and HudSeq, "kh2sora: a HUD core file did not load
 local marks = LockMark.new()
 
 local lastKey = nil
-local function centre(ent) return ent:LocalToWorld(ent:OBBCenter()) end
+local function centre(ent) return KH2Sora.BossCenter and KH2Sora.BossCenter(ent) or ent:LocalToWorld(ent:OBBCenter()) end
 
 -- KH2's marks: the one that is on, and the one that goes (at its last place when its target is gone)
 local function drawMarks(kind, ent)
 	LockMark.step(marks, kind, kind ~= "none" and ent or nil, FrameTime())
-	local d, unit = KH2Sora.Hud.data, HudLayout.frame(ScrW(), ScrH()).unit
+	local d, L = KH2Sora.Hud.data, HudLayout.frame(ScrW(), ScrH())
 	for _, m in ipairs(marks) do
 		if m.ent ~= nil and IsValid(m.ent) then m.pos = centre(m.ent) end
 		if m.mode and m.pos then
@@ -38,7 +38,9 @@ local function drawMarks(kind, ent)
 			if LockMark.over(m) then
 				m.mode = nil
 			elseif sc.visible then
-				KH2Sora.HudDraw.part("mark", m.seq.ag, f, sc.x, sc.y, unit)
+				KH2Sora.HudDraw.ux = L.ux * LockMark.SCALE
+				KH2Sora.HudDraw.part("mark", m.seq.ag, f, sc.x, sc.y, L.unit * LockMark.SCALE)
+				KH2Sora.HudDraw.ux = nil
 			end
 		end
 	end
@@ -59,7 +61,8 @@ hook.Add("HUDPaint", "kh2sora_lockmark", function()
 		return
 	end
 	local ply = LocalPlayer()
-	if not IsValid(ply) or not (KH2Sora.IsSora and KH2Sora.IsSora(ply)) or not (KH2Sora.LockWeapon and KH2Sora.LockWeapon(ply)) then
+	if not IsValid(ply) or not (KH2Sora.IsSora and KH2Sora.IsSora(ply)) or not (KH2Sora.LockWeapon and KH2Sora.LockWeapon(ply))
+		or KH2Sora.BossGrip and KH2Sora.BossGrip() then -- (a boss hangs on him: cl_bosshud.lua)
 		LockMark.reset(marks)
 		return
 	end

@@ -14,15 +14,15 @@
 --           which GMod maps do not have: our notes): pass 1 (EXE, on the target) with a
 --           hull (Params.camHull) pulls the TARGET in and KH2's follow spring eases the eye there at KH2's rate;
 --           pass 2 (EXE case 0, on the followed eye) is KH2's line check and only acts when the shown eye
---           itself is behind geometry.
+--           itself is behind geometry. In both, a hole in a wall narrower than Params.camGap is closed (holeBefore).
 --   Substeps: the input (moved, sticks) is sampled once per rendered frame and shared by its n KH2 frames.
 -- Units: core in KH cm / rad; GMod units only through core/units.lua. Axes: core/movemath.lua's mapping, the same as
 -- the move glue (project decision): GMod (x, y, z) = KH (z, -x, y), KH yaw = -rad(GMod yaw) (KH2 yaw turns clockwise seen
 -- from above, GMod's counter-clockwise). Camera yaw + = view turns right; mouse right = view right (GMod's convention).
 -- Logs (kh2sora_debug_camera 1, replicated): "kh2sora: CAM ..." every 30 steps, "kh2sora: CAM on/off", spot changes.
 -- Lock mode (phase 3 task 11): while kh2sora_feature_lockon 1 and LockTarget (sh_move.lua) is valid, the steps run
---   core/lockcam.lua (KH2 camera mode 2) instead: it starts from the field camera's eye / look (KH2 keeps yaw and
---   distance), target = the lock entity's world OBB centre (the candidate centre core/target.lua uses), the screen test
+--   core/lockcam.lua (KH2 camera mode 2) instead: it starts from the field camera's eye / look, yaw and distance
+--   (KH2: one struct, only the mode changes, EXE), target = the lock entity's world OBB centre (the candidate centre core/target.lua uses), the screen test
 --   on GMod's real aspect (ScrW / ScrH) with KH2's 69.9 deg vertical fov, collision = the chest -> eye line (pass 2's
 --   line check). Right stick x turns (3 deg / GFR), y zooms (stick up = closer, GUESS as the field camera), R3 resets;
 --   R2 held (the switch chord) and mouse 2 held (the sweep switch) leave the stick / mouse to the switch (GUESS). A
@@ -103,25 +103,83 @@ local function log(fmt, ...)
 	if cvDebug and cvDebug:GetBool() then KH2Sora.Log(fmt, ...) end
 end
 
+local Actor = include("kh2sora/core/actor.lua")
 local function traceFilter(ent)
-	-- the camera ignores characters (players, NPCs, NextBots); the world and props block it
-	return not (ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot())
+	-- the camera ignores characters (players, NPCs, NextBots, a boss); the world and props block it
+	return not Actor.is(ent)
 end
 
 local HULL_MINS, HULL_MAXS = Vector(-HULL, -HULL, -HULL), Vector(HULL, HULL, HULL)
 -- GMod-space wall trace (gf -> gt): the hull when asked; a line when not, or when the hull starts in solid (pass 2, or
 -- the start within the hull size of a wall: Sora pressed against it). nil = the start point itself is in solid.
+-- One request each and one result for all of them (read at once): the engine made a table of twenty fields for every trace, two or three a step
+local hit = {}
+local HULL_ASK = { mins = HULL_MINS, maxs = HULL_MAXS, mask = MASK_SOLID, filter = traceFilter, output = hit }
+local LINE_ASK = { mask = MASK_SOLID, filter = traceFilter, output = hit }
 local function wallTrace(gf, gt, hull)
 	local tr
 	if hull then
-		tr = util.TraceHull({ start = gf, endpos = gt, mins = HULL_MINS, maxs = HULL_MAXS, mask = MASK_SOLID,
-			filter = traceFilter })
+		HULL_ASK.start, HULL_ASK.endpos = gf, gt
+		tr = util.TraceHull(HULL_ASK) or hit
 	end
 	if not tr or tr.StartSolid then
-		tr = util.TraceLine({ start = gf, endpos = gt, mask = MASK_SOLID, filter = traceFilter })
+		LINE_ASK.start, LINE_ASK.endpos = gf, gt
+		tr = util.TraceLine(LINE_ASK) or hit
 		if tr.StartSolid then return nil end
 	end
 	return tr
+end
+
+-- Holes in walls (live 2026-12-22, gm_construct: a window 32 u high; the low lock-on camera stood in it, its lintel over the picture, and slid in and
+-- out as Sora moved). KH2's camera meets only a mesh of its own (EXE; that it has no such holes: GUESS); here one narrower than Params.camGap counts as closed, as if the
+-- wall went on across it. Found with a box as wide as that: nothing near the line = no hole (one trace, the usual case). Else with a flat one along
+-- each axis (Sora beside a wall is too near it for the big one), and it is a hole only with something on both sides of it
+local GAP = Units.khcm_to_u(Params.camGap.value)
+local THIN = 2
+local AXES = { Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1) }
+local PROBES = {}
+for i = 0, 3 do
+	local h = Vector(i <= 1 and GAP / 2 or THIN, (i == 0 or i == 2) and GAP / 2 or THIN, (i == 0 or i == 3) and GAP / 2 or THIN)
+	PROBES[i] = { mins = h * -1, maxs = h, mask = MASK_SOLID, filter = traceFilter, output = hit }
+end
+local function probe(i, gf, gt)
+	PROBES[i].start, PROBES[i].endpos = gf, gt
+	return util.TraceHull(PROBES[i]) or hit
+end
+local function side(from, to) -- how far to something solid; nil = nothing, or not in a hole at all but in the wall
+	LINE_ASK.start, LINE_ASK.endpos = from, to
+	local tr = util.TraceLine(LINE_ASK) or hit
+	return not tr.StartSolid and tr.Hit and tr.Fraction * GAP or nil
+end
+-- the way gf -> gt is free; -> where it ends (`off` u, as the box of half size `half` keeps from walls too) before the first narrow hole | nil
+local function holeBefore(gf, gt, half, off)
+	local tr = probe(0, gf, gt)
+	if not (tr.Hit or tr.StartSolid) then return nil end
+	local way, best = gt - gf, nil
+	for i = 1, 3 do
+		tr = probe(i, gf, gt)
+		if tr.Hit and not tr.StartSolid then
+			local n, at, h = tr.HitNormal, tr.HitPos, PROBES[i].maxs
+			local nx, ny, nz = i == 1 and 0 or n.x, i == 2 and 0 or n.y, i == 3 and 0 or n.z -- (a window frame may be splayed: the wall's own direction)
+			local l = math.sqrt(nx * nx + ny * ny + nz * nz)
+			local flat = l < 0.6 -- the floor under a step, the ceiling: not a wall with a hole
+			if flat then l = 1 end
+			nx, ny, nz = nx / l, ny / l, nz / l
+			local ax, ay, az = math.abs(nx), math.abs(ny), math.abs(nz)
+			local along = nx * way.x + ny * way.y + nz * way.z
+			local reach = ax * h.x + ay * h.y + az * h.z -- from the box's middle to the wall's face
+			local dist = nx * (gf.x - at.x) + ny * (gf.y - at.y) + nz * (gf.z - at.z) + reach -- gf in front of the face
+			local keep = (ax + ay + az) * half + off
+			local t = along < 0 and tr.Fraction - math.max(0, keep - reach) / -along or 1 -- where the box touches, or as far off as asked
+			if not flat and t > 0 and t < (best or 1) then
+				local c = gf + way * ((dist + 1) / -along) -- 1 u inside the hole
+				local a = side(c, c + AXES[i] * GAP)
+				local b = a and side(c, c - AXES[i] * GAP)
+				if b and a + b < GAP then best = t end
+			end
+		end
+	end
+	return best and gf + way * best or nil
 end
 
 local function makeCollide(margin)
@@ -137,8 +195,11 @@ local function makeCollide(margin)
 			if S.lastEyeKH then return true, FieldCam.v3(S.lastEyeKH.x, S.lastEyeKH.y, S.lastEyeKH.z) end
 			return false
 		end
-		if not tr.Hit then return false end
-		return true, toKH(tr.HitPos + tr.HitNormal * margin)
+		local to2 = tr.Hit and tr.HitPos + tr.HitNormal * margin or nil
+		local hole = holeBefore(gf, to2 or gt, pass == 1 and HULL or 0, margin)
+		if hole then return true, toKH(hole) end
+		if not to2 then return false end
+		return true, toKH(to2)
 	end
 end
 
@@ -279,7 +340,7 @@ local function afterStep(r, lockMode)
 	if r.out.eyeTHit then S.hitsT = S.hitsT + 1 end
 	if r.out.eyeHit then S.hits = S.hits + 1 end
 	S.lastEyeKH = r.pos
-	local g = { eye = toG(r.pos), look = toG(r.look), fov = r.fov }
+	local g = { eye = toG(r.pos), look = toG(r.look), fov = r.fov, roll = r.roll or 0 }
 	if S.cur then
 		local j = Units.u_to_khcm(g.eye:Distance(S.cur.eye))
 		if j > S.maxJump then S.maxJump = j end
@@ -306,6 +367,22 @@ local function update(ply)
 		S.lock, S.lockEnt = nil, nil
 		log("CAM spot %d yaw %.0f: camera restarted behind", spot, ply:GetNW2Float("kh2sora_camspot_yaw", 0))
 	end
+	if S.afterHold then
+		-- a boss held him and showed his own camera; this one stood still meanwhile, far from where he is now. KH2: at the end of an event's
+		-- camera the field camera starts anew behind the player, there at once (EXE), at its normal
+		-- distance, whatever it had before (EXE writes +0xCC, the default 420, into +0x58)
+		S.afterHold, S.cam, S.prev, S.cur, S.lastFeet, S.lock, S.lockEnt = nil, FieldCam.new(), nil, nil, nil, nil, nil
+		S.lastEyeKH = nil
+		S.face = MM.cam_yaw(KH2Sora.DrawYaw and KH2Sora.DrawYaw(ply) or ply:EyeAngles().y)
+		FieldCam.behind(S.cam, toKH(KH2Sora.DrawOrigin and KH2Sora.DrawOrigin(ply) or ply:GetPos()), S.face, S.p)
+		mouseX, mouseY = 0, 0 -- (moved while the other view was on)
+		local last = KH2Sora.BossCamLast and KH2Sora.BossCamLast()
+		if last and last.ease then -- it goes over from that camera's last picture: only what is shown, the aims are set (EXE)
+			S.cam.eye, S.cam.look = toKH(last.eye), toKH(last.look)
+			S.cam.fov, S.cam.roll = last.fov * DEG, last.roll * DEG
+		end
+		log("CAM behind after a hold face=%.1f dist=%.0f", S.face / DEG, S.cam.dist)
+	end
 	local n = Clock.advance(S.clock, FrameTime())
 	if not S.cur then n = math.max(n, 1) end
 	if n > MAX_STEPS then n = MAX_STEPS end
@@ -326,7 +403,7 @@ local function update(ply)
 	if lockOn and (not S.lock or S.lockEnt ~= le) then
 		if not S.lock then
 			S.lock = LockCam.new()
-			LockCam.start(S.lock, S.cam.eye, S.cam.look, s.feet, S.lp)
+			LockCam.start(S.lock, S.cam.eye, S.cam.look, s.feet, S.lp, S.cam.yaw, S.cam.dist, S.cam.yawT)
 			log("LCAM on ent=%s yaw=%.1f dist=%.0f", tostring(le), S.lock.yaw / DEG, S.lock.dist)
 		else
 			log("LCAM switch ent=%s", tostring(le)) -- KH2 keeps the camera running across a switch
@@ -340,7 +417,7 @@ local function update(ply)
 		S.lock, S.lockEnt = nil, nil
 	end
 	if S.lock then
-		local c = le:LocalToWorld(le:OBBCenter())
+		local c = KH2Sora.BossCenter and KH2Sora.BossCenter(le) or le:LocalToWorld(le:OBBCenter())
 		local tgt = toKH(c)
 		-- W6 (weapons task 10): only the Keyblade's mouse 2 is the lock sweep; another weapon's mouse 2 is
 		-- its secondary and leaves the camera's mouse turn alone
@@ -358,7 +435,9 @@ local function update(ply)
 		for i = 1, n do
 			if i == 2 then stick.mouse_dx, stick.reset = 0, false end
 			local L = LockCam.step(S.lock, s.feet, tgt, stick, nil, opts)
-			afterStep({ pos = L.view.pos, look = L.view.look, fov = S.cur.fov, out = { eyeHit = L.out.eyeHit } }, true)
+			S.cam.prevFovT = S.cam.fovT
+			FieldCam.lens(S.cam, FieldCam.follow_k(s.run, S.p), S.p)
+			afterStep({ pos = L.view.pos, look = L.view.look, fov = S.cam.fov, roll = S.cam.roll, out = { eyeHit = L.out.eyeHit } }, true)
 			S.lockSteps = S.lockSteps + 1
 			if S.lockSteps % 30 == 0 then
 				local sc = c:ToScreen()
@@ -391,6 +470,7 @@ end
 local function active(ply)
 	return IsValid(ply) and ply:Alive() and not ply:InVehicle() and isSora(ply)
 end
+function KH2Sora.CameraOn(ply) return active(ply) end -- the KH2 camera is his view (cl_boss.lua)
 
 hook.Add("Think", "kh2sora_shouldercam", function()
 	local ply = LocalPlayer()
@@ -415,6 +495,14 @@ end
 
 hook.Add("CalcView", "kh2sora_camera", function(ply, origin, angles, fov)
 	if ply ~= LocalPlayer() then return end
+	if KH2Sora.BossViewOn and KH2Sora.BossViewOn() then -- plan 3 Task 7: the boss test camera (cl_boss.lua) wins
+		if S and KH2Sora.BossHoldView and KH2Sora.BossHoldView() then
+			S.afterHold = true
+			-- he may be free again while that camera still runs: the stick goes by the picture shown (EXE)
+			S.viewAng = KH2Sora.BossHoldAngles and KH2Sora.BossHoldAngles() or S.viewAng
+		end
+		return
+	end
 	shoulderStep(ply) -- normally already run by Think this frame
 	local w = SH.w
 	local base
@@ -435,10 +523,20 @@ hook.Add("CalcView", "kh2sora_camera", function(ply, origin, angles, fov)
 				ang = S.viewAng -- eye on the look point: no direction, keep the last good angle
 			else
 				ang = d:Angle()
+				ang.r = Lerp(a, S.prev.roll, S.cur.roll) / DEG
 				S.viewAng = ang
 			end
 			KH2Sora.LastEye = eye -- cl_framelog.lua (debug)
-			if w <= 0 then return { origin = eye, angles = ang, fov = f / DEG, drawviewer = true } end
+			if w <= 0 then
+				if KH2Sora.BossIntroOn and KH2Sora.BossIntroOn(ply) then -- D-BOSS-32: the fight's intro shot over this view (cl_boss.lua)
+					local v, iw = KH2Sora.BossIntroView(ply, { pos = { eye.x, eye.y, eye.z }, ang = { ang.p, ang.y, ang.r }, fov = f / DEG })
+					if iw > 0 then
+						return { origin = Vector(v.pos[1], v.pos[2], v.pos[3]), angles = Angle(v.ang[1], v.ang[2], v.ang[3]), fov = v.fov,
+							drawviewer = true }
+					end
+				end
+				return { origin = eye, angles = ang, fov = f / DEG, drawviewer = true }
+			end
 			base = { pos = { eye.x, eye.y, eye.z }, ang = { ang.p, ang.y, ang.r }, fov = f / DEG }
 		elseif w <= 0 then
 			return

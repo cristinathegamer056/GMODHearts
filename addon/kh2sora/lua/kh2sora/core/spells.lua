@@ -7,7 +7,7 @@
 --       One entry per volume and GFR: { shape = "ellip", c, r, h (half height), atkp, tier, g = the object's GFR, key }
 --       tier = the magi index = the atkp rows' SubId high byte: Rehit.row(atkp[v.atkp], n, v.tier); key = the attack inside the
 --       object (one hit mark per key and target). o.done with o.why = done | hit | wall | owner.
---   Spells.hits(vols, targets) -> { { vol, target } }   targets = { pos (centre), r, h (half height), ... }: upright cylinders
+--   Spells.hits(vols, targets) -> { { vol, target[, ball] } }   (a target with balls = { { pos, r } .. }, a boss: those instead; ball = which)   targets = { pos (centre), r, h (half height), ... }: upright cylinders
 --   Spells.hit_taken(o)                 a hit landed: ends a shot that does not pierce (none in stage 1)
 --   Spells.reflected(o)                 a Type 3 attack met it (the Aerial Recovery bubble; stage 2: the Reflect spell;
 --       never a Guard, EXE): ends the Blizzard shard (DATA BLIZZARD_n.mag), nothing else and nothing flies back
@@ -41,7 +41,7 @@
 -- Rules (DATA magic/<SPELL>_n.mag scripts, read 2026-12-14 / 15; EXE where named):
 --   Shape: a spell's attack is an ELLIPSOID, radius r and half height h; h 0 = a sphere (EXE: collision
 --     shape 0, or 3 when r = h). Not a cylinder. The overlap with a target here: its upright cylinder (GMod's hull; ours).
---   Fire: one attack (atkp 502) on the ring at Sora, +0 / +4, for +8 GFR. Waves = the target's own hit count (Rehit tier rows).
+--   Fire: one attack (atkp 502) on the ring at Sora, +0 / +4, for +8 GFR (44 there = 42: Params.fireTime). Waves = the target's own hit count (Rehit tier rows).
 --     Its centre = the ring element's: Params.fireUp over his root, fireUpAir when he was in the air at the shot (DATA script, EXE).
 --   Blizzard: a sphere +24 from the shot's start along Sora's facing, +20 cm a GFR; +16 GFR in all (the script flies +16 - 12, then
 --     fades for 12, still moving and hitting). Turn +12 = 0 for base Sora: no homing. A wall ends it. It does NOT end on a hit:
@@ -173,11 +173,13 @@ local function vol(o, c, r, h, atkp, key)
 	return { shape = "ellip", c = c, r = r, h = h > 0 and h or r, atkp = atkp, tier = o.index, g = o.gfr, key = key or 1 }
 end
 
+local function fire_time(m) local f = Params.fireTime.value return m[3] == f[1] and f[2] or m[3] end
+
 -- one GFR of each spell: adds the volumes of o.gfr to out; row[1] = the record's +0
 local STEP = {}
 function STEP.fire(o, ctx, out)
 	local m = o.row
-	if o.gfr >= m[3] then return finish(o, "done") end
+	if o.gfr >= fire_time(m) then return finish(o, "done") end
 	if not ctx.owner_pos then return finish(o, "owner") end
 	o.pos = add(ctx.owner_pos, 0, 0, 0)
 	local r = o.form == FINAL and o.fin and 450 or m[1]
@@ -242,7 +244,7 @@ function STEP.reflect(o, ctx, out)
 end
 -- the GFR an object lives at the longest
 local LIFE = {
-	fire = function(_, m) return m[3] end,
+	fire = function(_, m) return fire_time(m) end,
 	blizzard = function(_, m) return m[5] end,
 	thunder = function(_, m) return m[13] + m[14] end,
 	magnet = function(_, m) return magnet_pull(m) + m[19] end,
@@ -458,10 +460,20 @@ function Spells.hits(vols, targets)
 	local out = {}
 	for _, v in ipairs(vols) do
 		for _, t in ipairs(targets) do
-			local dx, dz = t.pos.x - v.c.x, t.pos.z - v.c.z
-			local d = max(0, math.sqrt(dx * dx + dz * dz) - t.r)
-			local y = max(0, abs(t.pos.y - v.c.y) - t.h) * v.r / v.h
-			if d * d + y * y <= v.r * v.r then out[#out + 1] = { vol = v, target = t } end
+			if t.balls then -- a boss: the first of his balls it meets (EXE); radii and half heights added (EXE)
+				for i, b in ipairs(t.balls) do
+					local dx, dy, dz, w, h = b.pos.x - v.c.x, b.pos.y - v.c.y, b.pos.z - v.c.z, v.r + b.r, v.h + b.r
+					if (dx * dx + dz * dz) / (w * w) + dy * dy / (h * h) < 1 then
+						out[#out + 1] = { vol = v, target = t, ball = i }
+						break
+					end
+				end
+			else
+				local dx, dz = t.pos.x - v.c.x, t.pos.z - v.c.z
+				local d = max(0, math.sqrt(dx * dx + dz * dz) - t.r)
+				local y = max(0, abs(t.pos.y - v.c.y) - t.h) * v.r / v.h
+				if d * d + y * y <= v.r * v.r then out[#out + 1] = { vol = v, target = t } end
+			end
 		end
 	end
 	return out

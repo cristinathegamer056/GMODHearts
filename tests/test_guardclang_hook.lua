@@ -25,6 +25,7 @@ local logs = {}
 local played = {}
 _G.GetConVar = cv
 _G.CreateClientConVar = function(n) return cv(n) end
+_G.cvars = { AddChangeCallback = function() end }
 _G.CHAN_AUTO, _G.CHAN_WEAPON, _G.CHAN_VOICE = 0, 1, 2
 _G.hook = { Add = function(ev, name, fn) hooks[ev .. "/" .. name] = fn end }
 _G.net = { Receive = function() end }

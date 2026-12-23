@@ -138,7 +138,7 @@ end
 function BStance.is_enemy(kind, hostile)
 	if kind == "npc" then return hostile == true end
 	if kind == "nextbot" then return hostile ~= false end
-	return kind == "player"
+	return kind == "player" or kind == "boss" -- (a candidate already is the boss of my fight)
 end
 
 function BStance.set(name)

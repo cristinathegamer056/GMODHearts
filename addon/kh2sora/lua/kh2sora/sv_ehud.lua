@@ -8,6 +8,7 @@
 if not SERVER then return end
 KH2Sora = KH2Sora or {}
 
+local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local Ehud = include("kh2sora/core/ehud.lua")
 assert(Ehud, "kh2sora: core/ehud.lua did not load")
 
@@ -32,7 +33,7 @@ hook.Add("Think", "kh2sora_ehud", function()
 		local id, hp, max = 0, 0, 0
 		if IsValid(ent) then
 			local kind = Ehud.kind(ent)
-			if Ehud.shows(kind, cvPvp and cvPvp:GetBool(), kind == "player" and KH2Sora.DuelCanHit(ply, ent)) then
+			if Ehud.shows(kind, cvPvp and cvPvp:GetBool() and not (KH2Sora.BossFriends and KH2Sora.BossFriends(ply, ent)), kind == "player" and KH2Sora.DuelCanHit(ply, ent)) then
 				local rec = ent.kh2sora_ehud_seen
 				if not rec then
 					rec = {}
@@ -50,7 +51,7 @@ hook.Add("Think", "kh2sora_ehud", function()
 			net.WriteUInt(id, 13)
 			net.WriteInt(hp, 32)
 			net.WriteInt(max, 32)
-			net.Send(ply)
+			NetEnd.to(ply)
 			if cvDebug and cvDebug:GetBool() then
 				KH2Sora.Log("EHUD send ply=%d target=%s hp=%d max=%d", ply:EntIndex(), id == 0 and "none" or tostring(ent), hp, max)
 			end

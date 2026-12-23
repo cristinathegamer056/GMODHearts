@@ -481,6 +481,13 @@ check.run("forms_attack_any", function()
 	for _, r in ipairs(Forms.KEYBLADES) do check.eq(type(r.str), "number", r.set) end
 end)
 
+check.run("only Master's and Final's Keyblades hit while they cast", function() -- finalair; DATA: Wisdom's casts have no Keyblade window
+	for id, d in pairs(Forms.DEFS) do
+		check.eq(d.castHits, (id == 4 or id == 5) and true or nil, d.key)
+		if d.castHits then check.eq(type(d.src.castHits), "string"); check.eq(d.noMagic, false) end
+	end
+end)
+
 check.run("final hits while he climbs, the other forms do not", function()
 	for id, d in pairs(Forms.DEFS) do
 		local m = type(d) == "table" and d.motionHits

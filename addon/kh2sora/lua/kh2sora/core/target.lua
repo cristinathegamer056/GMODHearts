@@ -2,6 +2,7 @@
 -- consumes. Ported from Dusklight Hearts core\autoface.hpp + lockon.{hpp,cpp} (read-only); the KH2 numbers are Params rows.
 -- Under GMod: local Target = include("kh2sora/core/target.lua").
 --   candidate c = { id, x, y, z (part centre, KH cm, y up), r (radius), h (half height), alive, kind, ent? }
+--     noauto = only the lock-on button takes it, never the auto target (a boss's script: EXE)
 --     kind "prop" is never a target. alive == false, a nil / non-table row or a c.ent that is not valid is skipped (a gone
 --     target never errors). `sora` = { x, y, z } at the FEET. face / yaw = atan2(x, z) (core/loco.lua); right = INcreasing yaw
 --     (core/movemath.lua: +x is the right of +z; Dusklight's TP frame is the mirror, where right is decreasing: task 11
@@ -70,7 +71,7 @@ local function search_auto(cands, sora, face, range, down)
 	local best, bs
 	for i = 1, #cands do
 		local c = cands[i]
-		if ok(c) then
+		if ok(c) and not c.noauto then
 			local s, hd, up = score(c, sora, face)
 			local h = c.h or 0
 			if up <= P("autoUp") + h and up >= -((down or P("autoDown")) + h) and hd - (c.r or P("tgtR")) <= (range or P("autoRange")) then
@@ -85,7 +86,8 @@ end
 -- down (formroot): the form's autoDown (KH cm), nil = Params
 function Target.auto(cands, sora, face, prev_id, hold, window, gfr, range, time, down)
 	hold = hold or 0
-	if prev_id ~= nil and find(cands, prev_id) then
+	local prev = prev_id ~= nil and find(cands, prev_id) or nil
+	if prev and not prev.noauto then
 		if window then hold = time or P("autoTime") end
 		if hold > 0 then
 			return prev_id, math.max(0, hold - (gfr or 2))

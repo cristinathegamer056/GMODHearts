@@ -3,13 +3,26 @@ KH2Sora = KH2Sora or {}
 --   kh2sora: FRAME t=<RealTime> dt=<FrameTime> p=<x,y,z of the local player as drawn> e=<view origin>
 -- 2 = no line per frame, but the frame rate four times a second:
 --   kh2sora: FRAME fps=<mean> worst=<longest frame, ms> n=<frames>
+-- 3 = one line per frame longer than LONG only (what a hitch is: a heap that falls by many MB = Lua's garbage collection; one that
+--   grows by MB = something built or decoded; neither = the engine, a file, or the server's tick on this PC):
+--   kh2sora: FRAME long=<ms> t=<CurTime> heap=<MB> dheap=<KB in that frame>
 -- The per-frame distance / dt shows judder (uneven steps) without needing eyes on the screen.
 local cvFrame = CreateClientConVar("kh2sora_debug_frame", "0", false, false,
-	"1 = log the local player's drawn position every frame (kh2sora: FRAME ...), 2 = the frame rate 4 times a second", 0, 2)
+	"1 = log the local player's drawn position every frame (kh2sora: FRAME ...), 2 = the frame rate 4 times a second, 3 = every frame over 30 ms", 0, 3)
+local LONG = 0.030 -- s
 local last, t0, n, worst = nil, 0, 0, 0
+local heap = 0 -- KB at the last frame
 hook.Add("PostRender", "kh2sora_debug_frame", function()
 	local mode = cvFrame:GetInt()
 	if mode == 0 then last = nil return end
+	if mode == 3 then
+		local now, kb = SysTime(), collectgarbage("count")
+		if last and now - last > LONG then
+			KH2Sora.Log("FRAME long=%.1f t=%.3f heap=%.1f MB dheap=%.0f KB", (now - last) * 1000, CurTime(), kb / 1024, kb - heap)
+		end
+		last, heap = now, kb
+		return
+	end
 	if mode == 2 then
 		local now = SysTime()
 		if not last then last, t0, n, worst = now, now, 0, 0 return end

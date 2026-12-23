@@ -72,6 +72,9 @@ setForms(KH2Sora.FormsGen)
 function KH2Sora.OnCombatGen(t) AnimPick.set_attack(t and t.motion or nil) end
 KH2Sora.OnFormsGen = setForms
 local Glide = include("kh2sora/core/glide.lua") -- final task 4
+local SoraDown = include("kh2sora/core/soradown.lua")
+assert(SoraDown, "kh2sora: core/soradown.lua did not load")
+local BossCmd = include("kh2sora/core/bosscmd.lua") -- plan 4 Task 7: the held fighter's frame (heldPick)
 local cvDrive = GetConVar("kh2sora_feature_drive") -- drive task 9 (kh2sora_init.lua)
 
 local SORA_MODEL = "models/kh2sora/sora_body.mdl"
@@ -209,6 +212,70 @@ else
 	end)
 end
 
+-- plan 4 Task 7: held in a boss's capture motion (sv_boss.lua NW2 vars; core/bosscmd.lua header): his model plays the
+-- boss's sequence "<boss>_cap<slot>" (builder/gmod/bosscap.py, DATA B_EX390.mset 252..256 for Roxas) at 60 GFR/s from the
+-- server time of its frame 0, a cut in and out (GUESS-light: the script passes blend 0 to obj_motion_capture, DATA; out not
+-- read), held on its last frame. A model without the sequence (a build before this task) keeps the normal pick (Mode 0:
+-- idle), one log line "ANIM no capture sequence <name> in <model> (rebuild: Convert-Sora)".
+-- Client (boss clock, D-BOSS-21): the server puts him beside the boss at once, but the boss is drawn there a moment later. So
+-- cl_boss.lua's KH2Sora.BossHold says what he is drawn in, on the boss's drawn time, and where (pick.draw_org); while a hold has begun
+-- but is not drawn yet he stays as he was drawn last (place, facing, pose), so both, the white and the camera change in one frame.
+local heldMissing = {}
+local function heldPick(ply, st)
+	local seq, len, t0, now, at
+	if CLIENT then
+		if not KH2Sora.BossHold then return nil end
+		local h, waits = KH2Sora.BossHold(ply)
+		if waits and st.pick and st.org then
+			if not st.wait then
+				st.wait = {}
+				for k, v in pairs(st.pick) do st.wait[k] = v end
+				st.wait.draw_org, st.wait.draw_yaw = st.org, st.orgYaw
+			end
+			return st.wait
+		end
+		st.wait = nil
+		if not h then return nil end
+		seq, len, t0, now, at = h.seq, h.len, h.t0, KH2Sora.BossDrawnTime(), h.at
+	else
+		if ply:GetNW2Int("kh2sora_cap", 0) <= 0 then return nil end
+		seq, len, t0, now = ply:GetNW2String("kh2sora_capseq", ""), ply:GetNW2Int("kh2sora_caplen", 0), ply:GetNW2Float("kh2sora_capt", 0), CurTime()
+		if seq == "" then return nil end
+	end
+	if (ply:LookupSequence(seq) or -1) < 0 then
+		local k = seq .. "@" .. tostring(ply:GetModel())
+		if not heldMissing[k] then
+			heldMissing[k] = true
+			KH2Sora.Log("ANIM no capture sequence %s in %s (rebuild: Convert-Sora)", seq, tostring(ply:GetModel()))
+		end
+		return nil
+	end
+	local f, c = BossCmd.hold_frame(len, t0, now)
+	if not st.held then -- the motion after it starts fresh (a cut)
+		st.tr, st.ds, st.held = AnimPick.new(), nil, true
+	end
+	-- fix round 1 (I1): in a Drive form the form body stays drawn (cl_parts.lua draws it for pick.form). Task 10 fix 1: the form
+	-- models carry the capture sequences too (builder/gmod/bosscap.py for_body); a build without them plays idle there
+	-- ("PARTS no sequence <seq> on <model>: idle", once per model)
+	local form = cvDrive ~= nil and cvDrive:GetBool() and ply.GetKS_form and ply:GetKS_form() or nil
+	if form == 0 then form = nil end
+	return { seq = seq, base = seq, cycle = c, frame = f, blend_gfr = 0, mode = "held", t = f, raw_t = f, form = form, draw_org = at,
+		src = "plan 4 Task 7: the boss's capture motion (DATA his mset), a cut (GUESS-light)" }
+end
+
+-- D-BOSS-80: beaten by a boss: KH2's motion 54 (EXE, blend 0) on the game over event's clock (core/soradown.lua), from the
+-- blow's server time, so every screen shows the same
+local function downPick(ply, st)
+	local t0 = KH2Sora.DownT0 and KH2Sora.DownT0(ply) or 0
+	if t0 <= 0 then st.down = nil; return nil end
+	if not st.down then st.tr, st.ds, st.wait, st.held, st.down = AnimPick.new(), nil, nil, nil, true end -- a cut
+	local g = SoraDown.game(((CLIENT and UnPredictedCurTime() or CurTime()) - t0) * 60)
+	local f = math.floor(g)
+	local p = AnimPick.track(st.tr, "blow", f, g - f, SoraDown.ANIM, false, false)
+	p.mode, p.t, p.raw_t = "blow", g, g
+	return p
+end
+
 -- once per frame (client) / tick (server) per player
 local function stamp()
 	if CLIENT then return FrameNumber() end
@@ -242,6 +309,16 @@ function KH2Sora.Anim(ply)
 	else
 		st.at = now
 	end
+	local held = downPick(ply, st) or heldPick(ply, st) -- D-BOSS-80; plan 4 Task 7
+	if held then
+		st.pick = held
+		if CLIENT and not inPred then
+			setDrawOrigin(ply, st, held.draw_org)
+			if not st.wait then st.org, st.orgYaw = held.draw_org or ply:GetPos(), KH2Sora.DrawYaw(ply) end -- (a second hold right after)
+		end
+		return held
+	end
+	st.held = nil
 	local name = AnimPick.mode_name(ply:GetMode())
 	local gfr, frac, anim
 	-- drive task 9: with kh2sora_feature_drive 1 the drawn form (KS_form) picks the form's motion rows; 0 = main exactly
@@ -302,10 +379,12 @@ function KH2Sora.Anim(ply)
 			local ti = engine.TickInterval()
 			local c = UnPredictedCurTime() / ti
 			local info
+			-- D-BOSS-71: in the scene of a beaten boss his clock runs slower, or stands: what this tick ran, for the time between two ticks
+			local slow = KH2Sora.BossSceneTick and KH2Sora.BossSceneTick(ply, math.floor(c + 1e-4) * ti)
 			t, drawYaw, info = DS.draw(st.ds, c - 1, math.floor(c + 1e-4), rawKey, rawT,
 				KH2Sora.DrawYaw(ply), ti * 60, { name = name, anim = anim, battle = battle, mseq = mseq, form = form },
 				ply.GetKS_mseq and ply:GetKS_mseq() or nil, -- fix round 2: a new mode start = a cut, however late seen
-				kq)
+				kq, slow)
 			name, anim, battle, mseq = info.name, info.anim, info.battle, info.mseq
 			form = info.form -- drive task 9: the drawn tick's form (nil with the feature off)
 			-- fix (b) / (c), kh2sora_feature_draworigin 1: the origin at the same render time r = c - 1 as the pose, from
@@ -319,7 +398,7 @@ function KH2Sora.Anim(ply)
 				local tk = math.floor(c + 1e-4)
 				-- the step's start (StepPrev, ClockFrac GFR ago): the mover's corner, for ticks no frame saw
 				local sp = ply.GetStepPrev and ply:GetStepPrev()
-				local corner = sp and { tick = tk - ply:GetClockFrac() / (ti * 60), x = sp.x, y = sp.y, z = sp.z } or nil
+				local corner = sp and { tick = tk - ply:GetClockFrac() / math.max(slow or ti * 60, 1e-3), x = sp.x, y = sp.y, z = sp.z } or nil
 				DO.push(st.dorg, tk, dp.x, dp.y, dp.z, KH2Sora.DrawYaw(ply), corner)
 				-- (fix round 1, review I1, tried and dropped: on a predicting client each predicted command's own
 				-- end-of-tick values from FinishMove. Labelled by the command's predicted CurTime they ran ~6 ticks
@@ -368,6 +447,7 @@ function KH2Sora.Anim(ply)
 	if CLIENT and not inPred then
 		if not drawOrg then st.dorg = nil end
 		setDrawOrigin(ply, st, drawOrg)
+		st.org, st.orgYaw = drawOrg or ply:GetPos(), drawYaw or KH2Sora.DrawYaw(ply) -- (heldPick)
 	end
 	if CLIENT and cvAFrame:GetBool() and ply == LocalPlayer() then
 		KH2Sora.Log("AFRAME rt=%.4f mode=%s seq=%s frame=%.2f raw=%.2f yaw=%.1f rawyaw=%.1f bm=%d", RealTime(),

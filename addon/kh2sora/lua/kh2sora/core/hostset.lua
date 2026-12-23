@@ -76,9 +76,14 @@ HostSet.ROWS = {
 	{ key = "duel", switch = "kh2sora_feature_duel", label = "Duels",
 		help = "Two Soras can agree to fight each other." },
 	{ key = "pvp", switch = "kh2sora_pvp", label = "Soras can always hit other players",
-		help = "Also without a duel." },
+		help = "Also without a duel. Never while they fight a boss together." },
 	{ key = "weapons", switch = "kh2sora_feature_weapons", label = "Garry's Mod weapons",
 		help = "Sora can hold and use them. Still being tested." },
+	-- plan 2 Task 7 (Organization XIII bosses, shared base; spec 2026-12-20-org13-bosses-design.md)
+	{ key = "bosses", switch = "kh2sora_feature_bosses", label = "Organization XIII bosses",
+		help = "Players spawn Data Roxas from the spawn menu and fight him in a ring, alone or with friends. On a dedicated server only admins can call him. The page Gameplay changes that." },
+	{ key = "fastcode", switch = "kh2sora_fast_code_server", label = "More room for fast code on the server",
+		help = "Boss fights cost the server less. It counts for all the server's addons. Switch it off if another addon has trouble." },
 }
 
 local byKey = {}
@@ -110,6 +115,13 @@ HostSet.SETTINGS = {
 	{ cvar = "kh2sora_drive_max", lo = 3, hi = 9 },
 	{ cvar = "kh2sora_drive_always", lo = 0, hi = 1 },
 	{ cvar = "kh2sora_stance_range", lo = 3, hi = 50 }, -- metres (core/bstance.lua RANGE_LO / RANGE_HI)
+	-- plan 2 Task 7: the bosses (sv_boss.lua). Levels 1..99 (KH2's), the ring in GMod units (sv_ring.lua), fighters per ring
+	{ cvar = "kh2sora_boss_admins", lo = -1, hi = 1 },
+	{ cvar = "kh2sora_boss_level", lo = 1, hi = 99 },
+	{ cvar = "kh2sora_sora_level", lo = 1, hi = 99 },
+	{ cvar = "kh2sora_sora_level_data", lo = 1, hi = 99 },
+	{ cvar = "kh2sora_boss_ring", lo = 200, hi = 3000 },
+	{ cvar = "kh2sora_boss_max", lo = 1, hi = 8 },
 }
 for _, key in ipairs(Forms.ORDER) do
 	local id = Forms.id_of(key)
@@ -125,8 +137,8 @@ function HostSet.value(cvar, value)
 	local r, v = byCvar[cvar], tostring(value)
 	if not r then return nil end
 	if r.keyblade then return Forms.kb_ok(v, true) and v or nil end
-	local n = v:match("^%d+$") and tonumber(v)
-	return n and n >= r.lo and n <= r.hi and tostring(n) or nil
+	local n = v:match("^%-?%d+$") and tonumber(v)
+	return n and n >= r.lo and n <= r.hi and ("%d"):format(n) or nil
 end
 
 function HostSet.allowed(who)

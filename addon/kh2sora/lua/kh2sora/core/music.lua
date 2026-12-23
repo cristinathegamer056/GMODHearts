@@ -21,6 +21,7 @@
 --     d:ok() false = a channel died; d:stop() releases every channel
 --   Music.choose(gen, id, field, battle) -> the same set with his own songs in it    Music.songs(gen, first) -> {{id, name, kind}, ...}    Music.title(n)
 --   Music.pick(gen, id) -> the set {id, name, field, battle} (the first one for an unknown id) | nil
+--   Music.boss(gen, song) -> the set that plays a boss's song for both | nil (not in this build)
 local Params
 if include then
 	Params = include("kh2sora/core/params.lua")
@@ -295,6 +296,14 @@ function Music.choose(gen, id, field, battle)
 		return n and gen.tracks[n] and n or d
 	end
 	return { id = s.id, name = s.name, field = own(field, s.field), battle = own(battle, s.battle) }
+end
+
+-- a boss's song (plan 3 Task 6; core/bossgen.lua BossGen.SONGS): the set that plays it for field and battle (KH2's
+-- "Bgm n n": a fight changes nothing) | nil when this build lacks it
+function Music.boss(gen, song)
+	local tr = type(gen) == "table" and type(gen.tracks) == "table" and gen.tracks or nil
+	if not (song and tr and tr[song]) then return nil end
+	return { id = "boss", name = Music.title(song), field = song, battle = song }
 end
 
 function Music.pick(gen, id)

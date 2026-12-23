@@ -77,8 +77,10 @@ local function body(ply, ent)
 	local kind = IsValid(ent) and KH2Sora.HitKind(ply, ent)
 	if not kind then return nil end
 	local mn, mx = ent:WorldSpaceAABB()
-	return { ent = ent, kind = kind, pos = kh(Vector((mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mn.z)),
+	local t = { ent = ent, kind = kind, pos = kh(Vector((mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mn.z)),
 		r = Units.u_to_khcm(math.min(mx.x - mn.x, mx.y - mn.y) * 0.5), h = Units.u_to_khcm(mx.z - mn.z), mn = mn, mx = mx }
+	if ent.kh2sora_boss and KH2Sora.BossTarget then return KH2Sora.BossTarget(t, kh) end -- the balls on his bones
+	return t
 end
 
 local function owner(b) -- why the bullet has to go, nil = it flies on
@@ -92,16 +94,15 @@ local function owner(b) -- why the bullet has to go, nil = it flies on
 	return nil
 end
 
-local function strike(b, t)
+local function strike(b, t, ball)
 	local gen = KH2Sora.FormGen[b.form]
 	local row = Shots.row(gen and gen.shot, b.el)
 	if not row then
 		warn("sub" .. b.el, "SHOT no atkp 859 row for el=%d: it hits nothing", b.el)
 		return finish(b, "hit")
 	end
-	local c = gm(b.pos)
-	local near = Vector(math.Clamp(c.x, t.mn.x, t.mx.x), math.Clamp(c.y, t.mn.y, t.mx.y), math.Clamp(c.z, t.mn.z, t.mx.z))
-	local res = KH2Sora.ShotHit(b.ply, { ent = t.ent, kind = t.kind, row = row, sub = Shots.sub(b.el) / 256, g = b.age, swing = b.swing,
+	local near = KH2Sora.HitNear(t, gm(b.pos), ball)
+	local res = KH2Sora.ShotHit(b.ply, { ent = t.ent, ball = ball, kind = t.kind, row = row, sub = Shots.sub(b.el) / 256, g = b.age, swing = b.swing,
 		pos = near, at = near, dir = gm(b.dir), yaw = b.yaw, form = b.form })
 	finish(b, res == "blocked" and "blocked" or "hit")
 end
@@ -158,25 +159,28 @@ local function near(ply, n)
 	end
 	local a, c, list = gm(lo), gm(hi), {}
 	cost.finds = cost.finds + 1
-	for _, ent in ipairs(ents.FindInSphere((a + c) * 0.5, (c - a):Length() * 0.5
-		+ Units.khcm_to_u(Params.shotRadius.value + n * Params.shotSpeedMax.value) + MARGIN)) do
+	local found = ents.FindInSphere((a + c) * 0.5, (c - a):Length() * 0.5
+		+ Units.khcm_to_u(Params.shotRadius.value + n * Params.shotSpeedMax.value) + MARGIN)
+	if KH2Sora.BossNear then found = KH2Sora.BossNear(ply, found) end -- (his balls may reach out of his box)
+	for _, ent in ipairs(found) do
 		list[#list + 1] = body(ply, ent)
 	end
 	return list
 end
 
+local Actor = include("kh2sora/core/actor.lua")
 local function fly(b, list)
 	local tgt = b.tgt
 	if tgt and not (IsValid(tgt) and KH2Sora.HitKind(b.ply, tgt)) then b.tgt, tgt = nil, nil end
-	local alive = Shots.step(b, tgt and kh(tgt:WorldSpaceCenter()) or nil)
+	local alive = Shots.step(b, tgt and kh(Actor.point_now(tgt)) or nil)
 	local stop, what = wall(b.prev, b.pos)
 	if stop then b.pos = stop end
-	local i = Shots.hits(b, list)
+	local i, ball = Shots.hits(b, list)
 	while i and not (IsValid(list[i].ent) and KH2Sora.HitKind(b.ply, list[i].ent)) do -- an earlier bullet of this tick killed it
 		table.remove(list, i)
-		i = Shots.hits(b, list)
+		i, ball = Shots.hits(b, list)
 	end
-	if i then return strike(b, list[i]) end
+	if i then return strike(b, list[i], ball) end
 	if stop then
 		local t = body(b.ply, what) -- a prop he may hit, touched away from its middle
 		if t then return strike(b, t) end

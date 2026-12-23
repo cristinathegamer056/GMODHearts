@@ -151,6 +151,7 @@ local function watch(ply, now)
 	end
 end
 
+local Actor = include("kh2sora/core/actor.lua")
 -- the targets of one owner, once per frame (several bullets of one Sora share them)
 local function bodies(ply, memo)
 	local l = memo[ply]
@@ -158,7 +159,12 @@ local function bodies(ply, memo)
 	l = {}
 	for _, c in ipairs((KH2Sora.TargetCands(ply, ply:GetPos()))) do
 		local h = c.h or Params.tgtUp.value
-		if c.alive ~= false then l[#l + 1] = { pos = { x = c.x, y = c.y - h, z = c.z }, r = c.r or Params.tgtR.value, h = h * 2 } end
+		-- (drawn only: a boss's body where he is seen, as the bullet's aim below; the rows hold his newest networked place)
+		local d = KH2Sora.IsBoss and KH2Sora.IsBoss(c.ent) and kh(Actor.point_drawn(c.ent)) or c
+		if c.alive ~= false then
+			local t = { ent = c.ent, pos = { x = d.x, y = d.y - h, z = d.z }, r = c.r or Params.tgtR.value, h = h * 2 }
+			l[#l + 1] = d ~= c and KH2Sora.BossTarget and KH2Sora.BossTarget(t, kh) or t
+		end
 	end
 	memo[ply] = l
 	return l
@@ -168,7 +174,7 @@ local function fly(b, memo)
 	local p = b.ply
 	if not IsValid(p) or not p:Alive() or not KH2Sora.IsSora(p) or not p.GetKS_form or p:GetKS_form() ~= b.form then return finish(b, "gone") end
 	if b.tgt and (not IsValid(b.tgt) or KH2Sora.IsDead(b.tgt)) then b.tgt = nil end
-	local alive = Shots.step(b, b.tgt and kh(b.tgt:WorldSpaceCenter()) or nil)
+	local alive = Shots.step(b, b.tgt and kh(Actor.point_drawn(b.tgt)) or nil)
 	local stop = wall(b.prev, b.pos)
 	if stop then b.pos = stop end
 	if Shots.hits(b, bodies(p, memo)) then return finish(b, "hit") end
@@ -212,7 +218,8 @@ hook.Add("Think", "kh2sora_shots", function()
 	for _, b in ipairs(Shots.budget(live, Params.shotMaxLive.value)) do finish(b, "gone") end
 end)
 
-hook.Add("PostDrawTranslucentRenderables", "kh2sora_shots", function(depth, sky)
+hook.Add("PostDrawTranslucentRenderables", "kh2sora_shots", function(depth, sky, sky3d)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
 	if #live == 0 or depth or sky then return end
 	for _, b in ipairs(live) do
 		if not b.fx then

@@ -1,6 +1,7 @@
 -- KH2 damage of a hit and its scale to GMod HP (phase 3 task 6), pure.
 -- Under GMod: local Damage = include("kh2sora/core/damage.lua").
---   Damage.kh2(power, str, def) -> int   Power x (Str - Def) / 100, rounded UP (EXE)
+--   Damage.kh2(power, str, def[, res_a, res_b]) -> int   Power x (Str - Def) / 100, rounded UP (EXE); res_a /
+--     res_b (task 10 fix 3): the victim's element bytes in % (nil = 100): ceil(res_a x res_b x Power x stat / 1e6)
 --   Damage.sora_str(attack) -> int       Sora's Str + his Keyblades' Attack (nil = the main Kingdom Key: 2 + 3 = 5; a form
 --     with its own Keyblade adds that one's: Forms.attack, 8 with Star Seeker; EXE)
 --   Damage.sora_mag(mag) -> int          Sora's Magic + his Keyblade's (nil = the Kingdom Key's: 6 + 1 = 7), for a row with stat 1 (CriticalAdjust 1)
@@ -33,11 +34,14 @@ function Damage.sora_mag(mag)
 	return Params.soraMag.value + (mag or Params.keyMag.value)
 end
 
-function Damage.kh2(power, str, def)
+function Damage.kh2(power, str, def, res_a, res_b)
 	if power <= 0 then
 		return 0
 	end
 	local stat = math.max(str - (def or 0), STAT_FLOOR)
+	if res_a or res_b then -- task 10 fix 3: EXE's general case, both resist bytes
+		return math.floor(((res_a or 100) * (res_b or 100) * power * stat + 999999) / 1000000)
+	end
 	return math.floor((power * stat + 99) / 100) -- integer ceil, EXE
 end
 

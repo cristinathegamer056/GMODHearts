@@ -138,12 +138,21 @@ hook.Add("PreRender", "kh2sora_face", function() -- before the world: a render t
 	end
 	local me = LocalPlayer()
 	if not data or not IsValid(me) then return end
-	local eye, on = me:GetPos(), cvOn:GetBool() -- (EyePos is not set yet here)
+	local on, eye = cvOn:GetBool(), nil
+	local function near(p) -- (EyePos is not set yet here)
+		eye = eye or me:GetPos()
+		return p:DistToSqr(eye) < FAR * FAR
+	end
 	for _, ply in ipairs(player.GetAll()) do
-		local ok = on and KH2Sora.IsSora(ply) and ply:Alive() and not ply:IsDormant() and KH2Sora.AnimActive(ply)
-			and not (KH2Sora.StandIn and KH2Sora.StandIn(ply)) and ply:GetPos():DistToSqr(eye) < FAR * FAR
+		local fl = on and not ply:Alive() and KH2Sora.FloatOf and KH2Sora.FloatOf(ply) or nil -- D-BOSS-89: dead and floating, his face goes on
+		local ok = fl and fl.pick and near(fl.body:GetPos())
+			or on and KH2Sora.IsSora(ply) and ply:Alive() and not ply:IsDormant() and KH2Sora.AnimActive(ply)
+			and not (KH2Sora.StandIn and KH2Sora.StandIn(ply)) and (ply == me or near(ply:GetPos()))
 		local name, ent, p, own
-		if ok then
+		if ok and fl then
+			if fl.skin then name, ent, own = roxas(nil, fl.skin) else name, ent = "sora", fl.body end
+			p = fl.pick
+		elseif ok then
 			name, ent, own = bodyOf(ply)
 			p = ply.kh2sora_anim and ply.kh2sora_anim.pick -- what was drawn last (KH2Sora.Anim itself waits for the draw)
 		end

@@ -43,11 +43,18 @@
 --       ones it covers out of the queue
 --   FxDrive.unworn(st, worn, now, grace) -> { pack... }   the packs (form keys, ability packs: FxDrive.need) nobody needed for grace s (each once); worn = set of the
 --       form keys in use now, st = {} kept by the caller (master review I5: memory with several forms on one server)
+--   Keyblades (kbhit; idx.kb, builder/gmod/fxdata.py): each but the Kingdom Key has its own sparks and trail look, in a pack "kb_<set>"
+--   FxDrive.kb_elem(idx, set, spark) -> element | nil   spark = "hit" | "hit_finish" | "hit_guard" (gen/fx.lua's names, the Kingdom Key's:
+--       what to play for nil)
+--   FxDrive.kb_want(idx, set) -> names, pack | nil   what to decode while somebody holds it (cached); FxDrive.kb_trail(idx, set) -> look | nil
+--   FxDrive.kept(worn, base) -> set | nil   of the packs worn the Keyblades' (+ base's): what a drop of the Drive effects leaves alone
+--   FxDrive.others(worn) -> bool   somebody needs a pack that is no Keyblade's
 --   FxDrive.preload's lists are cached per (idx, form) (no per-Think allocation)
 --   FxDrive.visible(E) -> bool (cached as E.visible): false = no frame has a batch with a vertex (recorded-invisible: not spawned)
 --   FxDrive.want_key(base, formKey, epoch, toKey) -> key | nil   when to queue a Sora's preload again (drive-in / form / cache
 --       epoch; toKey = the form the drive-in goes to, KS_drive_to)
 --   FxDrive.want_sets(idx, base, formKey, toKey) -> { names, names? }   what to queue then: base Sora's drive sets + that one form's
+--   FxDrive.hurried(c) -> bool   what is decoded next was asked for at the front (it is needed now)
 --   FxDrive.idle() -> st; FxDrive.idle_step(st, busy, now, grace) -> true once when nothing was busy for grace s
 --   Waiting triggers (an element fired before it is decoded plays from its trigger time once ready, so it is not late):
 --   FxDrive.code(idx, formKey, what) -> { name.. }   the elements KH2's code starts (fx hookup task 4; forms[form].code): "charge",
@@ -107,6 +114,51 @@ function FxDrive.ability_of(idx, motion)
 		if names then return pk, names end
 	end
 	return nil
+end
+
+local KB_ID = { hit = 1, hit_finish = 2, hit_guard = 3 } -- DATA W_EX010*.a.us: key words EffectOnHit 1, 2; a wall
+function FxDrive.kb_elem(idx, set, spark)
+	local r = type(idx) == "table" and idx.kb and idx.kb[set]
+	return r and r.el and r.el[KB_ID[spark]] or nil
+end
+function FxDrive.kb_trail(idx, set)
+	local r = type(idx) == "table" and idx.kb and idx.kb[set]
+	return r and r.trail or nil
+end
+local kbWant = setmetatable({}, { __mode = "k" })
+function FxDrive.kb_want(idx, set)
+	local r = type(idx) == "table" and idx.kb and idx.kb[set]
+	if not r then return nil end
+	local w = kbWant[r]
+	if not w then
+		w = { names = {} }
+		for _, spark in ipairs({ "hit", "hit_finish", "hit_guard" }) do
+			local n = FxDrive.kb_elem(idx, set, spark)
+			w.names[#w.names + 1] = n
+			w.pack = w.pack or n and idx.pack_of[n]
+		end
+		kbWant[r] = w
+	end
+	if not w.pack then return nil end
+	return w.names, w.pack
+end
+local isKb = {} -- pack -> bool (no string is made in a frame)
+local function kbPack(pk)
+	if isKb[pk] == nil then isKb[pk] = pk:sub(1, 3) == "kb_" end
+	return isKb[pk]
+end
+FxDrive.kb_pack = kbPack
+function FxDrive.others(worn)
+	for pk in pairs(worn) do if not kbPack(pk) then return true end end
+	return false
+end
+function FxDrive.kept(worn, base)
+	local out
+	for pk in pairs(base or {}) do out = out or {} out[pk] = true end
+	for pk in pairs(worn) do
+		if kbPack(pk) then out = out or {} out[pk] = true end
+	end
+	return out
 end
 
 -- the ability move whose elements hold every element of these trigger rows
@@ -273,13 +325,14 @@ end
 
 -- ---- decode cache ----
 function FxDrive.cache()
-	return { elems = {}, errs = {}, queue = {}, queued = {} }
+	return { elems = {}, errs = {}, queue = {}, queued = {}, hurry = {} }
 end
 
 function FxDrive.want(c, names, front)
 	if front then -- before everything else that waits, in the given order
 		local q, first = {}, {}
 		for _, n in ipairs(names) do
+			if c.elems[n] == nil then c.hurry[n] = true end
 			if c.elems[n] == nil and not first[n] and not (c.job and c.job.name == n) then
 				first[n], c.queued[n], q[#q + 1] = true, true, n
 			end
@@ -294,6 +347,10 @@ function FxDrive.want(c, names, front)
 			c.queue[#c.queue + 1] = n
 		end
 	end
+end
+
+function FxDrive.hurried(c)
+	return c.job ~= nil and c.hurry[c.job.name] == true or c.queue[1] ~= nil and c.hurry[c.queue[1]] == true
 end
 
 function FxDrive.pump(c, load, clock, budget)
@@ -314,7 +371,7 @@ function FxDrive.pump(c, load, clock, budget)
 				if c.over() then coroutine.yield() end
 			end)
 			if coroutine.status(job.co) == "dead" then
-				c.job = nil
+				c.job, c.hurry[job.name] = nil, nil
 				if ok and e then
 					c.elems[job.name] = e
 				else
@@ -392,10 +449,10 @@ function FxDrive.drop(c, pred)
 	-- review Minor 2: a queued one the drop covers leaves the queue (else it is decoded and kept after the drop)
 	local q = {}
 	for _, name in ipairs(c.queue) do
-		if pred(name) then c.queued[name] = nil else q[#q + 1] = name end
+		if pred(name) then c.queued[name], c.hurry[name] = nil, nil else q[#q + 1] = name end
 	end
 	c.queue = q
-	if c.job and pred(c.job.name) then c.job = nil end -- half decoded: forgotten with the rest
+	if c.job and pred(c.job.name) then c.job, c.hurry[c.job.name] = nil, nil end -- half decoded: forgotten with the rest
 	return n
 end
 

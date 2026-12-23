@@ -217,6 +217,17 @@ check.run("Thunder: the target of the press, where it is at the cast frame", fun
 	check.near(Spells.unpack(p.nw2.kh2sora_spell2).pos.z, 300, 0.1); check.eq(Spells.unpack(p.nw2.kh2sora_spell2).pos.y, 0)
 end)
 
+check.run("a spell aims at a boss's lock-on part, not at the middle of his GMod box", function()
+	local r = world()
+	local p = r.players[1]
+	local b = require("lib.boss_stub").new(V, { pos = V(0, 300, 60) })
+	r.env.NULL.EntIndex = r.env.NULL.EntIndex or function() return 0 end
+	tick(r, 5)
+	r.K.MagicStep(p, { swing = 9, yaw = 0, gfr = 0, ev = { cast_start = { spell = "thunder", motion = "m062", voice = 7 } } }, p.pos, 1, b)
+	r.K.MagicStep(p, { swing = 9, yaw = 0, gfr = 18, ev = { cast_shot = { spell = "thunder", fin = false, lv = 1 } } }, p.pos, 1, nil)
+	check.near(Spells.unpack(p.nw2.kh2sora_spell1).pos.y, 60 / CM + 72, 0.1)
+end)
+
 check.run("Cure: the caster only, all the MP, never over the maximum", function()
 	local r = world({ players = 3 })
 	local p, q = r.players[1], r.players[2]
@@ -257,6 +268,21 @@ check.run("players: pvp, duel, 30 GFR between two casters; each pays his own", f
 	local n = {}
 	for _, h in ipairs(t.hits) do n[h.Attacker] = true end
 	check.eq(n[a] ~= n[b], true)
+end)
+
+check.run("pvp 1 in a boss fight: a friend of the same fight takes nothing, an outsider does; after it PvP is back (D-BOSS-93)", function()
+	local r = world({ players = 3 })
+	local a, t, w = r.players[1], r.players[2], r.players[3]
+	t.pos, w.pos = V(40, 0, 0), V(40, 30, 0)
+	r.cv.kh2sora_pvp = 1
+	local K, on = r.env.KH2Sora, true
+	K.BossFriends = function(x, y) return on and (x == a and y == t or x == t and y == a) end
+	check.eq(K.CanHitPlayer(a, t), false); check.eq(K.CanHitPlayer(t, a), false); check.eq(K.CanHitPlayer(a, w), true)
+	check.eq(K.HitKind(a, t), nil, "his swings, spells, shots and Limits look for nobody there")
+	tick(r, 5); a:SetKS_cast_latch(FIRE); tick(r, 100)
+	check.eq(#(t.hits or {}), 0); check.eq(#w.hits, 3)
+	on = false
+	check.eq(K.CanHitPlayer(a, t), true); check.eq(K.HitKind(a, t) ~= nil, true)
 end)
 
 check.run("two casters on one NPC: both hit fully", function()

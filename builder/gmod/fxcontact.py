@@ -32,7 +32,7 @@ def element_frames(src, name):
             if not en or blend == 2 or not vs:
                 continue
             a = np.array([(p[0], -p[1], -p[2]) if bound else (-p[0], -p[1], p[2]) for p in vs], dtype=np.float32)
-            rest = np.array([(p[3], -p[4], p[6], p[7], *[fxdata.colour(c) for c in p[10:14]]) for p in vs], dtype=np.float32)
+            rest = np.array([(p[3], -p[4], p[6], p[7], *[min(255, c * fxdata.COLOR_SCALE) for c in fxdata.rgba(p)[:3]], fxdata.rgba(p)[3]) for p in vs], dtype=np.float32)
             bs.append((blend, b[0], np.hstack([a, rest[:, :2] * 0, rest])))
         out.append(bs)
     return out

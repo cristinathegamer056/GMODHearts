@@ -1,7 +1,7 @@
 -- KH2's enemy HP bar for the locked target (HUD plan H3 task 19). Pure: no GMod globals (kind asks the entity's own
 -- methods). Under GMod: local Ehud = include("kh2sora/core/ehud.lua"). 1 HUD unit = 1 health; ehudBarHp health = one bar
 -- (EXE; user 2026-12-15: KH2 HP = GMod health here).
---   Ehud.kind(ent) -> "player" | "npc" | "nextbot" | "other"
+--   Ehud.kind(ent) -> "player" | "npc" | "nextbot" | "boss" | "other"
 --   Ehud.shows(kind, pvp, duel_opp) -> bool      NPCs and NextBots always, players with kh2sora_pvp or as my duel opponent
 --   Ehud.seen(rec, hp, max) -> max               the max the bar shows (server; rec = {} kept per entity): the reported one, or the
 --                                                highest health seen if that is more (SetHealth without SetMaxHealth, NextBots that
@@ -28,6 +28,7 @@ function Ehud.kind(ent)
 	if ent:IsPlayer() then return "player" end
 	if ent:IsNPC() then return "npc" end
 	if ent.IsNextBot and ent:IsNextBot() then return "nextbot" end
+	if ent.kh2sora_boss then return "boss" end -- (his bar is cl_bosshud.lua's, locked or not: Ehud.shows says no)
 	return "other"
 end
 

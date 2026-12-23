@@ -231,8 +231,21 @@ function S.new(o)
 	W.globals = {} -- (networked globals: one world is one realm)
 	SetGlobal2String = function(k, v) W.globals[k] = v end
 	GetGlobal2String = function(k, d) local v = W.globals[k] if v == nil then return d end return v end
+	-- a command's buttons and stick as the StartCommand hooks see them (only those the tests need: W.start = { "<hook id>" .. })
+	local function started(ply, c)
+		if not W.start then return c end
+		local bits, b = {}, 0
+		for k, on in pairs(c.down or {}) do if on then bits[k], b = true, bit.bor(b, k) end end
+		local o = { x = c.x, y = c.y, yaw = c.yaw, imp = c.imp }
+		local cmd = { CommandNumber = function() return W.tickn end, GetButtons = function() return b end, SetButtons = function(_, v) b = v end,
+			ClearMovement = function() o.x, o.y = 0, 0 end, SetImpulse = function(_, v) o.imp = v end, GetImpulse = function() return o.imp or 0 end }
+		for _, id in ipairs(W.start) do W.hooks["StartCommand/" .. id](ply, cmd) end
+		o.down = {}
+		for k in pairs(bits) do o.down[k] = bit.band(b, k) ~= 0 end
+		return o
+	end
 	function W.move(ply, c)
-		c = c or {}
+		c = started(ply, c or {})
 		local now, old = c.down or {}, ply.old or {}
 		local mv = { GetOrigin = function() return ply.pos end, SetOrigin = function(_, p) ply.pos = p end, SetVelocity = function() end,
 			GetImpulseCommand = function() return 0 end,

@@ -22,6 +22,7 @@
 -- is refused, core/live_policy.lua) is set on this client
 -- ("kh2sora: live: set k = v (client)", only when its value still differs). Replicated ConVars are left to the server.
 KH2Sora = KH2Sora or {}
+local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local Policy = include("kh2sora/core/live_policy.lua")
 assert(Policy, "kh2sora: core/live_policy.lua did not load")
 
@@ -119,7 +120,7 @@ end)
 
 local function ready()
 	net.Start("kh2sora_live_ready")
-	net.SendToServer()
+	NetEnd.server()
 end
 hook.Add("InitPostEntity", "kh2sora_live", ready)
 if IsValid(LocalPlayer()) then ready() end -- Lua refresh

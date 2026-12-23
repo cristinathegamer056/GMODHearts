@@ -90,7 +90,7 @@ function HudMP.draw(me, ox, oy, unit, dt)
 	if not an then return end
 	local alpha = math.min(1, an.c[4])
 	if alpha <= 0 then return end -- before it slides in
-	local x, y = ox + an.x * unit, oy + an.y * unit
+	local x, y = ox + an.x * (KH2Sora.HudDraw.ux or unit), oy + an.y * unit
 	local more = v.charging and 0 or 0.1 -- EXE: an empty bar keeps a tenth of a unit
 	part(SEQ, g.back, 0, x, y, unit, (v.len + more) / 100, 0, alpha)
 	part(SEQ, g.fill, HudSeq.frame(d, SEQ, fill), x, y, unit, (v.fill + more) / 100, 0, alpha)

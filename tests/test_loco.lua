@@ -1516,6 +1516,96 @@ check.run("drivein_timeline", function()
 	check.eq(h.hit_result, false); check.eq(h.mode, "drive")
 end)
 
+-- D-DF-4: Drive in the air. EXE: action 0, the velocity 0, motion A120 (range 3 over all of it): he hangs; EXE: the
+-- entry in the fly action with no speed (hangs too), then the fall from rest
+local AIRW = { on_ground = false, got_dz = 0, req_dz = 0 }
+-- the hurt motions' range 14 from GFR 8 (DATA P_EX100.mset slots 42 .. 78), which the small fixture leaves out
+local function with_rc(fn)
+	local ref = require("fixtures.combat_ref")
+	local m = {}
+	for k, v in pairs(ref.motion) do m[k] = v end
+	for k, n in pairs({ blow_f = 28, airflinch_f = 36, flinch_f = 70 }) do
+		local r = {}
+		for a, b in pairs(m[k] or { frames = n }) do r[a] = b end
+		r.rc = { { 8, n - 1 } }
+		m[k] = r
+	end
+	m.jump = m.jump or { frames = 26, free_from = 8 }
+	Loco.Combo.set_data({ ptya = ref.ptya, motion = m, atkp = ref.atkp })
+	local ok, err = pcall(fn)
+	Loco.Combo.set_data(ref)
+	assert(ok, err)
+end
+local function in_air(mode, f)
+	local s = Loco.new(0)
+	s.mode, s.gfr, s.y = mode, 12, 300
+	s.arc, s.air = { h = 200, apex = 20, base = 100 }, 10
+	s.vel.x, s.vel.y, s.vel.z = 5, 4, 7
+	for k, v in pairs(f or {}) do s[k] = v end
+	return s
+end
+check.run("drive_in_the_air", function() with_rc(function()
+	for _, c in ipairs({ { "fall" }, { "jump" }, { "jump", { hjump = true, jump_seq = "hjump" } }, { "adodge" }, { "glide" }, { "hover" }, { "airrecover" },
+		{ "blow", { anim = "blow_f" } }, { "airflinch", { anim = "airflinch_f" } } }) do
+		local s = in_air(c[1], c[2])
+		local tag = c[1] .. (c[2] and c[2].hjump and " (high)" or "")
+		local req = Loco.step(s, DI(1, 1, { stick = GFWD }), AIRW)
+		check.eq(s.mode, "drive", tag); check.eq(s.ev.drive_start, 1, tag); check.eq(req.air, true, tag .. ": the floor below does not pull him down")
+		local n, nohit = 1, 0
+		while (s.mode == "drive" or s.mode == "entry") and n < 60 do
+			check.eq(still(req) and req.move.y == 0, true, tag .. " hangs at " .. s.mode .. "@" .. s.gfr)
+			nohit = nohit + 2
+			req = Loco.step(s, DI(1, 1, { stick = GFWD, jump_pressed = true }), AIRW); n = n + 1
+		end
+		check.eq(s.form, 1, tag); check.eq(s.mode, "fall", tag .. ": the entry ends in a fall")
+		check.eq(nohit, 46, tag .. ": 40 + 6 GFR without a hit, as on the floor"); check.eq(s.iframes, 0, tag)
+		check.eq(s.adodge_ok, true, tag .. ": a new Sora: his dodge is there"); check.eq(s.hjump, false); check.eq(s.d74 or 0, 0)
+		local y = 0
+		for _ = 1, 5 do req = Loco.step(s, DI(1, 1), { on_ground = false, got_dz = y, req_dz = y }); y = req.move.y end
+		check.eq(y < 0, true, tag .. " falls"); check.eq(y > -20, true, tag .. ": from rest, not with the speed of before: " .. y)
+		Loco.step(s, DI(1, 1), { on_ground = true, got_dz = y, req_dz = y }); check.eq(s.mode, "land", tag)
+	end
+end) end)
+
+check.run("drive_air_near_floor_and_moving_floor", function()
+	-- a floor within 24 cm takes him (EXE), one that comes up under him too; one that leaves him leaves him hanging
+	local s = in_air("fall")
+	Loco.step(s, DI(1, 1), AIRW)
+	local req = Loco.step(s, DI(1, 1), { on_ground = false, got_dz = 0, req_dz = 0, floor_high = false })
+	check.eq(req.air, false, "24 cm: down to the floor"); check.eq(s.mode, "drive")
+	req = Loco.step(s, DI(1, 1), { on_ground = true, got_dz = -5, req_dz = 0 }); check.eq(req.air, false)
+	req = Loco.step(s, DI(1, 1), { on_ground = false, got_dz = 0, req_dz = 0, floor_high = true }); check.eq(req.air, true)
+	for _ = 1, 30 do Loco.step(s, DI(1, 1), { on_ground = true, got_dz = 0, req_dz = 0 }) if s.mode == "idle" then break end end
+	check.eq(s.mode, "idle", "a floor under him at the end: he stands")
+end)
+
+check.run("drive_refused_by_the_motion", function() with_rc(function()
+	-- DATA range 14 from GFR 8 in the blow and the flinches; before it nothing (EXE); the take-off too
+	for _, c in ipairs({ { "blow", "blow_f" }, { "airflinch", "airflinch_f" }, { "flinch", "flinch_f" } }) do
+		local s = in_air(c[1], { anim = c[2], gfr = 2 })
+		Loco.step(s, DI(1, 1), c[1] == "flinch" and GROUND or AIRW)
+		check.eq(s.ev.drive_refused, "busy", c[1]); check.eq(s.mode ~= "drive", true)
+	end
+	local s = Loco.new(0)
+	Loco.step(s, { jump_pressed = true, jump_down = true, drive_on = true }, GROUND)
+	Loco.step(s, DI(1, 1), GROUND); check.eq(s.ev.drive_refused, "busy", "take-off")
+end) end)
+
+check.run("revert_in_the_air_and_out_of_a_blow", function()
+	-- EXE: allowed; falling, his sideways speed kept; a plain fall goes on, a blow's starts from rest
+	for _, m in ipairs({ "fall", "jump" }) do
+		local s = in_air(m, { form = 1 })
+		Loco.step(s, DI(1, 0), AIRW)
+		check.eq(s.form, 0); check.eq(s.ev.revert, "queue", m); check.eq(s.mode == "drive", false)
+	end
+	local s = in_air("blow", { form = 1, anim = "blow_f" })
+	local req = Loco.step(s, DI(1, 0), AIRW)
+	check.eq(s.form, 0); check.eq(s.mode, "fall", "the blow is over"); check.eq(req.move.y <= 0 and req.move.y > -20, true)
+	s = in_air("flinch", { form = 1, anim = "flinch_f" })
+	Loco.step(s, DI(1, 0), GROUND)
+	check.eq(s.form, 0); check.eq(s.mode, "idle", "a new Sora stands")
+end)
+
 check.run("revert_during_drivein", function()
 	-- Review Focus 5: a Revert request before the swap: refused, the drive-in goes on and enters once
 	local s = Loco.new(0)
@@ -1587,19 +1677,19 @@ check.run("roll_in_valor", function()
 	Loco.set_root(nil)
 end)
 
-check.run("drive_refused_states", function()
+check.run("drive_refused_states", function() with_rc(function()
 	-- a request the step cannot take (airborne / hurt by now): refused, the seq taken, no drive-in
 	local s = Loco.new(0)
 	Loco.step(s, { jump_pressed = true, jump_down = true }, GROUND)
-	for _ = 1, 3 do Loco.step(s, { jump_down = true }, { on_ground = false, got_dz = 10, req_dz = 10 }) end
+	for _ = 1, 2 do Loco.step(s, { jump_down = true }, { on_ground = false, got_dz = 10, req_dz = 10 }) end
 	Loco.step(s, DI(1, 1, { jump_down = true }), { on_ground = false, got_dz = 10, req_dz = 10 })
-	check.eq(s.ev.drive_refused, "air"); check.eq(s.drive_done, 1); check.eq(s.mode ~= "drive", true)
+	check.eq(s.ev.drive_refused, "busy", "a jump before its GFR 8 (range 1)"); check.eq(s.drive_done, 1); check.eq(s.mode ~= "drive", true)
 	local f = Loco.new(0)
 	Loco.step(f, { hit = { react = 3, ks1 = 125, ks2 = 0, dir = { x = 0, z = 1 } } }, GROUND)
 	check.eq(f.mode, "flinch")
 	Loco.step(f, DI(1, 1), GROUND)
 	check.eq(f.ev.drive_refused, "busy"); check.eq(f.mode, "flinch")
-end)
+end) end)
 
 check.run("drive_state", function()
 	-- Drive.request_ok's st from the Loco state (Review Focus 1)
@@ -1628,7 +1718,7 @@ check.run("drive_no_walkoff", function()
 	local s = Loco.new(0)
 	Loco.step(s, DI(1, 1), GROUND)
 	local req = Loco.step(s, DI(1, 1), { on_ground = false, got_dz = 0, req_dz = 0 })
-	check.eq(s.mode, "drive"); check.eq(req.air, false); check.eq(s.ev.walkoff, nil)
+	check.eq(s.mode, "drive"); check.eq(req.move.y == 0 and still(req), true); check.eq(s.ev.walkoff, nil)
 end)
 
 check.run("hjump_cleared_on_off", function()

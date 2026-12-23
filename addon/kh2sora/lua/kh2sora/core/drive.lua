@@ -4,9 +4,9 @@
 --   Drive.set_max / bars / full / gain / hit_points / request_ok / spend / queue_free / enter / tick / revert
 --   Drive.follow(g, ev) -> why | nil   (drive task 6, R3) the server after each Loco step, with the step's events: ev.revert
 --     ("queue": a Revert / an empty gauge's revert the step took; "off": the feature went off) -> Drive.revert, returns it;
---     ev.drive_refused "air" / "busy" (the step could not take a Drive the server spent for) -> the spend's points back
+--     ev.drive_refused "busy" (the step could not take a Drive the server spent for) -> the spend's points back
 --     (g.pending_cost, clamped to max x 100: Review Focus 1 "no points spent") and Drive.revert, returns "refused". Death / become are not step events: the server calls Drive.revert itself there.
---     request_ok's st (grounded / free) comes from Loco.drive_state(s) (core/loco.lua).
+--     request_ok's st.cmd (the motion takes a command now, in the air too: EXE, D-DF-4) comes from Loco.drive_state(s) (core/loco.lua).
 --     (drive task 7) "form" refunds too: the step found a form the gauge did not (the server's check passed); "noform" is a
 --     Revert (never a spend); "pending" keeps the running drive-in's spend.
 --   Drive.cap(g) -> max x 100; Drive.refund(g) -> points back (a pending spend, clamped to the cap) and Drive.revert
@@ -19,7 +19,7 @@
 --     loaded }. Order: queue (one entry at a time: Drive.queue_free), badop, Revert -> noform unless in a form, busy (c.st.cmd ==
 --     false: KH2 asks the same gate at the confirm press and drops a refused one, EXE ->
 --     EXE; D-DF-17), badform
---     (no Forms.DEFS row), nomenu (anti task 4: a form KH2 never offers: Anti), off (c.enabled == false: Forms.enabled, master task 1), nodata, then Drive.request_ok (form / air / busy / bars). Spends nothing: the caller spends.
+--     (no Forms.DEFS row), nomenu (anti task 4: a form KH2 never offers: Anti), off (c.enabled == false: Forms.enabled, master task 1), nodata, then Drive.request_ok (form / busy / bars). Spends nothing: the caller spends.
 --   Anti Form (anti task 4; Forms.DEFS anti.is): Drive.spend takes a part bar too when the cost is more than the bars held;
 --     Drive.enter gives a fixedBars row 6 bars; Drive.gain_form turns every gain into a loss; Drive.decide refuses a Revert
 --     while c.battle (why "anti"). An empty gauge, death and "off" still end it (they do not ask Drive.decide).
@@ -122,10 +122,7 @@ function Drive.request_ok(g, cost, st)
 	if g.form ~= 0 or g.pending then
 		return nil, "form"
 	end
-	if not st.grounded then
-		return nil, "air"
-	end
-	if not st.free then
+	if st.cmd == false then
 		return nil, "busy"
 	end
 	if g.pts < cost * P("driveBarPoints") then
@@ -209,7 +206,7 @@ function Drive.follow(g, ev)
 	return nil
 end
 
-local FILLS = { npc = true, nextbot = true, player = true, sora = true }
+local FILLS = { npc = true, nextbot = true, player = true, sora = true, boss = true } -- boss: plan 2 Task 7 (an enemy, as KH2)
 function Drive.fills(kind)
 	return FILLS[kind] == true
 end
@@ -245,6 +242,9 @@ function Drive.decide(g, op, form, c)
 	end
 	if not c.data then
 		return nil, "nodata"
+	end
+	if c.over then
+		return nil, "over" -- the fight is decided (EXE, D-HUD-65)
 	end
 	return Drive.request_ok(g, d.cost, c.st)
 end

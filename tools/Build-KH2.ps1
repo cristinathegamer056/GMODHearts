@@ -1,6 +1,6 @@
 # Build Sora's KH2 data from the user's own KINGDOM HEARTS II FINAL MIX install (plan Task 6) or PS2 disc (PS2 plan Task 7).
 #   Build-KH2.ps1 [-KH2 <KH2 install>] [-Out build\kh2] [-Kit kit] [-Work <Out>.work]
-#   Build-KH2.ps1 -PS2Iso <SLPM-66675 v1.01 iso> [-VerifyIso] [-NoPS2Sfx] [-Out build\kh2-ps2] [-Kit ..] [-Work ..]
+#   Build-KH2.ps1 -PS2Iso <SLPM-66675 v1.01 iso> [-VerifyIso] [-NoPS2Sfx] [-FacesFrom <PC install> | none] [-Out build\kh2-ps2] [-Kit ..] [-Work ..]
 # PS2 (-PS2Iso; giving -KH2 too is an error): builder\ps2\ident.py checks the disc (SYSTEM.CNF, SLPM_666.75 + KH2.IDX
 # sha1; -VerifyIso = whole-ISO sha1 too), then under the lock builder\ps2\unpack.py extracts the files of
 # builder\sorabuild\kit\kh2_files_ps2.json into <Work>\kh2 (marker <Work>\done\_ps2unpack = sha256 of that list + the
@@ -8,6 +8,9 @@
 # the PC exe). The PS2 build renders its sound effects from the disc's SEB banks by default (decision 0005: the proof
 # against PCSX2 recordings and the user's ear OK, s6); -NoPS2Sfx leaves them out (sounds\se is not written). -PS2Sfx is
 # still accepted (the default now). A PC build is unchanged (its sound effects come from the PC SCDs).
+# -FacesFrom (user 2026-12-22): Sora's HP-gauge portraits (his, the forms', Roxas') in HD from the player's OWN KH2 for the PC, when this
+# computer has one: not given = looked for as Setup does (Common.ps1 Find-Kh2), none = the disc's. Only those 8 pictures are read (builder\hud\
+# picklooks.py --faces -> <Work>\pcfaces). Not there, unreadable or another version: the disc's pictures, one plain `portraits:` line, no failure.
 # Both: builder\ps2\worksrc.py refuses a <Work> made from the other source (exit 2); build-info.txt starts with
 # `source: PC <store> <exe sha1>` / `source: PS2 SLPM-66675 VER 1.01 <KH2.IDX sha1>`.
 # Writes (all derived from the user's KH2: never commit them; build\ is gitignored):
@@ -20,10 +23,15 @@
 #   <Out>\out\forms\final_{model,pose,motion,hits_r,hits_l}.bin, params\body_final.json (step form_final: Final Form, final task 1; the same rule:
 #                                                                              a failure = one WARNING, the rest of the build stands)
 #   <Out>\out\forms\anti_{model,pose,motion}.bin, anti_bodyvol.json, params\body_anti.json (step form_anti: Anti Form, anti task 1b; the same rule)
+#   <Out>\out\boss\roxas\{roxas.json,ai.bdx,model.bin,skel.txt,motion.bin,pose.bin,motion_2.bin,pose_2.bin[,capture_pose.bin][,ally_*]} (step boss_roxas: Roxas the
+#                                                                              boss, plan 3 Task 1; built after the forms: a failure = one
+#                                                                              `WARNING boss roxas: ...` line, costs only him)
+#   <Out>\out\floating_pose.bin                                                (step floating: KH2's Game Over motion, D-BOSS-89; a failure = one WARNING)
 #   <Out>\sounds\se\..\*.wav, <Out>\sounds\voice\..\*.wav                    (the sound recipe's SE + battle voice wavs)
 #   <Out>\params\*.json                                                       (builder\kh2params: KH2 tables + body_<form>; magi.json: builder\magibake.py)
 #   <Out>\skel.txt                                                            (sorabake skel P_EX100)
 #   <Out>\hud\hud.json, hud\sheets\*.png                                        (builder\hud\hudbake.py: KH2's HUD art; a PS2 build: the disc's own)
+#   <Out>\arena\arena.json, arena\*.png                                       (builder\arena\glassbake.py: the glass platform under Roxas; optional)
 #   <Out>\hud\looks.json, hud\looks\*.png                                      (the same: the other command menu looks; each optional)
 #   <Out>\music\music.json, music\<nnn>_{i,l}.ogg                             (builder\music\musicbake.py: KH2 field / battle music; a disc's songs are played by builder\music\ps2music.py)
 #   <Out>\build-info.txt                                                      (KH2 store, exe sha1, builder commit, date)
@@ -35,20 +43,17 @@
 # Exit: 0 built, 1 build failed or lock busy, 2 bad input (KH2 not found / unsupported KH2 exe / PS2 ISO not found /
 # unsupported PS2 disc / kit missing / bad -Out / a work tree of the other source).
 [CmdletBinding()]   # an unknown switch is an error (not a stray $args that leaves a full PC build running)
-param([string]$KH2 = '', [string]$PS2Iso = '', [switch]$VerifyIso, [switch]$PS2Sfx, [switch]$NoPS2Sfx,
+param([string]$KH2 = '', [string]$PS2Iso = '', [switch]$VerifyIso, [switch]$PS2Sfx, [switch]$NoPS2Sfx, [string]$FacesFrom = '',
       [string]$Out = '', [string]$Kit = '', [string]$Work = '', [string]$Music = 'all')
 . "$PSScriptRoot\Common.ps1"
 if (-not $Kit) { $Kit = $DefaultKit }
 
 function Stop-Input([string]$Msg) { Write-Output "Build-KH2: $Msg"; exit 2 }
 
-# KH2 FM exe sha1 -> store (same pins as builder\sorabuild\sb.py CFG_KEYS "kh2exe") and its image folder
-$Accepted = @{ '2548F1191FE6587A34947952763CE6BB4F3B5C1A' = 'Steam'; 'F9758C7782C4DD03C5BF8A4BCCE9D897CB21CD62' = 'Epic' }
-$ImageDir = @{ 'Steam' = 'Image\dt'; 'Epic' = 'Image\en' }
-$ExeName  = 'KINGDOM HEARTS II FINAL MIX.exe'
+$Accepted = $Kh2Accepted; $ImageDir = $Kh2ImageDir; $ExeName = $Kh2Exe   # Common.ps1
 # sorabuild steps (+ their deps) that make the files above; builder\tests\test_tree.py checks they exist
 $Steps    = @('sora_model', 'sora_mp', 'sora_hits', 'sounds_build', 'gmod_skel', 'gmod_bodyvol', 'form_valor', 'form_master')
-$Params   = @('sstm', 'prty', 'fmab', 'cmd', 'item', 'atkp', 'fmlv', 'lvup', 'plrp', 'limt', 'sumn', 'magc', 'body_sora', 'body_valor', 'body_master')
+$Params   = @('sstm', 'prty', 'fmab', 'cmd', 'item', 'atkp', 'fmlv', 'lvup', 'plrp', 'bons', 'btlv', 'limt', 'sumn', 'magc', 'body_sora', 'body_valor', 'body_master')
 $Bins     = @('sora_model.bin', 'sora_pose.bin', 'sora_motion.bin', 'sora_hits.bin', 'sora_bodyvol.json')
 # GMODHearts drive task 1: Valor Form (step form_valor: P_EX100_BTLF body + two Keyblade chains) -> <Out>\out\forms\valor_<k>.bin
 # GMODHearts master task 2: Master Form (step form_master: P_EX100_TRIF body + two Keyblade chains), the same five files
@@ -61,6 +66,15 @@ $OptForms = @('wisdom', 'limit', 'final', 'anti', 'roxas')   # roxas = a skin, n
 $OptKinds = @{ 'wisdom' = 'model', 'pose', 'motion'; 'limit' = 'model', 'pose', 'motion', 'hits'; 'final' = 'model', 'pose', 'motion', 'hits_r', 'hits_l';
                'anti' = 'model', 'pose', 'motion', 'bodyvol.json'; 'roxas' = @('model', 'pose') }
 function Get-OptFile($f, $k) { if ($k -like '*.*') { "${f}_$k" } else { "${f}_$k.bin" } }
+# plan 3 (Organization XIII bosses): bosses built after the forms (step boss_<b>, builder\boss\<b>.py + sorabake) -> out\boss\<b>\;
+# each one's failure costs only that boss: one WARNING line, none of its files in <Out>. NAME = the boss's name.
+$Bosses    = @('roxas')
+$BossFiles = @('NAME.json', 'ai.bdx', 'model.bin', 'skel.txt', 'motion.bin', 'pose.bin', 'motion_2.bin', 'pose_2.bin')
+# plan 4 Task 7 (fix M2): his capture motions on Sora's skeleton; D-BOSS-55: his two Keyblades as models of their own. None = a WARNING, the boss is kept
+$BossExtra = @('capture_pose.bin', 'ally_light_model.bin', 'ally_light_pose.bin', 'ally_light_skel.txt', 'ally_dark_model.bin', 'ally_dark_pose.bin',
+               'ally_dark_skel.txt')
+# D-BOSS-89: small extras, a step each (its file: out\<step>_pose.bin): a failure is one WARNING line and costs only itself
+$OptSteps  = @('floating')
 $SkelBones = 228   # Sora's body skeleton, bones in P_EX100.mdlx (DATA kh2_sixth/original/obj/P_EX100.mdlx, measured Task 6)
 
 # ---------------------------------------------------------------- 1. inputs (nothing written before these pass)
@@ -69,6 +83,7 @@ if ($PS2Sfx -and -not $PS2Iso) { Stop-Input '-PS2Sfx needs -PS2Iso' }
 if ($NoPS2Sfx -and -not $PS2Iso) { Stop-Input '-NoPS2Sfx needs -PS2Iso' }
 if ($PS2Sfx -and $NoPS2Sfx) { Stop-Input 'give -PS2Sfx or -NoPS2Sfx, not both' }
 if ($VerifyIso -and -not $PS2Iso) { Stop-Input '-VerifyIso needs -PS2Iso' }
+if ($FacesFrom -and -not $PS2Iso) { Stop-Input '-FacesFrom needs -PS2Iso' }
 $IsPs2 = [bool]$PS2Iso
 if (-not $IsPs2 -and -not $KH2) { $KH2 = $DefaultKH2 }
 $Ps2SfxOn = $IsPs2 -and -not $NoPS2Sfx   # decision 0005: on by default on the PS2 path
@@ -262,6 +277,30 @@ try {
         } else { $optHave += $f }
     }
 
+    # plan 3: the bosses, after the forms (each optional: a failure is one WARNING line and costs only that boss)
+    $bossHave = @()
+    foreach ($b in $Bosses) {
+        $why = ''
+        $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, "boss_$b")
+        if ($rc -ne 0) { $why = "its bake failed (exit $rc)" }
+        foreach ($k in $BossFiles) {
+            $bf = Join-Path $sbOut "boss\$b\$($k.Replace('NAME', $b))"
+            if (-not $why -and (-not (Test-Path -LiteralPath $bf) -or (Get-Item -LiteralPath $bf).Length -le 0)) { $why = "no $($k.Replace('NAME', $b))" }
+        }
+        if ($why) { Write-Output "Build-KH2: WARNING boss ${b}: $why; this build has no $b boss, see $log" } else { $bossHave += $b }
+    }
+
+    foreach ($s in $OptSteps) {   # D-BOSS-89
+        $sf = Join-Path $sbOut "${s}_pose.bin"
+        $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, $s)
+        if ($rc -ne 0) {
+            Write-Output "Build-KH2: WARNING ${s}: its bake failed (exit $rc): a beaten Sora falls as a ragdoll in this build, see $log"
+            if (Test-Path -LiteralPath $sf) { Remove-Item -LiteralPath $sf -Force }   # never an older bake's
+            $sr = Join-Path $sbOut "${s}_roxas_pose.bin"
+            if (Test-Path -LiteralPath $sr) { Remove-Item -LiteralPath $sr -Force }
+        }
+    }
+
     # HUD bake (HUD plan H1): KH2's own HUD sheets + sequence data + label text -> <Out>\hud (hud.json, sheets\*.png);
     # Convert-Sora turns it into gen\hud.lua + materials\kh2sora\hud. A missing file = one `hud: no hud bake: ...`
     # line and no hud folder; a failure here is a WARNING, the rest of the build stands. A PS2 build uses the disc's own pictures.
@@ -274,11 +313,35 @@ try {
     }
     $hudArgs = @('-I', '-B', (Join-Path $Repo 'builder\hud\hudbake.py'), '--kh2', (Join-Path $Work 'kh2'),
                  '--out', (Join-Path $Tmp 'hud'), '--recipe', (Join-Path $Work 'sounds_recipe.json'))
-    if ($IsPs2) { $hudArgs += '--ps2' }
+    $faces = 'the PS2 disc'
+    if ($IsPs2) {
+        $hudArgs += '--ps2'
+        $pc = if ($FacesFrom -eq 'none') { @{ Image = ''; Why = '-FacesFrom none' } } else {
+            if (-not $FacesFrom) { $FacesFrom = if ($DefaultKH2) { $DefaultKH2 } else { (Find-Kh2).Path } }
+            Get-Kh2Faces $FacesFrom
+        }
+        if ($pc.Image -and ((Test-UnderPath $Work $FacesFrom) -or (Test-UnderPath $Out $FacesFrom))) { $pc = @{ Image = ''; Why = 'this build is inside that folder, which is only read' } }
+        if ($pc.Image) {
+            $null = Invoke-Logged $log @('-I', '-B', (Join-Path $Repo 'builder\hud\picklooks.py'), '--faces', '--kit', $Kit, '--image', $pc.Image, '--work', $Work)
+            $hudArgs += @('--faces', (Join-Path $Work 'pcfaces'))
+            if (@(Get-ChildItem -LiteralPath (Join-Path $Work 'pcfaces') -Recurse -File -Filter '*.dds' -ErrorAction SilentlyContinue).Count) { $faces = "HD, the player's own PC copy" }
+        } else { Write-Output "Build-KH2: portraits: from the PS2 disc ($($pc.Why))" }
+    }
     $rc = Invoke-Logged $log $hudArgs
     if ($rc -ne 0) {
         Write-Output "Build-KH2: WARNING hud bake failed (exit $rc): no KH2 HUD in this build, see $log"
         Remove-Tree (Join-Path $Tmp 'hud')
+    }
+
+    # the glass platform of the fight against Roxas (builder\arena\glassbake.py) -> <Out>\arena (arena.json, *.png). Optional as a whole: its own file
+    # lists, one line when it cannot be made. A PS2 build always takes the disc's own pictures (decided, 2026-12-22)
+    $glass = Join-Path $Repo 'builder\arena\glassbake.py'
+    if ($IsPs2) { $null = Invoke-Logged $log @('-I', '-B', $glass, '--pick', '--iso', $PS2Iso, '--work', $Work) }
+    else { $null = Invoke-Logged $log @('-I', '-B', $glass, '--pick', '--kit', $Kit, '--image', $img, '--work', $Work) }
+    $rc = Invoke-Logged $log (@('-I', '-B', $glass, '--kh2', (Join-Path $Work 'kh2'), '--out', (Join-Path $Tmp 'arena')) + $(if ($IsPs2) { @('--ps2') } else { @() }))
+    if ($rc -ne 0) {
+        Write-Output "Build-KH2: WARNING glass platform failed (exit $rc): the fight against Roxas stays on the map, see $log"
+        Remove-Tree (Join-Path $Tmp 'arena')
     }
 
     # ps2build: the poses of the motions that switch a constraint (Guard's left arm, ..), from the disc's own motion code; on a PC
@@ -305,6 +368,35 @@ try {
             $b = Get-OptFile $f $k
             Copy-Item -LiteralPath (Join-Path $sbOut "forms\$b") -Destination (Join-Path $Tmp "out\forms\$b")
             Write-Output ("Build-KH2: out\forms\{0} {1} bytes" -f $b, (Get-Item -LiteralPath (Join-Path $Tmp "out\forms\$b")).Length)
+        }
+    }
+    foreach ($b in $bossHave) {
+        New-Item -ItemType Directory -Force (Join-Path $Tmp "out\boss\$b") | Out-Null
+        foreach ($k in $BossFiles) {
+            $bn = $k.Replace('NAME', $b)
+            Copy-Item -LiteralPath (Join-Path $sbOut "boss\$b\$bn") -Destination (Join-Path $Tmp "out\boss\$b\$bn")
+            Write-Output ("Build-KH2: out\boss\{0}\{1} {2} bytes" -f $b, $bn, (Get-Item -LiteralPath (Join-Path $Tmp "out\boss\$b\$bn")).Length)
+        }
+        foreach ($k in $BossExtra) {   # fix M2: an extra missing costs only itself
+            $bf = Join-Path $sbOut "boss\$b\$k"
+            if (-not (Test-Path -LiteralPath $bf) -or (Get-Item -LiteralPath $bf).Length -le 0) {
+                Write-Output "Build-KH2: WARNING boss ${b}: no $k (the boss is kept; capture_*: Sora's models get no capture sequence, ally_*: his Keyblades do not fight for Sora), see $log"
+                continue
+            }
+            Copy-Item -LiteralPath $bf -Destination (Join-Path $Tmp "out\boss\$b\$k")
+            Write-Output ("Build-KH2: out\boss\{0}\{1} {2} bytes" -f $b, $k, (Get-Item -LiteralPath (Join-Path $Tmp "out\boss\$b\$k")).Length)
+        }
+    }
+    foreach ($s in $OptSteps) {
+        $sf = Join-Path $sbOut "${s}_pose.bin"
+        if ((Test-Path -LiteralPath $sf) -and (Get-Item -LiteralPath $sf).Length -gt 0) {
+            Copy-Item -LiteralPath $sf -Destination (Join-Path $Tmp "out\${s}_pose.bin")
+            Write-Output ("Build-KH2: out\{0}_pose.bin {1} bytes" -f $s, (Get-Item -LiteralPath $sf).Length)
+        }
+        $sr = Join-Path $sbOut "${s}_roxas_pose.bin"   # the Roxas skin's own (an extra: missing = the step's WARNING)
+        if ((Test-Path -LiteralPath $sf) -and (Test-Path -LiteralPath $sr) -and (Get-Item -LiteralPath $sr).Length -gt 0) {
+            Copy-Item -LiteralPath $sr -Destination (Join-Path $Tmp "out\${s}_roxas_pose.bin")
+            Write-Output ("Build-KH2: out\{0}_roxas_pose.bin {1} bytes" -f $s, (Get-Item -LiteralPath $sr).Length)
         }
     }
     Copy-Item -LiteralPath (Join-Path $sbOut 'skel.txt') -Destination (Join-Path $Tmp 'skel.txt')
@@ -358,7 +450,7 @@ try {
 
     $commit = if (Test-DevCheckout) { (& git -C $Repo rev-parse HEAD 2>$null) } else { 'release' }   # (a player has no git)
     if ($IsPs2) {
-        $info = "$Source`r`nPS2 ISO: $PS2Iso`r`nPS2 KH2.IDX sha1: $IdxSha1`r`nPS2 sound effects: $(if ($Ps2SfxOn) { 'on' } else { 'off (-NoPS2Sfx)' })`r`nbuilder commit: $commit`r`nbuilt: $(Get-Date -Format o)`r`n"
+        $info = "$Source`r`nPS2 ISO: $PS2Iso`r`nPS2 KH2.IDX sha1: $IdxSha1`r`nPS2 sound effects: $(if ($Ps2SfxOn) { 'on' } else { 'off (-NoPS2Sfx)' })`r`nportraits: $faces`r`nbuilder commit: $commit`r`nbuilt: $(Get-Date -Format o)`r`n"
     } else {
         $info = "$Source`r`nKH2 store: $store`r`nKH2 exe: $exe`r`nKH2 exe sha1: $sha1`r`nbuilder commit: $commit`r`nbuilt: $(Get-Date -Format o)`r`n"
     }

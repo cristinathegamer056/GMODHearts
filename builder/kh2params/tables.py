@@ -34,6 +34,12 @@ PLRP = [("Id", "H"), ("Character", "B"), ("Hp", "B"), ("Mp", "B"), ("Ap", "B"), 
 SUMN = [("Command", "H"), ("Item", "H"), ("Entity1", "I"), ("Entity2", "I"), ("LimitCommand", "H"), (None, "50x")]
 LVUP = [("Exp", "i"), ("Strength", "B"), ("Magic", "B"), ("Defense", "B"), ("Ap", "B"), ("SwordAbility", "H"),
         ("ShieldAbility", "H"), ("StaffAbility", "H"), (None, "2x")]
+# boss fix wave A1 (Sora's HP from his level): the bonus levels and the battle levels (PUBLIC OpenKH Bons / Btlv; 16- and
+# 32-byte records after the version/count header: bons v2 179 rows = 8 + 179 x 16 = 2872, btlv v1 20 rows = 648, DATA)
+BONS = [("RewardId", "B"), ("CharacterId", "B"), ("HpIncrease", "B"), ("MpIncrease", "B"), ("DriveGaugeUpgrade", "B"),
+        ("ItemSlotUpgrade", "B"), ("AccessorySlotUpgrade", "B"), ("ArmorSlotUpgrade", "B"), ("BonusItem1", "H"),
+        ("BonusItem2", "H"), (None, "4x")]
+BTLV = [("Id", "i"), ("ProgressFlag", "i"), ("Levels", "19B"), (None, "5x")]
 FMLV_COLS = ["Form", "Level", "Growth", "Ability", "Exp"]
 PRTY = ["WalkSpeed", "RunSpeed", "JumpHeight", "TurnSpeed", "HangHeight", "HangMargin", "StunTime", "MpChargeTime",
         "UpDownSpeed", "DashSpeed", "Acceleration", "Brake", "Subjective"]
@@ -193,6 +199,8 @@ TABLES = {
     "plrp": (BATTLE, ("plrp",), plain(PLRP)),
     "lvup": (BATTLE, ("lvup",), read_lvup),
     "fmlv": (BATTLE, ("fmlv",), read_fmlv),
+    "bons": (BATTLE, ("bons",), plain(BONS)),
+    "btlv": (BATTLE, ("btlv",), plain(BTLV)),
     # how they move
     "prty": (SYSTEM, ("pref", "prty"), read_prty),
     "fmab": (SYSTEM, ("pref", "fmab"), read_fmab),

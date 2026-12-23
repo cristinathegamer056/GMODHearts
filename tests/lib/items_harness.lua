@@ -24,11 +24,11 @@ function H.realm(o)
 	r.near, r.all, r.sent, r.recv, r.cmds = { r.ply }, { r.ply }, {}, {}, {}
 	local cur
 	local function put(v) cur[#cur + 1] = v end
-	env.net = { Start = function(n) cur = { name = n } end, Receive = function(n, f) r.recv[n] = f end,
+	env.net = require("lib.netend_stub")({ Start = function(n) cur = { name = n } end, Receive = function(n, f) r.recv[n] = f end,
 		WriteEntity = put, WriteUInt = put, WriteString = put, WriteBool = put, WriteFloat = put,
 		SendPVS = function(p) cur.pvs = p r.sent[#r.sent + 1] = cur end, Send = function(p) cur.to = p r.sent[#r.sent + 1] = cur end,
 		SendToServer = function() r.sent[#r.sent + 1] = cur end,
-		ReadString = function() return r.msg end, ReadEntity = function() return r.msg[1] end, ReadUInt = function() return r.msg[2] end }
+		ReadString = function() return r.msg end, ReadEntity = function() return r.msg[1] end, ReadUInt = function() return r.msg[2] end })
 	env.ents.GetAll = function() return r.near end
 	env.util.AddNetworkString = function() end
 	env.concommand = { Add = function(n, f) r.cmds[n] = f end }

@@ -20,6 +20,7 @@
 if not CLIENT then return end
 KH2Sora = KH2Sora or {}
 
+local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local Abil = include("kh2sora/core/abil.lua")
 local AbilMenu = include("kh2sora/core/abilmenu.lua")
 local Page = include("kh2sora/core/abilpage.lua")
@@ -164,7 +165,7 @@ local function pick(name, on, src)
 	net.WriteUInt(1, 2)
 	net.WriteUInt(Abil.item(name, 1), 16)
 	net.WriteBool(on)
-	net.SendToServer()
+	NetEnd.server()
 end
 
 local seen, loaded = nil, false
@@ -201,7 +202,7 @@ local function persist(me)
 		net.Start("kh2sora_abil")
 		net.WriteUInt(2, 2)
 		net.WriteString(f)
-		net.SendToServer()
+		NetEnd.server()
 		KH2Sora.Log("ABIL file sent")
 	end
 end

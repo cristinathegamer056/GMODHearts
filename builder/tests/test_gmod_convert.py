@@ -707,7 +707,7 @@ class AirCombo2(unittest.TestCase):   # aircombo2 task 3: range 3 export, atkp S
         cols = ["Id", "SubId", "Power", "EnemyReaction", "KnockbackStrength1", "KnockbackStrength2", "Flags", "Type",
                 "EffectOnHit", "ReflectHitSound", "Interval", "DriveDrain"]
         rows = [[909, 0, 50, 3, 125, 0, 1, 0, 0, 0, 10, 0], [909, 1, 40, 3, 125, 0, 1, 0, 0, 0, 14, 0],
-                [126, 0, 100, 3, 125, 0, 1, 0, 0, 0, 0, 4]]
+                [126, 0, 100, 3, 125, 0, 1, 0, 0, 0, 0, 4], [859, 0, 10, 3, 0, 0, 1, 1, 0, 0, 0, 1], [859, 768, 50, 3, 0, 0, 33, 1, 0, 0, 0, 1]]
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "atkp.json")
             with open(p, "w", encoding="utf-8") as f:
@@ -718,6 +718,7 @@ class AirCombo2(unittest.TestCase):   # aircombo2 task 3: range 3 export, atkp S
         self.assertEqual([s["interval"] for s in a[909]["subs"]], [10, 14])
         self.assertEqual([s["power"] for s in a[909]["subs"]], [50, 40])
         self.assertEqual(len(a[126]["subs"]), 1)
+        self.assertEqual([s["flags"] for s in a[859]["subs"]], [1, 33])     # D-BOSS-60: 0x20 = may take a boss's last HP
 
     def test_generic_report(self):
         from gmod import combatdata
@@ -1141,6 +1142,9 @@ class DriveConvert(unittest.TestCase):   # drive task 2: slots.json drive rows, 
                            "ReflectHitSound", "Interval", "DriveDrain"), 0)
         self.assertEqual([combatdata._atkp_row(dict(r, Element=e)).get("element") for e in (0, 1, 2, 3, 4, 5)], [None, 1, 2, 3, None, None])
         self.assertNotIn("element", combatdata._atkp_row(r))
+        # task 10 fix round 1 (I1): the raw Element of every row (0 = physical: none) for the boss's resistance bytes
+        self.assertEqual([combatdata._atkp_row(dict(r, Element=e)).get("res_el") for e in (0, 1, 2, 3, 4, 5, 6)], [None, 1, 2, 3, 4, 5, 6])
+        self.assertNotIn("res_el", combatdata._atkp_row(r))
 
     def test_remove_form_outputs(self):   # a bake without out/forms: no stale Valor files stay in the addon
         import tempfile
@@ -1175,7 +1179,7 @@ class GenSizes(unittest.TestCase):
         rnd = random.Random(1)
         said = []
         with tempfile.TemporaryDirectory() as d:
-            for fn, n in (("a_blade.lua", 70000), ("b_blade.lua", 20000), ("fx.lua", 70000)):   # fx.lua is never sent
+            for fn, n in (("a_blade.lua", 70000), ("b_blade.lua", 20000), ("fx.lua", 70000), ("boss_x.lua", 70000)):   # the last two are never sent
                 with open(os.path.join(d, fn), "wb") as f:
                     f.write(rnd.randbytes(n))
             self.assertEqual([n for n, _ in self.big(d, said.append)], ["a_blade.lua"])

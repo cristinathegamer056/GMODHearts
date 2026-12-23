@@ -44,9 +44,9 @@ _G.SERVER = true
 _G.IsValid = function(e) return e ~= nil and e.valid ~= false end
 _G.CurTime, _G.RealTime = function() return now end, function() return now end
 _G.util = { AddNetworkString = function() end }
-_G.net = { Receive = function(n, fn) nets[n] = fn end, Start = function(n) writing = { n } end,
+_G.net = require("lib.netend_stub")({ Receive = function(n, fn) nets[n] = fn end, Start = function(n) writing = { n } end,
 	WriteString = function(s) writing[#writing + 1] = s end, WriteEntity = function() end, WriteFloat = function() end,
-	Send = function(p) sent[#sent + 1] = { writing[1], p.id, writing[2] } end, ReadString = function() return reading end }
+	Send = function(p) sent[#sent + 1] = { writing[1], p.id, writing[2] } end, ReadString = function() return reading end })
 _G.hook = { Add = function(ev, n, fn) hooks[ev .. "/" .. n] = fn end }
 _G.concommand = { Add = function() end }
 _G.cvars = { AddChangeCallback = function() end }

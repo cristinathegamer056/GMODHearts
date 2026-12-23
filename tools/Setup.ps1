@@ -23,7 +23,6 @@ param([string]$KH2 = '', [string]$PS2Iso = '', [string]$GMod = '', [string]$Kit 
       [switch]$WhatIf, [switch]$Ask, [switch]$AllowOneDrive, [switch]$NoMusic)
 . "$PSScriptRoot\Common.ps1"
 
-$Kh2Exe = 'KINGDOM HEARTS II FINAL MIX.exe'
 $LogFile = ''
 function Say([string]$Text = '') {
     Write-Host $Text
@@ -46,56 +45,7 @@ function Read-Answer([string[]]$Question) {
     return Get-CleanPath (Read-Host 'Folder (or just Enter to stop)')
 }
 
-# ---------------------------------------------------------------- where the games are (read only)
-function Get-SteamLibraries {
-    $roots = @()
-    if ($env:GMODSORA_STEAM_ROOT) { $roots = @($env:GMODSORA_STEAM_ROOT) }
-    else {
-        foreach ($k in @(@('HKCU:\Software\Valve\Steam', 'SteamPath'), @('HKLM:\SOFTWARE\WOW6432Node\Valve\Steam', 'InstallPath'), @('HKLM:\SOFTWARE\Valve\Steam', 'InstallPath'))) {
-            $v = (Get-ItemProperty -LiteralPath $k[0] -ErrorAction SilentlyContinue).($k[1])
-            if ($v) { $roots += $v }
-        }
-    }
-    $libs = @()
-    foreach ($r in $roots) {
-        $libs += Get-FullPath $r
-        $vdf = Join-Path "$r\." 'steamapps\libraryfolders.vdf'
-        if (-not [IO.File]::Exists($vdf)) { continue }
-        # "path" "D:\\SteamLibrary" (older Steam: "1" "D:\\SteamLibrary")
-        foreach ($m in [regex]::Matches([IO.File]::ReadAllText($vdf), '"(?:path|\d+)"\s+"([^"]*[\\/][^"]*)"')) { $libs += Get-FullPath ($m.Groups[1].Value -replace '\\\\', '\') }
-    }
-    $seen = @{}
-    return @($libs | Where-Object { [IO.Directory]::Exists("$_\steamapps\common") -and -not $seen[$_.ToLowerInvariant()] } | ForEach-Object { $seen[$_.ToLowerInvariant()] = 1; $_ })
-}
-function Find-Kh2 {
-    $dir = if ($env:GMODSORA_EPIC_MANIFESTS) { $env:GMODSORA_EPIC_MANIFESTS } else { Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests' }
-    if ([IO.Directory]::Exists($dir)) {
-        foreach ($f in [IO.Directory]::GetFiles($dir, '*.item')) {
-            try { $at = ([IO.File]::ReadAllText($f) | ConvertFrom-Json).InstallLocation } catch { continue }
-            if ($at -and [IO.File]::Exists("$at\$Kh2Exe")) { return @{ Path = (Get-FullPath $at); From = 'Epic Games Store' } }
-        }
-    }
-    foreach ($lib in Get-SteamLibraries) {
-        foreach ($d in [IO.Directory]::GetDirectories("$lib\steamapps\common")) {
-            if ([IO.File]::Exists("$d\$Kh2Exe")) { return @{ Path = $d; From = 'Steam' } }
-        }
-    }
-    # no launcher knows it (Epic's list is gone after a reinstall, or the folder was moved): the usual folders of every drive
-    $dirs = @()
-    if ($env:GMODSORA_GAME_FOLDERS) { $dirs = $env:GMODSORA_GAME_FOLDERS.Split(';') }
-    elseif (-not $env:GMODSORA_EPIC_MANIFESTS) {
-        foreach ($dr in [IO.DriveInfo]::GetDrives()) {
-            if ($dr.DriveType -ne 'Fixed' -or -not $dr.IsReady) { continue }
-            foreach ($n in 'Epic Games', 'Epic', 'EpicGames', 'Program Files\Epic Games', 'Program Files (x86)\Epic Games', 'Games') { $dirs += $dr.Name + $n }
-        }
-    }
-    foreach ($dir in $dirs) {
-        if (-not [IO.Directory]::Exists($dir)) { continue }
-        try { $subs = [IO.Directory]::GetDirectories($dir) } catch { continue }
-        foreach ($d in $subs) { if ([IO.File]::Exists("$d\$Kh2Exe")) { return @{ Path = (Get-FullPath $d); From = 'found on this PC' } } }
-    }
-    return $null
-}
+# (where the games are: Common.ps1 Get-SteamLibraries, Find-Kh2)
 function Find-GMod {
     foreach ($lib in Get-SteamLibraries) {
         if ([IO.File]::Exists("$lib\steamapps\common\GarrysMod\garrysmod\gameinfo.txt")) { return "$lib\steamapps\common\GarrysMod" }
@@ -110,6 +60,7 @@ Say '================'
 $KH2 = Get-CleanPath $KH2; $PS2Iso = Get-CleanPath $PS2Iso; $GMod = Get-CleanPath $GMod
 if ($KH2 -and $PS2Iso) { Stop-Setup @('Give -KH2 (the PC game) or -PS2Iso (your disc image), not both.') }
 $from = 'your choice'
+$FacesFrom = ''   # PS2 disc: the player's own PC copy, only for the portraits in HD (Build-KH2.ps1 -FacesFrom)
 if (-not $KH2 -and -not $PS2Iso) {
     $hit = Find-Kh2
     if ($hit) { $KH2 = $hit.Path; $from = $hit.From }
@@ -123,6 +74,8 @@ if (-not $KH2 -and -not $PS2Iso) {
 }
 if ($PS2Iso) {
     if (-not (Test-Path -LiteralPath $PS2Iso -PathType Leaf)) { Stop-Setup @("The disc image was not found: $PS2Iso", 'Check the file name and start Setup again: Setup.cmd -PS2Iso "<your .iso file>"') }
+    $hit = Find-Kh2
+    if ($hit) { $FacesFrom = $hit.Path }
 } else {
     if (-not $KH2) {
         Stop-Setup @('KH2 not found: Setup looked in the Epic Games Store, all Steam libraries and the usual game folders.', '',
@@ -289,6 +242,8 @@ function Get-PadSkip {
 }
 $source = if ($PS2Iso) { "your PS2 disc image: $PS2Iso" } else { "$KH2 ($from)" }
 Say "Kingdom Hearts II:  $source"
+if ($FacesFrom) { Say "Sora's portrait:    in HD, from your own Kingdom Hearts II on this PC ($FacesFrom)" }
+elseif ($PS2Iso) { Say "Sora's portrait:    from your disc. (If you also have Kingdom Hearts II on this PC, Setup takes it from there in HD.)" }
 Say "Garry's Mod:        $GMod"
 Say "Sora goes into:     $addon"
 Say "Work files:         $bake"
@@ -303,6 +258,7 @@ function Get-BuildKey {
     $fi = New-Object IO.FileInfo($src)
     [void]$sb.AppendLine("$src $($fi.Length) $($fi.LastWriteTimeUtc.Ticks)")
     if ($NoMusic) { [void]$sb.AppendLine('no music') }
+    if ($FacesFrom) { $fi = New-Object IO.FileInfo("$FacesFrom\$Kh2Exe"); [void]$sb.AppendLine("faces $FacesFrom $($fi.Length) $($fi.LastWriteTimeUtc.Ticks)") }
     $files = @("$PSScriptRoot\Build-KH2.ps1", (Join-Path $Kit 'kit.json'))
     $files += @([IO.Directory]::GetFiles((Join-Path $Repo 'builder'), '*', [IO.SearchOption]::AllDirectories) | Where-Object { $_ -notmatch '\\(__pycache__|tests)\\' } | Sort-Object)
     foreach ($f in $files) { [void]$sb.AppendLine([IO.Path]::GetFileName($f) + ' ' + [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($f)))) }
@@ -318,9 +274,17 @@ function Get-Drive([string]$P) {   # name, GB free
     $r = [IO.Path]::GetPathRoot($P)
     try { return @($r.ToUpperInvariant(), ((New-Object IO.DriveInfo($r)).AvailableFreeSpace / 1GB)) } catch { return @($r, [double]::MaxValue) }   # (a network path)
 }
-# GB, measured 2026-12-15 (PC game, all effects): <Work> 3.3 in all, an update writes 0.1 new data + 1.9 effects after the old ones are gone, addon 0.2;
-# + the music, measured 2026-12-16 (97 songs): 0.18 taken out + 0.19 cut in <Work>, 0.19 in the addon
-$needs = @(@($Work, $(if ($built) { 0.7 } elseif (Test-Path -LiteralPath $bake) { 1.9 } else { 4.4 })), @($GMod, 0.7))
+# GB (1024^3) at the fullest moment, with the music, measured 2026-12-23 for 1.2.0, + 10 to 13 %: <Work> 11.4 from the PC game (while the effects are recorded;
+# 8.2 stay), at most 3.9 from a disc (3.5 stay; with the portraits from the PC game); the addon 0.49 / 0.38, beside the installed one until it is swapped in.
+# What an earlier Setup left in these folders is replaced or used again before that moment: it counts for the player (1.1.1's 3.7 there: 7.2 more were used)
+function Get-FolderGB([string]$P) {
+    $n = 0.0
+    try { if ([IO.Directory]::Exists($P)) { foreach ($f in (New-Object IO.DirectoryInfo($P)).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) { $n += $f.Length } } } catch {}
+    return $n / 1GB
+}
+$old = 0.0
+foreach ($p in $bake, "$bake.tmp", "$bake.old", "$bake.work") { $old += Get-FolderGB $p }
+$needs = @(@($Work, [Math]::Max(0.7, $(if ($PS2Iso) { 4.4 } else { 12.6 }) - $old)), @($GMod, $(if ($PS2Iso) { 0.5 } else { 0.6 })))
 $sum = @{}; $has = @{}
 foreach ($n in $needs) { $d = Get-Drive $n[0]; $sum[$d[0]] += $n[1]; $has[$d[0]] = $d[1] }
 foreach ($d in $sum.Keys) {
@@ -335,7 +299,7 @@ foreach ($v in 'OneDrive', 'OneDriveConsumer', 'OneDriveCommercial') {
 if ($cloud) {
     Say
     Say "Careful: this folder is inside OneDrive ($cloud)."
-    Say 'OneDrive would upload about 3 GB of files made from your game, and can lock files while Setup works.'
+    Say 'OneDrive would upload several GB of files made from your game, and can lock files while Setup works.'
     Say 'Better: stop here, move the GMODHearts folder to C:\Games\GMODHearts and start Setup there.'
     if (-not $WhatIf -and -not $AllowOneDrive) {
         if ((Read-Host 'Go on here anyway? Type y and press Enter (just Enter stops)') -notmatch '^\s*y') { Stop-Setup @('Nothing was changed.') }
@@ -402,6 +366,7 @@ function Invoke-Step([string]$Script, [string[]]$StepArgs) {
             if ($l -match '^\[progress\] (\d+)/(\d+)') { Write-Host "   part $($Matches[1]) of $($Matches[2]) done"; $beat.At = [DateTime]::UtcNow }
             elseif ($l -match '^recordall: (\d+) files\b') { $script:fxAll = " of $($Matches[1])" }
             elseif ($l -match '^FILE \S+\s+\S+\s+ok\b') { $script:fxDone++; Write-Host "   effects: $($script:fxDone)$($script:fxAll) ready"; $beat.At = [DateTime]::UtcNow }
+            elseif ($l -match '^(?:convert: )?(glass platform: .*)') { Write-Host "   $($Matches[1])"; $beat.At = [DateTime]::UtcNow }   # builder\arena\glassbake.py TELL: written for the player
             elseif ($l -match '^convert: root motion') {
                 Write-Host '   animations ready, now compiling the models (about 5 minutes)'
                 $beat.Text = 'still working: compiling the models takes about 5 minutes'; $beat.At = [DateTime]::UtcNow
@@ -438,7 +403,7 @@ else {
         Remove-Tree $done   # (Get-BuildRefusal: the work tree is ours)
         [IO.File]::WriteAllText($keyFile, "work $key")
     }
-    $a = if ($PS2Iso) { @('-PS2Iso', $PS2Iso) } else { @('-KH2', $KH2) }
+    $a = if ($PS2Iso) { @('-PS2Iso', $PS2Iso, '-FacesFrom', $(if ($FacesFrom) { $FacesFrom } else { 'none' })) } else { @('-KH2', $KH2) }
     if ($NoMusic) { $a += @('-Music', 'none') }
     if ((Invoke-Step 'Build-KH2.ps1' ($a + @('-Out', $bake, '-Work', "$bake.work", '-Kit', $Kit))) -ne 0) { Stop-Failed 'Building Sora''s data' }
     [IO.File]::WriteAllText($keyFile, $key)
@@ -588,6 +553,9 @@ $opt = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\Build-KH2.ps1"), '(?
 $lack = @([regex]::Matches($opt, "'(\w+)'") | ForEach-Object { $_.Groups[1].Value } | Where-Object { -not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\$(if ($_ -eq 'roxas') { $_ } else { "${_}_combat" }).lua") } |
     ForEach-Object { if ($_ -eq 'roxas') { 'the Roxas skin'; return }; $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) + ' Form' })
 if ($lack) { Say "($($lack -join ', ') could not be made; everything else works. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+if (-not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\arena.lua")) {
+    Say "(KH2's glass platform for the fight against Roxas could not be made; that fight takes place on the normal map, everything else works. Another program may have held one of its files, or the game's files are changed or incomplete. To try again, delete the folder $Work and start Setup again. Details: $LogFile)"
+}
 Say "Now start Garry's Mod, start a game, hold Q and choose Utilities > GMODHearts > Become Sora."
 # parts that this version leaves off: read from the addon itself, so the list follows its defaults
 $init = [IO.File]::ReadAllText("$addon\lua\autorun\kh2sora_init.lua")

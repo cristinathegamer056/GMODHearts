@@ -169,6 +169,7 @@ local function sora(mode, t)
 	s.GetActiveWeapon = function(e) return e.wep or { GetClass = function() return "weapon_kh2_keyblade" end } end
 	s.GetWeapon = function() return nil end
 	s.LagCompensation = function() end
+	s.IsBot = function() return false end
 	return s
 end
 local CLUB, BULLET, FALL = 128, 2, 32
@@ -186,6 +187,22 @@ end
 local function zombie() return ent({ npc = true, pos = V(60, 0, 0) }) end
 
 -- ---------------------------------------------------------------- the victim side (sv_hurt.lua)
+check.run("D-BOSS-80: the last question before his health goes is asked after Second Chance, with the abilities off too; his own death asks nobody", function()
+	for _, on in ipairs({ 1, 0 }) do
+		reset()
+		cv.kh2sora_feature_support = on
+		local s, z, asked = sora("idle", { hp = 30, abil = { secondchance = 1 } }), zombie(), {}
+		KH2Sora.DownTake = function(p, d) asked[#asked + 1] = d:GetDamage(); return p == s and true or nil end
+		local d = DamageInfo(); d:SetAttacker(z); d:SetInflictor(z); d:SetDamageType(CLUB); d:SetDamage(50)
+		hooks["EntityTakeDamage/kh2sora_hurt"](s, d)
+		check.eq(armorHook(s, d), true, "the armour was asked in there"); check.eq(#asked, 1)
+		check.eq(asked[1], on == 1 and 29 or 50, "what Second Chance has left of it")
+		s.kh2sora_dying = true
+		check.eq(hooks["EntityTakeDamage/kh2sora_hurt"](s, d), nil); check.eq(armorHook(s, d), nil); check.eq(#asked, 1)
+		KH2Sora.DownTake = nil
+	end
+end)
+
 check.run("hook_dmgctl", function()
 	reset()
 	local s = sora("idle", { hp = 25, abil = { damagecontrol = 1 } })
@@ -440,6 +457,13 @@ check.run("hook_map_damage", function()
 		s = sora("flinch", { hp = 1, abil = all })
 		hit(s, 999, CLUB, who)
 		check.eq(s.hp, 1, "an NPC, player or NextBot: KH2's Once More, however hard")
+	end
+	do -- a boss: a scripted entity, no NPC (sv_boss.lua brackets his hit)
+		local V3 = function(x, y, z) return V(x, y, z) end
+		local boss = require("lib.boss_stub").new(V3, { pos = V(30, 0, 0) })
+		s = sora("flinch", { hp = 1, abil = all })
+		hit(s, 999, CLUB, boss)
+		check.eq(s.hp, 1, "a boss is no map damage: Once More / Second Chance work against him")
 	end
 	-- a barrel: the engine names the one who set it off, or nobody
 	local barrel = ent({ class = "prop_physics" })
@@ -790,4 +814,150 @@ check.run("bvol_swing_number_again", function() -- a Loco reset restarts the swi
 	s.swing = s.swing - 1
 	swing(s, "a315", 3, t)
 	check.eq(#t.took, 10)
+end)
+
+-- ---------------------------------------------------------------- bossboost work: the boss path
+-- KH2 runs one damage function for every victim (EXE), so Sora's own damage abilities reach a boss too: Berserk
+-- Charge on the Strength, then (after the boss's resistance) the element Boost, then Combo Boost / Air Combo Boost. sv_combat.lua
+-- hands the boss path the row with Berserk's Strength and a closure with the other two; four fighters, each his own abilities.
+check.run("boss_boosts_per_fighter", function()
+	for _, supOn in ipairs({ 1, 0 }) do
+		reset()
+		cv.kh2sora_feature_support, cv.kh2sora_feature_mpabil = supOn, 1
+		local keepMPOf = KH2Sora.MPOf
+		KH2Sora.MPOf = function(p) return p.mp end
+		assert(pcall(dofile, "addon/kh2sora/lua/kh2sora/sv_mpabil.lua"))
+		local got = {}
+		KH2Sora.BossCanHit = function() return true end
+		KH2Sora.BossTakeHit = function(_, p, row, _, _, boost) got[#got + 1] = { id = p.id, row = row, boost = boost } end
+		local row = ref.atkp[129]
+		local keepEl = row.element
+		row.element = 1 -- a fire finisher (made up): Fire Boost counts
+		local keepFl = row.flags
+		row.flags = 33
+		local f = {
+			sora("idle", { abil = { comboboost = 1 }, mp = { charge = 0 } }),
+			sora("idle", { abil = { aircomboboost = 2 }, mp = { charge = 0 } }),
+			sora("idle", { abil = { fireboost = 1, comboboost = 1 }, mp = { charge = 0 } }),
+			sora("idle", { abil = { berserkcharge = 1 }, mp = { charge = 1 } }), -- MP Charge runs
+		}
+		local ok, err = pcall(function()
+			for _, s in ipairs(f) do swing(s, "a304", 3, ent({ kh2sora_boss = true, hp = 1e6, pos = V(60, 0, 0) })) end
+		end)
+		-- the closures run after all four hits: each keeps its own fighter's abilities
+		local want = supOn == 1 and { 15, 11, 19, 11 } or { 11, 11, 14, 11 }
+		local ok2, err2 = pcall(function()
+			check.eq(ok, true, tostring(err))
+			check.eq(#got, 4, "one boss hit each")
+			for i, g in ipairs(got) do
+				check.eq(g.id, f[i].id)
+				check.eq(g.boost ~= nil, true, "fighter " .. i .. ": a boost closure")
+				check.eq(g.boost and (g.boost(11)), want[i], "support " .. supOn .. ", fighter " .. i)
+				check.eq(g.row.str_add, i == 4 and 2 or nil, "fighter " .. i .. ": Berserk Charge only on his own row")
+				check.eq(g.row.power, 200, "the hit's own row")
+				check.eq(g.row.flags, 33, "and its Flags, Berserk or not: may it take his last HP (D-BOSS-60)")
+			end
+		end)
+		row.element, row.flags = keepEl, keepFl
+		KH2Sora.BossCanHit, KH2Sora.BossTakeHit, KH2Sora.MPOf = nil, nil, keepMPOf
+		KH2Sora.MpBoost, KH2Sora.MpRow, KH2Sora.MpRate, KH2Sora.MpDriveRate, KH2Sora.MpCharge = nil, nil, nil, nil, nil
+		KH2Sora.LeafStart, KH2Sora.LeafOn = nil, nil
+		assert(ok2, err2)
+	end
+end)
+
+-- only the BOSS hit line (sv_boss.lua) gives a boss hit's numbers; an immune hit makes no hit sound / spark (EXE,
+-- EXE: record flag 4) but still connects (+0x120 bit 25)
+check.run("boss_hit_lines_and_immune_sound", function()
+	reset()
+	cv.kh2sora_feature_mpabil = 1
+	local keep, calls, snd, conn, immune = KH2Sora.MPOf, 0, 0, 0, nil
+	KH2Sora.MPOf = function() return { charge = 0 } end
+	KH2Sora.MpBoost = function(_, k, g) calls = calls + 1; return k, g end
+	KH2Sora.SoundSrv = { hit = function() snd = snd + 1 end }
+	KH2Sora.BossCanHit = function() return true end
+	KH2Sora.BossTakeHit = function(_, _, _, _, _, boost) boost(11); return immune end
+	local ok, err = pcall(function()
+		for _, supOn in ipairs({ 1, 0 }) do
+			cv.kh2sora_feature_support = supOn
+			for _, im in ipairs({ false, true }) do
+				immune, calls, snd, conn = im or nil, 0, 0, 0
+				local s = sora("idle", { abil = { comboboost = 1 } })
+				s.SetKS_connected = function() conn = conn + 1 end
+				local l = swing(s, "a304", 3, ent({ kh2sora_boss = true, hp = 1e6, pos = V(60, 0, 0) }))
+				check.eq(calls, 1, "the element Boost once, in the boss's own sum")
+				check.eq(lines("^SUPPORT boost"), 0)
+				check.eq(l:find("kh2=boss gmod=boss", 1, true) ~= nil, true, l)
+				check.eq(snd, im and 0 or 1, "hit sound / spark"); check.eq(conn, 1, "the swing connected")
+			end
+		end
+		calls = 0
+		check.eq(swing(sora("idle", { abil = {} }), "a304", 3, zombie()):find("kh2=10 gmod=50.0", 1, true) ~= nil, true, "an NPC's line as before")
+		check.eq(calls, 1)
+	end)
+	KH2Sora.MPOf, KH2Sora.MpBoost, KH2Sora.SoundSrv, KH2Sora.BossCanHit, KH2Sora.BossTakeHit = keep, nil, nil, nil, nil
+	assert(ok, err)
+end)
+
+check.run("a boss with balls on his bones is hit on those, not on his box: swings and body volumes; the ball's number goes with the hit", function()
+	reset()
+	local keep, hits, l, snd, asked = KH2Sora.IsDead, 0, nil, nil, nil
+	KH2Sora.IsDead = function() return false end
+	KH2Sora.BossCanHit = function() return true end
+	local took
+	KH2Sora.BossTakeHit = function(_, _, _, _, _, _, ball) hits, took = hits + 1, ball end
+	KH2Sora.BossBalls = function(_, p, tc) asked = { p, tc }; return l end
+	KH2Sora.SoundSrv = { hit = function(pos, _, _, _, _, at, _, yaw, rel, ball) snd = { pos = pos, at = at, yaw = yaw, rel = rel, ball = ball } end }
+	local ok, err = pcall(function()
+		local s = sora("idle", { abil = {} })
+		s.GetCurrentCommand = function() return { TickCount = function() return 77 end } end
+		local b = ent({ kh2sora_boss = true, pos = V(20, 0, 0) }) -- (its box: 200 u each way)
+		b.OBBMins, b.OBBMaxs, b.HULL_MIN, b.HULL_MAX = function() return V(-16, -16, 0) end, function() return V(16, 16, 72) end, V(-16, -16, 0), V(16, 16, 72)
+		-- the still blade: from (0, 0, 39.4) to (39.4, 0, 39.4) u
+		l = { { x = 20, y = 90, z = 40, r = 10 }, { x = 30, y = 12, z = 40, r = 10 }, { x = 30, y = 8, z = 40, r = 10 }, place = V(20, 0, 0) }
+		swing(s, "a300", 0, b)
+		check.eq(hits, 1); check.eq(asked[1], s); check.eq(asked[2], 77, "as he saw him")
+		check.eq(took, 2); check.eq(snd.ball, 2, "the first in the file's order that the blade meets, not the nearest")
+		check.near(math.sqrt((snd.at.x - 30) ^ 2 + (snd.at.y - 12) ^ 2 + (snd.at.z - 40) ^ 2), 10, 1e-6, "the spark on that ball")
+		check.near(snd.rel.x, snd.pos.x - 20, 1e-6, "the blade's ball from his place"); check.eq(snd.yaw, 180, "turned as ever: from me (30, 0) to him")
+		l = { { x = 20, y = 90, z = 40, r = 10 }, place = V(20, 0, 0) }
+		swing(s, "a300", 0, b); check.eq(hits, 1, "his box is met, his body is not")
+		cv.kh2sora_feature_abilities_b = 1
+		swing(s, "a315", 0, b); check.eq(hits > 1, true, "Explosion's volume reaches the far ball")
+		local n = hits
+		l = { { x = 20, y = 900, z = 40, r = 10 }, place = V(20, 0, 0) }
+		swing(s, "a315", 0, b); check.eq(hits, n, "but not this far")
+		l = nil
+		swing(s, "a300", 0, b); check.eq(hits, n + 1, "no balls (an old build): his box"); check.eq(snd.ball, 0)
+		swing(s, "a300", 0, zombie()); check.eq(hits, n + 1); check.eq(snd.rel, nil, "anybody else as before"); check.eq(snd.ball, nil)
+	end)
+	KH2Sora.IsDead, KH2Sora.BossCanHit, KH2Sora.BossTakeHit, KH2Sora.BossBalls, KH2Sora.SoundSrv = keep, nil, nil, nil, nil
+	assert(ok, err)
+end)
+
+check.run("a boss is hit where the attacker saw him (sv_boss.lua BossSeen), also when he has run on out of reach since", function()
+	reset()
+	local keep, hits, at = KH2Sora.IsDead, 0, nil
+	KH2Sora.IsDead = function() return false end
+	KH2Sora.BossCanHit = function() return true end
+	KH2Sora.BossTakeHit = function() hits = hits + 1 end
+	KH2Sora.BossSeen = function(_, _, tc) check.eq(tc, 77, "the command's tick"); return at end
+	KH2Sora.BossNear = function(_, l) l[#l + 1] = near.boss; return l end
+	local ok, err = pcall(function()
+		local s = sora("idle", {})
+		s.GetCurrentCommand = function() return { TickCount = function() return 77 end } end
+		local b = ent({ kh2sora_boss = true, pos = V(0, 0, 0) })
+		at = V(900, 0, 0)
+		swing(s, "a300", 0, b)
+		check.eq(hits, 0, "beside him on the server, but drawn far off")
+		b.pos, at = V(900, 0, 0), V(-900, 0, 0)
+		local l = { valid = false, boss = b }
+		swing(s, "a300", 0, l)
+		check.eq(hits, 1, "the search around the blade does not find him any more: asked for by name")
+		b.pos, at = V(0, 0, 0), nil
+		swing(s, "a300", 0, b)
+		check.eq(hits, 2, "no time to go by: his place now")
+	end)
+	KH2Sora.IsDead, KH2Sora.BossCanHit, KH2Sora.BossTakeHit, KH2Sora.BossSeen, KH2Sora.BossNear = keep, nil, nil, nil, nil
+	assert(ok, err)
 end)

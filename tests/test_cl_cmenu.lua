@@ -2,6 +2,7 @@
 -- when the command menu is on, what a press does (stage 1 pick path), what closes the Drive page, the low HP sound, and
 -- that still gauges / menus draw without making tables. KH2SORA_HUD_GEN=<gen/hud.lua>: on a real local build.
 local check = require("lib.check")
+local garbage = require("lib.garbage")
 local FAKE = os.getenv("KH2SORA_HUD_GEN") or "tests/fixtures/hud_fake.lua" -- a real local build: its own ids and frames
 
 local now, frame = 100, 1 / 60
@@ -116,7 +117,10 @@ end)
 check.run("test_cl_cmenu_pick", function()
 	fresh()
 	m.cur = 4
+	local taps = 0
+	S.BossIntroPress = function() taps = taps + 1 end -- D-BOSS-32: a menu press ends the boss fight's intro camera
 	check.eq(S.CMenuPress({ confirm = true }, "pad").attack, false, "opens"); check.eq(m.page, "drive", "page")
+	check.eq(taps, 1, "told the intro camera"); S.BossIntroPress = nil
 	S.CMenuPress({ confirm = true }, "pad")
 	check.eq(picks[1], "valor", "stage 1's path"); check.eq(seen("CMENU pick valor ok=1 why=- src=pad"), true, "log")
 	check.eq(table.concat(sounds, ","), "submenu,decide", "sounds")
@@ -145,6 +149,9 @@ check.run("test_cl_cmenu_reset", function()
 		check.eq(m.page, "top", why); check.eq(seen("CMENU reset why=" .. why), true, why .. " log"); check.eq(m.cur, 1, "the cursor on Attack")
 	end
 	closes("hit", function() me.mode = "flinch" end)
+	-- opened again in the same reaction it stays (KH2 takes a Drive from the reaction's GFR 8 on: D-DF-4); the next hit closes it
+	m.cur, m.page = 4, "drive"; think(); think(); check.eq(m.page, "drive", "the same hit does not close it twice")
+	me.GetHitSeq = function() return 1 end; think(); check.eq(m.page, "top", "another hit"); me.GetHitSeq = nil
 	closes("dead", function() me.alive = false end)
 	closes("weapon", function() me.kb = false end)
 	closes("off", function() cvars.kh2sora_feature_hud = 0 end)
@@ -241,11 +248,8 @@ check.run("test_cl_cmenu_no_garbage", function()
 	m.cur, m.page = 4, "drive"
 	local paint = hooks["HUDPaint/kh2sora_cmenu"]
 	for _ = 1, 1500 do paint() end -- every animation frame memoised (the real title loop has 501)
-	collectgarbage(); collectgarbage("stop")
-	local k0 = collectgarbage("count")
-	for _ = 1, 200 do paint() end
-	local k1 = collectgarbage("count"); collectgarbage("restart")
-	check.eq((k1 - k0) / 200 < 0.25, true, string.format("%.3f KB a frame", (k1 - k0) / 200))
+	local low = garbage(paint)
+	check.eq(low < 0.25, true, string.format("%.3f KB a frame", low))
 end)
 
 -- ---------------------------------------------------------------- the menu's look (menu looks task 5)
@@ -372,7 +376,7 @@ end)
 check.run("test_cl_cmenu_rc_place", function() -- EXE: text_x of the slot's group set = the text starts at -25, not +10
 	fresh(); _G.SLOT = { id = "duel_prompt", text = "Duel", glyph = true, action = "req" }
 	look("zz0")
-	local L = require("kh2sora.core.hudlayout"); local u = L.frame(1920, 1080).unit
+	local L = require("kh2sora.core.hudlayout"); local u = L.frame(1920, 1080).ux
 	local d, R = S.Hud.look.data, S.Hud.data.pieces.rcslot
 	local row = d.seqs.command.agroups[R.ag_offered]
 	local real = row[11]
@@ -409,14 +413,41 @@ check.run("test_cl_cmenu_rc_place", function() -- EXE: text_x of the slot's grou
 	if not os.getenv("KH2SORA_HUD_GEN") then check.near(i0 - i2, -1 * u, 0.01, "its own rc_dx") end
 end)
 
+-- FOOTAGE (PS4 Story Roxas 211.9 .. 212.3, 215.2 .. 217.2, 276.5 .. 277.2 s; another player's stream): with Sora in the air no item can be used, KH2's row
+-- state 1 (EXE), and "Items" is grey: 105 of 255, the white rows 186
+check.run("test_cl_cmenu_items_grey_in_air", function()
+	fresh(); look("tt0"); _G.SLOT = nil
+	local rows0 = S.ItemRows
+	local function colours() -- the greys of the letters drawn, darkest pass first per row
+		local mat, col, t, sm, sc, dp = nil, nil, {}, surface.SetMaterial, surface.SetDrawColor, surface.DrawPoly
+		surface.SetMaterial = function(x) mat = x end
+		surface.SetDrawColor = function(r) col = r end
+		surface.DrawPoly = function(v)
+			if mat == S.Hud.mats.font then local y = math.floor(v[1].y / 20); t[y] = math.max(t[y] or 0, col) end
+		end
+		paintMenu()
+		surface.SetMaterial, surface.SetDrawColor, surface.DrawPoly = sm, sc, dp
+		local l, out = {}, {}
+		for y in pairs(t) do l[#l + 1] = y end
+		table.sort(l)
+		for i, y in ipairs(l) do out[i] = t[y] end
+		return out
+	end
+	local function set(dim) S.ItemRows = function() return { { id = 1, item = 1, label = "Potion", count = 1, state = dim and 5 or 0 } }, nil, dim end end
+	set(false); local on = colours()
+	set(true); local air = colours()
+	check.eq(#air, #on); local n = 0
+	for i = 1, #on do if math.abs(air[i] - 0x64 / 0x80 * 255) < 0.01 and on[i] == 255 then n = n + 1 end end -- (the white rows: 255 and more on top)
+	check.eq(n, 1, "the Items row alone is grey: " .. table.concat(on, ",") .. " | " .. table.concat(air, ","))
+	set(false); check.eq(table.concat(colours(), ","), table.concat(on, ","), "white again on landing")
+	S.ItemRows = rows0
+end)
+
 check.run("test_cl_cmenu_look_no_garbage", function()
 	fresh(); look("zz0"); m.cur, m.page = 4, "drive"
 	for _ = 1, 1500 do paintMenu() end
-	collectgarbage(); collectgarbage("stop")
-	local k0 = collectgarbage("count")
-	for _ = 1, 200 do paintMenu() end
-	local k1 = collectgarbage("count"); collectgarbage("restart")
-	check.eq((k1 - k0) / 200 < 0.25, true, string.format("%.3f KB a frame", (k1 - k0) / 200)); look("tt0")
+	local low = garbage(paintMenu)
+	look("tt0"); check.eq(low < 0.25, true, string.format("%.3f KB a frame", low))
 end)
 
 check.run("test_cl_cmenu_page_text", function() -- see-through rows (DATA lm0, mu0): no top row's words under the Drive page's
@@ -477,9 +508,7 @@ check.run("test_cl_cmenu_look_all", function() -- a real local build: all 27 loo
 		m.page = "drive"; for _ = 1, 1200 do paintMenu() end
 		collectgarbage(); collectgarbage()
 		local kept = collectgarbage("count") - base
-		collectgarbage("stop"); local k0 = collectgarbage("count")
-		for _ = 1, 200 do paintMenu() end
-		local made = (collectgarbage("count") - k0) / 200; collectgarbage("restart")
+		local made = garbage(paintMenu)
 		print(string.format("  %-26s %5.1f MB beside Twilight Town, %.2f KB a frame, left %.2f", d.label, kept / 1024, made, left()))
 		check.eq(kept < 9 * 1024, true, string.format("%s keeps %.1f MB", d.label, kept / 1024))
 		check.eq(made < 1, true, string.format("%s: %.2f KB a frame", d.label, made))
@@ -500,21 +529,20 @@ check.run("test_cl_hud_hp", function() -- the HP gauge: the danger sound's start
 	cvars.kh2sora_hp_scale, cvars.kh2sora_feature_drive = 5, 0
 	local paint, watch = hooks["HUDPaint/kh2sora_hud"], hooks["Think/kh2sora_hud"]
 	watch()
+	local costs = {}
 	local function cost(tag)
 		for _ = 1, 150 do paint() end
-		collectgarbage(); collectgarbage("stop")
-		local k0 = collectgarbage("count")
-		for _ = 1, 200 do paint() end
-		local k1 = collectgarbage("count"); collectgarbage("restart")
-		check.eq((k1 - k0) / 200 < 0.25, true, string.format("%s: %.3f KB a frame", tag, (k1 - k0) / 200))
+		costs[#costs + 1] = { tag, garbage(paint) }
 	end
 	cost("full"); check.eq(danger, false, "full")
 	hp = 25; cost("low"); check.eq(danger, true, "low")
 	hp = 26; paint(); check.eq(danger, false, "healed")
 	hp, max = 350, 600; cost("long bar")
 	hp, max = 10, 100; paint(); check.eq(danger, true, "low again")
-	me.alive = false; watch(); check.eq(danger, false, "dead")
-	me.alive, cvars.kh2sora_feature_drive = true, 1
+	me.alive = false; watch()
+	me.alive, cvars.kh2sora_feature_drive = true, 1 -- (before the checks: what comes after needs it)
+	check.eq(danger, false, "dead")
+	for _, c in ipairs(costs) do check.eq(c[2] < 0.25, true, string.format("%s: %.3f KB a frame", c[1], c[2])) end
 end)
 
 check.run("test_cl_cmenu_missing_letters", function() -- HM9: letters KH2's font lacks stay inside their squeezed advance
@@ -711,4 +739,69 @@ check.run("test_cl_cmenu_limit", function() -- limit task 11
 	charge = 0.5; m.cur = 2; S.CMenuPress({ confirm = true }, "pad"); check.eq(seen("CMENU pick limit ok=0 why=charge"), true)
 	charge = 0; S.CMenuPress({ right = true }, "pad"); check.eq(m.page, "limit"); me.form = 0; think(); check.eq(m.page, "top", "Revert closes it")
 	_G.ROWS, me.GetNW2Float = was, nil
+end)
+
+check.run("test_cl_cmenu_boss_rows_plain", function() -- PUBLIC DP 294 s: while the boss has the menu: no icon, no cursor
+	fresh()
+	local P = S.Hud.data.pieces.cmenu
+	local was = { P.ag_cursor, P.ag_icon_frame }
+	P.ag_cursor, P.ag_icon_frame = "cursor", "frame" -- (the fixture has one number for all)
+	local function ags()
+		local t, seq0 = {}, S.HudDraw.seq
+		S.HudDraw.seq = function(s, ag, ...) t[ag] = true; return seq0(s, ag, ...) end
+		hooks["HUDPaint/kh2sora_cmenu"](); S.HudDraw.seq = seq0
+		return t
+	end
+	local a = ags(); check.eq(a[P.ag_cursor] and a[P.ag_icon_frame] and a[P.ag_row_sel], true, "Attack: both")
+	S.BossTop = function() return { 104, 104, 672, 104 }, { "?", "?", "The End", "?" } end
+	a = ags(); check.eq(a[P.ag_row_sel], true); check.eq(a[P.ag_cursor], nil, "cursor"); check.eq(a[P.ag_icon_frame], nil, "icon")
+	S.BossTop = nil
+	a = ags(); check.eq(a[P.ag_cursor] and a[P.ag_icon_frame], true, "Attack again")
+	P.ag_cursor, P.ag_icon_frame = was[1], was[2]
+end)
+
+check.run("test_cl_cmenu_drive_dim_live", function() -- D-HUD-65: at once with the gauge and with the last blow
+	fresh()
+	local CM, was, over, waits, pts0 = require("kh2sora.core.cmenu"), _G.ROWS, false, false, me.GetDrivePts
+	local pts, seen = 300, nil
+	me.GetDrivePts = function() return pts end
+	S.DriveRows = function() return { { id = "valor", grey = pts < 300, why = pts < 300 and "bars" or nil } } end
+	S.FightOver = function() return over and not waits end -- (sh_soradown.lua)
+	local rows0 = CM.rows
+	CM.rows = function(...) local r = rows0(...) seen = r[4].state return r end
+	local function paint() hooks["HUDPaint/kh2sora_cmenu"]() return seen end
+	local a = paint(); pts = 100; local b = paint(); pts = 300; local c = paint()
+	over, waits = true, true; local d = paint(); waits = false; local e = paint(); over = false; local f = paint()
+	CM.rows, S.FightOver, me.GetDrivePts = rows0, nil, pts0
+	S.DriveRows = function() return _G.ROWS end
+	check.eq(("%d%d%d%d%d%d"):format(a, b, c, d, e, f), "010010", "full, low, full, beaten but not drawn yet, drawn, over")
+end)
+
+check.run("test_cl_cmenu_drive_rows_fresh", function() -- the rows as cl_drive.lua makes them (core/drivemenu.lua): what they hang on changes, and the menu shows it
+	fresh()
+	local CM, DM, pts0 = require("kh2sora.core.cmenu"), require("kh2sora.core.drivemenu"), me.GetDrivePts
+	local pts, scene, waits, battle, valor, has, seen = 900, nil, false, false, true, true, nil
+	me.GetDrivePts = function() return pts end
+	-- (sh_soradown.lua's own rule)
+	S.BossScene, S.BossFinishWaits = function() return scene end, function() return waits end
+	dofile("addon/kh2sora/lua/kh2sora/sh_soradown.lua")
+	S.DriveRows = function()
+		local off = { valor = valor, wisdom = false, limit = false, master = false, final = false }
+		return DM.rows({ form = me.form, bars = math.floor(pts / 100), built = { valor = has }, enabled = off, battle = battle, over = S.FightOver(me) })
+	end
+	local rows0 = CM.rows
+	CM.rows = function(...) local r = rows0(...) seen = r[4].state return r end
+	local out = {}
+	local function paint(dt) now = now + (dt or 0.007) hooks["HUDPaint/kh2sora_cmenu"]() out[#out + 1] = seen end
+	paint() -- 1: a full gauge
+	scene, waits, pts = 0, true, 850; paint() -- 2: beaten on the server, its points are here, the blow is not drawn yet
+	waits = false; paint() -- 3: drawn
+	pts = 900; paint() -- 4: more points in the scene
+	scene = nil; paint() -- 5: the fight is won and over: white at once
+	valor = false; has = true; paint(0.2); valor = true; paint(0.2) -- 6, 7: a setting (no row at all: nothing to dim), and back
+	has = false; paint(0.2); has = true; paint(0.2) -- 8, 9: its models are not there yet
+	me.form, battle = 6, true; paint(); battle = false; paint(0.2) -- 10, 11: Anti Form: Revert is grey while the battle lasts
+	CM.rows, S.FightOver, S.DownT0, S.BossScene, S.BossFinishWaits, me.GetDrivePts, me.form = rows0, nil, nil, nil, nil, pts0, 0
+	S.DriveRows = function() return _G.ROWS end
+	check.eq(table.concat(out, " "), "0 0 1 1 0 0 0 1 0 5 0")
 end)

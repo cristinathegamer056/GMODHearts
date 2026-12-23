@@ -17,8 +17,8 @@ _G.TEXT_ALIGN_LEFT, _G.TEXT_ALIGN_CENTER, _G.TEXT_ALIGN_RIGHT, _G.TEXT_ALIGN_TOP
 _G.math.Clamp = function(v, a, b) return math.max(a, math.min(b, v)) end
 _G.surface = setmetatable({}, { __index = function() return function() end end })
 _G.draw = { SimpleText = function(t) texts[#texts + 1] = t end }
-_G.net = { Start = function(n) sent[#sent + 1] = n end, WriteUInt = function(v, b) sent[#sent] = sent[#sent] .. " " .. v .. "/" .. b end,
-	SendToServer = function() end }
+_G.net = require("lib.netend_stub")({ Start = function(n) sent[#sent + 1] = n end, WriteUInt = function(v, b) sent[#sent] = sent[#sent] .. " " .. v .. "/" .. b end,
+	SendToServer = function() end })
 local me = { form = 3, mode = "idle", mp = 70, charge = 0 }
 function me:Alive() return true end
 function me:GetKS_form() return self.form end

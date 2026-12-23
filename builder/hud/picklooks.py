@@ -12,6 +12,10 @@ one is lost. At most one `looks: ...` line; exit 0 always. Log: <work>/logs/_kh2
 list and install are done (only after a run without problems, and only while every listed file is there in its size: else
 the next build tries again, about 1 s).
 
+--faces: a PS2 build on a computer that also has the player's own KH2 for the PC (--kit, --image as above): only the HD portraits of
+kh2_faces.json, into <work>/pcfaces (never into <work>/kh2, the disc's own files). hudbake.py --faces takes them from there. Only an
+original file is used; for every other one the disc's picture stays. One plain line says which pictures the build gets.
+
 --iso: a PS2 build. The list is builder/hud/ps2_hud.json (the looks + Sora's portrait, which the PC build gets elsewhere), read
 straight from the disc image (builder/ps2); a file already there in its size is kept. Run after builder/ps2/unpack.py.
 """
@@ -27,6 +31,7 @@ if __package__ in (None, ""):
 from hud import pieces  # noqa: E402
 
 LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kh2_looks.json")
+FACES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kh2_faces.json")
 ISO_LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ps2_hud.json")
 
 
@@ -81,6 +86,43 @@ def pick(kit, image, work, run=_run):
         return "no tool"
 
 
+def _original(path, size, sha):
+    if _size(path) != size:
+        return False
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest() == sha
+
+
+def pick_faces(kit, image, work, run=_run):
+    """the HD portraits of the player's own PC copy -> <work>/pcfaces; returns how many of the list are there. Never raises for a bad copy"""
+    dst, log = os.path.join(work, "pcfaces"), os.path.join(work, "logs", "_kh2faces.log")
+    with open(FACES, encoding="utf-8") as f:
+        rows = json.load(f)["files"]
+    why = ""
+    if not all(_original(os.path.join(dst, rel), size, sha) for rel, size, sha in rows):
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        open(log, "w").close()
+        try:
+            rc = run([os.path.join(kit, "tools", "kh2pick", "kh2pick.exe"), image, FACES, dst], dict(os.environ, DOTNET_ROOT=os.path.join(kit, "dotnet")), log)
+            why = "" if rc == 0 else "its files are not the original ones" if rc == 1 else f"its files could not be read ({rc})"
+        except OSError as e:
+            why = f"its files could not be read ({type(e).__name__})"
+    n = 0
+    for rel, size, sha in rows:
+        p = os.path.join(dst, rel)
+        if _original(p, size, sha):
+            n += 1
+        elif os.path.isfile(p):
+            os.remove(p)                      # a changed one is not used
+    if n == len(rows):
+        print("portraits: HD, from your own Kingdom Hearts II on this PC")
+    elif n:
+        print(f"portraits: {n} of {len(rows)} in HD from your own Kingdom Hearts II on this PC, the others from the PS2 disc ({why or 'missing'})")
+    else:
+        print(f"portraits: from the PS2 disc (Kingdom Hearts II is on this PC, but {why or 'its portraits are missing'})")
+    return n
+
+
 def _open_iso(path):
     from ps2 import idximg, iso
     disc = iso.Iso(path)
@@ -121,16 +163,19 @@ def main(argv=None):
     ap.add_argument("--work", required=True)
     for k in ("kit", "image", "iso"):
         ap.add_argument("--" + k)
+    ap.add_argument("--faces", action="store_true")
     a = ap.parse_args(argv)
     if not a.iso and not (a.kit and a.image):
         ap.error("give --kit and --image, or --iso")
     try:
-        if a.iso:
+        if a.faces:
+            pick_faces(a.kit, a.image, a.work)
+        elif a.iso:
             pick_iso(a.iso, a.work)
         else:
             pick(a.kit, a.image, a.work)
     except Exception as e:  # cosmetic: the build goes on whatever happens here
-        print(f"looks: {type(e).__name__}: {e}: no extra command menu looks")
+        print(f"portraits: from the PS2 disc ({type(e).__name__}: {e})" if a.faces else f"looks: {type(e).__name__}: {e}: no extra command menu looks")
     return 0
 
 

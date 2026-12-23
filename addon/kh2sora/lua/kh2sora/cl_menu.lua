@@ -191,6 +191,13 @@ end)
 intCommand("kh2sora_menu_hp_max", "hp max", "kh2sora_set_hp_max", 10, 999)
 intCommand("kh2sora_menu_ap_max", "ap max", "kh2sora_set_ap_max", 0, 999) -- HUD H4
 intCommand("kh2sora_menu_item_uses", "item uses", "kh2sora_set_item_uses", 1, 9) -- items task 5
+-- plan 2 Task 7: the bosses' host settings (the settings screen's Gameplay page)
+intCommand("kh2sora_menu_boss_admins", "boss admins only", "kh2sora_set_boss_admins", -1, 1)
+intCommand("kh2sora_menu_boss_level", "boss level", "kh2sora_set_boss_level", 1, 99)
+intCommand("kh2sora_menu_sora_level", "sora level", "kh2sora_set_sora_level", 1, 99)
+intCommand("kh2sora_menu_sora_level_data", "data sora level", "kh2sora_set_sora_level_data", 1, 99)
+intCommand("kh2sora_menu_boss_ring", "boss ring", "kh2sora_set_boss_ring", 200, 3000)
+intCommand("kh2sora_menu_boss_max", "boss max", "kh2sora_set_boss_max", 1, 8)
 
 -- master task 1: per form row (Forms.DEFS lvCvar / kbCvar)
 local FormsM = include("kh2sora/core/forms.lua")
@@ -355,8 +362,58 @@ local function itemSettings(panel) -- items task 5
 	watch(panel, { ib }, function() return whyOff("items") end)
 end
 
+-- plan 2 Task 7 (spec decision 9): the "Bosses" list. One Data entry per boss (with kh2sora_debug_tools 1 a Story one too) the SERVER's build has (it runs
+-- the boss: Global2 "kh2sora_boss_list" = "name=Label;..." from sv_boss.lua); each runs kh2sora_boss_spawn <name> story|data
+-- (the server decides who may; it tells us in Global2 "kh2sora_boss_who": grey for the others). The whole group is hidden while kh2sora_feature_bosses is 0; a new list builds the page again.
+local function bossNames()
+	local s = GetGlobal2String and GetGlobal2String("kh2sora_boss_list", "") or ""
+	local out = {}
+	for name, label in s:gmatch("([%w_]+)=([^;]+)") do out[#out + 1] = { name, label } end
+	return out, s
+end
+local function menuBossSpawn(name, mode)
+	KH2Sora.Log("MENU boss spawn %s %s", name, mode)
+	RunConsoleCommand("kh2sora_boss_spawn", name, mode)
+end
+local buildPage
+local function bossList(page, mine)
+	local f = group(page, "Bosses")
+	local list, seen = bossNames()
+	local dev = isOn("kh2sora_debug_tools")
+	if #list == 0 then f:Help("No boss is in the server's build yet.") end
+	local buttons = {}
+	for _, b in ipairs(list) do
+		for _, m in ipairs(dev and { { "data", "Data" }, { "story", "Story" } } or { { "data", "Data" } }) do
+			local btn = f:Button(m[2] .. " " .. b[2])
+			btn.DoClick = function() menuBossSpawn(b[1], m[1]) end
+			buttons[#buttons + 1] = btn
+		end
+	end
+	if #buttons > 0 then
+		watch(f, buttons, function()
+			local me = LocalPlayer()
+			local no = GetGlobal2String("kh2sora_boss_who", "") == "admins" and not (game and game.SinglePlayer and game.SinglePlayer()) and not me:IsAdmin()
+			return no and "Only admins can call a boss on this server." or nil
+		end)
+	end
+	f:Help("Fighters: every Sora or Roxas inside the ring when it forms. One fight per server.")
+	local shown
+	mine[#mine + 1] = function()
+		local on = isOn("kh2sora_feature_bosses")
+		if on ~= shown then
+			shown = on
+			f:SetVisible(on)
+			relayout(f, page)
+		end
+		if on and (select(2, bossNames()) ~= seen or isOn("kh2sora_debug_tools") ~= dev) then
+			seen, dev = select(2, bossNames()), isOn("kh2sora_debug_tools")
+			buildPage(page) -- the server's list changed (a build, the test boss): the page again
+		end
+	end
+end
+
 if surface and surface.CreateFont then surface.CreateFont("kh2sora_open", { font = "Tahoma", size = 20, weight = 700 }) end
-local function buildPage(page)
+function buildPage(page)
 	page:ClearControls()
 	local mine = {}
 	watchers = mine -- what the rows below add (each page keeps its own: the Q menu's and the tests' window)
@@ -396,6 +453,7 @@ local function buildPage(page)
 	fill.DoClick = menuDriveFill
 	panel:Help("For the host: fills it for every Sora.")
 	watch(panel, { fill }, function() return hostWhy("drive") end)
+	bossList(page, mine)
 
 	local base = page.kh2sora_think or page.Think -- GMod's own; the page can be built again
 	page.kh2sora_think = base

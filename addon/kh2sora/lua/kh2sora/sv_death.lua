@@ -43,7 +43,7 @@ hook.Add("PlayerDeath", "kh2sora_death", function(ply)
 	local lock = ply:GetLockTarget()
 	if IsValid(lock) then KH2Sora.Log("LOCK off reason=dead") end
 	ply.kh2sora_steps, ply.kh2sora_hits, ply.kh2sora_hitlast = nil, nil, nil
-	if KH2Sora.SoundSrv then KH2Sora.SoundSrv.ko(ply) end -- sound plan Task 6: KO voice (vtbl 2), kh2sora_feature_sound 1
+	if KH2Sora.SoundSrv and not ply.kh2sora_dying then KH2Sora.SoundSrv.ko(ply) end -- (beaten by a boss: at the blow, sv_soradown.lua) sound plan Task 6: KO voice (vtbl 2), kh2sora_feature_sound 1
 	if not debug() then return end
 	KH2Sora.Log("DEATH ply=%d mode=%s atk=%s d74=%d d75=%d cmd_lock=%d lock=%s", ply:EntIndex(),
 		Pack.mode_name(ply:GetMode()) or "none", Attack.motion_name(get(ply, "KS_atk", 0)) or "-", get(ply, "KS_d74", 0),

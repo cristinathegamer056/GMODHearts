@@ -36,13 +36,13 @@
 --   FxPick.tip_gap(outer, tip, axis) -> d, along, off   the ribbon's newest outer point vs the drawn Keyblade tip (live
 --       check, kh2sora_debug_fx 1): distance, its part along the blade axis (tip - outer, + = the tip beyond the ribbon
 --       edge) and its part off the axis (how far the ribbon edge is from the blade line)
---   FxPick.trail_quads(strip, color) -> flat verts, stride 9 (x,y,z, u,v, r,g,b,a), 4 per quad   from Trail.strip:
+--   FxPick.trail_quads(strip, color[, into]) -> flat verts, stride 9 (x,y,z, u,v, r,g,b,a), 4 per quad   from Trail.strip:
 --       quad i = inner_i, outer_i, outer_i+1, inner_i+1; u inset to KH2's 1/256 .. 255/256 (4.12 0x10 .. 0xFF0, EXE
---       EXE); v 0 at the inner edge (point A), 1 at the tip (GUESS-light, research B 1.4); colour = element 10's
+--       EXE); v 255/256 at the grip's edge (point A), 1/256 at the tip (EXE: 0xFF0 at the first point); colour = element 10's
 --       vertex colour (DATA kh2_fx.bin); alpha = strip alpha x 255 (KH2's 128 = 1.0 -> 255).
 --       GUESS: element 10's colour keys (pppColAccele / pppColMove / pppColor, gen/fx.lua kiseki.keys) are not decoded
 --       (research B: "not decoded"); the ribbon is drawn with the flat colour only.
---   FxPick.mat_name(tex, blend) -> "kh2sora_fx_<tex|white>_<blend>"   one material per (texture, blend); no texture =
+--   FxPick.mat_name(tex, blend, over, way) -> "kh2sora_fx_<tex|white>_<blend>[_over][_way]"   one material per (texture, blend); no texture =
 --       a plain white one.
 local Units
 if include then
@@ -191,29 +191,30 @@ function FxPick.guard_spot(pos, dir, faceYaw)
 	return { x = pos.x + dx * out, y = pos.y + dy * out, z = pos.z + up }, yaw
 end
 
-local function put(v, p, u, vv, c, a)
-	local n = #v
+local function put(v, n, p, u, vv, c, a)
 	v[n + 1], v[n + 2], v[n + 3] = p.x, p.y, p.z
 	v[n + 4], v[n + 5] = u, vv
 	v[n + 6], v[n + 7], v[n + 8], v[n + 9] = c[1], c[2], c[3], a
+	return n + 9
 end
 
-function FxPick.trail_quads(strip, color)
-	local v = {}
+function FxPick.trail_quads(strip, color, into)
+	local v, n = into or {}, 0
 	for i = 1, #strip - 1 do
 		local p, q = strip[i], strip[i + 1]
 		local up, uq = U0 + p.u * (U1 - U0), U0 + q.u * (U1 - U0)
 		local ap, aq = floor(p.alpha * 255 + 0.5), floor(q.alpha * 255 + 0.5)
-		put(v, p.inner, up, 0, color, ap)
-		put(v, p.outer, up, 1, color, ap)
-		put(v, q.outer, uq, 1, color, aq)
-		put(v, q.inner, uq, 0, color, aq)
+		n = put(v, n, p.inner, up, U1, color, ap)
+		n = put(v, n, p.outer, up, U0, color, ap)
+		n = put(v, n, q.outer, uq, U0, color, aq)
+		n = put(v, n, q.inner, uq, U1, color, aq)
 	end
+	for i = #v, n + 1, -1 do v[i] = nil end
 	return v
 end
 
-function FxPick.mat_name(tex, blend)
-	return "kh2sora_fx_" .. (tex or "white") .. "_" .. tostring(blend or 0)
+function FxPick.mat_name(tex, blend, over, way)
+	return "kh2sora_fx_" .. (tex or "white") .. "_" .. tostring(blend or 0) .. (over and "_over" or "") .. (way and "_" .. way or "")
 end
 
 function FxPick.tip_gap(outer, tip, axis)

@@ -1,6 +1,6 @@
 -- KH2 sound events the server sends (sound plan Task 6): the hit SE on contact and the KO voice. The server decides
 -- WHICH sound (the se500 index of a hit); each client plays it from its own build's clips (a dedicated server needs no
--- wavs, R§4.2 option b). Net message kh2sora_snd: UInt(kind, KIND_BITS), Entity, Vector pos, UInt(n, N_BITS); a hit: + UInt(yaw_out, YAW_BITS).
+-- wavs, R§4.2 option b). Net message kh2sora_snd: UInt(kind, KIND_BITS), Entity, Vector pos, UInt(n, N_BITS); a hit: + UInt(yaw_out, YAW_BITS), then + UInt(1 = his left hand's Keyblade, HAND_BITS), last of all + UInt(spark_out, SPARK_BITS).
 -- Pure: no GMod globals. Under GMod: local SndEvent = include("kh2sora/core/sndevent.lua").
 -- Under LuaJIT tests: require("kh2sora.core.sndevent").
 local SndEvent = {}
@@ -9,12 +9,29 @@ SndEvent.KIND_HIT = 1
 SndEvent.KIND_KO = 2
 SndEvent.KIND_VOICE = 3 -- magic task 8: a spell's voice; n = the vtbl row (DATA 03system magc voice)
 SndEvent.KIND_HIT_SE = 4 -- iframehit: a hit's sound without its spark (the target's i-frames refused it)
+SndEvent.KIND_HIT_BOSS = 5 -- KIND_HIT on a boss: + Vector, the blade's ball from his place, + UInt(his ball, BALL_BITS), last (cl_boss.lua BossContact: the spark on his drawn body)
 SndEvent.KIND_BITS = 3
 SndEvent.N_BITS = 16
 -- fx plan task 5: n of a Keyblade hit with no se500 sound, sent only for the hit spark (kh2sora_feature_fx 1)
 SndEvent.N_NONE = 2 ^ SndEvent.N_BITS - 1
 -- finalfx: a KIND_HIT message ends with the spark's turn: 0 = none (the attacker's facing), else 1..256 = a whole turn in 256 steps
+SndEvent.BALL_BITS = 4 -- a hit on a boss: the ball he was hit on (its row, 0 = not known)
 SndEvent.YAW_BITS = 9
+SndEvent.HAND_BITS = 1 -- kbhit: each hand of a two-Keyblade form shows its own Keyblade's spark
+-- finalair: which spark a hit makes, as the server's row says: 0 = not said (a server of an older version: the client looks at the swing), else
+-- 1 + EffectOnHit (0..7) + 8 (his body's or his form's own, not the Keyblade's) + 16 x form. New words only ever go behind it
+SndEvent.SPARK_BITS = 7
+function SndEvent.spark_out(eoh, body, form)
+	form = form or 0
+	if type(eoh) ~= "number" or eoh < 0 or eoh > 7 or form > 6 then return 0 end
+	return 1 + eoh + (body and 8 or 0) + 16 * form
+end
+-- -> eoh, body, form | nil
+function SndEvent.spark_in(v)
+	if not v or v <= 0 then return nil end
+	v = v - 1
+	return v % 8, math.floor(v / 8) % 2 == 1, math.floor(v / 16)
+end
 function SndEvent.yaw_out(yaw) return yaw and math.floor(yaw * 256 / 360 + 0.5) % 256 + 1 or 0 end
 function SndEvent.yaw_in(v) return v and v > 0 and (v - 1) * 360 / 256 or nil end
 -- KO voice: vtbl row 2 (#8, pri 4). DATA 00battle vtbl (row); the trigger point (death) is GUESS (R§2.2: Kairi and
@@ -26,6 +43,7 @@ local BANK = 500000 -- atkp +0x1c: bank * 1000 + index; bank 500 = the held Keyb
 
 function SndEvent.valid_kind(k)
 	return k == SndEvent.KIND_HIT or k == SndEvent.KIND_KO or k == SndEvent.KIND_VOICE or k == SndEvent.KIND_HIT_SE
+		or k == SndEvent.KIND_HIT_BOSS
 end
 
 -- anti task 6: Anti Form's own bank 503 (DATA atkp +0x1c 503000..503015): n = 3000 + cue, in his own table (gen/anti_sounds.lua hit)

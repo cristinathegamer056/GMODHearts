@@ -248,3 +248,17 @@ check.run("test_lockcam_step", function()
 	LockCam.step(d, V(0, 0, 0), V(0, 80, 600), { mouse_dx = 0.1 }, { t = 0, s = 0 }, { p = p })
 	check.near(LockCam.wrap(d.yaw - y0), 0.1, 1e-6, "mouse turn")
 end)
+
+-- one struct for both cameras: the lock only switches the mode (+0x48 = 2) and keeps the distance and yaw FIELDS (+0x58, +0x5C), wherever
+-- the eye is shown at that moment (a wall, an ease from an event's camera): EXE
+check.run("the lock starts from the field camera's own distance and yaw, not from where its eye is shown", function()
+	local FieldCam = require("kh2sora.core.fieldcam")
+	local p = LockCam.params(FieldCam.preset(0))
+	local c = LockCam.new()
+	LockCam.start(c, V(300, 100, -40), V(0, 170, 0), V(0, 0, 0), p, math.pi, 420)
+	check.eq(c.dist, 420); check.eq(c.handDist, 420); check.eq(c.yaw, math.pi); check.eq(c.yawT, math.pi)
+	check.eq(c.eye.x, 300, "the picture goes on from where it is")
+	LockCam.start(c, V(300, 100, -40), V(0, 170, 0), V(0, 0, 0), p, 1, 420, -1); check.eq(c.yaw, 1); check.eq(c.yawT, -1, "still turning there (+0x60)")
+	LockCam.start(c, V(300, 100, -40), V(0, 170, 0), V(0, 0, 0), p)
+	check.near(c.dist, math.sqrt(300 ^ 2 + 40 ^ 2), 1e-9, "not told: as it is shown")
+end)

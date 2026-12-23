@@ -377,3 +377,13 @@ check.run("fxdrive_bone_up", function()
 	check.eq(up(7), nil); check.eq(up(nil), nil)
 	par[3], mat[3] = 9, nil; check.eq(up(9), nil, "never endless")
 end)
+
+check.run("fxdrive_hurried", function() -- what is needed now against what is only made ready ahead
+	local c = FxDrive.cache()
+	FxDrive.want(c, { "a", "b" }); check.eq(FxDrive.hurried(c), false)
+	FxDrive.want(c, { "x" }, true); check.eq(FxDrive.hurried(c), true); check.eq(c.queue[1], "x")
+	local t = 0
+	FxDrive.pump(c, function(n) return { n = n } end, function() t = t + 1 return t end, 1)
+	check.eq(c.elems.x ~= nil, true); check.eq(FxDrive.hurried(c), false, "done: the rest has time")
+	FxDrive.want(c, { "b" }, true); FxDrive.drop(c, function() return true end); FxDrive.want(c, { "b" }); check.eq(FxDrive.hurried(c), false)
+end)

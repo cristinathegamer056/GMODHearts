@@ -41,7 +41,9 @@ HEAD = 0x110            # effect head before the program block
 TO_COLOUR = 128.0       # KH2 colour 128 = 1.0
 PART_STRIDE = {0: 0x14, 1: 0x1C, 2: 0x20, 3: 0x28, 4: 0x18, 5: 0x20, 6: 0x28, 7: 0x30}   # model part type -> bytes per primitive
 BLENDS = {0x48: (1, 1, 5, 2), 0x44: (1, 1, 5, 6),      # GS ALPHA low byte -> (on, op, source, dest) as recorded: additive / alpha
-          0x42: (1, 3, 5, 2), 0x88: (1, 1, 5, 1)}              # takes away; covers
+          0x42: (1, 3, 5, 2), 0x88: (1, 1, 5, 1),              # takes away; covers
+          0x46: (1, 1, 1, 6),                                  # EXE: only darkens: the picture x (1 - alpha)
+          0x41: (1, 3, 5, 2)}              # EXE: the PC takes away as with 0x42 (a real GS: picture + (picture - colour) x alpha)
 QUAD = (0, 1, 2, 2, 1, 3)
 
 
@@ -170,25 +172,29 @@ class Model:
 
 
 class Texture:
-    """one 8-bit page: pixels + 256 colours, alpha 128 = 1.0"""
+    """one page of 256 colours (GS format 0x13, a byte a pixel) or of 16 (0x14, the low half of a byte first); alpha 128 = 1.0"""
 
     def __init__(self, raw, o):
         self.tbp, self.cbp, _w, psm = struct.unpack_from("<4h", raw, o)
         self.tbp, self.cbp = self.tbp & 0x3FFF, self.cbp & 0x3FFF
         self.x, self.y, self.w, self.h = struct.unpack_from("<4h", raw, o + 8)
-        if psm != 0x13:
+        if psm not in (0x13, 0x14):
             raise Unsupported("texture format 0x%x" % psm)
-        n = self.w * self.h
+        n, most = (self.w * self.h, 0x400) if psm == 0x13 else (self.w * self.h // 2, 0x40)
         self.pixels = bytes(raw[o + 0x20:o + 0x20 + n])
-        self.palette = bytes(raw[o + 0x20 + n:o + 0x20 + n + 0x400])
-        if len(self.palette) != 0x400:
+        if psm == 0x14:
+            two = np.frombuffer(self.pixels, np.uint8)
+            self.pixels = np.stack([two & 15, two >> 4], 1).tobytes()
+        self.palette = bytes(raw[o + 0x20 + n:o + 0x20 + n + most])
+        if len(self.palette) != most:
             raise ValueError("texture cut short")
 
     def colours(self):
-        """(256, 4) uint8 RGBA: the palette in the order the pixels count in"""
-        pal = np.frombuffer(self.palette, np.uint8).reshape(256, 4).copy()
-        i = np.arange(256)
-        pal = pal[(i & ~0x18) | ((i & 8) << 1) | ((i & 16) >> 1)]           # GS CSM1: entries 8-15 and 16-23 change places
+        """(256 or 16, 4) uint8 RGBA: the palette in the order the pixels count in"""
+        pal = np.frombuffer(self.palette, np.uint8).reshape(-1, 4).copy()
+        i = np.arange(len(pal))
+        if len(pal) == 256:
+            pal = pal[(i & ~0x18) | ((i & 8) << 1) | ((i & 16) >> 1)]       # GS CSM1: entries 8-15 and 16-23 change places
         pal[:, 3] = np.minimum(pal[:, 3].astype(int) * 255 // 128, 255)
         return pal
 
@@ -207,7 +213,7 @@ def picture(key, *banks):
         return None
     pal, full = own[-1].colours(), np.zeros((h, w, 4), np.uint8)
     for t in sorted((t for t in bank if t.tbp == tbp), key=lambda t: t.cbp == cbp):
-        img = pal[np.frombuffer(t.pixels, np.uint8)].reshape(t.h, t.w, 4)[:max(h - t.y, 0), :max(w - t.x, 0)]
+        img = pal[np.frombuffer(t.pixels, np.uint8) & (len(pal) - 1)].reshape(t.h, t.w, 4)[:max(h - t.y, 0), :max(w - t.x, 0)]
         full[t.y:t.y + img.shape[0], t.x:t.x + img.shape[1]] = img
     return w, h, full.tobytes()
 
@@ -339,6 +345,14 @@ def s8(x):
 # a batch's flags: 1 offsets, 2 sorted, 4 upright, 8 ribbon as fxdata.Phf2's, and 16 = KH2 draws it, the recorder did not catch it
 CLAMP = 32              # flag: the picture ends at its border instead of going on from the other side
 LEFT_OUT = 16
+OVER = 64               # flag: drawn over everything, KH2's depth test is off for it (D3D ALWAYS)
+# the key byte that says so of a shape / a model (DATA: exactly the 384 recorded elements of Sora, his forms and Roxas that have such a
+# draw, but sora.51, whose command 219 keeps it elsewhere: not read)
+OVER_KEY = {142: 0x10, 139: 0x25, 137: 0xE}
+# the key byte with which a draw takes the matrix of commands 124 / 125 (pppKeZCrct, pppKeZCrctShp) for its depth (EXE: each draw command's own
+# function, Epic EXE 137, EXE 138, EXE 139, EXE 142, EXE 155, EXE 157, EXE 219)
+ALONG, SMALL = 1000, 5.0     # a row's push from ALONG on = Player.shifts[push - ALONG], along the owner's axes; a shift under SMALL cm is none
+PUSH_KEY = {137: 0xC, 138: 0xE, 139: 0x24, 142: 0xE, 155: 0x25, 157: 0x52, 219: 0x26}
 WORLD, FRONT, UPRIGHT = "world", "front", "upright"
 
 
@@ -353,6 +367,7 @@ class Particle:
         self.mime = None                                            # a model's points between two models
         self.parent = self.slot = None
         self.call, self.since = 0, None                             # the call it was born in; the same, if the owner's place is kept
+        self.push = 0.0                                             # how far its draws are shifted in depth (_depth)
         self.pool = {}                                              # what a command keeps: work offset -> state
 
     def f3(self, o):
@@ -375,7 +390,7 @@ class Slot:
 
 class Player:
     """plays one effect. frame() = one 60 Hz call -> [(state, rows)], rows = an (n, 14) array; None when the effect is over.
-    state = (TEX0 or None, program, flags, blend x 4[, the owner's axes]), see the flags above; row = x y z, ox oy oz, u v, age, 0, r g b a
+    state = (TEX0 or None, program, flags, blend x 4[, the owner's axes]), see the flags above; row = x y z, ox oy oz, u v, age, push, r g b a
     The owner stands at the origin, unturned. element = the effect's 0x50-byte row in the PAX: it places, turns and sizes the
     effect and may hold it back"""
 
@@ -392,6 +407,7 @@ class Player:
         self.time, self.half, self.over = 0, 0, False
         self.calls = -1
         self.ended = False                          # the owner has let a looping effect go
+        self.shifts = []                            # what the pushes from ALONG on mean
         self.quiet = False                          # a loop is run up to its start: nothing is born
         self.wait, self.fresh = F(0), True
         self.place(*struct.unpack("<9f", element[0x1C:0x40]) if element else (0, 0, 0, 0, 0, 0, 1, 1, 1))
@@ -504,7 +520,18 @@ class Player:
                             t, k = self.key(p, i, c)
                             if before:
                                 before(self, p, c, t, k)
+                            n = len(out)
                             run(self, p, c, k, step, out)
+                            at = OVER_KEY.get(c.id)
+                            if at and len(k) > at and k[at]:
+                                out[n:] = [(s[:2] + (s[2] | OVER,) + s[3:], rows) for s, rows in out[n:]]
+                            at = PUSH_KEY.get(c.id)
+                            if c.id == 201 and k[0xE]:                      # a fountain has it in its own key
+                                push = struct.unpack_from("<f", k, 0x18)[0]
+                            else:
+                                push = p.push if at and len(k) > at and k[at] else 0
+                            for _s, rows in out[n:] if push else ():
+                                rows[:, 9] = push
             for p in s.run:
                 if not step:
                     p.time |= 0 if p.born else 1
@@ -805,10 +832,31 @@ def _kept(draw):
     return run
 
 
+def _depth(pl, p, c, t, k):
+    """pppKeZCrct / pppKeZCrctShp: a second matrix, only for the depth: shifted along the view's axis (kind 1; cm, - = nearer to the camera). Vertex
+    shader (Epic exe file offset EXE): x, y, w from the draw's own matrix, z = w x max(0, z / w of this one).
+    EXE (Epic EXE; the matrices: EXE): kind 3 = the same with the view matrix of the upright draws; kind 0 shifts before
+    the owner's matrix, so along his axes; kind 2 behind it, along the axes of KH2's map: not copied (final.22 to .24,
+    30 cm)"""
+    v, kind = struct.unpack_from("<3f", k, 4), k[0x1C]
+    p.push = v[2] if kind in (1, 3) else 0.0
+    if kind == 0 and max(map(abs, v)) >= SMALL:
+        if v not in pl.shifts:
+            pl.shifts.append(v)
+        p.push = ALONG + pl.shifts.index(v)
+
+
 def _nothing(pl, p, c, t, k):
     """pppKeMatSN: a second matrix, of the angles' last change, that nobody reads (EXE);
     pppKeZCrct / pppKeZCrctShp: a second matrix that only moves the draw's depth (EXE), a recording has no depth;
     pppSMatrix: names a place nobody reads (EXE)"""
+
+
+def _flags(pl, p, c, t, k):
+    """pppRyjMngFlag (EXE): switches of the whole effect: its place moves with the camera, it stands still, and the layer
+    it is drawn in (EXE), which neither a recording nor this module holds"""
+    if t == p.time and (k[4] or k[5]):
+        raise Unsupported("effect flags %d %d" % (k[4], k[5]))
 
 
 # ---- births
@@ -818,9 +866,11 @@ def _points(pl, p, number):
     return pl.dpd.model(model).verts if p.mime is None else p.mime, ids
 
 
-def _born(vertex):
+def _born(what):
+    """what a new one gets: "place" = the point's place, "vertex" = the point as the model has it, "number" = its place in the list"""
     def run(pl, p, c, t, k):
-        """pppVertexAp / pppVertexApLc: n particles every so many steps, one model point after the other or by the dice"""
+        """pppVertexAp / pppVertexApLc / pppVertexApAt: n particles every so many steps, one model point after the other or by the
+        dice"""
         points, n, every, dice, prog, at = struct.unpack_from("<hBBBxxxii", k, 4)
         if not _stepping(p) or pl.quiet or points < 0:
             return
@@ -833,12 +883,24 @@ def _born(vertex):
                 else:
                     i = 0 if st[0] >= len(ids) else int(st[0])
                     st[0] = i + 1
-                if prog != -1:
+                if prog != -1 and what == "number":         # pppVertexApAt (EXE)
+                    struct.pack_into("<H", pl.birth(pl.slots[prog], p).work, at, i)
+                elif prog != -1:
                     v = verts[ids[i]].astype(F)
-                    pl.birth(pl.slots[prog], p).f3(at)[:] = v if vertex else (p.rot @ v + p.pos).astype(F)
+                    pl.birth(pl.slots[prog], p).f3(at)[:] = v if what == "vertex" else (p.rot @ v + p.pos).astype(F)
             st[1] = every
         st[1] = (int(st[1]) - 1) & 0xFFFF
     return run
+
+
+def _attend(pl, p, c, t, k):
+    """pppVertexAttend (EXE): every call it stands on its point of the model, where the one that bore it is now"""
+    points, = struct.unpack_from("<h", k, 12)
+    if points >= 0:
+        model, ids = pl.dpd.points[points]                  # the model's own points, pppVtMime does not count here
+        i = struct.unpack_from("<H", p.work, c.work[0])[0] % len(ids)
+        struct.pack_into("<H", p.work, c.work[0], i)
+        p.f3(c.work[1])[:] = (p.parent.rot @ pl.dpd.model(model).verts[ids[i]].astype(F) + p.parent.pos).astype(F)
 
 
 def _born_point(pl, p, c, t, k):
@@ -1136,17 +1198,23 @@ def _draw_shape(pl, p, c, k, step, out):
         pl.sprite(out, number, p.pool[c.work[0]][2], p.rgba(c.work[1]), axes, m, at, sort=not k[0xF], since=p.since)
 
 
-def _model(pl, p, out, number, rgba, sort, scroll=(0.0, 0.0), blend=None):
-    if number == 0xFFFF or rgba[3] == 0:
+def _int32(x):
+    """a float as the PC makes it a whole number: one past 32 bits (or none) gives the lowest"""
+    return int(x) if abs(x) < 2 ** 31 else -2 ** 31
+
+
+def _model(pl, p, out, number, rgba, sort, scroll=(0.0, 0.0), blend=None, draw=None):
+    """draw = (axes, matrix, place) of a fountain's drop: not the particle's own, and drawn without alpha too"""
+    if number == 0xFFFF or rgba[3] == 0 and draw is None:
         return
     mdl = pl.dpd.model(number)
-    axes, m, at = p.draw
+    axes, m, at = draw or p.draw
     verts = (mdl.verts if p.mime is None else p.mime).astype(F) @ m.T
     by_face = sort & 3 == 1
     for tex, ids, uv, col in mdl.parts:
         if tex is not None and scroll != (0.0, 0.0):
             w, h = tex_key(tex)[2:]
-            uv = uv + [int(F(scroll[0]) * F(65536)) // (w << 4), int(F(scroll[1]) * F(65536)) // (h << 4)]
+            uv = uv + [_int32(F(scroll[0]) * F(65536)) // (w << 4), _int32(F(scroll[1]) * F(65536)) // (h << 4)]
         emit(out, tex, mdl.blend if blend is None else blend, axes, at, verts[ids], uv, vertex_colours(col, rgba), sort=not sort & 2,
              age=0 if p.since is None else pl.calls - p.since, clamp=0 if mdl.flags & 4 else CLAMP)
         if by_face:                                     # KH2 sorts its faces one by one; the recorder did not catch those
@@ -1165,7 +1233,9 @@ def _draw_semi3(pl, p, c, k, step, out):
 
 def _draw_blade(pl, p, c, k, step, out):
     """pppRyjDrawShipolyBone: a model bent along the last ways of the weapon's two ends. The recorder has no weapon, so both ends
-    rest at the owner and the whole band is one point without alpha. Ours is that too: the bending is not written"""
+    rest at 0 and the whole band is one point without alpha. Ours is that too: the bending is not written.
+    The element's own place and size do not count: KH2 lays the band out with a matrix of size 1 (EXE) between the two
+    points a row with flag 0x10000 brings (EXE). Many such rows have size 0 (Roxas' 19 / 20)"""
     number, rgba = struct.unpack_from("<i", k, 4)[0], p.rgba(c.work[0])
     if number != 0xFFFF and rgba[3]:
         mdl = pl.dpd.model(number)
@@ -1177,7 +1247,7 @@ def _draw_blade(pl, p, c, k, step, out):
             uv = np.tile(np.array([(0, high), (0, 16), (0xFFFF, high), (0xFFFF, high), (0, 16), (0xFFFF, 16)], float), (len(ids) // 6, 1))
             white = np.full_like(col, 255.0)
             white[:, 3] = 0
-            emit(out, tex, mdl.blend, WORLD, pl.pos, np.zeros((len(ids), 3), F), uv, vertex_colours(white, rgba), sort=not k[8] & 2,
+            emit(out, tex, mdl.blend, WORLD, np.zeros(3, F), np.zeros((len(ids), 3), F), uv, vertex_colours(white, rgba), sort=not k[8] & 2,
                  age=pl.calls)                          # it does not even follow the owner
 
 
@@ -1291,10 +1361,13 @@ def _getf(k):
     return lambda o: F(struct.unpack_from("<f", k, o)[0])
 
 
-def _drop(pl, p, k, alpha, st):
-    f, unit, d = _getf(k), pl.rand.unit, Drop()
-    kind, how = k[0x26], k[0xC8]
-    stretch = np.array([f(0xBC), f(0xC0), f(0xC4)], F)
+def _drop_place(pl, p, k, st, late=0):
+    """where a drop starts and which way it flies: (place, way), before its source's matrix. late = how much further on in its key
+    pppRyjMegaBirthModel has the same numbers"""
+    f, unit = _getf(k), pl.rand.unit
+    kind, how = k[0x26], k[late + 0xC8]
+    stretch = np.array([f(late + 0xBC), f(late + 0xC0), f(late + 0xC4)], F)
+    d = Drop()
     d.pos, d.dir = np.zeros(3, F), np.zeros(3, F)
     if kind < 8:
         wide = F(k[0x27])
@@ -1305,10 +1378,10 @@ def _drop(pl, p, k, alpha, st):
         for axis in (2, 1, 0):
             if turns[axis] != 0:
                 m = (_turn(axis, F(math.sin(turns[axis])), F(math.cos(turns[axis]))) @ m).astype(F)
-        d.dir = norm((m @ np.array([f(0x8C), f(0x90), f(0x94)], F) * stretch).astype(F))
-    far = f(0xB8)
+        d.dir = norm((m @ np.array([f(late + 0x8C), f(late + 0x90), f(late + 0x94)], F) * stretch).astype(F))
+    far = f(late + 0xB8)
     if 6 <= kind <= 9:
-        points, = struct.unpack_from("<h", k, 0xD0)
+        points, = struct.unpack_from("<h", k, late + 0xD0)
         if points >= 0:
             verts, ids = _points(pl, p, points)
             if 1 <= how <= 5:
@@ -1329,6 +1402,12 @@ def _drop(pl, p, k, alpha, st):
             half = F(far * F(0.5))
             d.pos = (np.array([F((_spread(pl, how, far) if how in (2, 3, 4, 5) else F(unit() * far)) - half) for _ in range(3)], F)
                      * stretch).astype(F)
+    return d.pos, d.dir
+
+
+def _drop(pl, p, k, alpha, st):
+    f, unit, d = _getf(k), pl.rand.unit, Drop()
+    d.pos, d.dir = _drop_place(pl, p, k, st)
     d.tint = [s8(F(unit() * F(b * 2)) - F(b >> 1)) for b in k[0x48:0x4C]]
     d.dim = F(alpha) if k[0x24] else F(0)
     d.seen = F(0) if k[0xD3] else F(1)
@@ -1405,12 +1484,13 @@ def _drop_step(d, k, down, alpha):
 
 def _mega_birth(pl, p, c, k, step, out):
     number, speed = struct.unpack_from("<ih", k, 4)
-    if k[0xC9]:
-        raise Unsupported("a fountain with colours of its own")
     st = p.pool.get(c.work[2])
     if st is None:
         st = p.pool[c.work[2]] = {"drops": [None] * struct.unpack_from("<H", k, 0x1C)[0], "wait": 0, "point": 0,
                                   "down": norm(np.array(struct.unpack_from("<3f", k, 0x98), F))}
+        if k[0xC9]:     # each place's own colour, on top of the source's: how much, its speed (EXE, 32 bytes a place)
+            st["paint"] = [[np.zeros(4, F), np.zeros(4, F)] for _ in st["drops"]]
+    paints = st.get("paint")
     if number == 0xFFFF:
         return
     base, shape, drops, own = p.rgba(c.work[1]), pl.dpd.shape(number), st["drops"], k[0xCC]
@@ -1422,10 +1502,18 @@ def _mega_birth(pl, p, c, k, step, out):
         n = 0
         for i, d in enumerate(drops):
             if d is not None and d.life:
-                _drop_step(d, k, st["down"], base[3])
+                alpha = base[3]
+                if paints:                      # EXE
+                    own_, move = paints[i]
+                    own_ += move
+                    move += np.frombuffer(k, "<f4", 4, 0x38)
+                    alpha = min(int(own_[3]) + alpha, 255)
+                _drop_step(d, k, st["down"], alpha)
                 animate(shape, d.anim, speed)
             elif every <= st["wait"] and n < each:
                 d = drops[i] = _drop(pl, p, k, base[3], st)
+                if paints:                      # only its speed starts anew (EXE)
+                    paints[i][1][:] = np.frombuffer(k, "<f4", 4, 0x28)
                 # its own matrix, kept from its birth: 1 = the source's, 2 = the particle's, 3 = both
                 d.frame = {1: source, 2: mine}.get(own) or (_both(source, mine) if own == 3 else None)
                 d.age0 = pl.calls if own in (1, 3) else None
@@ -1433,17 +1521,18 @@ def _mega_birth(pl, p, c, k, step, out):
         if n:
             st["wait"] = 0
     now = _both(source, mine)
-    for d in drops:
+    for i, d in enumerate(drops):
         if d is None or not d.life:
             continue
+        more = [int(x) for x in paints[i][0]] if paints else (0, 0, 0, 0)
         sx, sy = (F(s * d.seen) if d.seen < 1 else s for s in d.size)
         m = np.diag(np.array([sx * pl.size[0], sy * pl.size[1], sx * pl.size[0]], F))
         if d.angle:
             m = (m @ turn(2, d.angle)).astype(F)
         if own:
             now = _both(source, d.frame) if own == 2 else _both(d.frame, mine)
-        rgba = [min(max(d.tint[i] + base[i], 0), 255) for i in range(3)]
-        rgba.append(min(max(int(F(F(d.tint[3]) + F(base[3])) - d.dim) if d.dim < 1e9 else 0, 0), 0x7F))
+        rgba = [min(max(d.tint[j] + base[j] + more[j], 0), 255) for j in range(3)]
+        rgba.append(min(max(int(F(F(d.tint[3]) + F(base[3])) - d.dim) + more[3] if d.dim < 1e9 else 0, 0), 0x7F))
         at, slip = (now[0] @ d.pos + now[1]).astype(F), None
         if p.faces and not own:                     # the drops fly along the camera's axes
             at, slip = now[1], (now[0] @ d.pos).astype(F)
@@ -1453,6 +1542,156 @@ def _mega_birth(pl, p, c, k, step, out):
 def _both(a, b):
     """matrix a after matrix b"""
     return (a[0] @ b[0]).astype(F), (a[0] @ b[1] + a[1]).astype(F)
+
+
+# ---- pppRyjMegaBirthModel: the same with models, which turn about three axes and let their picture slide
+class ModelDrop:
+    """axes (columns), pos; three each: turn and size with their speeds and what the dice added; slide = across, down, their speeds"""
+    __slots__ = ("axes", "pos", "dir", "life", "tint", "age", "dim", "fades", "turn", "spin", "spin2", "size", "grow", "grow2",
+                 "speed", "fall", "slide")
+
+
+def _three_dice(pl, bits, ranges, whole):
+    """a share of three ranges: bit 0x20 = one throw (and one sign) for all; 1 up, 2 down, 3 either way"""
+    if not bits:
+        return np.zeros(3, F)
+    unit = pl.rand.unit
+    if bits & 0x20:
+        a = np.full(3, F(ranges[0] * unit()), F)
+    else:
+        a = np.array([F(r * unit()) for r in ranges], F)
+    a = np.trunc(a) if whole else a
+    if bits & 3 == 3:
+        if bits & 0x20:
+            a = -a if unit() > F(0.5) else a
+        else:
+            a = np.array([-x if unit() > F(0.5) else x for x in a], F)
+    elif bits & 2:
+        a = -a
+    return a
+
+
+def _model_drop(pl, p, k, alpha, st):
+    """EXE"""
+    f, unit, d = _getf(k), pl.rand.unit, ModelDrop()
+
+    def three(o):
+        return np.frombuffer(k, "<f4", 3, o).astype(F)
+    d.pos, d.dir = _drop_place(pl, p, k, st, 0x38)
+    if k[0x26] in (8, 9):
+        d.dir = norm((d.dir * three(0xF4)).astype(F))
+    # its own axes: y along its way
+    z = norm(np.cross(d.dir, np.array([1, 0, 0], F)).astype(F))
+    d.axes = np.stack([norm(np.cross(z, d.dir).astype(F)), d.dir, z], 1).astype(F)
+    d.tint = []
+    for b in k[0x48:0x4C]:
+        unit()                                                      # a throw nobody reads
+        d.tint.append(s8(F(unit() * F(b * 2)) - F(b >> 1)))
+    d.dim, d.fades = F(alpha) if k[0x24] else F(0), (k[0x24], k[0x25])
+    turns = np.frombuffer(k, "<i4", 12, 0x4C).reshape(4, 3).astype(np.int64)     # turn, speed, speed-up, the dice's range
+    d.turn, d.spin = turns[0].copy(), turns[1].copy()
+    bits = k[0x103]
+    d.spin2 = _three_dice(pl, bits, turns[3].astype(F), True).astype(np.int64)
+    if bits & 4:
+        d.turn += d.spin2
+    if bits & 8:
+        d.spin += d.spin2
+    d.turn = np.array([a if -0x8000 <= a <= 0x7FFF else int(math.fmod(a, 0x8000)) for a in d.turn.tolist()], np.int64)
+    d.size, d.grow, bits = three(0x7C), three(0x88), k[0x102]
+    d.grow2 = _three_dice(pl, bits, three(0xA0), False)
+    if bits & 4:
+        d.size = (d.size + d.grow2).astype(F)
+    if bits & 8:
+        d.grow = (d.grow + d.grow2).astype(F)
+    d.speed, d.fall = f(0xDC), f(0xE8)
+    if f(0xE4) != 0:
+        d.speed = F(F(F(F(f(0xE4) * F(2)) * unit()) - f(0xE4)) + d.speed)
+    d.slide, how = [f(0xAC), f(0xB8), f(0xB0), f(0xBC)], k[0x104]
+    if 1 <= how <= 4:
+        a = unit()
+        if how != 2:
+            d.slide[0] = F(a * d.slide[0])
+        if how != 1:
+            d.slide[1] = F((unit() if how == 4 else a) * d.slide[1])
+    d.life, d.age = (struct.unpack_from("<h", k, 0x22)[0] or -1) & 0xFFFF, 0
+    return d
+
+
+def _model_drop_step(d, k, down, alpha):
+    """EXE"""
+    f = _getf(k)
+    d.turn += d.spin
+    d.spin += np.frombuffer(k, "<i4", 3, 0x64)
+    if k[0x103] & 0x10:
+        d.spin += d.spin2
+    d.turn = np.array([a if a <= 0x7FFF else (a + 0x8000) % 0x10000 - 0x8000 for a in d.turn.tolist()], np.int64)
+    d.size = (d.grow + d.size).astype(F)
+    more = np.frombuffer(k, "<f4", 3, 0x94).astype(F)
+    d.grow = ((d.grow2 + more).astype(F) + d.grow if k[0x102] & 0x10 else more + d.grow).astype(F)
+    d.speed = F(d.speed + f(0xE0))
+    if not k[0x10B]:                        # a brake stops at rest, it does not turn the drop round
+        v0, a = f(0xDC), f(0xE0)
+        if (v0 > 0 > a and d.speed < 0) or (v0 < 0 < a and d.speed > 0):
+            d.speed = F(0)
+    d.fall = F(f(0xEC) + d.fall)
+    d.pos = ((d.pos + d.dir * d.speed).astype(F) + down * d.fall).astype(F)
+    for i, o in ((0, 0xB4), (1, 0xC0)):
+        d.slide[i] = F(d.slide[i + 2] + d.slide[i])
+        d.slide[i + 2] = F(d.slide[i + 2] + f(o))
+    if struct.unpack_from("<h", k, 0x22)[0]:
+        d.life = (d.life - 1) & 0xFFFF
+    d.age = (d.age + 1) & 255
+    fin, fout = d.fades
+    if fin and d.age <= fin:
+        d.dim = F(d.dim - F(F(alpha) / F(fin)))
+    if fout and d.life <= fout:
+        d.dim = F(F(F(alpha) / F(k[0x25])) + d.dim) if k[0x25] else F(math.inf)      # by the key in force, as a picture's
+
+
+def _mega_birth_model(pl, p, c, k, step, out):
+    """EXE (the drops), EXE (their pictures)"""
+    # colours that move by themselves, the source's matrix kept from the birth, a shift towards the camera, a source that
+    # does not turn, a source kind above 9, axes of the camera: known from the exe, but no file we have a recording of uses them.
+    # Byte 0x0B asks the PC's draw for lights (EXE flag 0x100): the recordings of bex390.18 / .40 have the plain colours all the same.
+    # Bytes 0x0C and 0x10A only change the GS depth / alpha test of the draw (EXE): a recording has neither
+    if k[0x101] or k[0x106] or k[0xD] or k[9] or k[0x26] in (1, 3, 5, 7) or k[0x26] > 8 or p.faces:
+        raise Unsupported("a fountain of models with %s" % bytes(k[8:14] + k[0x26:0x27] + k[0x101:0x107]).hex(" "))
+    st = p.pool.get(c.work[2])
+    if st is None:
+        st = p.pool[c.work[2]] = {"drops": [None] * struct.unpack_from("<H", k, 0x1C)[0], "wait": 0, "point": 0,
+                                  "down": norm(np.array(struct.unpack_from("<3f", k, 0xD0), F))}
+    base, drops = p.rgba(c.work[1]), st["drops"]
+    if step:
+        each, every = struct.unpack_from("<2H", k, 0x1E)
+        st["wait"] = (st["wait"] + 1) & 0xFFFF
+        n = 0
+        for i, d in enumerate(drops):
+            if d is not None and d.life:
+                _model_drop_step(d, k, st["down"], base[3])
+            elif every <= st["wait"] and n < each:
+                drops[i] = _model_drop(pl, p, k, base[3], st)
+                n += 1
+        if n:
+            st["wait"] = 0
+    number, = struct.unpack_from("<i", k, 4)
+    if number == 0xFFFF:
+        return
+    for d in drops:
+        if d is None or not d.life:
+            continue
+        m = d.axes if k[0x105] else np.eye(3, dtype=F)
+        if d.turn.any():
+            r = np.eye(3, dtype=F)
+            for axis in (2, 1, 0):
+                a = F(F(F(int(d.turn[axis])) * F(math.pi)) * F(1 / 32768))
+                r = (_turn(axis, F(math.sin(a)), F(math.cos(a))) @ r).astype(F)
+            m = (m @ r).astype(F)
+        # the drop's axes are the owner's, only its place goes through the particle's matrix too (EXE)
+        m = (pl.rot @ (m * d.size[None, :]).astype(F)).astype(F)
+        rgba = [min(max(d.tint[i] + base[i], 0), 255) for i in range(3)]
+        rgba.append(min(max(int(F(F(d.tint[3]) + F(base[3])) - d.dim) if d.dim < 1e9 else 0, 0), 0x7F))
+        at = pl.world((p.rot @ d.pos + p.pos).astype(F))
+        _model(pl, p, out, number, rgba, k[8], (float(d.slide[0]), float(d.slide[1])), draw=(WORLD, m, at))
 
 
 # ---- trails: pictures in a row along the way a particle went
@@ -1717,11 +1956,13 @@ def _draw_ribbon(pl, p, c, k, step, out):
             f = max(F(f - F(F(1) / F(segs))), F(0))
     # the picture: u along the ribbon (or down it), v the other way; KH2 keeps 0.01 away from its edges
     part = (F(1), F(0.5), F(0.25))
-    if k[0x9E] or k[0xA0] & 1:
+    if k[0x9E] or k[0xA0] > 3:
         raise Unsupported("a ribbon picture laid %d / %d" % (k[0x9E], k[0xA0]))
     lo, hi, deep = F(0.01), F(part[k[0x9C]] - F(0.01)), F(F(part[k[0x9D]] - F(0.01)) - F(0.01))
     full = F(hi - lo)
     u, du = lo, F((F(F(n) / F(len(rb.pts))) * full if k[0xA1] else full) / F(segs))
+    if k[0xA0] & 1:                                     # laid from its far end (EXE); 2 / 3: down the picture
+        u, du = hi, -du
     long = getf(0x90)
     rgba = p.rgba(c.work[2])
     alpha, f, up, down, over = F(rgba[3]), F(1), F(0), F(0), False
@@ -1772,7 +2013,7 @@ def _draw_ribbon(pl, p, c, k, step, out):
     rows = np.zeros((len(centre), 14))
     rows[:, :3], rows[:, 3:6], rows[:, 6:8], rows[:, 8] = centre, corners, uv, np.rint(age)
     rows[:, 10:14] = np.rint((np.array(col, F) * F(1 / 225)).astype(float) * 32767.5)       # 225: EXE, not 255
-    blend = {0: 0x44, 1: 0x48, 2: 0x42}.get(k[0x15])
+    blend = {0: 0x44, 1: 0x48, 2: 0x42, 3: 0x41, 4: 0x46}.get(k[0x15])      # EXE
     if blend is None:
         raise Unsupported("a ribbon's blend %d" % k[0x15])
     out.append(((tex, 0x2B, 9 if k[9] == 1 else 9 | LEFT_OUT) + BLENDS[blend], rows))
@@ -1795,31 +2036,31 @@ UPDATE = {
     28: _add("f3", "<f4"), 29: _add("i3", "<i4"), 30: _add("f3", "<f4"), 31: _add("h4", "<u2"),            # Accele Ang Scl Col
     36: _add("f3", "<f4"), 37: _add("i3", "<i4"), 38: _add("f3", "<f4"), 39: _add("h4", "<u2"),            # Move Ang Scl Col
     40: _set("f3", "<f4"), 41: _set("i3", "<i4"), 42: _set("f3", "<f4"), 43: _colour,                      # Point Angle Scale Color
-    51: _rand("f3", "<f4", 1), 63: _rand("f3", "<f4"), 66: _rand("i3", "<i4"),                             # RandFloat RandFV RandIV
+    51: _rand("f3", "<f4", 1), 63: _rand("f3", "<f4"), 64: _rand("f3", "<f4", 3, 1), 66: _rand("i3", "<i4"),                             # RandFloat RandFV RandUpFV RandIV
     65: _rand("f3", "<f4", 3, -1), 75: _rand("f3", "<f4", 3, 0, True),                                     # RandDownFV SRandFV
     76: _rand("f3", "<f4", 3, 1, True), 77: _rand("f3", "<f4", 3, -1, True),                               # SRandUpFV SRandDownFV
-    47: _along, 84: _nothing, 85: _nothing, 87: _matrix(2, 1, 0), 89: _matrix(0, 2, 1), 90: _matrix(2, 0, 1), 91: _matrix(1, 0, 2),  # Matrix XYZ YZX YXZ ZXY
+    45: _attend, 47: _along, 84: _nothing, 85: _nothing, 87: _matrix(2, 1, 0), 89: _matrix(0, 2, 1), 90: _matrix(2, 0, 1), 91: _matrix(1, 0, 2),  # Matrix XYZ YZX YXZ ZXY
     93: _matrix_loc, 94: _matrix_scl, 96: _matrix_norot, 99: _matrix_world, 105: _par_matrix, 106: _par_matrix_r,
     112: _draw_matrix, 113: _draw_matrix_to(FRONT), 115: _draw_matrix_to(UPRIGHT), 116: _draw_matrix, 117: _draw_matrix_to(FRONT),
     # the Ryj..World ones count from where the owner stood at the birth: ours stands still
     120: _kept(_draw_matrix), 121: _kept(_draw_matrix_to(FRONT)), 123: _kept(_draw_matrix_to(UPRIGHT)),
-    124: _nothing, 125: _nothing, 172: _born_point, 174: _born(False), 177: _born(True), 181: _born_rnd3, 183: _born_rnd5, 184: _born_rnd6,
-    210: _add("f3", "<f4", True), 211: _add("i3", "<i4", True), 212: _add("f3", "<f4", True),              # Move Ang Scl Loop
+    124: _depth, 125: _depth, 172: _born_point, 174: _born("place"), 177: _born("vertex"), 178: _born("number"), 181: _born_rnd3, 183: _born_rnd5, 184: _born_rnd6,
+    202: _flags, 210: _add("f3", "<f4", True), 211: _add("i3", "<i4", True), 212: _add("f3", "<f4", True),              # Move Ang Scl Loop
     213: _set_loop("f3", "<f4"), 214: _set_loop("i3", "<i4"), 215: _set_loop("f3", "<f4"),                 # Point Angle Scale Loop
-    216: _matrix(2, 1, 0), 217: _draw_matrix, 232: _matrix(2, 0, 1), 234: _matrix(1, 0, 2), 236: _born(True),
+    216: _matrix(2, 1, 0), 217: _draw_matrix, 232: _matrix(2, 0, 1), 234: _matrix(1, 0, 2), 236: _born("vertex"),
 }
 BEFORE = {49: _mime_step, 139: _ts3_step, 142: _shape_step, 155: _tail2_step, 157: _tail3_step,
           218: _slide_step, 219: _slide_step, 241: _ribbon_step}     # right before its own draw
-DRAWN = {49: _mime, 137: _draw_model, 138: _draw_semi3, 139: _draw_ts3, 142: _draw_shape, 155: _draw_tail2, 157: _draw_tail3, 200: _draw_blade, 201: _mega_birth, 218: _draw_slide, 219: _draw_slide,
-         241: _draw_ribbon}
+DRAWN = {49: _mime, 137: _draw_model, 138: _draw_semi3, 139: _draw_ts3, 142: _draw_shape, 155: _draw_tail2, 157: _draw_tail3, 200: _draw_blade, 201: _mega_birth, 208: _mega_birth_model,
+         218: _draw_slide, 219: _draw_slide, 241: _draw_ribbon}
 REWIND = {**{i: _zero([1]) for i in (28, 29, 30, 36, 37, 38, 210, 211, 212)}, 31: _zero([1], 8), 39: _zero([1], 8),
           **{i: _zero([0]) for i in (40, 41, 42, 49)}, 43: _zero([0], 8), 139: _zero([2], 24), 142: _shape_start,
-          128: _zero_pool, 129: _thread_rewind, 155: _tail2_start, 157: _tail3_rewind, 177: _zero([0], 4), 213: _unset_loop("f3"), 214: _unset_loop("i3"), 215: _unset_loop("f3"),
+          128: _zero_pool, 129: _thread_rewind, 155: _tail2_start, 157: _tail3_rewind, 177: _zero([0], 4), 178: _zero([0], 4), 213: _unset_loop("f3"), 214: _unset_loop("i3"), 215: _unset_loop("f3"),
           218: _slide_rewind, 219: _slide_rewind, 241: _ribbon_rewind}
 START = {99: _matrix_world_start, 142: _shape_start, 155: _tail2_start, 157: _tail3_start}         # everything else starts from zero anyway
 # They bend the picture behind them (pppKeShpDtt, pppSnoMdlDttNorm) or put a lens flare over it (pppKeLns..): passes over the whole
 # screen, not drawings. The recordings have none either, so nor does the mod; Player.unshown names those an effect uses
-SCREEN = frozenset((160, 188, 189, 191, 238))
+SCREEN = frozenset((160, 188, 189, 191, 221, 224, 225, 238))          # 221 pppKeLnsLpT, 224 pppKeLnsCrnT, 225 pppKeLnsFlsT
 SCREEN_COPY = frozenset((160, 238))            # .. of these the two that read the picture behind them
 NOT_CAUGHT = frozenset((129,))                  # lightning, see pppKeTh
 KNOWN = frozenset(UPDATE) | frozenset(DRAWN) | SCREEN

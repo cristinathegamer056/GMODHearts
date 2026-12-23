@@ -10,6 +10,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -18,6 +19,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, BUILDER)
 import devpaths  # noqa: E402
 from gmod import combatdata, fxdata, fxpack  # noqa: E402
+sys.path.insert(0, HERE)
+import test_gmod_ppp as made  # noqa: E402
+from test_gmod_fxpush import pushed  # noqa: E402
 
 BATCH = struct.Struct("<HBB4B4B4Bf4f4f3f3f3f9fII")
 VERT = struct.Struct("<3f3f2fHH4H")
@@ -33,11 +37,25 @@ def vert(x, y, z, ox, oy, oz, u, v, rgba=(16384, 8192, 4096, 32767)):
     return (x, y, z, ox, oy, oz, u, v, 0, 0) + tuple(rgba)
 
 
-def batch(tex, flags, dst, verts, clamp=(0, 0), enable=1):
-    """one PHF2 batch: tex index, flags (1 offsets ...), D3D dest blend (2 ONE, 6 INVSRCALPHA, 1 ZERO)"""
-    f = [tex, 0, flags, enable, 1, 5, dst, 0, 0, 0, 0, 0, clamp[0], clamp[1], 0, 0.0] + [0.0] * 4 + [0.0] * 4 + [0.0] * 9 + [0.0] * 9 + [0, len(verts)]
+def batch(tex, flags, dst, verts, clamp=(0, 0), enable=1, op=1, src=5, zfunc=0):
+    """one PHF2 batch: tex index, flags (1 offsets ...), D3D dest blend (2 ONE, 6 INVSRCALPHA, 1 ZERO), op (1 add, 3 reverse subtract),
+    source blend (5 SRCALPHA, 1 ZERO)"""
+    f = [tex, 0, flags, enable, op, src, dst, 0, 0, zfunc, 0, 0, clamp[0], clamp[1], 0, 0.0] + [0.0] * 4 + [0.0] * 4 + [0.0] * 9 + [0.0] * 9 + [0, len(verts)]
     assert len(f) == 44, len(f)
     return BATCH.pack(*f) + b"".join(VERT.pack(*v) for v in verts)
+
+
+def str_tex(i, _s, _c):
+    return "t%d" % i
+
+
+def raw(*batches):
+    """one frame of batch() blobs as Phf2.frames gives it"""
+    out = []
+    for d in batches:
+        b = BATCH.unpack_from(d, 0)
+        out.append((b, [VERT.unpack_from(d, BATCH.size + k * VERT.size) for k in range(b[43])]))
+    return [out]
 
 
 def frame_blob(batches):
@@ -174,7 +192,7 @@ class Elements(unittest.TestCase):
         self.assertEqual(len(v), 3 * 11)
         self.assertEqual(v[:7], [-1.0, -2.0, 3.0, 0.5, -0.25, 0.0, 0.0])
         # colour = KH2 colour x 1.992188 clamped (fxbake): 16384 -> 254, 8192 -> 127, 4096 -> 64, 32767 -> 255
-        self.assertEqual(v[7:11], [254.0, 127.0, 64.0, 255.0])
+        self.assertEqual(v[7:11], [128.0, 64.0, 32.0, 255.0])
         self.assertEqual(v[11:13], [-2.0, -2.0])   # second vertex x, y
         self.assertEqual(b["blend"], 0)
         self.assertEqual(b["flags"], 1)
@@ -323,7 +341,7 @@ class DriveForms(unittest.TestCase):
         self.assertEqual((tex, blend, flags), ("fx0_00", 0, 1))   # fx0 is clamped for the Keyblade elements, wrapped here
         self.assertEqual(len(vs), 3)
         # values as gen/fx.lua would hold them (unbound: (-x, -y, z), oy = -oy), within the quantization step
-        for got, want in zip(vs[0], (-1, -2, 3, 0.5, -0.25, 0.0, 0.0, 254, 127, 64, 255)):
+        for got, want in zip(vs[0], (-1, -2, 3, 0.5, -0.25, 0.0, 0.0, 128, 64, 32, 255)):
             self.assertAlmostEqual(got, want, delta=0.01)
 
     def test_conflicting_texture_gets_own_vtf_source(self):
@@ -342,7 +360,7 @@ class DriveForms(unittest.TestCase):
         fx["final.22"] = ([[batch(3, 1, 2, tri)]], {})   # one use only: the plain name
         d = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
-        _r, gen, _m = run_build(make_bake(os.path.join(d, "bake"), fx, [tex4()] * 4), os.path.join(d, "addon"))
+        _r, gen, _m = run_build(make_bake(os.path.join(d, "bake"), fx, [tex4((c, 0, 0, 255)) for c in range(4)]), os.path.join(d, "addon"))
         e = pack_elems(gen, "final")
         self.assertEqual([b[0] for b in e["final.21"]["frames"][0]], ["fx2_00", "fx2_11"])
         self.assertEqual(e["final.22"]["frames"][0][0][0], "fx3")
@@ -360,6 +378,12 @@ class DriveForms(unittest.TestCase):
         self.assertEqual(f["forms"]["final"]["triggers"], {"a302": [[26.0, "final.20"]]})
         self.assertEqual(f["triggers"], {"drivein": [[0.0, "sora.1"], [0.0, "sora.2"]]})   # base Sora's drive-in motion A120 (slots.json drivein 210, drive work)
         self.assertTrue(any("valor.15" in m for m in msgs))
+
+    def test_an_element_of_the_other_table_is_not_missed(self):
+        # sora.0 (Aerial Recovery) is in gen/fx.lua: the packs do not need it, and the log must not say it is lost
+        recipe, said = {"actors": {"0": {"slots": {"162": {"triggers": [{"type": "effect_caster", "frame": 0, "fx": n} for n in ("sora.0", "sora.9")]}}}}}, []
+        self.assertEqual(fxdata.recipe_triggers(recipe, "0", set(), said.append, {"sora.0"}), {})
+        self.assertEqual(said, ["fx: recipe actor 0 starts sora.9, not in the recording: left out"])
 
     def test_no_recipe_no_triggers(self):
         r, gen, _ = self.build(recipe=False)
@@ -684,6 +708,593 @@ class Magic(unittest.TestCase):
         self.assertNotIn("magic_motions", t)
 
 
+# ---- plan 5 Task 3: a boss's effects (Roxas: B_EX390.a.us + his two Keyblades)
+def boss_effects(base=None):
+    fx = base or fixture_effects()
+    quad = fx["w_ex010.1"][0][0][0]
+    unseen = batch(0, 1, 2, [vert(1, 2, 3, 0, 0, 0, 0.0, 0.0, (0, 0, 0, 0))] * 3)
+    fx["bex390.0"] = ([[quad]] * 600, {"loops": 1, "bone": 120, "flags": 1})
+    fx["bex390.14"] = ([[quad]] * 600, {"loops": 1, "bone": 0})
+    fx["bex390.14~60"] = ([[]] * 60 + [[quad]] * 44, {"bone": 0})
+    fx["bex390.71"] = ([[quad]] * 170, {"bone": 16384, "flags": 3})
+    fx["bex390.72"] = ([[quad]], {"bone": 44, "flags": 1})
+    fx["bex390.73"] = ([[unseen]], {"bone": 44, "flags": 1})
+    fx["rxkbl.10"] = ([[quad]], {"bone": 2, "flags": 1})
+    fx["rxkbl.3"] = ([[quad]], {"bone": 2, "flags": 1})
+    fx["rxkbd.3"] = ([[quad]], {"bone": 2, "flags": 1})
+    return fx
+
+
+class Boss(unittest.TestCase):
+    CAPS = {"252": {"ft": [[14, 0, [7]], [1, 0, [72]], [1, 0, [73]], [8, 1, [393, 73, 0, 0]]]}, "253": {"ft": [[1, 126, [66]]]},
+            "256": {"ft": [[8, 1, [393, 83, 0, 0]]]}}
+
+    def build(self, fx=None, boss=True, totals=None, kh2=None):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        fx = fx or boss_effects()
+        bake = make_bake(os.path.join(d, "bake"), fx)
+        write_recipe(bake, json_loops={n: 0 if "~" in n else v[1].get("loops", 0) for n, v in fx.items()})   # (phf2write: a tail has none)
+        if boss:
+            os.makedirs(os.path.join(bake, "out", "boss", "roxas"))
+            with open(os.path.join(bake, "out", "boss", "roxas", "roxas.json"), "w") as f:
+                json.dump({"captures": self.CAPS, "fx": {"el": {i: {"loop": True, "total": n} for i, n in dict({"0": 240, "14": 120}, **(totals or {})).items()}}}, f)
+        return run_build(bake, os.path.join(d, "addon"))
+
+    def test_index(self):
+        r, gen, msgs = self.build()
+        self.assertEqual(r, "ok")
+        t = read_index(gen)
+        self.assertEqual(sorted(t["packs"]), ["bex390"])
+        self.assertEqual(t["packs"]["bex390"]["file"], "data_static/kh2sora/fx/bex390.dat")
+        b = t["boss"]["roxas"]
+        self.assertEqual(b["pack"], "bex390")
+        self.assertEqual(b["el"], {"0": "bex390.0", "14": "bex390.14", "71": "bex390.71", "72": "bex390.72"}, "73 draws nothing: left out")
+        self.assertEqual(b["kb"], {"light": {"3": "rxkbl.3", "10": "rxkbl.10"}, "dark": {"3": "rxkbd.3"}})
+        self.assertEqual(b["tail"], {"14": "bex390.14~60"})
+        self.assertEqual(b["cap"], {"252": [[0, 72], [0, 73]], "253": [[126, 66]]}, "frame trigger 1 rows of his captures")
+        self.assertEqual({n for n, p in t["pack_of"].items() if p == "bex390"},
+                         {"bex390.0", "bex390.14", "bex390.14~60", "bex390.71", "bex390.72", "rxkbl.3", "rxkbl.10", "rxkbd.3"})
+        self.assertEqual(len([m for m in msgs if re.match(r"kh2sora: FX pack bex390 elements=8 bytes=\d+$", m)]), 1, msgs)
+
+    def test_elements(self):
+        _r, gen, _ = self.build()
+        e = pack_elems(gen, "bex390")
+        self.assertEqual((e["bex390.0"]["bound"], e["bex390.0"]["bone"], e["bex390.0"]["loop"]), (True, 120, True))
+        self.assertFalse(e["bex390.71"]["loop"])
+        self.assertEqual(len(e["bex390.71"]["frames"]), 170, "a one-shot is never cut")
+        self.assertEqual(len(e["bex390.14~60"]["frames"]), 104)
+
+    def test_keyblade_tails(self):
+        """the loop ends of his Keyblades' own effects (they fight for Sora after The End)"""
+        fx = boss_effects()
+        a = fx["bex390.71"][0][0]
+        fx["rxkbl.11"], fx["rxkbl.11~20"] = ([a] * 600, {"loops": 1}), ([[]] * 20 + [a] * 7, {})
+        _r, gen, _ = self.build(fx)
+        b = read_index(gen)["boss"]["roxas"]
+        self.assertEqual((b["kb"]["light"]["11"], b["kbtail"]), ("rxkbl.11", {"light": {"11": "rxkbl.11~20"}}))
+        self.assertEqual(len(pack_elems(gen, "bex390")["rxkbl.11~20"]["frames"]), 27)
+
+    def test_a_late_tail(self):
+        """the frame loop_end was sent at is in the name, and stays"""
+        fx = boss_effects()
+        a = fx["bex390.71"][0][0]
+        fx["bex390.21"], fx["bex390.21~400"] = ([a] * 600, {"loops": 1}), ([[]] * 400 + [a] * 109, {})
+        _r, gen, _ = self.build(fx)
+        self.assertEqual(read_index(gen)["boss"]["roxas"]["tail"], {"14": "bex390.14~60", "21": "bex390.21~400"})
+        self.assertEqual(len(pack_elems(gen, "bex390")["bex390.21~400"]["frames"]), 509)
+
+    def test_a_long_loop_gets_its_second_round(self):
+        """two rounds of 380 do not fit in the recorder's 600 frames. The client goes round in the last 380 it gets, so those may
+        hold nothing of the first round: the recorded part of the second one goes round"""
+        fx = boss_effects()
+        tri = lambda k: [batch(0, 1, 2, [vert(k, 0, 0, 0, 0, 0, 0.0, 0.0)] * 3)]   # noqa: E731
+        fx["bex390.14"] = ([tri(k) for k in range(600)], {"loops": 1})
+        _r, gen, _ = self.build(fx, totals={"14": 380})
+        fr = pack_elems(gen, "bex390")["bex390.14"]["frames"]
+        x = lambda k: round(-fr[k][0][3][0][0])   # noqa: E731  (unbound: -x)
+        self.assertEqual((len(fr), x(599), x(600), x(759)), (760, 599, 380, 539))
+
+    def test_loop_keeps_its_rounds(self):
+        """a boss loop is cut after two of its own rounds (its total), not at the forms' 160 frames: the second is the steady one"""
+        _r, gen, _ = self.build()
+        e = pack_elems(gen, "bex390")
+        self.assertEqual((len(e["bex390.0"]["frames"]), e["bex390.0"]["recorded"]), (480, 600))
+        self.assertEqual(len(e["bex390.14"]["frames"]), 240)
+
+    def test_without_the_boss_table(self):
+        """a bake without his table: the drawing is there, no capture rows, the loops cut as the forms' are"""
+        _r, gen, _ = self.build(boss=False)
+        self.assertNotIn("cap", read_index(gen)["boss"]["roxas"])
+        self.assertEqual(len(pack_elems(gen, "bex390")["bex390.0"]["frames"]), fxdata.FORM_FRAME_CAP)
+
+    def blends(self, dst, src=5, op=1, rgba=(16384, 8192, 4096, 16384), form=False):
+        """[(texture, blend, first vertex's colour)] as packed, of an element with one batch of that D3D blend; form = in a form's pack"""
+        n = "valor.13" if form else "bex390.72"
+        fx = boss_effects(form_effects())
+        fx[n] = ([[batch(0, 1, dst, [vert(1, 2, 3, 0, 0, 0, 0.0, 0.0, rgba)] * 3, op=op, src=src)]], {})
+        _r, gen, self.msgs = self.build(fx)
+        e = pack_elems(gen, "valor" if form else "bex390")
+        return [(t or None, bl, tuple(vs[0][7:11])) for t, bl, _f, vs in (e[n]["frames"][0] if n in e else [])]
+
+    def test_blends_of_a_boss(self):
+        """what KH2 draws (EXE, as recorded): GS 0x48 = source alpha + 1; 0x44 = alpha; 0x46 = picture x (1 - alpha), the same sum
+        as alpha with a black source; 0x41 / 0x42 = picture - source x alpha: pack blend 2; dest ZERO = source x alpha alone: the
+        picture is blacked out first (no texture: alpha 1), then it is added"""
+        rgb, a = (128, 64, 32), fxdata.colour(16384)
+        self.assertEqual(self.blends(2), [("fx0_00", 0, (*rgb, a))])
+        self.assertEqual(self.blends(6), [("fx0_00", 1, (*rgb, a))])
+        self.assertEqual(self.blends(6, src=1), [("fx0_00", 1, (0, 0, 0, a))])
+        self.assertEqual(self.blends(2, op=3), [("fx0_00", 2, (*rgb, a))])
+        self.assertEqual(self.blends(1), [(None, 1, (0, 0, 0, 255)), ("fx0_00", 0, (*rgb, a))])
+        self.assertEqual(self.blends(1, rgba=(0, 0, 0, 16384)), [(None, 1, (0, 0, 0, 255))], "a black source: only the black")
+
+    def test_soras_blends(self):
+        """D-FX-17: KH2's own blend for Sora's, the forms', Limits' and spells' too: taken away is not added, dest ZERO (Curaga's flower) is a
+        solid shape seen from its front only"""
+        want = (128, 64, 32, fxdata.colour(16384))
+        self.assertEqual(self.blends(2, op=3, form=True), [("fx0_00", 2, want)])
+        self.assertEqual(self.blends(1, form=True), [("fx0_00", 3, want)])
+        self.assertEqual(self.blends(2, form=True), [("fx0_00", 0, want)])
+        self.assertEqual(self.blends(6, form=True), [("fx0_00", 1, want)])
+        self.assertEqual(self.one(batch(0, 0, 1, [vert(1, 2, 3, 0, 0, 0, 0.0, 0.0, (9, 9, 9, 9))] * 3), form=True)[2], fxdata.FRONT)
+        self.assertEqual(self.blends(4, op=2, form=True), [])
+        self.assertEqual([m for m in self.msgs if "blend" in m], ["WARNING fx: valor.13: a blend with no GMod draw (1, 2, 5, 4), 1 batches left out"])
+
+    def one(self, b, form=False):
+        n = "valor.13" if form else "bex390.72"
+        fx = boss_effects(form_effects())
+        fx[n] = ([[b]], {})
+        _r, gen, _ = self.build(fx)
+        return pack_elems(gen, "valor" if form else "bex390")[n]["frames"][0][0]
+
+    def test_a_draw_without_a_picture_is_plain(self):
+        """the recorder names the page bound before it. KH2 gives such a draw the texture point (2048, 2048) of 4096 at every corner (the
+        white sky, 36 / 43: DATA model 52)"""
+        at = lambda *uv: batch(0, 0, 2, [vert(1, 2, 3, 0, 0, 0, u, v) for u, v in uv])   # noqa: E731
+        self.assertIsNone(self.one(at((0.5, 0.5), (0.5, 0.5), (0.5, 0.5)))[0] or None)
+        self.assertEqual(self.one(at((0.5, 0.5), (0.5, 0.5), (0.5, 0.625)))[0], "fx0_00")
+        self.assertEqual(self.one(at((0.25, 0.5), (0.25, 0.5), (0.25, 0.5)))[0], "fx0_00")
+        self.assertEqual(self.one(at((0.5, 0.5), (0.5, 0.5), (0.5, 0.5)), form=True)[0] or None, None, "Sora's too (Thunder's flashes, Curaga)")
+
+    def test_a_draw_over_everything(self):
+        """its D3D depth test is ALWAYS (8): flag 16. LESS (2) is the usual one"""
+        at = lambda z: batch(0, 1, 2, [vert(1, 2, 3, 4, 0, 0, 0.0, 0.0)] * 3, zfunc=z)   # noqa: E731
+        self.assertEqual([self.one(at(z))[2] for z in (0, 2, 8)], [1, 1, 1 | fxdata.OVER])
+        self.assertEqual(self.one(at(8), form=True)[2], 1 | fxdata.OVER, "Sora's too (Counterguard, Magnet Burst)")
+        gone = batch(0, 1, 2, [vert(1, 2, 3, 4, 0, 0, 0.0, 0.0, (0, 0, 0, 0))] * 3, zfunc=8)
+        self.assertEqual(fxdata.pack_frames(raw(gone), False, str_tex)[0][0][2], 1, "nothing to see: nothing to ask for")
+
+    def test_colours_are_kh2s_own(self):
+        """D-FX-19: a corner's colour goes up to 2 x full (EXE, its shaders) and is cut only after the picture: Explosion's white balls were grey
+        glass. The packs keep KH2's byte, 128 = full, and say so (half); the alpha is GMod's, cut at full"""
+        for c in (0, 1, 64, 127, 128, 129, 200, 255):
+            self.assertEqual(fxdata.half(c * 32767.5 / 255), c)
+        self.assertEqual([fxdata.half(c * 32767.5 / 255) for c in (255.5, 256, 260, -1)], [255, 255, 255, 0], "KH2's 2 x full (cure_2.3 has 256) is a byte's end: one more lost every effect")
+        q = vert(0, 0, 0, 0, 0, 0, 0, 0, (32767, 16448, 1, 32767))
+        self.assertEqual(fxdata.rgba(q), (255, 128, 0, 255))
+        lit = batch(3, 1, 2, [vert(k, 2, 3, 4, 0, 0, 0.25, 0.5, (32767, 24672, 8224, 16448)) for k in range(3)])
+        for pack in (fxdata.pack_frames, fxdata.boss_frames):
+            got = pack(raw(lit), False, str_tex, "x", print)[0]
+            self.assertEqual([(t, bl, fl, tuple(vs[0][7:11])) for t, bl, fl, vs in got], [("t3", 0, 1, (255, 192, 64, 255))], "one draw")
+        _r, gen, _ = self.build(boss_effects(form_effects()))
+        for pack, n in (("valor", "valor.13"), ("bex390", "bex390.72")):
+            self.assertTrue(pack_elems(gen, pack)[n]["half"])
+        t = lua_dump(os.path.join(gen, "fx.lua"))["elements"]
+        self.assertTrue(all(t[n]["half"] for n in t))
+
+    def test_an_unknown_blend_is_said(self):
+        self.assertEqual(self.blends(4, op=2), [])
+        self.assertEqual([m for m in self.msgs if "blend" in m], ["WARNING fx: bex390.72: a blend with no GMod draw (1, 2, 5, 4), 1 batches left out"])
+
+    def test_the_rest_stays(self):
+        """Sora's packs and index are the same with and without the boss in the recording"""
+        _r, gen1, _ = self.build(form_effects())
+        _r, gen2, _ = self.build(boss_effects(form_effects()))
+        a, b = read_index(gen1), read_index(gen2)
+        self.assertNotIn("boss", a)
+        for k in a:
+            if k not in ("packs", "pack_of"):
+                self.assertEqual(a[k], b[k], k)
+        for pk in a["packs"]:
+            self.assertEqual(a["packs"][pk], b["packs"][pk])
+            self.assertEqual(pack_elems(gen1, pk), pack_elems(gen2, pk))
+
+
+def ribbon_files(kh2, moved=1, command=200, hit=(0, 0), stem="B_EX390"):
+    """a made-up B_EX390.a.us (element 19: PAX flag 0x10000, points on bones 1 / 2) and .mdlx (3 joints, +0x1C = 10 / 20 / 30)"""
+    d = os.path.join(kh2, "kh2_fifth", "original", "obj")
+    os.makedirs(d, exist_ok=True)
+    keys = bytearray(0x14)
+    keys[0xE] = 6
+    keys[6] = 3
+    aus = bytearray(made.pax(made.dpd([made.effect(4 * made.STEP, [made.program([(command, [bytes(keys)], (0x40, 0))])])]),
+                             elements=((7, 19),), flags=0x10AA1, place=(1, -2, 3), turn=(4, 5, 0.5)))
+    struct.pack_into("<HHffI", aus, 0x20 + 0x10 + 0x40, 1, 2, -0.5, -4.0, moved)
+    struct.pack_into("<2I", aus, 0x20 + 0x10 + 8, *hit)
+    joints = bytearray(3 * 0x40)
+    for i in range(3):
+        struct.pack_into("<f", joints, i * 0x40 + 0x1C, 10.0 * (i + 1))
+    m = bytearray(0x90 + 0x20) + joints
+    struct.pack_into("<H", m, 0x90 + 0x10, 3)
+    struct.pack_into("<I", m, 0x90 + 0x14, 0x20)
+    mdlx = b"BAR\x01" + struct.pack("<3I", 1, 0, 0) + struct.pack("<HH4sII", 4, 0, b"made", 0x20, len(m)) + bytes(m)
+    for n, b in ((stem + ".a.us", bytes(aus)), (stem + ".mdlx", mdlx)):
+        with open(os.path.join(d, n), "wb") as f:
+            f.write(b)
+
+
+class Ribbon(unittest.TestCase):
+    """plan 5 Task 5's request: a Keyblade ribbon is drawn from live bones; the recording only has its look (one point, alpha 0)"""
+    def build(self, files=True, **kw):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        band = lambda c: batch(1, 1, 6, [vert(0, 0, 0, 0, 0, 0, 0.0, 1.0, (*c, 0))] * 6 * 8)   # noqa: E731
+        white, blue, dark = (16384, 16384, 16384), (0, 0, 16384), (0, 0, 4096)
+        fx = boss_effects()
+        fx["bex390.19"] = ([[]] + [[band(white)]] * 599, {"loops": 1, "bone": 96, "flags": 0xAA1})
+        fx["bex390.19~60"] = ([[]] * 60 + [[band(white)], [band(blue)], [band(blue)], [band(dark)], [band(dark)], []], {"bone": 96, "flags": 0xAA1})
+        bake, kh2 = make_bake(os.path.join(d, "bake"), fx), os.path.join(d, "kh2")
+        write_recipe(bake, json_loops={"bex390.19": 1})
+        os.makedirs(kh2)
+        if files:
+            ribbon_files(kh2, **kw)
+        _r, gen, self.msgs = run_build(bake, os.path.join(d, "addon"), kh2=kh2)
+        self.out = os.path.join(d, "addon")
+        return read_index(gen)["boss"]["roxas"]
+
+    def test_row(self):
+        b = self.build()
+        self.assertNotIn("19", b["el"], "the recorded one draws nothing")
+        self.assertEqual(b["ribbon"], {"19": {
+            "tex": "fx1", "blend": 1, "color": [128, 128, 128], "half": True, "tail": [[0, 0, 128], [0, 0, 32]], "samples": 6, "segs": 8,
+            "a": {"bone": 1, "x": -0.5 * 20 + 1, "y": -2, "z": 3}, "b": {"bone": 2, "x": -4.0 * 30 + 4, "y": 5, "z": 0.5}}})
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "work", "materialsrc", "kh2sora", "fx", "fx1.tga")), "its picture is made")
+
+    def test_the_ribbon_of_a_keyblade_of_its_own(self):
+        """D-BOSS-55: when they fight for Sora each draws its own ribbon (element 10 of its own file); and what a hit of theirs shows"""
+        fx = boss_effects()
+        fx["rxkbl.19"] = ([[]] + [[batch(1, 1, 6, [vert(0, 0, 0, 0, 0, 0, 0.0, 1.0, (16384, 0, 0, 0))] * 48)]] * 599, {"loops": 1, "bone": 2, "flags": 0xAA1})
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        bake, kh2 = make_bake(os.path.join(d, "bake"), fx), os.path.join(d, "kh2")
+        write_recipe(bake, json_loops={"rxkbl.19": 1})
+        os.makedirs(kh2)
+        ribbon_files(kh2)
+        ribbon_files(kh2, stem="W_EX010_ROXAS_LIGHT", hit=(1, 1))
+        _r, gen, _ = run_build(bake, os.path.join(d, "addon"), kh2=kh2)
+        b = read_index(gen)["boss"]["roxas"]
+        self.assertEqual((sorted(b["kbribbon"]), b["kbribbon"]["light"]["19"]["samples"], b["kbribbon"]["light"]["19"]["color"]), (["light"], 6, [128, 0, 0]))
+        self.assertEqual(b["kbhit"], {"light": {"1": 19}})
+
+    def test_screen_effects_are_named(self):
+        """an element that draws nothing because it only bends the picture behind it (PPP command 160, D-FX-12) is not a lost one"""
+        self.assertEqual(self.build(command=160)["screen"], [19])
+        self.assertNotIn("screen", self.build())
+
+    def test_the_layer_an_effect_asks_for(self):
+        """PPP command 202, key byte 6 (EXE): the white sky 36 / 43 has 3, the clouds 37 have 1"""
+        self.assertEqual(self.build(command=202)["layer"], {"19": 3})
+        self.assertNotIn("layer", self.build())
+
+    def test_what_a_hit_shows(self):
+        """EXE: the first element whose PAX key has bit (EffectOnHit - 1) of the high word and 1 of the low one (4: he takes no hurt)"""
+        self.assertEqual(self.build(hit=(1, 8))["hit"], {"4": 19})
+        self.assertEqual(self.build(hit=(6, 2))["hit_off"], {"2": 19})
+        self.assertNotIn("hit", self.build(hit=(0x100, 2)))
+        self.assertNotIn("hit", self.build())
+
+    def test_offsets_only_when_the_row_says_so(self):
+        r = self.build(moved=0)["ribbon"]["19"]
+        self.assertEqual((r["a"], r["b"]), ({"bone": 1, "x": -10, "y": 0, "z": 0}, {"bone": 2, "x": -120, "y": 0, "z": 0}))
+
+    def test_what_cannot_be_read_is_said(self):
+        self.assertNotIn("ribbon", self.build(files=False))
+        self.assertEqual([m for m in self.msgs if "ribbon" in m], ["WARNING fx: roxas: no ribbons: no obj/%s.a.us / .mdlx in the KH2 extract" % n
+                                                                    for n in ("B_EX390", "W_EX010_ROXAS_LIGHT", "W_EX010_ROXAS_DARK")])
+        self.assertNotIn("ribbon", self.build(command=201))
+        self.assertEqual([m for m in self.msgs if "ribbon 19" in m], ["WARNING fx: roxas: no ribbon 19: no PPP command 200 in it"])
+
+
+def kb_effects(sets=("n0", "10")):
+    """the fixture + the five elements of two more Keyblades: picture 2 is picture 0 again (each file brings its own copy)"""
+    fx = fixture_effects()
+    tri = [vert(1, 2, 3, 0.5, 0.25, 0, 0.0, 0.0), vert(2, 2, 3, 0.5, 0.25, 0, 1.0, 0.0), vert(2, 3, 3, 0.5, 0.25, 0, 1.0, 1.0)]
+    for st in sets:
+        for i in (0, 1, 2, 3):
+            fx["w_ex010_%s.%d" % (st, i)] = ([[batch(2 if st == "n0" else 3, 1, 2, tri, clamp=(1, 1))]] * (i + 2), {"bone": 0 if i else 2, "flags": 0 if i else 0xA41})
+        fx["w_ex010_%s.10" % st] = ([[], [batch(3, 0, 6, [vert(0, 0, 0, 0, 0, 0, 0.0, 1.0, (16384, 8192, 0, 0))] * 6 * 64)]], {"loops": 1, "bone": 2, "flags": 0x801})
+    return fx
+
+
+class Keyblades(unittest.TestCase):
+    """kbhit: every Keyblade's own hit, finisher, wall and appearing in a pack of its own, the look of its trail in the index"""
+    def build(self, fx=None):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        tex = [tex4(), tex4((200, 100, 50, 255)), tex4(), tex4((1, 2, 3, 255))]
+        self.out = os.path.join(d, "addon")
+        r, gen, self.msgs = run_build(make_bake(os.path.join(d, "bake"), fx or kb_effects(), tex), self.out)
+        self.assertEqual(r, "ok")
+        return gen
+
+    def test_index_and_packs(self):
+        gen = self.build()
+        t = read_index(gen)
+        self.assertEqual(set(t["kb"]), {"n0", "10"})
+        self.assertEqual(t["kb"]["n0"]["el"], {str(i): "w_ex010_n0.%d" % i for i in range(4)})
+        self.assertEqual({t["pack_of"]["w_ex010_n0.%d" % i] for i in range(4)}, {"kb_n0"})
+        self.assertEqual(t["packs"]["kb_10"]["elements"], 4)
+        e = pack_elems(gen, "kb_n0")
+        self.assertEqual([(len(e[n]["frames"]), e[n]["bound"], e[n]["bone"]) for n in ("w_ex010_n0.1", "w_ex010_n0.0")], [(3, False, 0), (2, True, 2)])
+        self.assertTrue(any("keyblades=2" in m for m in self.msgs), self.msgs)
+
+    def test_trail(self):
+        t = read_index(self.build())["kb"]["10"]["trail"]
+        self.assertEqual(t, {"tex": "fx3_00", "blend": 1, "color": [128, 64, 0], "half": True, "segs": 64})
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "work", "materialsrc", "kh2sora", "fx", "fx3_00.tga")))
+
+    def test_a_picture_two_files_have_is_made_once(self):
+        gen = self.build()
+        self.assertEqual(pack_elems(gen, "kb_n0")["w_ex010_n0.1"]["frames"][0][0][0], "fx0")
+        self.assertNotIn("fx2.tga", os.listdir(os.path.join(self.out, "work", "materialsrc", "kh2sora", "fx")))
+
+    def test_the_kingdom_key_stays_as_it_was(self):
+        a, b = self.build(kb_effects(())), self.build()
+        self.assertEqual(*[open(os.path.join(g, "fx.lua"), "rb").read() for g in (a, b)])
+        self.assertFalse(os.path.exists(os.path.join(a, "fxdrive.lua")), "a recording without them: no table, as before")
+
+    def test_a_missing_one(self):
+        fx = kb_effects()
+        del fx["w_ex010_n0.2"], fx["w_ex010_n0.10"]
+        t = read_index(self.build(fx))["kb"]["n0"]
+        self.assertEqual((sorted(t["el"]), "trail" in t), (["0", "1", "3"], False))
+
+    def test_corners_without_end_are_left_out(self):
+        """Fatal Crest's finisher has a model whose size runs over: no number in its corners, or none a map holds"""
+        for bad in (float("nan"), float("inf"), 1e30):
+            fx = kb_effects(("n0",))
+            fx["w_ex010_n0.2"] = ([[batch(1, 1, 2, [vert(x, 0, 0, 0, 0, 0, 0, 0) for x in (bad, 5, 5, -10, -10, -10)])]], {})
+            vs = pack_elems(self.build(fx), "kb_n0")["w_ex010_n0.2"]["frames"][0][0][3]
+            self.assertEqual((len(vs), round(vs[0][0], 2)), (3, 10.0), bad)
+
+    def test_whole_pages_of_a_slide_are_taken_off(self):
+        """Gull Wing's appearing slides its picture 512 pages away; a repeated picture is the same there, and the pack's steps stay fine"""
+        def uv(clamp):
+            fx = kb_effects(("n0",))
+            tri = [vert(1, 2, 3, 0, 0, 0, 0.25, v - 511) for v in (0.0, 0.5, 0.75)]
+            fx["w_ex010_n0.0"] = ([[batch(1, 0, 2, tri, clamp=clamp)]], {"bone": 2, "flags": 0xA41})
+            return [round(v[6], 3) for v in pack_elems(self.build(fx), "kb_n0")["w_ex010_n0.0"]["frames"][0][0][3]]
+        self.assertEqual(uv((0, 0)), [0, 0.5, 0.75])
+        self.assertAlmostEqual(uv((1, 1))[0], -511, delta=0.02)
+
+
+def rib_vert(p, o, uv, age, a=32767):
+    return (*p, *o, *uv, age, 0, 16384, 8192, 4096, a)
+
+
+def rib_strip(line, wide, ages, noise=0.0, fade=1):
+    """KH2's ribbon as the recorder has it (EXE): two quads across per segment, corners 0 1 2 2 1 3, the offset = the way x width"""
+    n, out, k = len(line) - 1, [], [0]
+
+    def off(j):
+        a, b = line[min(j, n - 1)], line[min(j, n - 1) + 1]
+        d = [x - y for x, y in zip(a, b)]
+        s = sum(x * x for x in d) ** 0.5
+        return [x / s * wide for x in d]
+
+    def wob(p):   # the solver's rounding: the two rows of one line differ in the last digits
+        k[0] += 1
+        return [x + noise * (k[0] % 3 - 1) for x in p]
+    for j in range(n):
+        for i in range(2):
+            c = [rib_vert(wob(line[e]), [x * (1 - r) for x in off(e)], (r / 2, e / n), ages[e], 32767 if e < n else int(32767 * fade))
+                 for r in (i, i + 1) for e in (j, j + 1)]
+            out += [c[q] for q in (0, 1, 2, 2, 1, 3)]
+    return out
+
+
+class CameraParts(unittest.TestCase):
+    """D-FX-18: what the recorder's camera split up is put so that any other camera draws it as KH2 does"""
+    def head(self, flags):
+        return fxdata.BATCH.unpack(batch(0, flags, 2, [])[:fxdata.BATCH.size])
+
+    def rows(self, flags, vs, bound=False):
+        return fxdata.batch_rows(self.head(flags), vs, bound)
+
+    def test_the_height_of_an_upright_part_is_in_the_point(self):
+        """the recorder splits it as it likes (B_EX390 21: 384 - 319 in one step, -142 + 207 in the next)"""
+        a = self.rows(5, [vert(1, -384, 5, 7, 319, 2, .5, .25)])
+        b = self.rows(5, [vert(1, 142, 5, 7, -207, 2, .5, .25)])
+        self.assertEqual(a, b)
+        self.assertEqual(a[0][:5], (-1, 65, 5, 7, 2))   # the free number = its forward part (D-BOSS-85)
+        self.assertEqual(self.rows(1, [vert(1, -384, 5, 7, 319, 2, .5, .25)])[0][:5], (-1, 384, 5, 7, -319))   # a plain one keeps both
+        self.assertEqual(self.rows(5, [vert(1, -384, 5, 7, 319, 2, .5, .25)], True)[0][:5], (1, 65, -5, 7, 2))
+
+    def test_a_disc_on_the_floor_stays_a_disc(self):
+        """D-BOSS-85: B_EX390 14, the light at a pillar's foot. Its size to the front and back is only in the offset's third number"""
+        disc = [vert(0, h, 0, x, -1 - h, z, .5, .5) for h, x, z in ((39.1, -178.4, -178.4), (39.1, 178.4, -178.4), (-39.1, 178.4, 178.4))]
+        r = self.rows(5, disc)
+        self.assertEqual([tuple(round(c, 3) for c in v[:5]) for v in r], [(0, 1, 0, -178.4, -178.4), (0, 1, 0, 178.4, -178.4), (0, 1, 0, 178.4, 178.4)])
+
+    def test_an_owner_on_his_side(self):
+        """the part turns about its OWNER's up (the batch's second axis), and along that the recorder splits (measured: final.52, sora.32, his 16 / 17)"""
+        def head(up):
+            b = list(self.head(5))
+            b[33:42] = [0, 0, 1.4] + [1.4 * c for c in up] + [0, 0, 0]
+            return tuple(b)
+        for bound, up, want in ((True, (-1, 0, 0), (1, 0, 0)), (False, (0, 0, 1), (0, 0, -1)), (False, (0, 1, 0), (0, 1, 0))):
+            b = head(up)
+            a = fxdata.batch_rows(b, [vert(*[10 + 300 * c for c in up], 7, -300, 2, .5, .25)], bound)
+            c = fxdata.batch_rows(b, [vert(*[10 - 90 * c for c in up], 7, 90, 2, .5, .25)], bound)
+            for k in range(5):
+                self.assertAlmostEqual(a[0][k], c[0][k], places=4)
+            self.assertEqual(a[0][3:5], (7, 2))
+            got = fxdata.own_up([[(b, [vert(0, 0, 0, 7, 0, 2, .5, .25)])]], bound)
+            self.assertEqual(tuple(round(c, 4) + 0.0 for c in got), tuple(float(c) for c in want))
+        self.assertIsNone(fxdata.own_up([[(self.head(1), [vert(0, 0, 0, 7, 0, 2, .5, .25)])]], False))
+
+    def test_a_ball_that_faces_the_camera_stays_round(self):
+        """D-BOSS-87: a plain billboard's forward part (the Drive's ball sora.1: 160 cm). It comes behind the age; a flat one has none"""
+        ball = [vert(0, 0, 0, 7, 3, z, .5, .5) for z in (-160, 40, 159)]
+        rows = self.rows(1, ball)
+        self.assertEqual([r[11:] for r in rows], [(0, -160), (0, 40), (0, 159)])
+        self.assertEqual(rows[0][3:5], (7, -3))
+        self.assertEqual({len(r) for r in self.rows(1, [vert(0, 0, 0, 7, 3, .5, .5, .5)] * 3)}, {11})
+        flat = self.rows(1, [vert(0, 0, 0, 7, 3, 0, .5, .5)] * 3)
+        p, _ = fxpack.encode_element([[("a", 0, 1, rows), ("a", 0, 1, flat, -80)], [("a", 0, 1, rows, -80), ("a", 0, 1, flat)]], False, 0, False, 0, None)
+        e = fxpack.decode_element(p)["frames"]
+        for f in e:
+            self.assertEqual((f[0][2], len(f[1][3][0])), (1, 11), "no ages")
+            for v, z in zip(f[0][3], (-160, 40, 159)):
+                self.assertEqual(v[11], 0)
+                self.assertAlmostEqual(v[12], z, places=1)
+        self.assertEqual((e[0][1][4], e[1][0][4]), (-80, -80))
+
+    def test_a_corner_that_is_no_number(self):
+        """DATA w_ex010_j0.2 frame 16: KH2 sends a flat particle's corners as NaN; its card draws nothing of them. They keep their count (fxpush.split)"""
+        nan = float("nan")
+        good = [vert(1, 2, 3, 0, 0, 0, .5, .5)] * 3
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.bin")
+            write_phf2(path, [], {"a.0": ([[batch(0xFFFE, 0, 2, good + [vert(nan, nan, nan, nan, nan, nan, .5, .5), *good[:2]] + good)]], {})})
+            (_b, vs), = fxdata.Phf2(path).frames("a.0")[0]
+        self.assertEqual(len(vs), 9)
+        self.assertEqual((vs[:3], vs[6:]), (good, good))
+        self.assertEqual({tuple(v[:6]) + tuple(v[13:]) for v in vs[3:6]}, {(0, 0, 0, 0, 0, 0, 0)})
+        rows = fxdata.pack_frames([[(self.head(0), vs)]], False, str_tex)
+        self.assertEqual(len(fxpack.decode_element(fxpack.encode_element(rows, False, 0, False, 0, None)[0])["frames"][0][0][3]), 6)
+
+    def test_the_header_says_so(self):
+        rows = self.rows(5, [vert(1, -384, 5, 7, 319, 2, .5, .25)] * 3)
+        p, _ = fxpack.encode_element([[("a", 0, 5, rows)]], False, 0, False, 600, None, up=(0, 0.6, -0.8))
+        e = fxpack.decode_element(p)
+        self.assertEqual((p[0] & 16, e["recorded"]), (16, 600))
+        for a, b in zip(e["up"], (0, 0.6, -0.8)):
+            self.assertAlmostEqual(a, b, places=4)
+        self.assertAlmostEqual(e["frames"][0][0][3][0][4], 2, places=2)
+        q, _ = fxpack.encode_element([[("a", 0, 5, rows)]], False, 0, False, 600, None)
+        self.assertEqual((q[0] & 16, "up" in fxpack.decode_element(q), len(p) - len(q)), (0, False, 6))
+
+    def test_the_sparks_of_fx_lua_too(self):
+        _bl, _fl, raw = fxdata.convert_batch(self.head(5), [vert(1, -384, 5, 7, 319, 2, .5, .25)], False, None)
+        self.assertTrue(str(raw).startswith("{-1,65,5,7,2,"), str(raw)[:60])
+
+    def test_a_ribbon_has_its_line_its_width_and_its_ages(self):
+        line = [(0, 0, 0), (10, 0, 0), (20, 5, 0), (30, 5, 9)]
+        # the recorder knows an age only where a line falls on a whole frame: here the second and the last
+        r = self.rows(9, rib_strip(line, 6, [0, 0, 4, 0], noise=0.001))
+        self.assertEqual(len(r), 36)
+        for s in range(3):
+            for q in range(2):
+                v = r[(s * 2 + q) * 6:(s * 2 + q) * 6 + 6]
+                for k, e in enumerate((s, s + 1, s, s, s + 1, s + 1)):
+                    self.assertEqual(v[k][:3], r[e * 12 if e < 3 else 25][:3])         # exactly one point a line
+                    self.assertLess(abs(v[k][0] + line[e][0]), 0.01)
+                    self.assertAlmostEqual(v[k][3], 6 * (1 - (q, q, q + 1, q + 1, q, q + 1)[k]), places=4)
+                    self.assertEqual(v[k][4], 0)
+                    self.assertAlmostEqual(v[k][11], (0, 2, 4, 6)[e])
+
+    def test_two_ribbons_in_one_batch(self):
+        a, b = [(0, 0, 0), (10, 0, 0), (20, 0, 0)], [(500, 0, 0), (500, 8, 0), (500, 16, 0)]
+        r = self.rows(9, rib_strip(a, 6, [0, 2, 4]) + rib_strip(b, 3, [1, 3, 5]))
+        self.assertEqual([r[k][11] for k in (0, 1, 13, 24, 25, 37)], [0, 2, 4, 1, 3, 5])
+        self.assertAlmostEqual(r[24][3], 3)
+
+    def test_left_behind_points_keep_their_age(self):
+        r = self.rows(1, [vert(1, 2, 3, 4, 5, 6, .5, .5)[:8] + (12,) + vert(1, 2, 3, 4, 5, 6, .5, .5)[9:]] * 3)
+        self.assertEqual([v[11] for v in r], [12, 12, 12])
+
+    def jumps(self, frames):
+        """the general check: [text] of what a camera that looks down sees jump between two steps though the recording has it in one place. An
+        upright part's height = point + offset; no offset may be left that slides along that camera's up, and a ribbon must be whole lines"""
+        out, seen = [], {}
+        for i, fr in enumerate(frames):
+            for j, (b, vs) in enumerate(fr):
+                if not vs or not b[2] & (fxdata.UPRIGHT | fxdata.RIBBON):
+                    continue
+                rows = fxdata.batch_rows(b, vs, False)
+                if b[2] & fxdata.UPRIGHT:
+                    a, u = fxdata.own_axis(b), fxdata.own_up([fr], False)
+                    true = [-(sum(p * c for p, c in zip(v[:3], a)) + v[4]) for v in vs]     # along its owner's up: what every camera saw
+                    down = [sum(p * c for p, c in zip(r[:3], u)) * 0.8 for r in rows]       # on the screen of one that looks down (cos = 0.8): the point's
+                    if any(r[4] != v[5] for r, v in zip(rows, vs)):
+                        out.append("frame %d batch %d: no forward part" % (i, j))
+                    old = seen.get((j, len(vs)))                                    # height shrinks, an offset along its up does not
+                    if old:
+                        for t0, d0, t1, d1 in zip(*old, true, down):
+                            if abs(d1 - d0) > abs(t1 - t0) + 0.01:
+                                out.append("frame %d batch %d: %.1f cm where KH2 moves %.1f" % (i, j, d1 - d0, t1 - t0))
+                                break
+                    seen[j, len(vs)] = true, down
+                elif len(rows) % 6 or any(r[4] for r in rows) or any(rows[k + a][:3] != rows[k + c][:3] for k in range(0, len(rows), 6)
+                                                                     for a, c in ((0, 2), (0, 3), (1, 4), (1, 5))):
+                    out.append("frame %d batch %d: a ribbon without whole lines" % (i, j))
+        return out
+
+    def test_nothing_jumps_for_another_camera(self):
+        up = lambda h, o: (self.head(5), [vert(1, -h, 5, 7, h - 65, 2, .5, .25)] * o)  # noqa: E731
+        steps = [[up(384, 3)], [up(-142, 3)], [up(283, 3)]]
+        self.assertEqual(self.jumps(steps), [])
+        with unittest.mock.patch.object(fxdata, "UPRIGHT", 0):                      # as it was: the offset stays an offset
+            rows = [fxdata.batch_rows(b, vs, False)[0] for ((b, vs),) in steps]
+        self.assertGreater(abs((rows[1][1] * 0.8 + rows[1][4]) - (rows[0][1] * 0.8 + rows[0][4])), 100)
+
+    @unittest.skipUnless(os.environ.get("KH2SORA_PHF2"), "KH2SORA_PHF2 = a build's fx/kh2_fx.bin: every element of it (minutes)")
+    def test_nothing_jumps_in_a_whole_recording(self):
+        src, bad, n = fxdata.Phf2(os.environ["KH2SORA_PHF2"]), [], 0
+        for name in src.effects:
+            frames = src.frames(name, 120)
+            if any(b[2] & 12 for fr in frames for b, _ in fr):
+                n += 1
+                bad += [name + ": " + m for m in self.jumps(frames)[:2]]
+        self.assertGreater(n, 50)
+        self.assertEqual(bad, [])
+
+    def test_the_pack_carries_them(self):
+        """flag 128 = one more plane: the ages, in quarter frames; and a ribbon is never cut up (its lines come from its neighbours)"""
+        line = [(0, 0, 0), (10, 0, 0), (20, 5, 0)]
+        rows = self.rows(9, rib_strip(line, 6, [0, 3, 6], fade=0))
+        old = self.rows(1, [vert(1, 2, 3, 4, 5, 0, .5, .5)] * 3)
+        p, _ = fxpack.encode_element([[("a", 0, 9, rows), ("b", 0, 1, old)], [("a", 0, 9, rows), ("b", 0, 1, old)]], False, 0, False, 0, None)
+        for f in fxpack.decode_element(p)["frames"]:
+            self.assertEqual((f[0][2], f[1][2]), (9 | fxpack.AGED, 1))
+            self.assertEqual(len(f[0][3]), 24)
+            self.assertEqual([v[11] for v in f[0][3][:2]], [0, 3])
+            self.assertEqual(len(f[1][3][0]), 11)
+
+
+class Depth(unittest.TestCase):
+    """kbhit: how far KH2 draws a part nearer in depth (gmod/fxpush.py) reaches gen/fx.lua and the packs, a batch of its own for each push"""
+    def test_along_the_owners_axes(self):
+        """the shift turns with the points: (-x, -y, z), of a tied element (x, -y, -z)"""
+        fr = [[((0,) * 44, list("abc"))]]
+        self.assertEqual([fxdata.near(fr, [[[3, (10, -20, -50)]]], bound)[0][0][0][fxdata.PUSH] for bound in (False, True)], [[-10, 20, -50], [10, 20, 50]])
+        rows = [(1.0, 0, 0, 0, 0, 0, 0, 9, 9, 9, 9)] * 3
+        p, _ = fxpack.encode_element([[("t", 0, 1, rows, [-10, 20, -300]), ("t", 0, 1, rows, -80)]] * 2, False, 0, False, 0, None)
+        self.assertEqual([[b[4] for b in f] for f in fxpack.decode_element(p)["frames"]], [[[-10, 20, -300], -80]] * 2)
+
+    def test_from_the_effect_files(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        tri = [vert(1, 2, 3, 0.5, 0.25, 0, 0.0, 0.0), vert(2, 2, 3, 0.5, 0.25, 0, 1.0, 0.0), vert(2, 3, 3, 0.5, 0.25, 0, 1.0, 1.0)]
+        fx = kb_effects(("n0",))
+        for n in ("w_ex010.1", "w_ex010_n0.1"):
+            fx[n] = ([[batch(0, 1, 2, tri * 4, clamp=(1, 1))]] * 2, {})
+        bake, kh2 = make_bake(os.path.join(d, "bake"), fx, [tex4(), tex4((200, 100, 50, 255)), tex4(), tex4((1, 2, 3, 255))]), os.path.join(d, "kh2")
+        with open(os.path.join(bake, "fx", "kh2_fx.json"), "w") as f:
+            json.dump({"effects": {n: {"file": "obj/X.a.us", "loops": 0} for n in ("w_ex010.1", "w_ex010_n0.1")}}, f)
+        os.makedirs(os.path.join(kh2, "kh2_first", "original", "obj"))
+        with open(os.path.join(kh2, "kh2_first", "original", "obj", "X.a.us"), "wb") as f:
+            f.write(made.pax(made.dpd([made.effect(4 * made.STEP, [made.sprite(), pushed(-80.0)])], shapes=[made.shape(0, [(10, -1, (128,) * 4, 0x48)])]),
+                             elements=((7, 1),)))
+        _r, gen, _m = run_build(bake, os.path.join(d, "addon"), kh2=kh2)
+        e = pack_elems(gen, "kb_n0")["w_ex010_n0.1"]
+        self.assertEqual([(len(b[3]), b[4] if len(b) > 4 else 0) for b in e["frames"][0]], [(6, 0), (6, -80)])
+        lua = lua_dump(os.path.join(gen, "fx.lua"))["elements"]["hit"]["frames"][0]["batches"]
+        self.assertEqual([b.get("push") for b in lua], [None, -80])
+
+
 class Pack(unittest.TestCase):
     """builder/gmod/fxpack.py on its own: quantization bound, delta frames, lossless culling, the LZMA container"""
     def frames(self):
@@ -752,9 +1363,11 @@ def fxpack_ref_text():
     """a stored (method 0) two-element pack of made-up values + the values a decoder must give, as Lua"""
     tri = lambda d, a: [(10.0 + d, -20.5, 3.25, 0.5, -0.75, 0.125, 0.875, 200, 100, 50, a)] * 3  # noqa: E731
     fa = [[("fx7", 0, 1, tri(0, 255) + tri(1, 0)), (None, 1, 9, tri(2, 128))], [("fx7", 0, 1, tri(-0.5, 255) + tri(1, 0)), (None, 1, 9, tri(2.5, 128))]]
-    fb = [[("fx8_d", 1, 0, [(-3.0, 4.0, 5.0, 0.0, 0.0, 1.0, 0.0, 1, 2, 3, 4)] * 3)]]
+    fb = [[("fx8_d", 1, 0, [(-3.0, 4.0, 5.0, 0.0, 0.0, 1.0, 0.0, 1, 2, 3, 4)] * 3), ("fx9", 1, 1, [(-3.0, 4.0, 5.0, 0.0, 0.0, 1.0, 0.0, 1, 2, 3, 4, 5.25, 2.5)] * 3),
+           ("fx9", 1, 1, [(-3.0, 4.0, 5.0, 0.0, 0.0, 1.0, 0.0, 1, 2, 3, 4)] * 3, -80),
+           ("fx9", 1, 1, [(-3.0, 4.0, 5.0, 0.0, 0.0, 1.0, 0.0, 1, 2, 3, 4)] * 3, [-10, 20, -300])]] * 2
     pa, _ = fxpack.encode_element(fa, True, 16389, True, 0, None)
-    pb, _ = fxpack.encode_element(fb, False, 67, False, 600, None)
+    pb, _ = fxpack.encode_element(fb, False, 67, False, 600, None, up=(0.0, 1.0, 0.0))
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "x.dat")
         fxpack.write_pack(path, [("valor.1", pa), ("sora.2", pb)], method=fxpack.METHOD_STORED)
@@ -771,9 +1384,11 @@ def fxpack_ref_text():
         fr = []
         for f in e["frames"]:
             bs = []
-            for t, bl, fl, vs in f:
-                bs.append("{tex=%s,blend=%d,flags=%d,verts={%s}}" % ('"%s"' % t if t else "nil", bl, fl,
-                                                                      ",".join(lnum(c) for v in vs for c in v)))
+            for t, bl, fl, vs, *_push in f:
+                ages = ",ages={%s}" % ",".join(lnum(v[11]) for v in vs) if fl & fxpack.AGED else ""
+                ages += ",fwd={%s}" % ",".join(lnum(v[12]) for v in vs) if vs and len(vs[0]) > 12 else ""
+                bs.append("{tex=%s,blend=%d,flags=%d,verts={%s}%s}" % ('"%s"' % t if t else "nil", bl, fl,
+                                                                      ",".join(lnum(c) for v in vs for c in v[:11]), ages))
             fr.append("{batches={%s}}" % ",".join(bs))
         lines.append('["%s"] = {bound=%s,loop=%s,bone=%d,recorded=%s,frames={%s}},' % (
             n, "true" if e["bound"] else "false", "true" if e["loop"] else "false", e["bone"], e.get("recorded", "nil"), ",".join(fr)))
@@ -849,7 +1464,8 @@ class Kiseki(unittest.TestCase):
         k, _ = self.kis()
         self.assertEqual(k["tex"], "fx1")
         self.assertEqual(k["blend"], 0)
-        self.assertEqual(k["color"], [242.0, 222.0, 179.0])    # 15616 / 14336 / 11520 x 1.992188
+        self.assertEqual(k["color"], [122.0, 112.0, 90.0])     # 15616 / 14336 / 11520 of 32767.5: KH2's own numbers
+        self.assertTrue(k["half"])
         self.assertEqual(k["samples"], 8.0)                    # DATA W_EX010.a.us command byte +0xE
         self.assertEqual(k["segs"], 64.0)                      # 2M + 2 = 130 verts; the recorded ribbon has 6 x 64 vertices
         keys = k["keys"]

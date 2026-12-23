@@ -6,7 +6,8 @@ GMODHearts is a free fan project. It is not affiliated with or endorsed by Squar
 Kingdom Hearts files**: your PC builds Sora from your own copy of the game.
 
 ## 1. What you need
-- A **Windows** PC (64-bit) with about 6 GB of free space.
+- A **Windows** PC (64-bit) with 13.2 GB of free space for the PC game, or 4.9 GB for the PS2 disc. Setup needs that much while it works; about 8 GB
+  (disc: 3.5 GB) stay in use afterwards, until you delete the `build` folder (section 2).
 - **Garry's Mod** on Steam.
 - **Your own copy of Kingdom Hearts II Final Mix**, one of these two:
   - the PC game, part of *KINGDOM HEARTS -HD 1.5+2.5 ReMIX-* on Steam or the Epic Games Store. It must be installed and unmodified;
@@ -21,11 +22,11 @@ Start Garry's Mod once before you install, so that its folders exist.
 2. Unzip both into one folder, best `C:\Games\GMODHearts`: right-click each zip > **Extract All...**
    You should now see `Setup.cmd` and a folder named `kit` next to each other. If Windows asks about the folder `kit`
    that is there already, let it merge the two.
-   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 5 GB. Setup asks
+   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 13 GB. Setup asks
    first if you do.
 3. Close Garry's Mod.
 4. Double-click **`Setup.cmd`**. If Windows shows a blue warning, click **More info**, then **Run anyway**.
-5. Wait. Setup shows which games it found, then works through three steps. It takes about 20 minutes. Leave the
+5. Wait. Setup shows which games it found, then works through three steps. It takes about 25 minutes. Leave the
    window open. While it compiles the models (about 5 minutes) it only says "still working" every minute.
 6. When it says **`Setup done`**, start Garry's Mod.
 
@@ -34,10 +35,12 @@ Enter. In Steam, right-click the game > **Manage > Browse local files** shows it
 
 **With the PS2 disc**, open a command window in that folder (type `cmd` in Explorer's address bar) and type
 `Setup.cmd -PS2Iso "<path to your .iso>"`.
+If you also have *KINGDOM HEARTS II* on this PC, Setup finds it by itself and takes Sora's portrait from there in HD. Everything else
+comes from your disc.
 
 **If Setup stops**, it says why and what to do. You can start it again at any time; finished parts are kept.
 
-**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (3 to 5 GB). The next Setup then
+**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 8 GB, from the PS2 disc 3.5 GB). The next Setup then
 starts from the beginning. Keep the folder `your-files-kept` if there is one: it holds your own versions of files that Setup
 replaced.
 
@@ -67,6 +70,29 @@ It needs the 64-bit Garry's Mod. If Setup says **A controller needs the 64-bit G
 You are Sora, with the Kingdom Key in your hand. You stay Sora after you die. Untick the box to be yourself again.
 
 To try a fight, open the spawn menu, go to **NPCs** and spawn an enemy such as a Zombie.
+
+### Fight Data Roxas
+1. Become Sora and go to a large, flat, open place (gm_flatgrass, for example). Look at the ground where he should appear.
+2. Open the spawn menu > **Utilities** > **GMODHearts**, and under **Bosses** press **Data Roxas**.
+
+A ring forms around him. Every Sora and Roxas player inside it fights, up to eight; more fighters give him more health. Fighters
+cannot leave the ring. Everyone else is put outside and can join the next fight. There is one fight at a time on a server. He is as
+hard as in Kingdom Hearts II: watch for **Reversal** (E, Triangle or Y), and choose **The End** in the command menu when he has you.
+On a dedicated server only admins can call him, unless the owner allows everyone (section 7).
+The host's game or server needs him in its build. If your own build is from an older version, run Setup again, or you see a stand-in
+instead of him.
+
+**The glass platform.** When the fight begins, the map around you turns dark and Kingdom Hearts II's own round stained-glass floor
+lights up under you, as large as the ring. Setup makes it from your own Kingdom Hearts II.
+- Only the fighters see it, each on their own screen. Whoever watches sees the normal map. When the fight is over, or you are out of
+  it, your map is back.
+- It is only a picture: the ground, the ring and the hits stay the same, so one player can fight on the glass and another on the map.
+- You would rather see the map? Open the GMODHearts settings, page **Screen and controls**, and set **Boss arena** to **Normal map**. It works at
+  once, also in the middle of a fight.
+- A build from the PC game has the sharp picture, one from the PS2 disc the disc's own, softer one.
+- You fight on the map although **Glass platform** is chosen? Then the glass is not in your build. Run Setup again. If Setup says **the
+  fight against Roxas stays on the map**, it could not make the glass from your game files: everything else works. Check your game's
+  files (Epic: Manage > Verify; Steam: Properties > Installed Files) or your disc image, then run Setup once more.
 
 **About the console.** Some things below are typed in the console. To turn it on: **Options > Keyboard > Advanced >
 Enable Developer Console**. Then press the **`** key (left of 1), type the line and press Enter. `kh2sora_become 1`
@@ -181,6 +207,7 @@ without one it has a plain look.
 | **Character** | Sora or Roxas. Roxas has his own look, face, portrait and voice; he fights with Sora's moves, and he stays Roxas in every Drive Form. Everyone with Roxas in their build sees him; the others see Sora. Grey if your build has no Roxas: run Setup again. |
 | **Keyblade** (list) | Your Keyblade, one of 24. Each has its own strength, reach, sounds and ability. |
 | **Wear the crown** | The crown on Sora's head. It starts off. |
+| **Sora floats when beaten** | When Sora is beaten he floats in the air where it happened, as on Kingdom Hearts II's Game Over screen. Everyone sees it. Off: he falls as a ragdoll. It needs a build made with this version: run Setup again. |
 | **Sora's face moves** | He blinks and speaks. It starts on. |
 
 **Abilities, items and magic**
@@ -196,11 +223,16 @@ without one it has a plain look.
 | Option | What it does |
 |---|---|
 | **Look** (list) | The look of the command menu: 28 looks, from Twilight Town to Kingdom Hearts. Only you see it. A grey look is not in your build. |
+| **Use own portraits**, **Reload own portraits**, **Show where it is** | Your own pictures of Sora and Roxas at the health bar, only on your screen. See "Your own portraits" below. Without pictures nothing changes. |
 | **Garry's Mod screen effects as Sora** | The red flash when hurt, colour fades, and everything from Garry's Mod's own effects menu (bloom, blur and so on). It starts off; your own effect settings are kept and come back when you stop being Sora. |
 | **Smoother KH2 effects** | Draws Kingdom Hearts II's effects between their own 30 steps a second. Off is how the game looks. |
+| **Brightness of the light effects** | 100 is as in Kingdom Hearts II. Lower it, down to 40, if bright maps blind you: flashes and glows get softer, solid things like Curaga's flower stay. Only on your own screen. |
+| **More room for fast code** | Makes Kingdom Hearts II's effects run much faster (on one PC, a boss fight went from 102 to 139 pictures a second). It gives Lua, the language addons are written in, more room for its fast code, so it counts for all your addons, uses a little more memory, and replaces what another addon has set for this earlier. It starts on. Switch it off if another addon has trouble; that counts at once. It does nothing in the 32-bit Garry's Mod. |
 | **Model for Soras without a build** (list) | The model you see for Sora if you have no build of your own. |
 | **Attack and confirm button** | Circle attacks and Cross jumps, as in the Japanese game, or the other way round. |
 | **Camera follows by itself** | The camera turns behind Sora while you run. It starts on. |
+| **Boss arena** (list) | Where you see the fight against Roxas: **Glass platform** (Kingdom Hearts II's stained glass in the dark) or **Normal map**. Only on your own screen. It starts with Glass platform. |
+| **Camera shot when a boss fight starts** | A short look at the boss before he attacks. Any action button skips it. The HUD is hidden during it, also the HUD of other addons. It starts on. |
 
 **Music and sound**
 
@@ -227,6 +259,10 @@ The host's own changes are remembered (on a dedicated server: a superadmin's); a
 | **Strength of the spells** (1 to 3) | 1 is Fire, 2 is Fira, 3 is Firaga, and so on. It starts at 3. |
 | **First Keyblade** (list) | The Keyblade new Soras start with. It starts with the Kingdom Key. |
 | **Everyone holds that Keyblade** | Nobody can pick their own. |
+| **Who can call a boss** (list) | **Automatic**: everyone in a game that a player hosts, only admins on a dedicated server. Or **Everyone**, or **Only admins**. Whoever is in the ring fights, no matter who called him. It starts with Automatic. |
+| **Sora's level in Data fights** (1 to 99) | Sora's own strength, defense and health from Kingdom Hearts II for that level. It starts at 99. |
+| **Size of the boss ring** (200 to 3000) | Its radius. It starts at 500, as large as his place in Kingdom Hearts II. |
+| **Most fighters in one ring** (1 to 8) | The players nearest the boss fight, the others watch. It starts at 8. |
 | **Bars of the Drive gauge** (3 to 9) | How much Drive you can save up. It starts at 9. |
 | **Every Sora's gauge** (button) | Fills the Drive gauge of every Sora, once. |
 | **Drive gauge always full** | Every Sora can change into a form at any time. The form itself still runs out. It starts off. |
@@ -236,6 +272,25 @@ The host's own changes are remembered (on a dedicated server: a superadmin's); a
 **Features on / off** (for the host). One switch for each feature. Nearly all are on at the start. Only the
 host of the game or a superadmin can change them. They count for everyone and work at once. The host's choices are remembered for
 the next map and the next time; on a dedicated server, a superadmin's too. If a switch is also in `server.cfg` (section 6), `server.cfg` wins.
+The last one, **More room for fast code on the server**, does for the server what **More room for fast code** does for your own game: it
+counts for all the server's addons, so switch it off if another addon has trouble there.
+
+### Your own portraits
+
+Put PNG pictures into `garrysmod\data\kh2sora\portrait` (made at the first start). To get there, open your Garry's Mod
+folder (Steam: right-click Garry's Mod > **Manage > Browse local files**), then `garrysmod` > `data` > `kh2sora` > `portrait`. The setting
+**Show where it is** writes this into the chat.
+`readme.txt` there lists all names, `template.png` shows where eyes, chin and hair should be. 512 x 512 with a see-through background is good.
+
+- `sora.png` is enough: it is used in every state. `sora_hurt.png`, `sora_low.png` and `sora_beaten.png` are extra.
+- Drive Forms: `sora_valor.png`, `sora_wisdom.png`, `sora_limit.png`, `sora_master.png`, `sora_final.png`, `sora_anti.png`, each also with
+  `_hurt`, `_low`, `_beaten`. Roxas: `roxas.png` and the same endings. What has no picture keeps the built-in one.
+- One picture with all four faces: `sora_all.png`, `roxas_all.png`, `sora_valor_all.png` and so on. It is cut into four equal boxes: top left
+  normal, top right hurt, bottom left low HP, bottom right beaten (`template_all.png`). 1024 x 1024 is good. An empty box counts as a missing
+  picture, and a single file such as `sora_hurt.png` goes before the box. Another order or number of faces has to be rearranged first.
+- After a change press **Reload own portraits**. The chat says when a file name does not fit (`sora.png.png`, `sora.jpg`); a broken or too big
+  picture is named in the console, with the reason.
+- Use only pictures you may use. Nothing is sent to other players.
 
 ## 6. Console settings
 Type the name, a space and the number. The host types the server settings; a dedicated server can keep them in
@@ -263,7 +318,7 @@ switch them in the GMODHearts settings (section 5).
 | `kh2sora_feature_ledge 1` | Sora grabs ledges and climbs up. |
 | `kh2sora_feature_aerialdodge 1` | Normal Sora can use Aerial Dodge too, once Master Form's level is 3 or higher. With Kingdom Hearts II's screen on, each player switches it on the ability screen. |
 | `kh2sora_feature_keyblades 1` | Every player picks one of Kingdom Hearts II's 24 Keyblades in the GMODHearts settings. |
-| `kh2sora_feature_hud 1` | Kingdom Hearts II's screen: HP gauge, Drive gauge, the HP bar of the enemy you lock on to, the command menu with its 28 looks, and the ability screen. A build made from the PS2 disc uses the disc's smaller pictures and letters. |
+| `kh2sora_feature_hud 1` | Kingdom Hearts II's screen: HP gauge, Drive gauge, the HP bar of the enemy you lock on to, the command menu with its 28 looks, and the ability screen. A build made from the PS2 disc uses the disc's smaller pictures and letters; only Sora's portrait is in HD when you also have the PC game. |
 | `kh2sora_feature_abilities_a 1` | Makes the ground abilities below work: Slapshot, Dodge Slash, Slide Dash, Guard Break, Flash Step and Combo Plus. |
 | `kh2sora_feature_abilities_b 1` | Makes the finishers Explosion and Vicinity Break work. |
 | `kh2sora_feature_abilities_c 1` | Makes six more attack abilities below work: Upper Slash, Horizontal Slash, Finishing Leap, Retaliating Slash, Counterguard and Magnet Burst. |
@@ -271,8 +326,10 @@ switch them in the GMODHearts settings (section 5).
 | `kh2sora_feature_items 1` | Items: Potion, Hi-Potion, Ether, Elixir, Mega-Potion, Mega-Ether and Megalixir. Use them from the command menu, standing on the ground. Used slots are filled again when you respawn. |
 | `kh2sora_feature_music 1` | Players can hear Kingdom Hearts II's field and battle music. Each player also turns it on in the GMODHearts settings. A build made from the PS2 disc has the disc's own songs. |
 | `kh2sora_feature_duel 1` | Two Soras can agree to a duel. |
+| `kh2sora_feature_bosses 1` | Players can spawn Data Roxas and fight him (section 3). `0` switches the bosses off. |
+| `kh2sora_boss_admins` -1, 0 or 1 | Who can call a boss. `-1` is normal: everyone in a game that a player hosts, only admins on a dedicated server. `0`: everyone. `1`: only admins. |
 | `kh2sora_feature_weapons 1` | Sora can hold and use Garry's Mod weapons. |
-| `kh2sora_pvp 1` | Soras can hit other players without a duel. |
+| `kh2sora_pvp 1` | Soras can hit other players without a duel. Players who fight a boss together never hurt each other. |
 
 **Combat abilities** (server; nearly all are on for a new player. With the ability screen all players change their own)
 
@@ -316,8 +373,11 @@ not reach them until they pick it themselves. With the screen off, the settings 
 
 | Setting | What it does |
 |---|---|
+| `kh2sora_fast_code 0` | No extra room for fast code (section 5). `1` is normal. The host's own for the server: `kh2sora_fast_code_server 0`. |
 | `kh2sora_layout jp` or `west` | Which of Circle and Cross attacks, and which jumps. |
 | `kh2sora_camera_auto 0` | The camera stops turning by itself. `1` is normal. |
+| `kh2sora_boss_arena 0` | You see boss fights on the normal map. `1` is normal: on the glass platform. |
+| `kh2sora_boss_intro 0` | No camera shot at the start of a boss fight. `1` is normal. |
 | `kh2sora_snd_voice 0` | No voice for Sora. `1` is normal. |
 | `kh2sora_snd_gain 0.5` | Volume of Sora's sounds, from 0 to 1. |
 
@@ -334,6 +394,13 @@ into the server's `garrysmod\addons` folder, and restart the server. (Setup can 
 `Setup.cmd -GMod "<folder>"`, but only if that folder has Garry's Mod's model tools, `bin\win64\studiomdl.exe`. Most servers do
 not have them, and we have not tested this.) If the build is missing or incomplete, the server's console says so at the start, and a player who picks Sora
 reads it in the chat.
+
+**Bosses on a dedicated server:** only admins can call Data Roxas there, because his ring puts everyone who does not fight outside. To
+let every player call him, set **Who can call a boss** to **Everyone** (settings, page Gameplay; a superadmin's choice is remembered) or put
+`kh2sora_boss_admins 0` into `server.cfg`. For no bosses at all: `kh2sora_feature_bosses 0`.
+
+**Bosses in a game you host:** everyone who joins can call Data Roxas, and his ring puts everyone who does not fight outside. If you want
+to decide that yourself, set **Who can call a boss** to **Only admins** (settings, page Gameplay).
 
 **If you host (a game for friends or a dedicated server),** also switch off downloads straight from your PC or server: put
 `sv_allowdownload 0` into `garrysmod\cfg\listenserver.cfg` (your own game) or `server.cfg` (dedicated server). GMODHearts never
@@ -352,6 +419,8 @@ Good to know:
 - Soras cannot hurt friends or friendly NPCs unless the host turns on `kh2sora_pvp 1`, or two players agree to a duel.
 - **Duels** (on at first; the host can turn them off: `kh2sora_feature_duel 0`): both are Sora with the Keyblade out, and stand close together. One presses
   E or Triangle, the other accepts. In chat, `!accept`, `!decline` and `!surrender` work too.
+- **In a boss fight** the fighters are always friends: no duels, and they cannot hurt, push away or lock on to each other with
+  Sora's attacks, also with `kh2sora_pvp 1`. A Mega item heals all of them. After the fight everything is as before.
 
 > **Please do not share your built files.** Do not send the finished `kh2sora` folder to friends or upload it to the
 > Workshop, FastDL or a file host. Copying it to your own server is fine. It is made from the game's own data. Everyone builds their own.
@@ -370,10 +439,13 @@ Messages from GMODHearts in the console start with `kh2sora:`.
 | Sora does not attack | Take the Keyblade in hand: scroll the mouse wheel to it, or click it under spawn menu > **Weapons > GMODHearts**. If the console says `no combo data`, build again. |
 | No sound from Sora (`SOUND off`) | Build again. Do not move files out of the `kh2sora` folder. Check `kh2sora_snd_gain`. |
 | No sparks or sword trail (`FX no data`) | Build again. |
+| Roxas is fought on the map, not on the glass platform | See "The glass platform" in section 3. |
 | Sora does not roll | Roll while moving; standing still he guards. Check that the Dodge Roll level is not 0. |
 | The pad does nothing | See **Controller** in section 2. If the console says `kh2pad module not installed`, start `Setup.cmd` again and read its line about the controller file. |
 | The camera or buttons react twice, or a message about `joystick` appears | Garry's Mod reads your pad too. Type `joystick 0`. To use a pad in Garry's Mod without Sora later, type `joystick 1`. |
 | A setting in the GMODHearts settings is grey | The help at the bottom says why. The host switches features on and off on the page **Features on / off**. |
+| Another addon behaves strangely, or Garry's Mod got unstable, since GMODHearts is installed | Switch off **More room for fast code** (GMODHearts settings > Screen and controls); the host also **More room for fast code on the server** (Features on / off). If that helps, please tell us which addon it was. |
+| Boss fights or big effects stutter | Check that **More room for fast code** is on, and use the 64-bit Garry's Mod (Steam > Garry's Mod > Properties > Betas > `x86-64`). |
 | A Potion was used up at full health | That is how it works in Kingdom Hearts II. |
 | I cannot cast a spell | Wait until MP Charge is over, and hold the Keyblade. |
 | I picked a form and became a black Sora | That is Anti Form. In it nothing heals you, and you take more damage. |

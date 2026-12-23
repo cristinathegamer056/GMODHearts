@@ -53,6 +53,8 @@ for _, side in ipairs({ "server", "client" }) do
 		local r = realm(); local b, c = r:player("b"), r:player("c"); b.pos = H.Vector(50000, 0, 0); c.alive = false
 		local f = r.env.KH2Sora.ItemFriends(r.ply); check.eq(#f, 1); check.eq(f[1], b, "far, not the dead one, not himself")
 		r = realm({ cvars = { kh2sora_pvp = 1 } }); r:player("b"); check.eq(#r.env.KH2Sora.ItemFriends(r.ply), 0, "pvp: no friend")
+		local d = r:player("d"); r.env.KH2Sora.BossFriends = function(x, y) return x == r.ply and y == d end
+		f = r.env.KH2Sora.ItemFriends(r.ply); check.eq(#f, 1, "pvp in a boss fight: the friends of it (D-BOSS-93)"); check.eq(f[1], d)
 	end)
 	check.run("a duel keeps its two fighters apart " .. side, function() -- the client knows it by NW2 kh2sora_duel_opp, the server by its table
 		local r = realm({ cvars = { kh2sora_feature_duel = 1, kh2sora_feature_combat = 1 } }); local b, c = r:player("b"), r:player("c")

@@ -37,6 +37,7 @@ local function ground(p, up, down)
 end
 function KH2Sora.LimitWall(a, b) return WALLS and line(gm(a), gm(b)).Hit or false end
 
+local Actor = include("kh2sora/core/actor.lua")
 local function alive(e)
 	return IsValid(e) and not (KH2Sora.IsDead and KH2Sora.IsDead(e))
 end
@@ -45,7 +46,7 @@ local function target(ply)
 	local e = ply:GetLockTarget()
 	if not alive(e) then e = ply:GetAutoTarget() end
 	if not alive(e) then return nil end
-	local c = kh(e:WorldSpaceCenter())
+	local c = kh(Actor.point_drawn(e))
 	return { key = e:EntIndex(), x = c.x, y = c.y, z = c.z }
 end
 

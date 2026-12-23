@@ -739,3 +739,70 @@ function Add-LiveLines([int]$N, [string[]]$Lines) {
     Write-GuardedFile $live $Lines -Append
     return 'appended'
 }
+
+# ---------------------------------------------------------------- where the games are (read only; Setup.ps1, Build-KH2.ps1)
+$Kh2Exe = 'KINGDOM HEARTS II FINAL MIX.exe'
+function Get-SteamLibraries {
+    $roots = @()
+    if ($env:GMODSORA_STEAM_ROOT) { $roots = @($env:GMODSORA_STEAM_ROOT) }
+    else {
+        foreach ($k in @(@('HKCU:\Software\Valve\Steam', 'SteamPath'), @('HKLM:\SOFTWARE\WOW6432Node\Valve\Steam', 'InstallPath'), @('HKLM:\SOFTWARE\Valve\Steam', 'InstallPath'))) {
+            $v = (Get-ItemProperty -LiteralPath $k[0] -ErrorAction SilentlyContinue).($k[1])
+            if ($v) { $roots += $v }
+        }
+    }
+    $libs = @()
+    foreach ($r in $roots) {
+        $libs += Get-FullPath $r
+        $vdf = Join-Path "$r\." 'steamapps\libraryfolders.vdf'
+        if (-not [IO.File]::Exists($vdf)) { continue }
+        # "path" "D:\\SteamLibrary" (older Steam: "1" "D:\\SteamLibrary")
+        foreach ($m in [regex]::Matches([IO.File]::ReadAllText($vdf), '"(?:path|\d+)"\s+"([^"]*[\\/][^"]*)"')) { $libs += Get-FullPath ($m.Groups[1].Value -replace '\\\\', '\') }
+    }
+    $seen = @{}
+    return @($libs | Where-Object { [IO.Directory]::Exists("$_\steamapps\common") -and -not $seen[$_.ToLowerInvariant()] } | ForEach-Object { $seen[$_.ToLowerInvariant()] = 1; $_ })
+}
+function Find-Kh2 {
+    $dir = if ($env:GMODSORA_EPIC_MANIFESTS) { $env:GMODSORA_EPIC_MANIFESTS } else { Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests' }
+    if ([IO.Directory]::Exists($dir)) {
+        foreach ($f in [IO.Directory]::GetFiles($dir, '*.item')) {
+            try { $at = ([IO.File]::ReadAllText($f) | ConvertFrom-Json).InstallLocation } catch { continue }
+            if ($at -and [IO.File]::Exists("$at\$Kh2Exe")) { return @{ Path = (Get-FullPath $at); From = 'Epic Games Store' } }
+        }
+    }
+    foreach ($lib in Get-SteamLibraries) {
+        foreach ($d in [IO.Directory]::GetDirectories("$lib\steamapps\common")) {
+            if ([IO.File]::Exists("$d\$Kh2Exe")) { return @{ Path = $d; From = 'Steam' } }
+        }
+    }
+    # no launcher knows it (Epic's list is gone after a reinstall, or the folder was moved): the usual folders of every drive
+    $dirs = @()
+    if ($env:GMODSORA_GAME_FOLDERS) { $dirs = $env:GMODSORA_GAME_FOLDERS.Split(';') }
+    elseif (-not $env:GMODSORA_EPIC_MANIFESTS) {
+        foreach ($dr in [IO.DriveInfo]::GetDrives()) {
+            if ($dr.DriveType -ne 'Fixed' -or -not $dr.IsReady) { continue }
+            foreach ($n in 'Epic Games', 'Epic', 'EpicGames', 'Program Files\Epic Games', 'Program Files (x86)\Epic Games', 'Games') { $dirs += $dr.Name + $n }
+        }
+    }
+    foreach ($dir in $dirs) {
+        if (-not [IO.Directory]::Exists($dir)) { continue }
+        try { $subs = [IO.Directory]::GetDirectories($dir) } catch { continue }
+        foreach ($d in $subs) { if ([IO.File]::Exists("$d\$Kh2Exe")) { return @{ Path = (Get-FullPath $d); From = 'found on this PC' } } }
+    }
+    return $null
+}
+# a KH2 PC install as Build-KH2 needs it: exe sha1 -> store (same pins as builder\sorabuild\sb.py CFG_KEYS "kh2exe"), its image folder
+$Kh2Accepted = @{ '2548F1191FE6587A34947952763CE6BB4F3B5C1A' = 'Steam'; 'F9758C7782C4DD03C5BF8A4BCCE9D897CB21CD62' = 'Epic' }
+$Kh2ImageDir = @{ 'Steam' = 'Image\dt'; 'Epic' = 'Image\en' }
+# the image folder of the player's own PC copy for the HD portraits of a PS2-disc build: @{ Image; Why }, Why = '' when it can be used. Never throws
+function Get-Kh2Faces([string]$Dir) {
+    try {
+        if (-not $Dir) { return @{ Image = ''; Why = 'no Kingdom Hearts II for the PC on this computer' } }
+        if (-not [IO.File]::Exists("$Dir\$Kh2Exe")) { return @{ Image = ''; Why = "no '$Kh2Exe' in $Dir" } }
+        $sha = (Get-FileHash -Algorithm SHA1 -LiteralPath "$Dir\$Kh2Exe").Hash.ToUpperInvariant()
+        if (-not $Kh2Accepted.ContainsKey($sha)) { return @{ Image = ''; Why = "$Dir is another version (or modded)" } }
+        $img = Join-Path $Dir $Kh2ImageDir[$Kh2Accepted[$sha]]
+        if (-not [IO.File]::Exists("$img\kh2_first.hed")) { return @{ Image = ''; Why = "no kh2_first.hed in $img" } }
+        return @{ Image = $img; Why = '' }
+    } catch { return @{ Image = ''; Why = "it could not be read: $($_.Exception.Message)" } }
+}

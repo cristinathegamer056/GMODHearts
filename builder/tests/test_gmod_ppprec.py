@@ -86,6 +86,36 @@ class Record(unittest.TestCase):
             self.record({}, [21])
 
 
+class KeepList(unittest.TestCase):
+    """what a PS2-disc build plays = what the PC build records (steps/fxrec.py), from the disc's own files"""
+
+    def setUp(self):
+        steps = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ppprec.__file__))), "sorabuild", "steps")
+        with mock.patch.object(sys, "path", [steps] + sys.path):
+            import fxrec
+        self.fxrec, got = fxrec, []
+        with tempfile.TemporaryDirectory() as t:
+            fxrec.run_ps2("KH2", t, log=lambda s: None, record=lambda kh2, b, j, files, keep, log: got.append((files, keep)))
+        (self.files, self.keep), = got
+
+    def test_every_file_is_on_the_list(self):
+        """each file's name below <package>/original, and the list unpack.py reads has it (as <name>.a.fm on the disc)"""
+        with open(os.path.join(self.fxrec.HERE, "..", "kit", "kh2_files_ps2.json"), encoding="utf-8") as f:
+            have = {r[0].split("/original/", 1)[1] for r in json.load(f)["files"]}
+        self.assertEqual(set(self.files), set(self.keep["elements"]))
+        self.assertLessEqual({self.files[p] for p in self.keep["elements"]}, have)
+
+    def test_roxas(self):
+        if "bex390" not in self.keep["elements"]:
+            self.skipTest("fxrec.py keeps none of his yet (plan 5 Task 3)")
+        k = self.fxrec.KEEP
+        self.assertEqual([self.files[p] for p in ("bex390", "rxkbl", "rxkbd")],
+                         ["obj/B_EX390.a.us", "obj/W_EX010_ROXAS_LIGHT.a.us", "obj/W_EX010_ROXAS_DARK.a.us"])
+        self.assertEqual([self.keep["elements"][p] for p in ("bex390", "rxkbl", "rxkbd")],
+                         [k["B_EX390.a.us"], k["W_EX010_ROXAS_LIGHT.a.us"], k["W_EX010_ROXAS_DARK.a.us"]])
+        self.assertEqual({18, 40, 64, 65, 83} & set(self.keep["elements"]["bex390"]), {18, 40, 64, 65, 83}, "his hits'")
+
+
 class Draws(unittest.TestCase):
     def frame(self, *texs):
         return [((t, 0x17, 1, 1, 1, 5, 2), np.zeros((3, 14))) for t in texs]
@@ -102,6 +132,12 @@ class Draws(unittest.TestCase):
         f = self.frame(made.TEX0) + [((made.TEX0, 0x17, 1 | ppp.LEFT_OUT, 1, 1, 5, 2), np.zeros((3, 14))), ((None, 0x17, 1, 1, 1, 5, 2), np.zeros((0, 14)))]
         raw = ppprec.frame_bytes(f, [0, 0, None], ppprec.NO_TEX)
         self.assertEqual((raw[:4], len(raw)), (b"\1\0\0\0", 4 + fxdata.BATCH.size + 3 * fxdata.VERT.size))
+
+    def test_over_everything(self):
+        """the depth word as the PC recording has it: 8 = ALWAYS for a draw with ppp.OVER"""
+        raw = ppprec.frame_bytes([((None, 0x17, 1 | f, 1, 1, 5, 2), np.zeros((3, 14))) for f in (0, ppp.OVER)], [None, None], ppprec.NO_TEX)
+        at = [fxdata.BATCH.unpack_from(raw, 4 + k * (fxdata.BATCH.size + 3 * fxdata.VERT.size)) for k in (0, 1)]
+        self.assertEqual([(b[2], b[9]) for b in at], [(1, 0), (1, 8)])
 
     def test_upright(self):
         axes = (1, 0, 0, 0, 2, 0, 0, 0, 3)

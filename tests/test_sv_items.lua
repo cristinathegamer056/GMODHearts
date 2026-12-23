@@ -14,7 +14,7 @@ local function realm(o)
 	r:run(4)
 	return r
 end
-local function send(r, p, str, len) r.msg = str r.recv.kh2sora_items(len or (#str + 1) * 8, p) end
+local function send(r, p, str, len) r.msg = str r.recv.kh2sora_items(len or (#str + 1) * 8 + 32, p) end -- (+ the spare bits: core/netend.lua)
 local FRAMES = math.ceil(55 / (0.015 * 60)) -- commands of a whole item task
 
 check.run("default slots and refill", function()
@@ -131,6 +131,8 @@ check.run("loadout net: forged", function()
 	local r = realm(); send(r, r.ply, "99,-1,x,1,1,1,1,1,1,1,1,1")
 	check.eq(r.ply.nw2.kh2sora_items, "0:0,0:0,0:0,1:1,1:1,1:1,1:1,1:1")
 	r = realm(); send(r, r.ply, string.rep("7,", 400)); check.eq(r.ply.kh2sora_items_list, nil, "too long")
+	r = realm(); send(r, r.ply, string.rep("7,", 32)); check.eq(r.ply.kh2sora_items_list ~= nil, true, "64 bytes: just not too long (the message's spare bits do not count)")
+	r = realm(); send(r, r.ply, string.rep("7,", 32) .. "7"); check.eq(r.ply.kh2sora_items_list, nil, "65")
 	r = realm(); for i = 1, 5 do send(r, r.ply, i .. "") end; check.eq(r.ply.kh2sora_items_list[1], 2, "2 a second")
 	r = realm(); r:set("kh2sora_feature_items", 0); r.ply.kh2sora_items_list = nil; send(r, r.ply, "2"); check.eq(r.ply.kh2sora_items_list, nil)
 end)

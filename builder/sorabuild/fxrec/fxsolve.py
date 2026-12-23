@@ -9,6 +9,9 @@ Own code. Model (S155_HELPER_FXHARNESS.md "camera trick", behaviour only):
   a vertex moved by k units uses the effect matrix of frame k, age = frame - k.
 Positions: program 0x17 = (x, y, z, 1) x CB3[24..27]; 0x2B = the float4 KH2 wrote; then x CB4 x CB2[5..8], / w.
 Colour: 0x17 sat(rgba/255 x CB3[3] + CB3[1]); 0x2B float4 at +32. UV x 1/4096. Stored colour u16 = round(c x 32767.5).
+  GMODHEARTS CHANGES (plan 5 Task 3, for Roxas' B_EX390; every other kept file's recording is byte-identical without them):
+  a draw left out at TOL is kept when its best residual is under FAR_TOL of its distance (matched_far); a frame whose cameras drew
+  different lists is solved over the draws they all have (common_draws).
   python -E -P fxsolve.py <dir> <tag> --out <json | fxv>  (reads <dir>/<tag>_{A,B,C,X,Z}.fxd from runcams.sh)
   s164: --out *.fxv = binary fxv2 (fxvbin.py: exact float bits incl. the NaN sign, written frame by frame); else fxv1 json.
   s168: the runs are STREAMED (FxdRun: one frame of each run in memory, ~0.1 GB for hb040.6 instead of 8.5-10 GB). A big recording
@@ -39,6 +42,9 @@ if sys.platform == "win32":
         pass
 
 TOL = 1e-2
+FAR_TOL = 5e-5   # x the draw's distance (cm). DATA recordings: float rounding misses by at most 1.5e-5 (B_EX390 24..35, 20 m out), a draw
+# that really follows none of the three rules by 1.4e-3 and more (P_EX100_HTLF 17)
+FAR_MOST = 1e6   # .. and no draw is this far out (10 km): a model whose size ran over has no place (W_EX010_J0 2; kbhit)
 STEP = 1.0
 CAMS = {"B": (37.0, 23.0), "C": (-61.0, -14.0)}
 SAMPLER_ADDR = (0, 1, 1, 0)
@@ -321,6 +327,39 @@ def lineup(*frs):
     return all(len({key(x) for x in ds}) == 1 for ds in zip(*frs))
 
 
+def matched_far(q, fits):
+    """fits = [(residual, c, o, kind)] of a draw that no rule fits within TOL: the best one when it is under FAR_TOL of the draw's
+    distance, else None"""
+    best = min(fits, key=lambda f: f[0])
+    far = max(float(np.abs(v).max()) for v in q.values())
+    return best if far <= FAR_MOST and best[0] <= FAR_TOL * far else None
+
+
+def common_draws(fa, other):
+    """the draws of `other` that are run A's, in A's order; None unless every one of A's has its own. A lens flare is drawn only by a
+    camera that sees it. The same draw = the same kind, colours and texture coordinates: no camera changes those (texture numbers do: each
+    run counts them by first use)"""
+    if other is None:
+        return None
+
+    def key(d):
+        kind = (d["program"], d["prim"], d["flags"], d["count"], d["stride"])
+        if d["program"] not in (0x17, 0x2B):
+            return kind
+        _p, col, uv = decode(d)
+        return kind + (np.round(col, 4).tobytes(), np.round(uv, 4).tobytes())
+    keys, out, at = [key(d) for d in other], [], 0
+    for d in fa:
+        k = key(d)
+        while at < len(keys) and keys[at] != k:
+            at += 1
+        if at == len(keys):
+            return None
+        out.append(other[at])
+        at += 1
+    return out
+
+
 BIG_FXD = 1 << 30      # s168: an A run .fxd bigger than this is solved in PARTS processes (env FXSOLVE_PARTS overrides; 1 = never)
 PARTS = 4
 
@@ -455,6 +494,15 @@ def _solve(runs, lo, hi, st, fxv):
         if not moved and g["X"] is not None:
             moved = any(da["v"] != dx["v"] or da["cb3"] != dx["cb3"] or da["cb4"] != dx["cb4"] for da, dx in zip(fa, g["X"]))
         cam_ok, own_ok = lineup(fa, g["B"], g["C"]), lineup(fa, g["X"], g["Z"])
+        if not cam_ok:
+            same = {k: common_draws(fa, g[k]) for k in "BCXZ"}
+            if same["B"] is not None and same["C"] is not None:
+                g.update(B=same["B"], C=same["C"])
+                cam_ok = True
+                bump("frames lined up over their common draws")
+                if not own_ok and same["X"] is not None and same["Z"] is not None:
+                    g.update(X=same["X"], Z=same["Z"])
+                    own_ok = True
         if not cam_ok: bump("frames without a camera line-up")
         if not own_ok: bump("frames whose draws depend on the owner path (age 0)")
         batches, texuse = [], []
@@ -483,7 +531,13 @@ def _solve(runs, lo, hi, st, fxv):
                         if r3 <= TOL:
                             c, o, res, kind = c3, o3, r3, "ribbon"
                 if res > TOL:
-                    bump("draws off the camera model (left out)"); continue
+                    far = matched_far(q, [(res, c, o, "plain"), (r2, c2, o2, "upright"), (r3, c3, o3, "ribbon")])
+                    if far is None:
+                        bump("draws off the camera model (left out)"); continue
+                    res, c, o, kind = far
+                    if kind == "upright":
+                        upright = [float(x) for x in basis(d, 0).ravel()]
+                    bump("draws kept by the far limit")
                 bump("%s draws" % kind)
             else:
                 c, o, kind = pa, np.zeros_like(pa), "plain"

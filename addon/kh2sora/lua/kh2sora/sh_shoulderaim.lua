@@ -88,6 +88,7 @@ local WK = include("kh2sora/core/weaponkind.lua")
 assert(WK, "kh2sora: weaponkind did not load")
 local cvLockon = GetConVar("kh2sora_feature_lockon")
 local Units = include("kh2sora/core/units.lua")
+local Actor = include("kh2sora/core/actor.lua")
 SC.LOB_DT = engine.TickInterval() -- final review m5: this server's own tick (core's 1/66 is the default)
 local Params = include("kh2sora/core/params.lua")
 local FieldCam = include("kh2sora/core/fieldcam.lua")
@@ -97,7 +98,7 @@ local HULL = Units.khcm_to_u(Params.camHull.value) -- cl_camera.lua's field came
 local HULL_MINS, HULL_MAXS = Vector(-HULL, -HULL, -HULL), Vector(HULL, HULL, HULL)
 local MARGIN = Units.khcm_to_u(FieldCam.preset(0).wallMargin)
 local function camFilter(ent) -- the camera ignores characters (as cl_camera.lua's traceFilter)
-	return not (ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot())
+	return not Actor.is(ent)
 end
 
 local function dbg() return SERVER and KH2Sora.WeaponDebug and KH2Sora.WeaponDebug() end
@@ -180,7 +181,7 @@ function KH2Sora.AimPoint(ply, src, ang)
 	src = src or ply:GetShootPos()
 	local t = KH2Sora.AimLock(ply)
 	if t then
-		local pt = t:WorldSpaceCenter()
+		local pt = Actor.point_drawn(t)
 		local d = WK.steer_dir(v3(src), v3(pt), v3(ply:GetAimVector()))
 		return pt, Vector(d[1], d[2], d[3]), "lock", t
 	end
@@ -352,7 +353,7 @@ end
 local GROUND_GAP = 4 -- u between the frag's bottom and the ground that still counts as "on the ground" (GUESS)
 local DROP_MAX = 3 -- s: the drop is frozen where it is after this long at the latest (GUESS)
 local function isChar(ent)
-	return IsValid(ent) and (ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot())
+	return IsValid(ent) and Actor.is(ent)
 end
 -- the ground straight below e (world or a prop, characters ignored) -> z, name | nil
 local function groundBelow(e)

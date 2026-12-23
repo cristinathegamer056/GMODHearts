@@ -167,3 +167,37 @@ check.run("cl_limit_prompt", function()
 	frames(40); check.eq(slot, nil, "the window is over"); check.eq(seen(logs, "LPROMPT Rave on"), 1); check.eq(seen(logs, "LPROMPT Finish off"), 1)
 	S.CMenuActive, S.PadName, S.InputDevice = nil, nil, nil
 end)
+
+-- FOOTAGE (Sonic Blade, 61.4 .. 64.0 s): the row stays from the first window to a second after the last press (core/bosscmd.lua LIT)
+check.run("cl_limit_prompt_stays_lit", function()
+	fresh()
+	me.d75 = 5; run(me, "limit", "k401"); frames(16); check.eq(slot.text, "E  Rave")
+	S.LimitPressed(); me.d75 = 4; run(me, "limit", "k401")
+	for i = 1, 15 do frames(1); check.eq(slot and slot.text, "E  Rave", "between two windows: " .. i) end
+	check.eq(S.LimitPrompt(), nil, "but a press there is none"); frames(3); check.eq(S.LimitPrompt(), 699)
+	me.d75 = 0; frames(1); check.eq(slot.text, "E  Finish"); S.LimitPressed(); run(me, "limit", "k402")
+	frames(50); check.eq(slot.text, "E  Finish", "the last one"); frames(20); check.eq(slot, nil)
+	-- not pressed: gone with its window
+	me.d75 = 5; run(me, "limit", "k401"); frames(16); check.eq(slot ~= nil, true); frames(45); check.eq(slot, nil)
+	S.LimitPressed(); frames(1); check.eq(slot, nil, "a press without an offer lights nothing")
+	me.d75 = 5; run(me, "limit", "k401"); frames(16); S.LimitPressed(); me.dead = true; frames(1); check.eq(slot, nil, "he died"); me.dead = nil
+end)
+
+-- DATA P_EX100_KH1F limi L1354 / L1518 / L1436 / L1278 -> L4909 (trap_light_set_color): the map's colour, 128 = as it is, there in 16 frames
+check.run("cl_limit_dims_the_map", function()
+	fresh()
+	local Dim = require("kh2sora.core.limitdim")
+	check.eq(S.LimitRuns(), nil)
+	for i, x in ipairs({ { "k400", 64, 64, 80 }, { "k410", 80, 64, 64 }, { "k420", 80, 64, 80 }, { "k430", 64, 80, 64 } }) do
+		run(me, "limit", x[1]); check.eq(S.LimitRuns(), i)
+		local d = Dim.new(); for _ = 1, 8 do Dim.step(d, i, 1) end
+		local r, g, b = Dim.colour(d); check.near(r, 128 + (x[2] - 128) / 2, 1e-6); for _ = 1, 20 do Dim.step(d, i, 1) end
+		r, g, b = Dim.colour(d); check.eq(r, x[2]); check.eq(g, x[3]); check.eq(b, x[4])
+		for _ = 1, 40 do Dim.step(d, nil, 1) end; check.eq(Dim.colour(d), nil, "over: nothing is drawn")
+	end
+	run(me, "idle", nil); check.eq(S.LimitRuns(), nil)
+	-- the Drive (EXE): 0x30 of 0x80 in 12 frames, back in 15; a Limit's way back takes 30 (EXE)
+	local d = Dim.new(); for _ = 1, 12 do Dim.step(d, Dim.DRIVE, 1) end; check.eq(Dim.colour(d), 48)
+	for _ = 1, 14 do Dim.step(d, nil, 1) end; check.eq(Dim.colour(d) ~= nil, true); Dim.step(d, nil, 1); check.eq(Dim.colour(d), nil)
+	for _ = 1, 20 do Dim.step(d, 1, 1) end; for _ = 1, 29 do Dim.step(d, nil, 1) end; check.eq(Dim.colour(d) ~= nil, true); Dim.step(d, nil, 1); check.eq(Dim.colour(d), nil)
+end)

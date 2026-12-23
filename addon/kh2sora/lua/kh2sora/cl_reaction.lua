@@ -6,7 +6,7 @@
 --   KH2Sora.ReactionSlot.clear(id)
 --   KH2Sora.ReactionSlot.top() -> entry | nil      (entry.id = its id; an entry past until_t (CurTime) is dropped)
 --   KH2Sora.ReactionSlot.drawn(id)   cl_cmenu.lua: KH2's slot art drew this entry in this frame
---   ids by priority: "limit_react" (cl_limit.lua: a Limit's follow-up; the button is its own then) > "duel_invite" > "duel_prompt" > "duel_wait" > "duel_msg" (unknown ids rank below them).
+--   ids by priority: "boss_rc" (cl_bosshud.lua, plan 3 Task 5: a boss's reaction command; action "boss", .cmd / .slot) > "limit_react" (cl_limit.lua: a Limit's follow-up; the button is its own then) > "duel_invite" > "duel_prompt" > "duel_wait" > "duel_msg" (unknown ids rank below them).
 --   action = "req" | "accept" (what the reaction key does, cl_input.lua); keys = which GMod keys the entry consumes
 --   (use = E / IN_USE, reload = R / IN_RELOAD). Triangle / D-pad Down are not GMod keys and are never masked.
 --
@@ -29,6 +29,8 @@
 --                base chain). Players, the world and anything farther are not usable.
 --   duel_wait    I invited someone (kh2sora_duel_out valid): "Waiting for <name>..." (no action, takes nothing)
 --   duel_msg     my duel just started (kh2sora_duel_opp became valid): "Duel!" for MSG_TIME s
+--
+-- Nobody in a boss fight (KH2Sora.InBossFight, D-BOSS-92) has or is offered any of the first three: the reaction button is his boss's.
 --
 -- The invite's chat line (net "kh2sora_duel_invchat", sv_duel.lua) is printed here: at once without KH2's command menu, not
 -- at all while its slot shows the invite, and after DuelPrompt.INVITE_WAIT s when that slot is not really drawn.
@@ -54,7 +56,7 @@ local DY = 150 -- GUESS, KH cm, |height difference| (spec 6.2)
 local MSG_TIME = 2 -- GUESS, s, the "Duel!" start message (spec 6.4)
 local USE_REACH = 100 -- GUESS, GMod units from the eye: GMod's own +use reach is about 72-85 u; a little more is safe
 
-local PRIO = { limit_react = 5, duel_invite = 4, duel_prompt = 3, duel_wait = 2, duel_msg = 1 }
+local PRIO = { boss_rc = 6, limit_react = 5, duel_invite = 4, duel_prompt = 3, duel_wait = 2, duel_msg = 1 }
 local HURT = { flinch = true, airflinch = true, blow = true, blowland = true } -- core/loco.lua HURT
 
 local cvDebug = GetConVar("kh2sora_debug_duel")
@@ -133,8 +135,10 @@ local function inviteChat(ply, live)
 	held = nil
 end
 
+local function inBoss(p) return KH2Sora.InBossFight ~= nil and KH2Sora.InBossFight(p) end
+
 local function fitFor(p)
-	return IsValid(p) and p:Alive() and KH2Sora.IsSora(p) and KH2Sora.HasKeyblade(p)
+	return IsValid(p) and p:Alive() and KH2Sora.IsSora(p) and KH2Sora.HasKeyblade(p) and not inBoss(p)
 		and not IsValid(p:GetNW2Entity("kh2sora_duel_opp", NULL))
 end
 
@@ -195,7 +199,9 @@ hook.Add("Think", "kh2sora_reaction", function()
 	local inv = ply:GetNW2Entity("kh2sora_duel_inv", NULL)
 	local invT = ply:GetNW2Float("kh2sora_duel_inv_t", 0)
 	local now = CurTime()
-	if sora and IsValid(inv) and invT > now then
+	local calm = sora and not inBoss(ply)
+	if inBoss(ply) then held = nil end -- (an invite that came with the boss: the server drops it)
+	if calm and IsValid(inv) and invT > now then
 		RS.set("duel_invite", { text = string.format("Accept \226\128\148 %s %d", inv:Nick(), math.ceil(invT - now)),
 			sub = "R / \226\134\147 Decline", until_t = invT, glyph = true, action = "accept",
 			keys = { use = true, reload = true } })
@@ -213,7 +219,7 @@ hook.Add("Think", "kh2sora_reaction", function()
 	end
 	-- waiting
 	local out = ply:GetNW2Entity("kh2sora_duel_out", NULL)
-	if sora and IsValid(out) then
+	if calm and IsValid(out) then
 		RS.set("duel_wait", { text = "Waiting for " .. out:Nick() .. "..." })
 	else
 		RS.clear("duel_wait")

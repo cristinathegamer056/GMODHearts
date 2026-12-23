@@ -52,7 +52,7 @@ local panel = { ClearControls = function() end, ComboBox = function(_, l) return
 	NumSlider = function() return { SetValue = function(s, v) s.v = v end, GetValue = function(s) return s.v end, IsEditing = function() return false end, SetEnabled = function() end } end }
 panel.Help = function() return { SetText = function() end, GetText = function() return "" end, SetTall = function() end, GetParent = function() return nil end } end
 panel.AddItem = function() end
-panel.SetName, panel.InvalidateLayout, panel.GetParent = function() end, function() end, function() return nil end
+panel.SetName, panel.InvalidateLayout, panel.GetParent, panel.SetVisible = function() end, function() end, function() return nil end, function() end
 _G.vgui.Create = function(k)
 	if k == "DForm" then return panel end
 	return setmetatable({}, { __index = function() return function() end end })

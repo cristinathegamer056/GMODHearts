@@ -94,6 +94,7 @@ class UnpackTests(unittest.TestCase):
         for pc, ps2, _ in ROWS:
             self.assertEqual(unpack.pc_path(ps2, pc.split("/")[0]), pc)
         self.assertEqual(unpack.pc_path("KH2/menu/fm/camp.2ld", "kh2_fifth"), "kh2_fifth/original/menu/us/camp.2ld")
+        self.assertEqual(unpack.pc_path("000eh/msn/jp/a.bar", "kh2_fifth"), "kh2_fifth/original/msn/us/a.bar")
         self.assertEqual(unpack.pc_path("000tt/field2d/jp/a.2dd", "kh2_first"), "kh2_first/original/field2d/us/a.2dd")
 
     def test_bad_path_rejected(self):

@@ -1,5 +1,5 @@
 -- Usage: luajit tests/lib/run_one.lua tests/test_x.lua   (cwd = repo root; tools\RunLuaTests.ps1 does this)
-package.path = "addon/kh2sora/lua/?.lua;tests/?.lua;" .. package.path
+package.path = "addon/kh2sora/lua/?.lua;addon/kh2sora/lua/?/init.lua;tests/?.lua;" .. package.path
 local check = require("lib.check")
 local file = arg[1]
 local chunk, err = loadfile(file)

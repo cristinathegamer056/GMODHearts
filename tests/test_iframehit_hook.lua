@@ -12,6 +12,8 @@ for name, w in pairs({ a300 = { 126, 1 }, a301 = { 127, 1 }, a302 = { 128, 1 }, 
 	for f = 0, 60 do seg[f] = { 0, 100, 0, 0, 100, 100 } end
 	blade[name] = { win = { { 10, 20, w[1], w[2], 0 } }, seg = seg }
 end
+blade.a303 = { win = { { 10, 20, 129, 2, 0 } }, seg = {} } -- held high: 175 cm
+for f = 0, 60 do blade.a303.seg[f] = { 0, 175, 0, 0, 175, 100 } end
 
 local VM = {}
 VM.__index = VM
@@ -200,8 +202,8 @@ check.run("server_message", function() -- sv_sound.lua: kind 4 for a refused hit
 	_G.util = { AddNetworkString = function() end }
 	_G.isvector = function(v) return type(v) == "table" end
 	_G.RecipientFilter = function() return { AddPAS = function() end } end
-	_G.net = { Start = function() sent = {} end, WriteUInt = function(v) sent[#sent + 1] = v end, WriteEntity = function() end,
-		WriteVector = function(v) sent.pos = v end, Send = function() end }
+	_G.net = require("lib.netend_stub")({ Start = function() sent = {} end, WriteUInt = function(v) sent[#sent + 1] = v end, WriteEntity = function() end,
+		WriteVector = function(v) if sent.pos then sent.rel = v else sent.pos = v end end, Send = function() end })
 	KH2Sora.SoundSrv = nil
 	dofile("addon/kh2sora/lua/kh2sora/sv_sound.lua")
 	local S = KH2Sora.SoundSrv
@@ -217,7 +219,55 @@ check.run("server_message", function() -- sv_sound.lua: kind 4 for a refused hit
 	check.eq(go(0, 1, true), nil, "fx only: nothing to send, no spark")
 	k = go(1, 0, true); check.eq(k, 4)
 	k, n = go(1, 1, nil); check.eq(k, 1); check.eq(n, 4)
-	k = go(0, 1, nil); check.eq(k, 1)
+	k = go(0, 1, nil); check.eq(k, 1); check.eq(sent.rel, nil)
+	reset(); cv.kh2sora_feature_sound, cv.kh2sora_feature_fx, sent = 1, 1, nil -- on a boss: where the blade was from his place, too
+	S.hit(V(1, 0, 0), { sound = 500004 }, true, me, 911, V(2, 0, 0), nil, 90, V(7, 8, 9))
+	check.eq(sent[1], 5); check.eq(sent[2], 4); check.eq(sent[3] ~= nil, true, "the turn"); check.eq(sent.pos.x, 2); check.eq(sent.rel.y, 8)
+	S.hit(V(1, 0, 0), { sound = 500004 }, true, me, 911, V(2, 0, 0), true, 90, V(7, 8, 9)); check.eq(sent[1], 4, "refused: no spark, as before")
+	cv.kh2sora_feature_fx = 0; S.hit(V(1, 0, 0), { sound = 500004 }, true, me, 911, V(2, 0, 0), nil, 90, V(7, 8, 9))
+	check.eq(sent[1], 1, "effects off: as before"); check.eq(sent.pos.x, 1)
+	-- finalair: last of all, whose spark and which
+	cv.kh2sora_feature_fx = 1
+	local SE = require("kh2sora.core.sndevent")
+	local function said(row, body, form, rel)
+		S.hit(V(1, 0, 0), row, true, me, 911, V(2, 0, 0), nil, 90, rel, nil, true, body, form)
+		check.eq(sent[#sent - 1], 1, "after the hand")
+		local e, b, f = SE.spark_in(sent[#sent])
+		return tostring(e) .. " " .. tostring(b) .. " " .. tostring(f)
+	end
+	for _, rel in ipairs({ false, V(7, 8, 9) }) do
+		check.eq(said({ sound = 500004, effect = 2 }, false, 5, rel), "2 false 5"); check.eq(said({ sound = 500004, effect = 1 }, true, 6, rel), "1 true 6")
+		check.eq(said({ sound = 500004, effect = 2, flags = 34 }, false, 3, rel), "2 true 3", "Flags value 2: the body's")
+		check.eq(said({ sound = 500004 }, false, 0, rel), "nil nil nil", "a row without the number: not said")
+	end
+	S.hit(V(1, 0, 0), { sound = 500004, effect = 1 }, true, me, 911, V(2, 0, 0), true, 90, nil, nil, true, false, 5); check.eq(#sent, 2, "no spark: nothing more")
+end)
+-- live 2026-12-21 (r8, 9 s): the stars of a hit on Roxas stood about 1 m from him, over his head. He had the place of a prop: the nearest point of
+-- his box, a player's hull 183 cm high. KH2: on the target's own round shape (EXE); his are balls on his bones, which only a client has
+check.run("boss_hit_place", function()
+	local Boss = require("lib.boss_stub")
+	local U = require("kh2sora.core.units").KHCM_PER_UNIT
+	reset()
+	local keep = _G.NULL
+	_G.NULL = keep or { valid = false }
+	KH2Sora.BossCanHit, KH2Sora.BossTakeHit = function() return true end, function() return false end
+	for i, at in ipairs({ V(0, 0, 0), V(5, -20, 0), V(-3, 14, 0) }) do -- (three fighters)
+		for _, m in ipairs({ "a300", "a303" }) do
+			local s = sora("idle", { pos = V(0, 0, 0) })
+			local n = count(s)
+			local b = Boss.new(V, { pos = V(30, 0, 0) + at, index = 200 + i })
+			local l = swing(s, m, 1, b)
+			check.eq(l ~= nil and l:find("kh2=boss", 1, true) ~= nil, true, m)
+			local p, rel = n.snd[1][6], n.snd[1][9]
+			local d = p - b.pos
+			check.eq(d.z <= (72 + 60) / U + 1e-6 and d.z >= (72 - 60) / U - 1e-6, true, m .. ": on his body, not over it: " .. d.z)
+			check.eq(math.sqrt(d.x * d.x + d.y * d.y) <= 35 / U + 1e-6, true, m)
+			check.near((b.pos + rel).z, (m == "a303" and 175 or 100) / U, 0.01, "the blade's ball from his place, for the client's own look")
+		end
+	end
+	local s = sora("idle"); local n = count(s)
+	swing(s, "a300", 1, zombie()); check.eq(n.snd[1][9], nil, "an NPC: nothing new")
+	KH2Sora.BossCanHit, KH2Sora.BossTakeHit, _G.NULL = nil, nil, keep
 end)
 check.run("normal_hit_as_before", function()
 	reset()

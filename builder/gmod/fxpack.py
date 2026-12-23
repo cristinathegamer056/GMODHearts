@@ -13,14 +13,22 @@ File (all little-endian):
           method 2 = a payload over CHUNK bytes: { u32 length, such an LZMA block } for every CHUNK raw bytes, so that the client
           can stop between two blocks (master review I5; all packs together grow 10%)
 Payload of one element:
-  u8 flags (1 bound, 2 loop, 4 recorded given), i16 bone, u16 frames, [u16 recorded], u32 qpos, u32 qoff, u32 quv
+  u8 flags (1 bound, 2 loop, 4 recorded given, 8 some batch has ages, 16 up given, 32 half: r, g, b are KH2's own numbers, 128 = full (fxdata.half); without it 255 = full), i16 bone, u16 frames, [u16 recorded], [3 x i16 up / 32767: the
+     axis its upright batches (flag 4) turn about, their oy is then the way FORWARD; a pack without it is older: oy = up], u32 qpos, u32 qoff, u32 quv
      a quantized value v means v * q / 65536 (KH cm for x,y,z and ox,oy; texture units for u,v)
   u8 ntex, ntex x { u8 length, name }   texture names of the element ("" = none: the drawing side's plain material)
   per frame: u16 batches; per batch: u8 tex index (255 = none), u8 blend, u8 flags, u32 vertices n, u8 mode
-     then 7 planes of n i16 (x, y, z, ox, oy, u, v) and 4 planes of n u8 (r, g, b, a)
-     mode 1 = the i16 planes are deltas (mod 65536) to the same planes of batch j of the previous frame (same n);
-     mode 0 = values as they are
-Vertices are those of gen/fx.lua (fxdata.convert_batch: Sora frame, colours x 1.992188 clamped) after two lossless steps:
+     blend 0 additive, 1 alpha, 2 taken away (picture - colour x alpha), 3 solid: covers, writes depth (fxdata.SORA_BLENDS, boss_batches)
+     flags the recording's (1 offsets, 2 sorted, 4 upright, 8 ribbon) + 16 = drawn over everything, 32 = only what faces the eye (fxdata.OVER, FRONT); 64 =
+     a second draw of an older build, not drawn any more
+     (8: ox = the width across its way, signed, oy = 0; fxdata.ribbon_rows) + 128 = has ages
+     then 7 planes of n i16 (x, y, z, ox, oy, u, v) and 4 planes of n u8 (r, g, b, a), with flag 128 one more: how long the point has been
+     left behind, in quarters of a 60 Hz frame (fxdata.batch_rows)
+     mode bit 0 = the i16 planes are deltas (mod 65536) to the same planes of batch j of the previous frame (same n), else values as they
+     are; bit 1 = one i8 follows the mode: how much further from the camera the batch counts in depth, cm (- = nearer; fxpush), the picture
+     staying as it is; bit 2 = three i16 instead: that shift along the owner's axes (x, y, z as the corners');
+     bit 3 = one more plane of n i16 at the batch's end, in the offsets' step: a plain billboard's way along the view (fxdata.batch_rows)
+Vertices are those of gen/fx.lua (fxdata.convert_batch: Sora frame) after two lossless steps:
 a triangle whose three vertices have alpha 0 (or, additive, colour 0) is left out (draws nothing), and the vertices past the
 last whole triangle are left out (the client drops them too). Colours are exact (u8 as gen/fx.lua); x,y,z,ox,oy,u,v are rounded
 to the element's step q / 65536 (max error q / 131072; measured per build, the log line "fxpack: ... max err").
@@ -37,6 +45,9 @@ CHUNK = 1 << 17   # raw bytes per LZMA block of method 2: under 1 ms of util.Dec
 LZMA_FILTERS = [{"id": lzma.FILTER_LZMA1, "preset": 9, "dict_size": 1 << 24}]
 Q_ONE = 65536
 I16 = 32767
+RIBBON = 8        # a batch flag of the recording
+AGED = 128        # ours: one more plane, u8 x n: the ages
+AGE_STEPS = 4     # a frame
 
 
 def gmod_lzma(raw):
@@ -83,17 +94,20 @@ def qstep(maxabs):
 
 
 def visible(tri, blend):
-    """a triangle (3 vertices of 11 numbers) draws something: some alpha > 0 and, additive, some colour > 0"""
+    """a triangle (3 vertices of 11 numbers) draws something: some alpha > 0 and, additive or taken away, some colour > 0"""
     if max(v[10] for v in tri) <= 0:
         return False
-    if blend == 0 and max(max(v[7:10]) for v in tri) <= 0:
+    if blend in (0, 2) and max(max(v[7:10]) for v in tri) <= 0:
         return False
     return True
 
 
-def cull(verts, blend):
-    """lossless: whole triangles only, invisible ones left out. verts = [(x,y,z,ox,oy,u,v,r,g,b,a)]"""
+def cull(verts, blend, step=3):
+    """lossless: whole triangles only, invisible ones left out. verts = [(x,y,z,ox,oy,u,v,r,g,b,a[,age])]. step 6 = a ribbon: all of it or
+    nothing, its lines find their way by the lines before and after them"""
     out = []
+    if step == 6:
+        return verts if any(visible(verts[k:k + 3], blend) for k in range(0, len(verts), 3)) else []
     for k in range(0, len(verts) // 3 * 3, 3):
         tri = verts[k:k + 3]
         if visible(tri, blend):
@@ -101,13 +115,14 @@ def cull(verts, blend):
     return out
 
 
-def encode_element(frames, bound, bone, loop, recorded, texnames):
-    """frames = [[(tex name or None, blend, flags, [11-tuples])]] (fxdata's converted values, floats). Returns (payload bytes,
+def encode_element(frames, bound, bone, loop, recorded, texnames, up=None, half=False):
+    """frames = [[(tex name or None, blend, flags, [11-tuples][, push])]] (fxdata's converted values, floats). Returns (payload bytes,
     {"verts": n, "err_pos": .., "err_off": .., "err_uv": ..}) - errors = max |decoded - float| per kind"""
-    fr = [[(t, bl, fl, cull(vs, bl)) for t, bl, fl, vs in f] for f in frames]
+    fr = [[(t, bl, fl | (AGED if any(len(v) > 11 and v[11] for v in vs) else 0), cull(vs, bl, 6 if fl & RIBBON else 3)) for t, bl, fl, vs, *_z in f] for f in frames]
+    push = [[b[4] if len(b) > 4 else 0 for b in f] for f in frames]
     allv = [v for f in fr for _t, _b, _f, vs in f for v in vs]
     mp = max([abs(c) for v in allv for c in v[0:3]] + [0.0])
-    mo = max([abs(c) for v in allv for c in v[3:5]] + [0.0])
+    mo = max([abs(c) for v in allv for c in (*v[3:5], *v[12:13])] + [0.0])
     mu = max([abs(c) for v in allv for c in v[5:7]] + [0.0])
     qp, qo, qu = qstep(mp), qstep(mo), qstep(mu)
     texs = []
@@ -117,10 +132,12 @@ def encode_element(frames, bound, bone, loop, recorded, texnames):
                 texs.append(t)
     if len(texs) > 254:
         raise ValueError("more than 254 textures in one element")
-    flags = (1 if bound else 0) | (2 if loop else 0) | (4 if recorded else 0)
+    flags = (1 if bound else 0) | (2 if loop else 0) | (4 if recorded else 0) | (8 if any(b[2] & AGED for f in fr for b in f) else 0) | (16 if up else 0) | (32 if half else 0)
     out = bytearray(struct.pack("<BhH", flags, bone, len(fr)))
     if recorded:
         out += struct.pack("<H", recorded)
+    if up:
+        out += struct.pack("<3h", *(int(round(c * I16)) for c in up))
     out += struct.pack("<III", qp, qo, qu)
     out += struct.pack("<B", len(texs))
     for t in texs:
@@ -128,7 +145,7 @@ def encode_element(frames, bound, bone, loop, recorded, texnames):
         out += struct.pack("<B", len(b)) + b
     err = {"pos": 0.0, "off": 0.0, "uv": 0.0}
     prev = []
-    for f in fr:
+    for f, zs in zip(fr, push):
         out += struct.pack("<H", len(f))
         cur = []
         for j, (t, bl, fl, vs) in enumerate(f):
@@ -145,12 +162,21 @@ def encode_element(frames, bound, bone, loop, recorded, texnames):
                     p.append(iv)
                 planes.append(p)
             mode = 1 if j < len(prev) and len(prev[j][0]) == n and n else 0
-            out += struct.pack("<BBBIB", texs.index(t) if t is not None else 255, bl, fl, n, mode)
+            deep = bool(vs) and len(vs[0]) > 12
+            out += struct.pack("<BBBIB", texs.index(t) if t is not None else 255, bl, fl, n, mode | (8 if deep else 0) | (4 if isinstance(zs[j], list) else 2 if zs[j] else 0))
+            if isinstance(zs[j], list):
+                out += struct.pack("<3h", *zs[j])
+            elif zs[j]:
+                out += struct.pack("<b", zs[j])
             for k, p in enumerate(planes):
                 w = [(a - b) & 0xFFFF for a, b in zip(p, prev[j][k])] if mode else [a & 0xFFFF for a in p]
                 out += struct.pack(f"<{n}H", *w)
             for c in range(7, 11):
                 out += bytes(int(v[c]) for v in vs)
+            if fl & AGED:
+                out += bytes(min(255, int(round(v[11] * AGE_STEPS))) for v in vs)
+            if deep:
+                out += struct.pack(f"<{n}h", *(max(-I16, min(I16, int(round(v[12] * Q_ONE / qo)))) for v in vs))
             cur.append(planes)
         prev = cur
     return bytes(out), {"verts": len(allv), "err_pos": err["pos"], "err_off": err["off"], "err_uv": err["uv"]}
@@ -198,13 +224,18 @@ def read_pack(path):
 
 
 def decode_element(p):
-    """payload -> {"bound", "loop", "bone", "recorded"?, "frames": [[(tex, blend, flags, [11-tuples])]]} (mirror of core/fxpack.lua)"""
+    """payload -> {"bound", "loop", "bone", "recorded"?, "frames": [[(tex, blend, flags, [11-tuples][, push])]]} (mirror of core/fxpack.lua)"""
     flags, bone, nf = struct.unpack_from("<BhH", p, 0)
     q = 5
     e = {"bound": bool(flags & 1), "loop": bool(flags & 2), "bone": bone}
+    if flags & 32:
+        e["half"] = True
     if flags & 4:
         (e["recorded"],) = struct.unpack_from("<H", p, q)
         q += 2
+    if flags & 16:
+        e["up"] = tuple(c / I16 for c in struct.unpack_from("<3h", p, q))
+        q += 6
     qp, qo, qu = struct.unpack_from("<III", p, q)
     q += 12
     nt = p[q]
@@ -222,6 +253,10 @@ def decode_element(p):
         for j in range(nb):
             ti, bl, fl, n, mode = struct.unpack_from("<BBBIB", p, q)
             q += 8
+            push = struct.unpack_from("<b", p, q) if mode & 2 else ([*struct.unpack_from("<3h", p, q)],) if mode & 4 else ()
+            q += 1 if mode & 2 else 6 if mode & 4 else 0
+            deep = mode & 8
+            mode &= 1
             planes = []
             for k in range(7):
                 w = list(struct.unpack_from(f"<{n}H", p, q))
@@ -231,13 +266,18 @@ def decode_element(p):
                 planes.append(w)
             cols = [p[q + c * n:q + (c + 1) * n] for c in range(4)]
             q += 4 * n
+            old = [(p[q + i] / AGE_STEPS,) for i in range(n)] if fl & AGED else [()] * n
+            q += n if fl & AGED else 0
+            if deep:
+                old = [(o[0] if o else 0, z * qo / Q_ONE) for o, z in zip(old, struct.unpack_from(f"<{n}h", p, q))]
+                q += 2 * n
             cur.append(planes)
 
             def s16(x):
                 return x - 0x10000 if x >= 0x8000 else x
             sc = (qp, qp, qp, qo, qo, qu, qu)
-            vs = [tuple(s16(planes[k][i]) * sc[k] / Q_ONE for k in range(7)) + tuple(cols[c][i] for c in range(4)) for i in range(n)]
-            f.append((texs[ti] if ti != 255 else None, bl, fl, vs))
+            vs = [tuple(s16(planes[k][i]) * sc[k] / Q_ONE for k in range(7)) + tuple(cols[c][i] for c in range(4)) + old[i] for i in range(n)]
+            f.append((texs[ti] if ti != 255 else None, bl, fl, vs, *push))
         frames.append(f)
         prev = cur
     e["frames"] = frames

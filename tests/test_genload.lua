@@ -204,11 +204,11 @@ check.run("genload_known_rels: every table a reader asks for is in the list the 
 	end
 	local dir, n = "addon/kh2sora/lua/kh2sora/", 0
 	local function want(rel, f)
-		if GenLoad.SERVER_ONLY[rel] then check.eq(f, "sv_combat"); check.eq(set[rel], nil, "not published: " .. rel); return end
+		if GenLoad.SERVER_ONLY[rel] then check.eq(f:match("^sv_") ~= nil, true, f .. ": a server file"); check.eq(set[rel], nil, "not published: " .. rel); return end
 		n = n + 1
 		check.eq(set[rel], true, f .. " reads " .. rel)
 	end
-	for _, f in ipairs({ "cl_fx", "cl_hud", "cl_music", "cl_parts", "cl_sound", "sh_move", "sv_combat", "sh_anim" }) do
+	for _, f in ipairs({ "cl_fx", "cl_hud", "cl_music", "cl_parts", "cl_sound", "sh_move", "sv_combat", "sh_anim", "sv_boss" }) do
 		local fh = assert(io.open(dir .. f .. ".lua", "rb"))
 		local src = fh:read("*a"):gsub("%-%-[^\n]*", "")
 		fh:close()

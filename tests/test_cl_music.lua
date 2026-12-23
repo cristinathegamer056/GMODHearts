@@ -330,3 +330,60 @@ check.run("no player yet, death, end of the map", function()
 	hooks.ShutDown()
 	check.eq(alive(), 0)
 end)
+
+-- plan 3 Task 6 (spec rule 11): a boss fighter hears the boss's song (core/bossgen.lua BossGen.SONGS: Roxas 066, DATA
+-- eh21.ard "Bgm 66 66"), field and battle the same; the music before it goes out in 1 s (KH2's area change fade, GUESS
+-- which of its 4.0 / 1.0 s); after the fight (and the finish scene: KH2Sora.BossFinishSong) the world's music again.
+local function bossBoot()
+	boot()
+	gen.tracks["066"] = { intro = "sound/kh2sora_music/066_i.ogg", loop = "sound/kh2sora_music/066_l.ogg", rate = 48000, loop_start = 480000, loop_len = 2880000 }
+	me.GetNW2Entity = function(s, k) check.eq(k, "kh2sora_boss"); return s.boss end
+	KH2Sora.BossFinishSong = nil
+end
+local ROXAS = { GetBossName = function() return "roxas" end }
+
+check.run("Task 6: song back to field music after the fight", function()
+	bossBoot()
+	frames(2); loaded(); frames(5)
+	check.eq(chan("052_i").st, 1)
+	me.boss = ROXAS -- the server made him a fighter (NW2 kh2sora_boss)
+	frames(1)
+	check.eq(files[#files - 1]:match("(%d+_%a)") .. files[#files]:match("(%d+_%a)"), "066_i066_l", "his song only (the same for both)")
+	loaded(); frames(2)
+	check.eq(chan("066_i").st, 1, "his song from the start")
+	check.eq(chan("052_i") ~= nil and chan("052_i").st == 1, true, "the field still going out")
+	frames(70)
+	check.eq(chan("052_i"), nil, "the field gone after its 1 s")
+	check.eq(KH2Sora.MusicStatus(), "Playing: The Other Promise")
+	me.bmode = 1; frames(60)
+	check.eq(chan("066_i").st, 1, "a fight changes nothing"); check.eq(chan("053_i"), nil)
+	me.bmode = 0
+	-- he is beaten: the NW2 goes at once, the finish scene holds the song
+	me.boss = nil
+	local held = true
+	KH2Sora.BossFinishSong = function() return held and "066" or nil end
+	frames(30)
+	check.eq(chan("066_i").st, 1, "held through the finish scene")
+	held = false
+	frames(1)
+	check.eq(files[#files - 3]:match("(%d+_%a)"), "052_i", "the world's set again")
+	loaded(); frames(2)
+	check.eq(chan("052_i").st, 1)
+	check.near(chan("052_i").pos, 2 / 60, 0.05, "the field from the start")
+	frames(70)
+	check.eq(chan("066_i"), nil, "his song gone after its 1 s")
+	check.eq(said("^MUSIC boss 066$"), 1); check.eq(said("^MUSIC boss end$"), 1)
+end)
+
+check.run("Task 6: not a fighter (a watcher), or his song not in this build: the world's music, one line", function()
+	bossBoot()
+	frames(2); loaded(); frames(5)
+	frames(30)
+	check.eq(#files, 4, "a watcher: nothing new")
+	gen.tracks["066"] = nil
+	me.boss = ROXAS
+	frames(30)
+	check.eq(#files, 4, "no 066 here: the world's music goes on")
+	check.eq(chan("052_i").st, 1)
+	check.eq(said("^MUSIC boss song 066 is not in this build"), 1)
+end)

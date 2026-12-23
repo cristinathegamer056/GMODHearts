@@ -1,0 +1,163 @@
+KH2Sora = KH2Sora or {}
+-- KH2's smeared picture on the local player's own screen (core/smear.lua; D-FX-17): the trail of the Drive with the map getting dark, and the soft discs /
+-- the lens of some effects (gen/fxsmear.lua: Drive, Quick Run, the forms' moves, Sonic Blade, Roxas' clash and Reversal). kh2sora_screen_smear 0 = none of it,
+-- for who gets dizzy. A build from before has no gen/fxsmear.lua: only the Drive's trail then.
+--   KH2Sora.Smear(name, t0, where)   the effect `name` (its recording's name) has begun at t0; where() -> pos, right-handed axes { x, y, z } | nil, yaw:
+--       his place, asked every drawn frame. Does nothing for one without such a pass
+local Smear = include("kh2sora/core/smear.lua")
+local Dim = include("kh2sora/core/limitdim.lua")
+local FX = include("kh2sora/core/fxplay.lua")
+local Units = include("kh2sora/core/units.lua")
+local cv = CreateClientConVar("kh2sora_screen_smear", "1", true, false, "1 = the picture smears for a moment as in KH2: at a Drive, a Quick Run, Reversal (this client only)", 0, 1)
+
+local set -- the build's list | false
+local live = {}
+local MOST = 8 -- effects at once (ours)
+local function data()
+	if set == nil then
+		local t = KH2Sora.GenLoad and KH2Sora.GenLoad:read("kh2sora/gen/fxsmear.lua", { mine = true, once = true }) or nil
+		set = type(t) == "table" and type(t.el) == "table" and t.el or false
+	end
+	return set
+end
+function KH2Sora.Smear(name, t0, where)
+	if not cv:GetBool() then return end
+	local d = data()
+	local e = d and d[name]
+	if not e then return end
+	if #live >= MOST then table.remove(live, 1) end
+	live[#live + 1] = { e = e, t0 = t0, where = where, name = name }
+end
+
+-- ---- the Drive
+local drive, last, dark = Smear.drive(), nil, Dim.new()
+KH2Sora.DriveDark = dark -- cl_limit.lua paints it with the Limits'
+hook.Add("Think", "kh2sora_smear", function()
+	local now = UnPredictedCurTime()
+	local gfr = last and math.max(0, math.min(now - last, 0.25)) * 60 or 0
+	last = now
+	local me, AP = LocalPlayer(), KH2Sora.AnimPick
+	local driving = false
+	if IsValid(me) and me:Alive() and AP and me.GetMode and me.GetModeGFR and KH2Sora.IsSora(me) then driving = AP.mode_name(me:GetMode()) == "drive" end
+	Smear.step(drive, driving, driving and me:GetModeGFR() or 0, gfr)
+	Dim.step(dark, driving and Dim.DRIVE or nil, gfr)
+	if not cv:GetBool() then drive.w = 0 end
+	for i = #live, 1, -1 do
+		if Smear.over(live[i].e, (now - live[i].t0) * 60) or not cv:GetBool() then table.remove(live, i) end
+	end
+end)
+-- The Drive's lens shows the picture of KH2's step before, its own ball and glass in it (FOOTAGE, data_crit 369.14 to 369.4 s: the ball fills with light and
+-- stays full in the step that draws only two caps of it; the exe takes a kept frame texture, "setFrameTex" EXE; that it is the last step's = GUESS).
+-- So one picture is kept a step while a lens runs, whatever the frame rate, in two textures by turns: this step's and the one that is shown
+local keptTex, keptW, keptH, lastMat = {}, nil, nil, nil
+local function step(l, now) return math.floor((now - l.t0) * 30 + 1e-4) end
+local function keep(now)
+	for _, l in ipairs(live) do
+		local i = step(l, now)
+		if l.e.b and l.kept ~= i and l.e.b[i + 1] then
+			local w, h = ScrW(), ScrH()
+			if keptW ~= w or keptH ~= h then
+				for k = 0, 1 do keptTex[k] = GetRenderTarget("kh2sora_smear_last" .. k .. "_" .. w .. "x" .. h, w, h) end
+				keptW, keptH, l.shown = w, h, nil
+			elseif l.kept then l.shown = l.kept end
+			l.kept, l.turn = i, 1 - (l.turn or 1)
+			render.CopyRenderTargetToTexture(keptTex[l.turn])
+			return -- (one lens at a time: the player's own)
+		end
+	end
+end
+hook.Add("RenderScreenspaceEffects", "kh2sora_smear", function()
+	if live[1] and not render.GetRenderTarget() then
+		local ok, err = pcall(keep, UnPredictedCurTime())
+		if not ok then
+			live = {}
+			KH2Sora.Log("SMEAR failed: %s", tostring(err))
+		end
+	end
+	if drive.w > 0 and DrawMotionBlur then DrawMotionBlur(1 - Smear.KEEP, drive.w, Smear.STEP) end
+end)
+
+-- ---- the discs and the lens
+local mat
+local buf, one, V, Q = {}, {}, Vector(0, 0, 0), Vector(0, 0, 0)
+local function draw(n, w, h)
+	mesh.Begin(MATERIAL_TRIANGLES, n / 3)
+	local ok, err = pcall(function()
+		for o = 0, (n - 1) * 7, 7 do
+			V:SetUnpacked(buf[o + 1], buf[o + 2], buf[o + 3])
+			Q:SetUnpacked(buf[o + 4], buf[o + 5], buf[o + 6])
+			local s = Q:ToScreen()
+			mesh.Position(V)
+			mesh.TexCoord(0, math.Clamp(s.x / w, 0, 1), math.Clamp(s.y / h, 0, 1))
+			mesh.Color(255, 255, 255, math.min(255, buf[o + 7] * 255))
+			mesh.AdvanceVertex()
+		end
+	end)
+	mesh.End()
+	if not ok then error(err, 0) end
+end
+local NEAR = 8 -- units: what is nearer to the eye, or behind it, has no place in the picture (ours)
+local batch = { blend = 0, flags = 0, verts = {} }
+-- a point of the build's (cm, the owner's frame) in the world, by the rule every effect vertex goes by
+local function place(pos, axes, yaw, x, y, z)
+	local v = batch.verts
+	v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11] = x, y, z, 0, 0, 0, 0, 255, 255, 255, 255
+	FX.build_batch(one, batch, pos, yaw or 0, V, V, false, 1, 1, axes)
+	return { x = one[1], y = one[2], z = one[3] }
+end
+local function passes(now)
+	local w, h = ScrW(), ScrH()
+	local ang = EyeAngles()
+	local R, U, F = ang:Right(), ang:Up(), ang:Forward()
+	local cm = 1 / Units.KHCM_PER_UNIT
+	mat = mat or CreateMaterial("kh2sora_smear", "UnlitGeneric", { ["$basetexture"] = "_rt_FullFrameFB", ["$translucent"] = 1, ["$vertexcolor"] = 1, ["$vertexalpha"] = 1,
+		["$nocull"] = 1 })
+	local eye, set_ = EyePos(), nil
+	local function now_() -- the picture as it is now, once a frame
+		if not set_ then
+			set_ = true
+			render.UpdateScreenEffectTexture()
+		end
+		render.SetMaterial(mat)
+	end
+	local function ahead(p) return (p.x - eye.x) * F.x + (p.y - eye.y) * F.y + (p.z - eye.z) * F.z end
+	for _, l in ipairs(live) do
+		local discs, balls = Smear.at(l.e, (now - l.t0) * 60)
+		if discs or balls then
+			local pos, axes, yaw = l.where()
+			if pos then
+				local n = 0
+				for i = 1, discs and #discs or 0, 7 do
+					local p = place(pos, axes, yaw, discs[i], discs[i + 1], discs[i + 2])
+					if ahead(p) > NEAR then n = Smear.disc(buf, p, R, U, discs[i + 3] * cm, discs[i + 4] * cm, discs[i + 5] * cm, discs[i + 6], n) end
+				end
+				if n > 0 then now_() draw(n, w, h) end
+				if balls then
+					local p = place(pos, axes, yaw, balls[1], balls[2], balls[3])
+					local last = nil -- the texture with the newest picture of a step before this one
+					if keptW == w and keptH == h and l.kept then
+						if l.kept < step(l, now) then last = keptTex[l.turn] elseif l.shown then last = keptTex[1 - l.turn] end
+					end
+					if ahead(p) > balls[4] * cm + NEAR then
+						if last then
+							lastMat = lastMat or CreateMaterial("kh2sora_smear_last", "UnlitGeneric", { ["$basetexture"] = "_rt_FullFrameFB", ["$translucent"] = 1,
+								["$vertexcolor"] = 1, ["$vertexalpha"] = 1, ["$nocull"] = 1 })
+							lastMat:SetTexture("$basetexture", last)
+							render.SetMaterial(lastMat)
+						else now_() end
+						draw(Smear.ball(buf, p, balls[4] * cm, balls[5] * cm, balls[6], R, U, F), w, h)
+					end
+				end
+			end
+		end
+	end
+end
+hook.Add("PostDrawTranslucentRenderables", "kh2sora_smear", function(depth, sky, sky3d)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
+	if depth or sky or sky3d or not live[1] or render.GetRenderTarget() then return end
+	local ok, err = pcall(passes, UnPredictedCurTime())
+	if not ok then
+		live = {}
+		KH2Sora.Log("SMEAR failed: %s", tostring(err))
+	end
+end)

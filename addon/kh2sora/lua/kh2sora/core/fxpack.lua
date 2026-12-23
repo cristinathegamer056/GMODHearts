@@ -9,16 +9,23 @@
 --       after each; the length is checked against ent.raw
 --   FxPack.decode(p) -> E | nil, err   one element as core/fxplay.lua plays it:
 --       E = { bound = true|nil, loop = true|nil, bone = n, recorded = n|nil,
---             frames = { { batches = { { tex = "fx3"|nil, blend = 0|1, flags = n, n = vertices, p = string, c = string, q = Q } } } } }
+--             frames = { { batches = { { tex = "fx3"|nil, blend = 0|1|2|3, flags = n, n = vertices, p = string, c = string, q = Q } } } } }
+--       flags = the recording's (1 a billboard) + 16 = drawn over everything, 32 = only what faces the eye (cl_fx.lua); E.over = true when a frame so far has such a batch
 --       PACKED (memory; gen/fx.lua's elements keep their plain `verts` tables): p = 10 bytes per vertex (x,y,z,ox,oy as
 --       little endian u16, two's complement), c = 8 bytes per vertex (u,v u16, r,g,b,a); Q = { positions, offsets, uv } cm (1)
 --       per step, one table per element. Lua keeps equal strings once, so the recording's repeated frames (every frame is
 --       there twice) and unchanged colours cost nothing: 131 -> 8 bytes of memory per recorded vertex (measured, all seven forms).
+--       up = {x,y,z} (D-BOSS-85): the axis its upright batches (flag 4) turn about, their oy is then the way FORWARD (core/fxplay.lua
+--       turned); a pack from before has none and is drawn as before
+--       f = 2 bytes a vertex (i16, in the offsets' step): how far a plain billboard's corner goes away from the camera (FX.draw_batch, D-BOSS-87) | nil
+--       a (batch flag 128) = 1 byte a vertex: how long it has been left behind, in quarters of a 60 Hz frame (core/fxplay.lua left_behind); E.aged =
+--       some batch has it. A ribbon (batch flag 8): x,y,z = its line, ox = the width across its way (signed), oy = 0 (FX.draw_batch)
 --   FxPack.verts(b) -> { x,y,z, ox,oy, u,v, r,g,b,a, ... }   a packed batch as gen/fx.lua's flat table (tests, tools)
 --   FxPack.decode(p, pause, every): pause() is called about every `every` values (SLICE) so a coroutine can stop in the
 --       middle (master review I5: master.20 alone holds about 0.8 M vertices); nil = in one go
 --   FxPack.element(s, name, decompress, idx, pause, every) -> E | nil, err   index (or the given idx) + payload + decode;
 --       pause also runs after the decompress (a block is one uncut call: at most 512 KB raw)
+--       pause(E) gets the element as far as it is: E.frames holds the whole frames so far, E.count how many there will be, E.bytes
 --       fxsmooth: s may also be a function (offset, length) -> bytes (a file read piece by piece, needs idx), and the chunks of method 2
 --       are decompressed one by one as the decode comes to them: the whole payload (14 MB for master.20) is never one string.
 --       E.bytes = the size of the strings the element holds (what it costs in memory, about)
@@ -118,7 +125,7 @@ function FxPack.payload(s, ent, decompress, pause)
 end
 
 -- planes -> the packed strings, RUN vertices per piece (string.char takes all their bytes at once)
-local RUN = 100
+local RUN = 400
 local out = {} -- reused
 local function pack_pos(pl, n, did)
 	local parts, np = {}, 0
@@ -134,9 +141,11 @@ local function pack_pos(pl, n, did)
 			out[o + 9], out[o + 10] = oy % 256, floor(oy / 256)
 			o = o + 10
 		end
-		np = np + 1
-		parts[np] = char(unpack(out, 1, o))
+		local s = char(unpack(out, 1, o))
 		did(3 * RUN)
+		if n <= RUN then return s end
+		np = np + 1
+		parts[np] = s
 	end
 	return concat(parts)
 end
@@ -153,28 +162,70 @@ local function pack_uvc(pl, col, n, did)
 			out[o + 5], out[o + 6], out[o + 7], out[o + 8] = byte(col, i), byte(col, n + i), byte(col, 2 * n + i), byte(col, 3 * n + i)
 			o = o + 8
 		end
-		np = np + 1
-		parts[np] = char(unpack(out, 1, o))
+		local s = char(unpack(out, 1, o))
 		did(3 * RUN)
+		if n <= RUN then return s end
+		np = np + 1
+		parts[np] = s
 	end
 	return concat(parts)
 end
 
 function FxPack.decode(p, pause, every, more)
 	every = every or SLICE
-	local q, held, fail = 1, 0, nil
-	-- the next k bytes from q are in p (the chunks read so far; what is behind q is let go)
-	local function fill(k)
-		while more and q + k - 1 > #p do
-			local c, err = more()
-			if not c then
-				more, fail = nil, err
-				break
-			end
-			p, q = sub(p, q) .. c, 1
-			if pause then pause() end
+	-- are the k bytes of s from a all zero? (Lua keeps equal strings once: cut out of s they are the string kept here, nothing new. The
+	-- looks at a few of them first spare the cut for most that changed)
+	local zeros = {}
+	local function all_zero(s, a, k)
+		for i = 0, k - 1, math.max(1, floor(k / 16)) do if byte(s, a + i) ~= 0 then return false end end
+		local z = zeros[k]
+		if not z then
+			z = rep("\0", k)
+			zeros[k] = z
 		end
-		return q + k - 1 <= #p
+		return sub(s, a, a + k - 1) == z
+	end
+	local q, held, fail = 1, 0, nil
+	local E -- given to pause: a boss's large effects play while they are decoded (core/bossfxload.lua)
+	-- the next k bytes from q are in p. A chunk is read where it lies; only what lies across two of them is joined (np, nq = the
+	-- chunk that goes on behind such a piece)
+	local np, nq
+	local function fill(k)
+		if q + k - 1 <= #p then return true end
+		if np and q > #p then
+			p, q, np = np, nq, nil
+			if q + k - 1 <= #p then return true end
+		end
+		local rest = sub(p, q)
+		while #rest < k do
+			local c, at = np, nq
+			np = nil
+			if not c then
+				if not more then break end
+				local err
+				c, err = more()
+				if not c then
+					more, fail = nil, err
+					break
+				end
+				at = 1
+				if pause then
+					p, q = rest, 1
+					pause(E)
+				end
+			end
+			local need = k - #rest
+			if #c - at + 1 <= need then
+				rest = rest .. sub(c, at)
+			elseif need == k then -- nothing left of the last one
+				p, q = c, at
+				return true
+			else
+				rest, np, nq = rest .. sub(c, at, at + need - 1), c, at + need
+			end
+		end
+		p, q = rest, 1
+		return #p >= k
 	end
 	if more then
 		p = ""
@@ -186,7 +237,7 @@ function FxPack.decode(p, pause, every, more)
 		work = work + k
 		if pause and work >= every then
 			work = 0
-			pause()
+			pause(E)
 		end
 	end
 	if type(p) ~= "string" or #p < 18 then return nil, "short payload" end
@@ -194,12 +245,19 @@ function FxPack.decode(p, pause, every, more)
 	local bone = i16(p, 2)
 	local nf = u16(p, 4)
 	q = 6
-	local E = { bone = bone, frames = {} }
+	E = { bone = bone, frames = {}, count = nf }
 	if flags % 2 == 1 then E.bound = true end
 	if floor(flags / 2) % 2 == 1 then E.loop = true end
+	if floor(flags / 8) % 2 == 1 then E.aged = true end
+	if floor(flags / 32) % 2 == 1 then E.half = true end -- KH2's own colours, 128 = full (cl_fx.lua matFor)
 	if floor(flags / 4) % 2 == 1 then
 		E.recorded = u16(p, q)
 		q = q + 2
+	end
+	if floor(flags / 16) % 2 == 1 then
+		if not fill(19) then return nil, fail or "short payload" end
+		E.up = { x = i16(p, q) / 32767, y = i16(p, q + 2) / 32767, z = i16(p, q + 4) / 32767 }
+		q = q + 6
 	end
 	local qp, qo, qu = u32(p, q) / Q_ONE, u32(p, q + 4) / Q_ONE, u32(p, q + 8) / Q_ONE
 	q = q + 12
@@ -215,7 +273,7 @@ function FxPack.decode(p, pause, every, more)
 	local scale = { qp, qo, qu }
 	-- st[j] = batch j of the previous frame: n, pl = its 7 planes as numbers (the arrays are reused), p / c its packed strings,
 	-- col = its raw colour bytes. Nothing of it stays after the decode.
-	local st = {}
+	local st, shifts = {}, {}
 	for f = 1, nf do
 		if not fill(2) then return nil, fail or "truncated frame " .. f end
 		local nb = u16(p, q)
@@ -225,9 +283,30 @@ function FxPack.decode(p, pause, every, more)
 			if not fill(8) then return nil, fail or "truncated frame " .. f end
 			local ti, bl, fl = byte(p, q, q + 2)
 			local n = u32(p, q + 3)
-			local mode = byte(p, q + 7)
+			local mode, push = byte(p, q + 7), nil
 			q = q + 8
-			if not fill(18 * n) then return nil, fail or "truncated frame " .. f end
+			local deep = mode >= 8
+			if deep then mode = mode - 8 end
+			if mode >= 4 then -- or shifted so along the owner's axes
+				if not fill(6) then return nil, fail or "truncated frame " .. f end
+				local key = sub(p, q, q + 5)
+				push = shifts[key]
+				if not push then
+					push = {}
+					for k = 1, 3 do
+						local w = u16(p, q + 2 * k - 2)
+						push[k] = w >= 32768 and w - 65536 or w
+					end
+					shifts[key] = push
+				end
+				mode, q = mode - 4, q + 6
+			elseif mode >= 2 then -- how much further from the eye it counts in depth, cm
+				if not fill(1) then return nil, fail or "truncated frame " .. f end
+				push, mode, q = byte(p, q), mode - 2, q + 1
+				if push > 127 then push = push - 256 end
+			end
+			local aged = floor(fl / 128) % 2 == 1
+			if not fill(((aged and 19 or 18) + (deep and 2 or 0)) * n) then return nil, fail or "truncated frame " .. f end
 			local e = st[j]
 			local delta = mode == 1
 			if delta and not (e and e.n == n) then return nil, "delta batch without its previous batch" end
@@ -236,8 +315,8 @@ function FxPack.decode(p, pause, every, more)
 				st[j] = e
 			end
 			-- a delta of only zeros = unchanged
-			local newp = not (delta and sub(p, q, q + 10 * n - 1) == rep("\0", 10 * n))
-			local newuv = not (delta and sub(p, q + 10 * n, q + 14 * n - 1) == rep("\0", 4 * n))
+			local newp = not (delta and all_zero(p, q, 10 * n))
+			local newuv = not (delta and all_zero(p, q + 10 * n, 4 * n))
 			local col = sub(p, q + 14 * n, q + 18 * n - 1)
 			for k = newp and 1 or 6, newuv and 7 or 5 do
 				local pl, o = e.pl[k], q + 2 * n * (k - 1) - 2
@@ -263,10 +342,26 @@ function FxPack.decode(p, pause, every, more)
 			e.n, e.col = n, col
 			did(1)
 			q = q + 18 * n
-			batches[j] = { tex = ti ~= 255 and texs[ti + 1] or nil, blend = bl, flags = fl, n = n, p = e.p, c = e.c, q = scale }
+			local a
+			if aged then
+				a = sub(p, q, q + n - 1)
+				q = q + n
+				if a ~= e.a then held = held + n end
+			end
+			e.a = a
+			local deeper
+			if deep then
+				deeper = sub(p, q, q + 2 * n - 1)
+				q = q + 2 * n
+				if deeper ~= e.f then held = held + 2 * n end
+			end
+			e.f = deeper
+			if floor(fl / 16) % 2 == 1 then E.over = true end
+			batches[j] = { tex = ti ~= 255 and texs[ti + 1] or nil, blend = bl, flags = fl, n = n, p = e.p, c = e.c, a = a, f = deeper, q = scale, push = push }
 		end
 		for j = nb + 1, #st do st[j].n = nil end -- not in this frame: no delta may follow it
 		E.frames[f] = { batches = batches }
+		E.bytes = held
 	end
 	if more then -- the end: the length is checked there
 		local c, err = more()

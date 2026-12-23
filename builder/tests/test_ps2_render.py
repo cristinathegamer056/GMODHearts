@@ -344,6 +344,17 @@ class BuildSoundsTests(unittest.TestCase):
         self.assertIn(b"smpl", _bytes(os.path.join(out, "kh2_sfx", "se", "se500", "002.wav")))
         self.assertNotIn(b"smpl", _bytes(os.path.join(out, "kh2_sfx", "se", "se500", "000.wav")))
 
+    def test_which_loops_keep_their_mark(self):
+        """a system sound's and, as on the PC (mine_sounds RUNTIME_BANKS, plan 5 Task 7), a boss's own bank's: se393 #63"""
+        from unittest import mock
+        with mock.patch.object(sys, "path", [os.path.join(SB, "sounds"), os.path.join(SB, "sounds", "mine")] + sys.path):
+            import build_sounds
+            import mine_sounds
+        boss, sys_keys = "se/se393.win32.scd", {"se/se000.win32.scd#1"}
+        with mock.patch.object(mine_sounds, "RUNTIME_BANKS", (boss,)):
+            got = [build_sounds.keeps_loop(k, sys_keys) for k in ("se/se000.win32.scd#1", boss + "#63", "se/se500.win32.scd#2", "se/se3930.win32.scd#1")]
+        self.assertEqual(got, [True, True, False, False])
+
     def test_proof_extra_renders_a_missing_key(self):
         # plan Task 13 (project decision): a proof key the build's table lacks is rendered by proof.render_extra with the
         # build's renderer, bytes equal to the build's own render, and compare finds it through --extra

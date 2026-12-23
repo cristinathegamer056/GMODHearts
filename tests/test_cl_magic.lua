@@ -127,7 +127,10 @@ end
 
 check.run("cl_magic_press", function()
 	fresh()
+	local taps = 0
+	S.BossIntroPress = function() taps = taps + 1 end -- D-BOSS-32: a spell ends the boss fight's intro camera
 	check.eq(S.MagicCast(1, "pad"), true); check.eq(S.TakeCast(), 1)
+	check.eq(taps, 1, "told the intro camera"); S.BossIntroPress = nil
 	check.eq(S.TakeCast(), 0, "once (cl_input.lua's sender repeats it)")
 	check.eq(seen("SCUT 1 spell=fire state=0 src=pad"), 1)
 	check.eq(S.MagicCast(3, "pad"), false, "an empty slot"); check.eq(ui[1], "error"); check.eq(S.TakeCast(), 0)
@@ -415,4 +418,28 @@ check.run("cl_magic_forms: the switch greys or opens the spells; shards of the c
 	two.nw.kh2sora_spell1 = Spells.pack(o, now)
 	frame(); check.eq(sprites >= 5, true, "plain: " .. sprites)
 	Spells.Magic.set_data(ref)
+end)
+
+check.run("cl_magic_ready: in his boss fight what he can cast is decoded before; what he casts goes first; it stays", function()
+	fresh2()
+	local elem0, order, held, small = FxPack.element, {}, true, 1
+	FxPack.element = function(r, n, ...) order[#order + 1] = n; return elem0(r, n, ...) end
+	S.FX.small = function() return small end
+	S.FxReady = { lean = false, held = function() return held end, forms = function() return {} end }
+	check.eq(S.MagicDecoded().n, 0)
+	small = 0; frame(); check.eq(#order, 0, "no time left in this frame"); check.eq(S.MagicDecoded().busy, true)
+	cast(me, "magnet"); frame(); check.eq(order[1], "magnet_1.1", "a cast has its own time and goes before the rest")
+	small = 1
+	for _ = 1, 30 do frame() end
+	local has = {}
+	for _, n in ipairs(order) do has[n] = (has[n] or 0) + 1 end
+	for _, n in ipairs({ "reflect_1.0", "reflect_1.2", "reflect_1.6", "cure_1.2", "cure_1.3", "magnet_1.3" }) do check.eq(has[n], 1, n) end
+	check.eq(has["fire_1.1"], nil, "in no shortcut")
+	check.eq(S.MagicDecoded().busy, false)
+	local n = #order
+	for _ = 1, 100 do frame(1) end
+	check.eq(#order, n, "kept, nothing twice"); check.eq(S.MagicDecoded().n > 8, true)
+	held = false; for _ = 1, 70 do frame(1) end
+	check.eq(S.MagicDecoded().n, 0, "60 s after the fight they go, as ever")
+	S.FxReady, S.FX.small, FxPack.element = nil, nil, elem0
 end)

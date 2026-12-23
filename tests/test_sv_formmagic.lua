@@ -18,13 +18,30 @@ local function formGen(f)
 	return { ptya = ref.ptya, motion = m, atkp = {} }
 end
 
+-- finalair: made-up Keyblade windows of the cast motions, the line from 20 to 120 cm in front of him
+local function castBlade(j)
+	local t = {}
+	for _, n in ipairs({ "m056", "m057", "m058", "m071" }) do
+		local seg = {}
+		for g = 0, 70 do seg[g] = { 0, 100, 20, 0, 100, 120 } end
+		t[n] = { win = { { 6, 60, 9000 + j, 1, 100 } }, seg = seg }
+	end
+	return t
+end
+local function castRows() return { [9000] = { power = 100, react = 4, ks1 = 0, ks2 = 0, interval = 22, effect = 1 }, [9001] = { power = 20, react = 4, ks1 = 0, ks2 = 0, interval = 22, effect = 1 } } end
+
 local function world(o)
 	local cv = { kh2sora_feature_magic = 1, kh2sora_feature_magic2 = 1, kh2sora_feature_formmagic = 1, kh2sora_feature_drive = 1, kh2sora_feature_master = 1,
 		kh2sora_feature_final = 1, kh2sora_magic_level = 1, kh2sora_feature_combat = 1, kh2sora_feature_lockon = 1, kh2sora_mp_max = 100, kh2sora_hp_scale = 1,
 		kh2sora_debug_move = 1, kh2sora_magic_shortcuts = "fire,blizzard,thunder,cure" }
 	for k, v in pairs(o or {}) do cv[k] = v end
-	local r = H.realm({ server = true, cvars = cv, gen = { ["kh2sora/gen/combat.lua"] = { ptya = ref.ptya, motion = motion, atkp = {} },
-		["kh2sora/gen/master_combat.lua"] = formGen(MASTER), ["kh2sora/gen/final_combat.lua"] = formGen(FINAL),
+	local mg, fg = formGen(MASTER), formGen(FINAL)
+	local blades
+	if cv.test_castblade then mg.atkp, fg.atkp, blades = castRows(), castRows(), { r = castBlade(0), l = castBlade(1) } end
+	local r = H.realm({ server = true, cvars = cv, gen = { ["kh2sora/gen/forms.lua"] = blades and { master = { seq = { entry = { frames = 6 } } }, final = { seq = { entry = { frames = 6 } } } },
+		["kh2sora/gen/blade.lua"] = blades and {}, ["kh2sora/gen/master_blade.lua"] = blades,
+		["kh2sora/gen/final_blade.lua"] = blades, ["kh2sora/gen/combat.lua"] = { ptya = ref.ptya, motion = motion, atkp = {} },
+		["kh2sora/gen/master_combat.lua"] = mg, ["kh2sora/gen/final_combat.lua"] = fg,
 		["kh2sora/gen/magic.lua"] = F, ["kh2sora/gen/rootmotion.lua"] = root } })
 	local K = r.env.KH2Sora
 	K.ReactStart = function() return "push" end
@@ -45,6 +62,7 @@ local function tick(r, n)
 	for _ = 1, n or 1 do
 		r.ply = r.p
 		r:cmd({ n = r.n + 1 })
+		if r.castblade then r.hooks["FinishMove/kh2sora_combat"](r.p) end -- (the harness has the Move hook only)
 		r:frame()
 	end
 end
@@ -145,6 +163,53 @@ check.run("sv: a side shard pushes along its own flight, a later bolt out from i
 	tick(r, 60)
 	check.eq(#seen, 1, "the third bolt"); check.eq(seen[1].vol.part, 3)
 	check.near(seen[1].dir.x, -1, 0.02); check.near(seen[1].dir.y, 0, 0.02)
+end)
+
+-- finalair: KH2's own windows, rows and waits (DATA W_EX010_ULTF / _TRIF_R / _L.mset), beside the spell's hits
+local function castHits(f, slot, o)
+	local r = world({ test_castblade = 1, kh2sora_debug_combat = 1, kh2sora_feature_airfinish = o and o.af or 0 })
+	local said = {}
+	r.K.SoundSrv = { hit = function(_, row, _, _, atkp, _, _, _, _, _, left, body, form) said[#said + 1] = atkp .. (left and "l" or "r") .. tostring(body) .. form .. row.effect end, voice = function() end }
+	form(r, f)
+	r.near[#r.near + 1] = H.ent({ class = "npc_x", npc = true, pos = V(30, 0, 0) })
+	if o and o.setup then o.setup(r) end
+	r.castblade = true
+	cast(r, slot, 120)
+	return r, said
+end
+check.run("sv: Final's and Master's Keyblades hit while they cast", function()
+	for _, f in ipairs({ MASTER, FINAL }) do
+		for af = 0, 1 do
+			local r, said = castHits(f, 1, { af = af })
+			for i, id in ipairs({ 9000, 9001 }) do
+				local w = " atkp=" .. id .. " "
+				check.eq(#logs(r, "HIT .*" .. w), f == MASTER and 2 or 3, "form " .. f .. w .. "every 22 GFR, airfinish " .. af) -- (Master's made-up cast ends at 50)
+				check.eq(#logs(r, "HIT .*" .. w .. ".*hand=.*_" .. (i == 1 and "r" or "l")) > 0, true)
+			end
+			check.eq(said[1], "9000rfalse" .. f .. "1", "their own spark, each hand's")
+			check.eq(#logs(r, "MAGIC pay"), 1); check.eq(#logs(r, "HIT .*spell=fire") >= 1, true, "the spell hits as before")
+		end
+	end
+end)
+check.run("sv: a duel: one hit in a moment, whichever hand or spell it is", function() -- EXE: 30 GFR for every other attack
+	local r = castHits(FINAL, 1, { setup = function(r)
+		r.near[#r.near] = H.player(r.env, "p2")
+		r.near[#r.near].index, r.near[#r.near].pos = 2, V(30, 0, 0)
+		r.K.DuelCanHit = function() return true end
+	end })
+	check.eq(#logs(r, "HIT .*spell=fire"), 1, "the fire comes first (GFR 4)")
+	check.eq(#logs(r, "HIT .* atkp=9001 "), 0, "the left hand: always within 30 GFR of another")
+	check.eq(#logs(r, "HIT .* atkp=9000 "), 1, "the right one after the fire's 30 GFR")
+end)
+check.run("sv: no Keyblade hits in a cast of base Sora", function() -- (Wisdom: test_forms castHits)
+	local r = castHits(0, 1)
+	check.eq(#logs(r, "HIT .*spell=fire") >= 1, true); check.eq(#logs(r, "HIT .* atkp=900[01] "), 0); check.eq(#logs(r, "SWING m0"), 0)
+end)
+check.run("sv: a Keyblade's hit in a cast starts the spell's count on that target again", function()
+	local st
+	local r = castHits(FINAL, 1, { setup = function(r) st = r.near[#r.near] end })
+	check.eq(type(st.kh2sora_spellst), "table"); check.eq(tostring(st.kh2sora_spellst.group):sub(1, 3), "kb:", "the last to hit him was a Keyblade")
+	check.eq(st.kh2sora_spellst.till, nil, "no player")
 end)
 
 check.run("sv: a later shot without its paid cast does nothing", function()

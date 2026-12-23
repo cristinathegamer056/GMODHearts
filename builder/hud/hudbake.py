@@ -86,6 +86,35 @@ def _disc_png(imgd, dst):
     return im.size
 
 
+def _actor_face(kh2, rel, hd, dst, name, ps2=False, faces=None):
+    """KH2's HP-gauge face of an actor archive (entry 'face': IMGD + SEQD) -> (sheet row, sequence row of sheet `name`); its
+    picture to dst.
+    PC: the HD picture `hd` (a whole multiple of the IMGD), or the IMGD's own picture at scale 1 when `hd` is missing (then the
+    row has "hd_missing"); PS2: the IMGD itself, or `hd` below `faces` (the player's own PC copy, picklooks.py --faces) when it is there: the
+    archives are the same ones, so the disc's cells fit it. Raises on anything else missing / unreadable"""
+    b = _read(kh2, rel)
+    imgd = kh2hud.bar_entry(b, "face", b"IMGD")
+    ps2w, ps2h = kh2hud.imgd_size(imgd)
+    s = kh2hud.read_seqd(kh2hud.bar_entry(b, "face", b"SEQD"))
+    for k in ("sprites", "parts", "sgroups", "anims", "agroups"):
+        if not s[k]:
+            raise ValueError(f"no {k}")
+    seq = _seq_json(s, name)
+    own = ps2 and faces and os.path.isfile(os.path.join(faces, hd))
+    if (ps2 and not own) or not os.path.isfile(os.path.join(faces if own else kh2, hd)):
+        w, h = _disc_png(imgd, dst)
+        disc.inset(seq)
+        src = f"DATA {rel} 'face' " + ("(PS2 disc)" if ps2 else f"(its PS2 picture: no {hd})")
+        row = {"w": w, "h": h, "ps2w": ps2w, "ps2h": ps2h, "scale": 1, "src": src}
+        if not ps2:
+            row["hd_missing"] = True
+        return row, seq
+    w, h = _dds_png(_read(faces if own else kh2, hd), dst)
+    if not ps2w or w % ps2w or h * ps2w != w * ps2h:
+        raise ValueError(f"picture {w} x {h} is not a whole multiple of the IMGD {ps2w} x {ps2h}")
+    return {"w": w, "h": h, "ps2w": ps2w, "ps2h": ps2h, "scale": w // ps2w, "src": f"DATA {rel} 'face' + {hd}" + (" (HD, the player's own PC copy)" if own else "")}, seq
+
+
 def _look(kh2, key, dst, ps2=False):
     """one look -> (sheet row, sequence, sha256 of its pixels); its picture is copied to dst. Raises on anything unreadable"""
     f2d, ent, png = pieces.LOOKS[key]
@@ -143,7 +172,7 @@ def bake_looks(kh2, out, ps2=False):
     return list(seqs)
 
 
-def bake(kh2, out, recipe=None, ps2=False):
+def bake(kh2, out, recipe=None, ps2=False, faces=None):
     """bake into `out` (replaced); returns the counts, or None when skipped (one `hud: no hud bake:` line)"""
     if not os.path.isdir(kh2):
         print(f"hud: no hud bake: no KH2 extract at {kh2} (GMod HUD stays)")
@@ -191,8 +220,14 @@ def bake(kh2, out, recipe=None, ps2=False):
         seqs[f"camp{i}"] = _seq_json(s, "camp")
     if ps2 and not ("camp1" in seqs and disc.widen(seqs["camp1"])):
         print("hud: the disc's Abilities page keeps its 4:3 sides (not the page that was measured)")
-    for s in seqs.values() if ps2 else ():
-        disc.inset(s)
+    for name, s in seqs.items() if ps2 else ():
+        if name == "gauge":
+            with Image.open(os.path.join(tmp, "sheets", "gauge.png")) as im:
+                disc.inset(s, im.convert("RGBA"))
+            if not disc.seat_bar(s):
+                print("hud: the disc's HP bar is not the one that was measured: drawn by its numbers")
+        else:
+            disc.inset(s)
     layouts["camp"] = {"props": [list(r) for r in lay["props"]], "groups": [list(r) for r in lay["groups"]],
                        "src": f"DATA {f2d} LAYD"}
 
@@ -224,6 +259,30 @@ def bake(kh2, out, recipe=None, ps2=False):
         sheet("face_roxas", w, h, None, f"DATA {rel}")
     except (OSError, ValueError) as e:
         print(f"hud: no portrait of Roxas ({type(e).__name__}): Sora's is shown")
+    for name, (rel, hd) in pieces.ACTOR_FACE.items():   # KH2's own HP-gauge face over the shop portrait, when the files have it
+        try:
+            try:
+                row, seq = _actor_face(kh2, rel, hd, to(name + "_new"), name, ps2, faces)
+            except (OSError, ValueError, KeyError) as e:
+                if not faces:
+                    raise
+                print(f"hud: {name}: the HD picture cannot be used ({type(e).__name__}): the disc's own")
+                row, seq = _actor_face(kh2, rel, hd, to(name + "_new"), name, ps2)
+            # the shop portrait stays until this one is whole
+            os.replace(to(name + "_new"), to(name))
+        except (OSError, ValueError, KeyError) as e:
+            if os.path.isfile(to(name + "_new")):
+                os.remove(to(name + "_new"))
+            shown = "the shop portrait is shown" if name in sheets else "Sora's is shown"
+            if name == "face":
+                print(f"hud: WARNING: no HUD face in {rel} ({type(e).__name__}: {e}): {shown}")
+            else:   # Roxas' and the forms' faces are optional
+                print(f"hud: no HUD face of {name[5:].replace('roxas', 'Roxas')} in {rel} ({type(e).__name__}): {shown}")
+            continue
+        if row.pop("hd_missing", False):
+            print(f"hud: {name}: no HD picture {hd}: its PS2 picture is used (scale 1)")
+        sheets[name] = dict(row, file=f"sheets/{name}.png")
+        seqs[name] = seq
     sheet("font", fw, fh, None, font_src)
     sheets["font"]["scale"] = fw // (pieces.FONT["cols"] * pieces.FONT["cell"][0])
     sheet("icon", iw, ih, None, icon_src)
@@ -369,10 +428,11 @@ def main(argv=None):
     ap.add_argument("--kh2", required=True, help="the KH2 extract (Build-KH2's <Work>/kh2)")
     ap.add_argument("--out", required=True, help="output folder (replaced): hud.json + sheets/")
     ap.add_argument("--recipe", default="", help="sounds_recipe.json (hud.icon_widths), optional")
+    ap.add_argument("--faces", default="", help="with --ps2: the HD portraits of the player's own PC copy (picklooks.py --faces), optional")
     ap.add_argument("--ps2", action="store_true", help="the extract is the PS2 disc's: its own pictures, English words")
     ap.add_argument("--contact", default="", help="also write a contact sheet PNG of the bake")
     a = ap.parse_args(argv)
-    r = bake(a.kh2, a.out, recipe=a.recipe or None, ps2=a.ps2)
+    r = bake(a.kh2, a.out, recipe=a.recipe or None, ps2=a.ps2, faces=a.faces or None)
     if r is not None and a.contact:
         contact_sheet(a.out, a.contact)
     return 0

@@ -435,3 +435,30 @@ check.run("test_cl_input_item_and_spell_presses_over_a_bad_line", function()
 		end)
 	end
 end)
+
+check.run("D-BOSS-32: every action button tells the intro camera, and still does its own work", function()
+	fresh()
+	local n = 0
+	local on = true
+	KH2Sora.BossIntroPress, KH2Sora.BossIntroOn = function() n = n + 1 end, function(p) return p == me and on end
+	for _, k in ipairs({ IN_ATTACK, IN_JUMP, IN_SPEED, IN_ATTACK2, IN_USE, IN_RELOAD }) do
+		tick(0); local was = n
+		local a, j = tick(k)
+		check.eq(n, was + 1, "key " .. k)
+		if k == IN_ATTACK then check.eq(a, true, "he still attacks") elseif k == IN_JUMP then check.eq(j, true, "he still jumps") end
+		tick(k); check.eq(n, was + 1, "held: once")
+	end
+	for _, b in ipairs({ 0x1, 0x2, 0x4, 0x8, 0x20, 0x2000 }) do
+		tick(0, 0); local was = n
+		tick(0, b); check.eq(n, was + 1, "pad " .. b)
+	end
+	tick(0, 0); local was = n
+	tick(IN_FORWARD, 0x10); check.eq(n, was, "moving and L1 alone: nothing")
+	-- N2: no intro: nothing is read; a button held when one starts is not new, the next press is
+	on = false; tick(0, 0); tick(IN_JUMP, 0x4); check.eq(n, was, "no intro")
+	on = true; tick(IN_JUMP, 0x4); check.eq(n, was, "held since before the start")
+	tick(0, 0); tick(IN_JUMP, 0); check.eq(n, was + 1, "a new press")
+	on = false; tick(0, 0); on = true; tick(IN_ATTACK, 0); check.eq(n, was + 1, "what was kept from the last fight is cleared")
+	KH2Sora.BossIntroPress, KH2Sora.BossIntroOn = nil, nil
+	tick(0); tick(IN_JUMP) -- without the boss files: no error
+end)

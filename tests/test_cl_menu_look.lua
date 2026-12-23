@@ -60,7 +60,7 @@ local panel = {}
 _G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
 _G.vgui = { Create = function(k)
 	local w = widget(k)
-	for _, f in ipairs({ "SetSize", "SetPos", "SetTitle", "Dock" }) do w[f] = function() end end
+	for _, f in ipairs({ "SetSize", "SetPos", "SetTitle", "Dock", "SetVisible" }) do w[f] = function() end end
 	w.Remove = function() removed = removed + 1 end
 	w.SetName, w.InvalidateLayout = function(_, n) w.name = n end, function() end
 	if k == "ControlPanel" or k == "DForm" then for n, fn in pairs(panel) do w[n] = fn end end

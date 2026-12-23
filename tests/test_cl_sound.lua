@@ -209,6 +209,31 @@ check.run("iframehit: KIND_HIT_SE plays the hit SE and asks for no spark; kind 1
 		check.eq(sparks, c[2], "sparks, kind " .. c[1]); check.eq(heard, c[3], "sounds, kind " .. c[1])
 	end
 	check.eq(ended, 2); KH2Sora.LimitDrawnHit = nil
+	-- on a boss: the spark goes where his drawn body says (cl_boss.lua); not drawn here: the server's place
+	for _, own in ipairs({ true, false }) do
+		local q, v, got, asked = { 5, 4, 65, 3, own and 1 or 0 }, { "server", "rel" }, nil, nil
+		net.ReadUInt = function() return table.remove(q, 1) end
+		net.ReadVector = function() return table.remove(v, 1) end
+		KH2Sora.FX = { on_hit = function(e, p, n, yaw, left) got = { e, p, n, yaw, left } end }
+		KH2Sora.BossOf = function(p) return p == ply and "boss" or nil end
+		KH2Sora.BossContact = function(b, rel, ball) asked = { b, rel, ball }; return own and "drawn" or nil end
+		heard = 0
+		recv.kh2sora_snd()
+		check.eq(asked[1], "boss"); check.eq(asked[2], "rel"); check.eq(asked[3], 3, "the ball")
+		check.eq(got[1], ply); check.eq(got[2], own and "drawn" or "server"); check.eq(got[3], 4); check.eq(got[4], 90); check.eq(got[5], own, "whose hand, last in the message"); check.eq(heard, 1)
+	end
+	KH2Sora.BossOf, KH2Sora.BossContact = nil, nil
+	-- finalair: the spark's word comes last; a server of an older version does not send it
+	for _, c in ipairs({ { SndEvent.spark_out(2, true, 5), "2 true 5" }, { 0, "nil nil nil" }, { nil, "nil nil nil" }, { SndEvent.spark_out(1, false, 5), "nil nil nil", 3 } }) do
+		local q, got = { SndEvent.KIND_HIT, 4, 0, 0, c[1] }, nil
+		net.ReadUInt = function() return table.remove(q, 1) end
+		net.ReadVector = function() return {} end
+		net.BytesLeft = c[3] and function() return 1, c[3] end or nil -- (fewer bits than the word: not it)
+		KH2Sora.FX = { on_hit = function(_, _, _, _, _, eoh, body, form) got = tostring(eoh) .. " " .. tostring(body) .. " " .. tostring(form) end }
+		recv.kh2sora_snd()
+		check.eq(got, c[2])
+	end
+	net.BytesLeft = nil
 	KH2Sora.FX, _G.isvector = nil, isv
 end)
 

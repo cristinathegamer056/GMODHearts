@@ -70,6 +70,7 @@ function KH2Sora.LimitRequest(ply, i)
 		queued = not Drive.queue_free(ply:GetDriveSeq(), ply:GetKS_drive_done()), on = pool ~= nil and Forms.enabled(Limit.FORM, flag),
 		form = ply:GetKS_form(), data = KH2Sora.FormData ~= nil and KH2Sora.FormData[Limit.FORM] == true,
 		st = KH2Sora.DriveState and KH2Sora.DriveState(ply) or nil, running = Limit.MODES[modeOf(ply)] == true or running[ply] ~= nil,
+		over = KH2Sora.FightOver ~= nil and KH2Sora.FightOver(ply),
 	}, MP)
 	if ok and not KH2Sora.HasKeyblade(ply) then ok, why = nil, "weapon" end
 	if ok then
@@ -162,8 +163,10 @@ local function body(ply, ent)
 	local kind = IsValid(ent) and KH2Sora.HitKind(ply, ent)
 	if not kind then return nil end
 	local mn, mx = ent:WorldSpaceAABB()
-	return { ent = ent, key = ent:EntIndex(), kind = kind, pos = kh((mn + mx) * 0.5), r = Units.u_to_khcm(math.min(mx.x - mn.x, mx.y - mn.y) * 0.5),
+	local t = { ent = ent, key = ent:EntIndex(), kind = kind, pos = kh((mn + mx) * 0.5), r = Units.u_to_khcm(math.min(mx.x - mn.x, mx.y - mn.y) * 0.5),
 		h = Units.u_to_khcm((mx.z - mn.z) * 0.5), mn = mn, mx = mx }
+	if ent.kh2sora_boss and KH2Sora.BossTarget then return KH2Sora.BossTarget(t, kh) end -- the balls on his bones
+	return t
 end
 
 local function strike(ply, p, ctx)
@@ -177,7 +180,7 @@ local function strike(ply, p, ctx)
 		if b == nil and IsValid(ent) then
 			local mn, mx = ent:WorldSpaceAABB()
 			local dx, dy, dz = math.max(mn.x - c.x, 0, c.x - mx.x), math.max(mn.y - c.y, 0, c.y - mx.y), math.max(mn.z - c.z, 0, c.z - mx.z)
-			if dx * dx + dy * dy + dz * dz <= r * r then -- (who he is only for those in reach)
+			if ent.kh2sora_boss or dx * dx + dy * dy + dz * dz <= r * r then -- (who he is only for those in reach)
 				b = body(ply, ent) or false
 				ctx.bodies[ent] = b
 			end
@@ -187,10 +190,11 @@ local function strike(ply, p, ctx)
 	if #targets == 0 then return end
 	for _, t in ipairs(LS.hits(p, targets)) do
 		if IsValid(t.ent) and not (t.kind ~= "prop" and KH2Sora.IsDead(t.ent)) then
-			local near = Vector(math.Clamp(c.x, t.mn.x, t.mx.x), math.Clamp(c.y, t.mn.y, t.mx.y), math.Clamp(c.z, t.mn.z, t.mx.z))
+			local near = KH2Sora.HitNear(t, c, t.ball)
 			local d = gm({ x = p.dir.x, y = 0, z = p.dir.z }) -- pushed along the flight (GUESS)
 			p.group.hits = p.group.hits + 1
-			KH2Sora.LimitShotHit(ply, { ent = t.ent, kind = t.kind, atkp = LS.atkp(p), swing = p.swing, pos = near, at = (KH2Sora.HitContact(ply, t.kind, c, t.mn, t.mx)), dir = d, yaw = p.yaw,
+			local spark, _, rel, ball = KH2Sora.HitContact(ply, t.kind, c, t.mn, t.mx, t.ent, t.at, t.ball)
+			KH2Sora.LimitShotHit(ply, { ent = t.ent, kind = t.kind, atkp = LS.atkp(p), swing = p.swing, pos = near, at = spark, rel = rel, ball = ball, dir = d, yaw = p.yaw,
 				vol = { c = at, r = LS.radius(p), h = LS.radius(p) } })
 		end
 	end
@@ -209,6 +213,7 @@ local function stepAll(ply, list, n)
 	local ctx = KH2Sora.LimitCtx(ply, ply:Alive() and KH2Sora.IsSora(ply) and mode or nil, form,
 		Limit.MODES[mode] and Attack.motion_name(ply:GetKS_atk()) or nil, ply:GetKS_swing(), list)
 	ctx.bodies = {}
+	if ctx.near and KH2Sora.BossNear then ctx.near = KH2Sora.BossNear(ply, ctx.near) end -- (his balls may reach out of his box)
 	for _ = 1, n do
 		for i = #list, 1, -1 do
 			local p = list[i]

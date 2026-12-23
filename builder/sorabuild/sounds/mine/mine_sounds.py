@@ -75,6 +75,9 @@ RUNTIME_VOICES = ("20",)
 # Sound keys the GMod runtime plays itself, selected whether or not a tool asks (fx task 6 M4): the Keyblade wall rebound's clank,
 # se500 #10 "wall_hit" (EXE; PS2 SFX mono, gen/sounds.lua effects.wall).
 RUNTIME_KEYS = ("se/se500.win32.scd#10",)
+# A boss's own banks, every playable sound: no sfx tool knows him (plan 5 Task 7; DATA B_EX390.a.us types 31 / 34: Roxas, 67 + 22 on
+# the PC). builder/gmod/sounddata.py boss_section. "loop" is kept on them (se393 #63)
+RUNTIME_BANKS = ("se/se393.win32.scd", "voice/us/battle/n_roxas.win32.scd")
 
 
 def all_banks(kh2, cache=None):
@@ -231,6 +234,14 @@ def voice_wavs(actors, full):
                    for c in row["choices"] if c.get("sound") in full})
 
 
+def bank_wavs(full):
+    """the wav paths of the RUNTIME_BANKS' sounds, by bank and cue; a bank this KH2 source has not got gives nothing"""
+    out = []
+    for b in RUNTIME_BANKS:
+        out += [full[k]["file"] for k in sorted((k for k in full if k.split("#")[0] == b), key=lambda k: int(k.split("#")[1]))]
+    return out
+
+
 def sound_keys(o):
     """every recipe sound key ('se/se500.win32.scd#7', 'voice/...#3') a mined section names (strings anywhere in it)"""
     if isinstance(o, str):
@@ -276,6 +287,15 @@ def mine(kh2, tables, effects, system, trigdir, sumdata, work, keep=False, cache
     for k in RUNTIME_KEYS:
         if k in offered and offered[k]["file"] not in order:
             order.append(offered[k]["file"])
+    # plan 3 Task 7: every "system" row is played by the runtime itself (cl_sound.lua play_ui), traced or not: boss_finish
+    # (se000 #23, mine_misc.py) had a row but no clip
+    for v in system.values():
+        k = v.get("sound")
+        if k in offered and offered[k]["file"] not in order:
+            order.append(offered[k]["file"])
+    for f in bank_wavs(offered):
+        if f not in order:
+            order.append(f)
     unknown = [f for f in order if f not in by_file]
     if unknown:
         raise SystemExit("traced wavs that are no KH2 sound: %s" % unknown[:10])
@@ -289,7 +309,7 @@ def mine(kh2, tables, effects, system, trigdir, sumdata, work, keep=False, cache
         if k in TOOL_EXTRA or k in KEEP_OUT:
             continue
         r = dict(full[k])
-        loop = r.pop("_loop_flag") and (k in sys_keys or not LOOP_ONLY_SYSTEM)
+        loop = r.pop("_loop_flag") and (k in sys_keys or not LOOP_ONLY_SYSTEM or k.split("#")[0] in RUNTIME_BANKS)
         e = {x: r[x] for x in ("file", "rate", "channels", "volume")}
         if loop:
             e["loop"] = True

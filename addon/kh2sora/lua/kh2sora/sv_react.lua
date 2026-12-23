@@ -144,6 +144,7 @@ end
 
 function KH2Sora.ReactStart(ply, ent, kind, plan, row, dir, src)
 	local label = plan and plan.kind or "none"
+	if kind == "boss" then return "boss" end -- plan 2 Task 7: a boss reacts by his own script (sv_boss.lua), never pushed
 	if living(kind) then
 		if KH2Sora.IsDead(ent) then
 			local dr = drives[ent]
@@ -215,13 +216,14 @@ local function trace(ent, s, e, by, skip)
 		mask = ent:IsPlayer() and MASK_PLAYERSOLID or MASK_NPCSOLID })
 end
 
+local Actor = include("kh2sora/core/actor.lua")
 -- a body held in a catch or by Magnet (sv_magnet.lua) at pos moved by d (u), sliding along what it meets (React.catch_move) -> its new place
 function KH2Sora.ReactCatchMove(ent, pos, d, by)
 	return Vector(React.catch_move(function(a, b, skip)
 		local tr = trace(ent, Vector(a[1], a[2], a[3]), Vector(b[1], b[2], b[3]), by, skip)
 		local p, n, who = tr.HitPos, tr.HitNormal, tr.Entity
 		-- only out of another actor: a door, lift, brush or prop he starts in holds him like the world (review I1)
-		if not (IsValid(who) and (who:IsNPC() or who:IsNextBot() or who:IsPlayer())) then who = nil end
+		if not (IsValid(who) and Actor.is(who)) then who = nil end
 		return p.x, p.y, p.z, tr.Fraction, n.x, n.y, n.z, tr.StartSolid, who
 	end, { pos.x, pos.y, pos.z }, { d.x, d.y, d.z }))
 end

@@ -23,8 +23,8 @@ def scd_stream(scd, i, d=None):
     if d is None:
         d = open(scd, "rb").read()
     hs = struct.unpack_from("<H", d, 0x0E)[0]
-    nsnd, ntrk, nattr, _, otrk, osnd = struct.unpack_from("<HHHHII", d, hs)
-    offs = struct.unpack_from("<%dI" % nsnd, d, osnd)
+    _nsnd, _ntrk, naud, _, _otrk, oaud = struct.unpack_from("<HHHHII", d, hs)   # the audio table has its own count
+    offs = struct.unpack_from("<%dI" % naud, d, oaud)
     o = offs[i]
     assert o, "dummy stream %d" % i
     ssz, ch, rate, codec, ls, le, first, aux, _ = struct.unpack_from("<IIIIIIIHH", d, o)

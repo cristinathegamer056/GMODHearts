@@ -1,0 +1,210 @@
+-- A boss's own sounds as one client plays them (plan 5 Task 7, D-BOSS-30): which triggers of the drawn motion a frame passed,
+-- which voice may speak, and the same sound twice. Pure: no GMod globals. cl_bosssnd.lua is the glue. Under GMod:
+-- include("kh2sora/core/bosssnd.lua"); LuaJIT: require("kh2sora.core.bosssnd").
+--
+-- Data: gen/sounds.lua boss.<name> (builder/gmod/sounddata.py boss_section): trig = {[motion name] = {{GFR, kind, id}, ..}},
+--   len = {[motion name] = {len, loop_top}}. Motion names: <boss>_<slot>, <boss>_<slot>_<set> for a hooked set's own slot,
+--   <boss>_cap<slot> for a fighter held in his capture (the sequence's name).
+-- Times are server seconds (his: the drawn time, cl_boss.lua), frames GFR.
+--
+--   BossSnd.motions(sec, boss, captures) -> M   the table above as core/sndtrig.lua reads it: {[name] = {len, loop_from, trig = {{f, kind, id,
+--       prio}}}}. captures (gen/boss_<name>.lua, optional): their frame triggers 1 [element] come too, kind "fx" (his own motions' come
+--       over the net)
+--   BossSnd.track() -> st       one per boss / held fighter: nothing seen yet
+--   BossSnd.motion(st, boss, rec, t, M) -> { event, .. }   rec = the motion record of now {slot, set, start, f0, speed, blend} (NetworkVars;
+--       it can be ahead of t: it applies from its start), called every frame. An event is a trigger row {f, kind, id}, or
+--       BossSnd.CUT: a motion begins, what the last one's sound triggers still play ends (EXE)
+--   BossSnd.held(st, name, frame, t0, now, M) -> { event, .. }   the same for a held fighter: name = his capture's (nil: not held),
+--       t0 = its start (another t0 = another hold)
+--   BossSnd.away(st)            not seen now (dormant): what passes meanwhile is not played later. A hold is remembered: CUT when it is
+--       another one, or none, afterwards
+--   BossSnd.voice(v, now, prio, dur[, inst, f]) -> bool   may it speak? (then it does: v keeps it) EXE: nobody speaks, or the one who
+--       does has the same or a lower priority. dur 0 = a cue with no audio: it still ends the other one (EXE).
+--       inst, f = which start of his motion and the trigger's GFR in it (nil: the script's own line). A second line of the SAME motion with
+--       the same priority is lost while the first one's clip runs, and VOICE_GAP after it. FOOTAGE (his long combo, 40 times in five KH2
+--       fights: 17, 11, 14, 16 are heard, 10 and 12 are not; his stagger's 0 does cut 16). The EXE's own test lets an equal one in, so
+--       the line is lost further down; where was not found (GUESS: each start of an enemy's line drops his voice file and enters it again,
+--       EXE). Told by the motion's frames, so a slow PC says the same lines
+--   BossSnd.heard(list, id, pos, t) -> bool   that sound began at that place within SAME s already
+--
+-- A start with a blend (> 2) holds its start frame (a record of speed 0): its first sounds come when the blend is over (EXE
+-- fires the start frame's triggers for a cut only, EXE at the blend's end). The finish's freeze is speed 0 too, without a new start.
+-- When a trigger fires: core/sndtrig.lua (as Sora's), but after a long frame (a hitch) too: only what should have played more than LATE ago
+-- is left out (its gap rule would lose all of it). Seen first in the middle of a motion: only what comes after. A record of
+-- the motion that is on already is the server's correction (core/bossdraw.lua anchor), unless it goes back to the start.
+local SndTrig, Clock, BossDraw
+if include then
+	BossDraw = include("kh2sora/core/bossdraw.lua")
+	SndTrig = include("kh2sora/core/sndtrig.lua")
+	Clock = include("kh2sora/core/actorclock.lua")
+else
+	BossDraw = require("kh2sora.core.bossdraw")
+	SndTrig = require("kh2sora.core.sndtrig")
+	Clock = require("kh2sora.core.actorclock")
+end
+
+local BossSnd = {}
+
+BossSnd.CUT = { kind = "cut" }
+BossSnd.LATE = 0.5 -- s (ours, as SndTrig.RESUME_GAP): a sound event found later than this is not played any more
+BossSnd.SAME = 2 / 60 -- s (ours)
+BossSnd.NEAR = 64 -- u (ours): the same place
+BossSnd.CUT_FADE = 10 / 240 -- s: EXE stops with 10, EXE: n / 240 s
+BossSnd.FX_FADE = 120 / 240 -- s: an ended effect's sound (EXE: 0x78)
+BossSnd.VOICE_GAP = 3 -- GFR (FOOTAGE: 10 comes 1.5 after 17's clip and is lost, twice 2.3 to 2.9 after it on a slow PC and is heard)
+local START = SndTrig.RESUME_START -- GFR: a start is seen this late at most when the frame says so
+local RECS = 8 -- as cl_boss.lua
+local NONE = {}
+local EPS = 1e-3 -- GFR
+
+local EFFECT = 1 -- frame trigger 1 [element] (EXE)
+function BossSnd.motions(sec, boss, captures)
+	local M = {}
+	for name, rows in pairs(sec.trig or NONE) do
+		local l = (sec.len or NONE)[name]
+		if l then
+			local m = { len = l[1], loop_from = l[2] < l[1] and l[2] or nil, trig = {} }
+			for i, r in ipairs(rows) do m.trig[i] = { f = r[1], kind = r[2], id = r[3], prio = r[4] } end
+			M[name] = m
+		end
+	end
+	for slot, c in pairs(captures or NONE) do
+		local name = boss .. "_cap" .. slot
+		for _, r in ipairs(c.ft or NONE) do
+			if r[1] == EFFECT and r[3][1] then
+				M[name] = M[name] or { len = c.len, loop_from = c.loop_top < c.len and c.loop_top or nil, trig = {} }
+				table.insert(M[name].trig, { f = r[2], kind = "fx", id = r[3][1] })
+			end
+		end
+	end
+	return M
+end
+
+function BossSnd.track()
+	local st = { recs = {}, trig = SndTrig.new(), inst = 0 }
+	BossSnd.away(st)
+	return st
+end
+
+function BossSnd.away(st)
+	if st.away then return end
+	st.away, st.recs, st.cur, st.since, st.blending = true, {}, nil, nil, nil
+	SndTrig.pause(st.trig)
+end
+
+local function name_of(boss, r)
+	if r.set == 1 then return boss .. "_" .. r.slot end
+	return boss .. "_" .. r.slot .. "_" .. r.set
+end
+
+-- does record r start the motion again, or is it a correction of c?
+local function starts(c, r, m)
+	if not c or c.slot ~= r.slot or c.set ~= r.set then return true end
+	if r.f0 > START or not m then return false end -- (no triggers: nobody asks)
+	local old = Clock.frame(r.start, c.start, m.len, m.loop_from, c.speed, c.f0)
+	if old <= r.f0 + START then return false end
+	return not (m.loop_from and math.max(0, r.f0 - m.loop_from) + m.len - old <= START + 1) -- (across the loop's seam)
+end
+
+-- how long before `now` the motion last passed e, seconds (t = the time run() stands at)
+local function ago(e, r, m, t, now)
+	if r.speed <= 0 then return now - r.start end
+	local g = r.f0 + (t - r.start) * 60 * r.speed - e.f
+	if m.loop_from and e.f >= m.loop_from then g = (g + EPS) % (m.len - m.loop_from) end -- its newest round
+	return math.max(0, g) / (60 * r.speed) + now - t
+end
+
+local function run(st, boss, r, t, now, M, out)
+	local name = name_of(boss, r)
+	local m = M[name]
+	local new = false
+	if r ~= st.cur then
+		new = starts(st.cur, r, m)
+		st.cur = r
+		if new then
+			out[#out + 1] = BossSnd.CUT
+			st.blending = r.speed == 0 and (r.blend or 0) > BossDraw.BLEND_MIN
+		elseif st.blending and r.speed ~= 0 then -- the blend is over: the motion's own start
+			st.blending, new = false, true
+		end
+		if new and not st.blending then
+			st.inst = st.inst + 1
+			if r.start >= st.since then SndTrig.reset(st.trig) end -- it began before our eyes
+		end
+	end
+	if st.blending then return end
+	local frame = m and Clock.frame(t, r.start, m.len, m.loop_from, r.speed, r.f0) or 0
+	local last = st.trig.t -- (nil: a new start, or not seen before)
+	local fired = SndTrig.advance(st.trig, name, st.inst, frame, m, t)
+	-- a hitch in the running motion: SndTrig fires nothing and goes on from here. What is young enough was passed in the hitch, as that is
+	-- longer than LATE
+	if not new and m and last and t - last > SndTrig.RESUME_GAP and r.speed > 0 then
+		fired = {}
+		local g = r.f0 + (t - r.start) * 60 * r.speed
+		for _, e in ipairs(m.trig) do if e.f <= g then fired[#fired + 1] = e end end
+	end
+	for _, e in ipairs(fired) do
+		if ago(e, r, m, t, now) <= BossSnd.LATE and (not new or r.f0 <= START or e.f >= math.floor(r.f0)) then out[#out + 1] = e end
+	end
+end
+
+function BossSnd.motion(st, boss, rec, t, M)
+	if not rec or not rec.start or rec.start == 0 then return NONE end
+	if st.away then st.away, st.since = false, t end
+	local q = st.recs
+	local l = q[#q]
+	if not l or l.slot ~= rec.slot or l.set ~= rec.set or l.start ~= rec.start or l.f0 ~= rec.f0 or l.speed ~= rec.speed or l.blend ~= rec.blend then
+		q[#q + 1] = rec
+		if #q > RECS then table.remove(q, 1) end
+	end
+	if q[1].start > t then return NONE end
+	local out = {}
+	while q[2] and q[2].start <= t do -- each one up to the start of the next
+		run(st, boss, q[1], q[2].start, t, M, out)
+		table.remove(q, 1)
+	end
+	run(st, boss, q[1], t, t, M, out)
+	return out
+end
+
+function BossSnd.held(st, name, frame, t0, now, M)
+	if not name then
+		local was = st.name
+		if st.away or was then SndTrig.reset(st.trig) end -- seen free: the next hold begins before our eyes
+		st.away, st.name = false, nil
+		return was and { BossSnd.CUT } or NONE
+	end
+	st.away = false
+	local out = {}
+	if st.name ~= name or st.t0 ~= t0 then
+		st.name, st.t0, st.inst = name, t0, st.inst + 1
+		out[1] = BossSnd.CUT
+	end
+	-- (no clock for SndTrig, as cl_bossfx.lua: its gap rule would lose what a hitch crossed. Out of sight is away()'s)
+	for _, e in ipairs(SndTrig.advance(st.trig, name, st.inst, frame, M[name])) do
+		if now - (t0 + e.f / 60) <= BossSnd.LATE then out[#out + 1] = e end
+	end
+	return out
+end
+
+function BossSnd.voice(v, now, prio, dur, inst, f)
+	if inst and v.inst == inst and v.prio == prio and f >= v.f and f < v.f + v.dur * 60 + BossSnd.VOICE_GAP then return false end
+	if v.ends and now < v.ends and v.prio > prio then return false end
+	v.ends, v.prio = now + (dur or 0), prio
+	v.inst, v.f, v.dur = inst, f, dur or 0
+	return true
+end
+
+function BossSnd.heard(list, id, pos, t)
+	for i = #list, 1, -1 do
+		if math.abs(t - list[i].t) > BossSnd.SAME then table.remove(list, i) end
+	end
+	for _, h in ipairs(list) do
+		local dx, dy, dz = h.x - pos.x, h.y - pos.y, h.z - pos.z
+		if h.id == id and dx * dx + dy * dy + dz * dz < BossSnd.NEAR ^ 2 then return true end
+	end
+	list[#list + 1] = { id = id, x = pos.x, y = pos.y, z = pos.z, t = t }
+	return false
+end
+
+return BossSnd

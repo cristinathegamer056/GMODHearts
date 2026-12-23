@@ -5,6 +5,7 @@ Made-up numbers only (no KH2 bytes). Run from the repo root:
 """
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -27,6 +28,60 @@ EFFECTS = {"system.11": {"sounds": [BANK + "#8"], "se": 8, "wait": 0.0},
            "system.12": {"sounds": [BANK + "#7"], "se": 7, "wait": 0.0},
            "system.13": {"sounds": [BANK + "#7"], "se": 7, "wait": 0.0},
            "fire_1.0": {"sounds": [BANK + "#9"], "se": 9, "wait": 0.1}}
+
+
+def made_scd(sounds, streams):
+    """a PC sound bank: sounds = the audio stream of each sound, streams = the SCD codec of each (None = an empty slot). An ADPCM stream
+    has one 14-byte mono block whose first sample is its own number"""
+    hs, ns, na = 0x30, len(sounds), len(streams)
+    osnd = hs + 0x20
+    otrk = osnd + 4 * ns
+    oaud = otrk + 4
+    d, tail = bytearray(oaud + 4 * na), b""
+
+    def put(b):
+        nonlocal tail
+        at, tail = len(d) + len(tail), tail + b
+        return at
+    d[:8] = b"SEDBSSCF"
+    struct.pack_into("<I", d, 8, 3)
+    struct.pack_into("<H", d, 0x0E, hs)
+    struct.pack_into("<HHHHII", d, hs, ns, 1, na, 0, otrk, oaud)
+    for i, a in enumerate(sounds):
+        struct.pack_into("<I", d, osnd + 4 * i, put(struct.pack("<BBBBHHf4x", 1, 0, 0, 0, 0, 0, 1.0) + struct.pack("<HH", 0, a)))
+    for i, codec in enumerate(streams):
+        if codec is not None:
+            fmt = struct.pack("<HHIIHHH", 2, 1, 22050, 0, 14, 4, 8) + struct.pack("<HHhh", 8, 1, 256, 0)
+            block = struct.pack("<Bhhh7x", 0, 16, i, i)
+            struct.pack_into("<I", d, oaud + 4 * i, put(struct.pack("<IIIIIIIHH", len(block), 1, 22050, codec, 0, 0, 0, 0, 0) + fmt + block))
+    return bytes(d) + tail
+
+
+class MoreStreamsThanSounds(unittest.TestCase):
+    """the audio table has its own length, the header's third count (n_roxas: 30 sounds, 37 streams, DATA)"""
+    SOUNDS, STREAMS = (0, 4, 3), (12, None, 6, 12, 6)
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.path = os.path.join(self.tmp, "b.scd")
+        with open(self.path, "wb") as f:
+            f.write(made_scd(self.SOUNDS, self.STREAMS))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_every_sound_is_found(self):
+        import kh2snd
+        s = kh2snd.Scd(self.path)
+        self.assertEqual(s.streams, [(0, 12), (2, 6), (3, 12), (4, 6)])
+        self.assertEqual([s.playable(i) and s.playable(i)[1] for i in range(3)], [0, 4, 3])
+        self.assertEqual([s.subsong[a] for a in self.SOUNDS], [1, 4, 3], "vgmstream's numbers: the empty slot has none")
+
+    def test_adpcm_stream_past_the_sound_count(self):
+        import mkextra
+        ch, rate, ba, coefs, data = mkextra.scd_stream(self.path, 3)
+        self.assertEqual((ch, rate, ba, len(data)), (1, 22050, 14, 14))
+        self.assertEqual(struct.unpack_from("<h", mkextra.decode_msadpcm(ch, ba, coefs, data))[0], 3)
 
 
 class RuntimeSounds(unittest.TestCase):
@@ -98,6 +153,15 @@ class RuntimeSounds(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_boss_banks_selected(self):
+        """plan 5 Task 7: every playable sound of a boss's own banks (no sfx tool knows him), by bank and cue"""
+        self.assertEqual(mine_sounds.RUNTIME_BANKS, ("se/se393.win32.scd", "voice/us/battle/n_roxas.win32.scd"))
+        full = {BANK + "#1": rec(1)}
+        for b, i in (("se/se393", 84), ("se/se393", 9), ("voice/us/battle/n_roxas", 9), ("se/se3930", 1)):
+            full[b + ".win32.scd#%d" % i] = {"file": "%s/%03d.wav" % (b, i)}
+        self.assertEqual(mine_sounds.bank_wavs(full), ["se/se393/009.wav", "se/se393/084.wav", "voice/us/battle/n_roxas/009.wav"])
+        self.assertEqual(mine_sounds.bank_wavs({}), [], "a PS2 bank map without them: nothing, no error")
+
     def test_wall_clank_is_a_recipe_sound(self):
         """fx task 6 M4: se500 #10 (the Keyblade wall rebound's clank) is selected even when no tool traces it, and is no
         longer dropped as a tool extra, so gen/sounds.lua gets effects.wall"""
@@ -123,6 +187,30 @@ class RuntimeSounds(unittest.TestCase):
             finally:
                 mine_sounds.trace, mine_sounds.full_table, mine_sounds.LVUP_WAV = old
             self.assertIn(key, sounds)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_system_rows_are_recipe_sounds(self):
+        """plan 3 Task 7: every "system" row's sound gets a clip even when no tool traces it (boss_finish = se000 #23: the
+        recipe had the row, the bake had no wav, so the client played nothing)"""
+        full = {BANK + "#%d" % i: rec(i) for i in (1, 23)}
+        tmp = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(tmp, "kh2_first", "original", "se"))
+            with open(os.path.join(tmp, "kh2_first", "original", BANK), "wb") as f:
+                f.write(b"x")
+            old = mine_sounds.trace, mine_sounds.full_table, mine_sounds.LVUP_WAV
+            mine_sounds.trace = lambda *a: ["se/se000/001.wav"]
+            mine_sounds.full_table = lambda kh2, cache: full
+            mine_sounds.LVUP_WAV = "se/se000/001.wav"
+            system = {"cursor": {"sound": BANK + "#1", "se": 1}, "boss_finish": {"sound": BANK + "#23", "se": 23}}
+            try:
+                sounds, _ = mine_sounds.mine(tmp, {"actors": {}, "motions": {}}, {}, system, "t", "s",
+                                             os.path.join(tmp, "w"), cache=type("C", (), {"c": {}})(), log=lambda m: None)
+            finally:
+                mine_sounds.trace, mine_sounds.full_table, mine_sounds.LVUP_WAV = old
+            self.assertIn(BANK + "#23", sounds)
+            self.assertEqual(list(sounds).count(BANK + "#1"), 1)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

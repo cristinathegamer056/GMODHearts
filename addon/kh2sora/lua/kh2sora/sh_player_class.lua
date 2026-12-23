@@ -100,12 +100,25 @@ local function zeroVars(ply)
 	end
 end
 
+-- KH2 has no blood. The engine sprays it on every hit with DMG_SLASH (Roxas' swings, sv_boss.lua; CBasePlayer::DamageEffect)
+-- and on bullets, in the player's blood colour: Sora has none, and gets his own colour back when he stops being Sora.
+function KH2Sora.NoBlood(ply, on)
+	if on then
+		if ply.kh2sora_blood == nil then ply.kh2sora_blood = ply:GetBloodColor() end
+		ply:SetBloodColor(DONT_BLEED)
+	elseif ply.kh2sora_blood ~= nil then
+		ply:SetBloodColor(ply.kh2sora_blood)
+		ply.kh2sora_blood = nil
+	end
+end
+
 -- Called (lazily, by player_manager) when the class id changed away from this class, before the new class installs
 -- its data table: our NetworkVars still exist here.
 function PLAYER:ClassChanged()
 	local ply = self.Player
 	if SERVER and IsValid(ply) and not ply.kh2sora_switching and not ply.kh2sora_spawning then
 		ply.kh2sora_want = false
+		KH2Sora.NoBlood(ply, false)
 		if KH2Sora.DriveReset then KH2Sora.DriveReset(ply, "class") end -- drive task 7 (sv_drive.lua)
 		if KH2Sora.MPReset then KH2Sora.MPReset(ply, "class") end -- magic task 1 (sv_mp.lua)
 		zeroVars(ply)
@@ -195,7 +208,8 @@ end, "kh2sora_player_class")
 cvars.AddChangeCallback("kh2sora_hp_scale", function()
 	if not (cvCombat and cvCombat:GetBool()) or not KH2Sora.ApplySoraHp then return end
 	for _, p in ipairs(player.GetAll()) do
-		if KH2Sora.IsSora(p) and p:Alive() then KH2Sora.ApplySoraHp(p, true) end
+		-- a boss fighter keeps his level's max until the fight puts it back (sv_boss.lua, boss fix wave A1)
+		if KH2Sora.IsSora(p) and p:Alive() and not p.kh2sora_bosshp then KH2Sora.ApplySoraHp(p, true) end
 	end
 end, "kh2sora_player_class")
 
@@ -217,6 +231,7 @@ function KH2Sora.Become(ply, on)
 		ply.kh2sora_want = true
 		if ply:Alive() then
 			applyClass(ply, CLASS)
+			KH2Sora.NoBlood(ply, true)
 		end -- dead: the next spawn makes him Sora
 		local m = chooseModel()
 		KH2Sora.Log("BECOME 1 model=%s%s", modelName(m), m == SORA_MODEL and "" or " fallback=1")
@@ -226,6 +241,7 @@ function KH2Sora.Become(ply, on)
 		if KH2Sora.ApplySoraHp and ply:Alive() then KH2Sora.ApplySoraHp(ply, true) end -- sv_combat.lua (Task 9)
 	else
 		ply.kh2sora_want = false
+		KH2Sora.NoBlood(ply, false)
 		if KH2Sora.DuelLeave then KH2Sora.DuelLeave(ply, "unsora") end -- sv_duel.lua (duel plan task 3): ends at once
 		KH2Sora.Reset(ply, "off")
 		if KH2Sora.ApplySoraHp then KH2Sora.ApplySoraHp(ply, false) end
@@ -297,6 +313,13 @@ setInt("kh2sora_set_magic_level", "kh2sora_magic_level", 1, 3, "magic level") --
 setInt("kh2sora_set_hp_max", "kh2sora_hp_max", 10, 999, "hp max")
 setInt("kh2sora_set_ap_max", "kh2sora_ap_max", 0, 999, "ap max") -- HUD H4
 setInt("kh2sora_set_item_uses", "kh2sora_item_uses", 1, 9, "item uses") -- items task 4
+-- plan 2 Task 7: the bosses' host settings (sv_boss.lua reads them at each spawn; core/hostset.lua SETTINGS)
+setInt("kh2sora_set_boss_admins", "kh2sora_boss_admins", -1, 1, "boss admins only") -- (-1: BossSpawn.admins)
+setInt("kh2sora_set_boss_level", "kh2sora_boss_level", 1, 99, "boss level")
+setInt("kh2sora_set_sora_level", "kh2sora_sora_level", 1, 99, "sora level")
+setInt("kh2sora_set_sora_level_data", "kh2sora_sora_level_data", 1, 99, "data sora level")
+setInt("kh2sora_set_boss_ring", "kh2sora_boss_ring", 200, 3000, "boss ring")
+setInt("kh2sora_set_boss_max", "kh2sora_boss_max", 1, 8, "boss max")
 local FormsK = include("kh2sora/core/forms.lua")
 -- master task 1: per form row (Forms.DEFS lvCvar / kbCvar); logs "<key> level set %d" / "<key> keyblade set %s"
 local function formRow(key, field)
@@ -364,6 +387,7 @@ hook.Add("PlayerSetModel", "kh2sora_spawn", function(ply)
 		player_manager.RunClass(ply, "Spawn")
 	end
 	player_manager.RunClass(ply, "SetModel")
+	KH2Sora.NoBlood(ply, true)
 	if ply.kh2sora_spawning then
 		ply.kh2sora_spawning = nil
 		KH2Sora.Reset(ply, "spawn")

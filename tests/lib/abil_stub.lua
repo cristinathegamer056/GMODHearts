@@ -66,8 +66,8 @@ return function(bake, mesh)
 		return p
 	end }
 	local out
-	_G.net = { Start = function() out = {} end, WriteUInt = function(v) out[#out + 1] = tostring(v) end, WriteBool = function(v) out[#out + 1] = tostring(v) end,
-		WriteString = function(v) out[#out + 1] = v end, SendToServer = function() S.sent[#S.sent + 1] = table.concat(out, " ") end }
+	_G.net = require("lib.netend_stub")({ Start = function() out = {} end, WriteUInt = function(v) out[#out + 1] = tostring(v) end, WriteBool = function(v) out[#out + 1] = tostring(v) end,
+		WriteString = function(v) out[#out + 1] = v end, SendToServer = function() S.sent[#S.sent + 1] = table.concat(out, " ") end })
 	_G.RunConsoleCommand = function(...) S.ran[#S.ran + 1] = table.concat({ ... }, " ") end
 	local setfenv0, pcall0 = setfenv, pcall
 	_G.CompileString = function(s) return loadstring(s) end

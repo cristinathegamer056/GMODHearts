@@ -116,6 +116,10 @@ check.run("hits_swept", function()
 	check.eq(Shots.hits(b, { { pos = V(0, 0, 40), r = 5, h = 46 } }), 1)
 	check.eq(Shots.hits(b, { { pos = V(0, 0, 130), r = 20, h = 180 }, { pos = V(0, 0, 60), r = 20, h = 180 } }), 2, "the first on its way")
 	check.eq(Shots.hits(b, {}), nil)
+	-- a boss: his balls, not his box; the one it comes to first
+	local function on(...) return Shots.hits(b, { { pos = V(0, 0, 40), r = 90, h = 180, balls = { ... } } }) end
+	check.eq(on({ pos = V(76, 100, 40), r = 25 }), nil); check.eq((on({ pos = V(74, 100, 40), r = 25 })), 1)
+	check.eq(select(2, on({ pos = V(0, 100, 130), r = 25 }, { pos = V(0, 100, 60), r = 25 })), 2)
 	fly(b, 25)
 	check.eq(Shots.hits(b, { { pos = V(0, 0, b.pos.z), r = 20, h = 180 } }), 1, "fading")
 	fly(b, 9)

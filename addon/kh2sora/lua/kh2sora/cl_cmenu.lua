@@ -15,6 +15,8 @@
 --   KH2Sora.CMenuTakeAttack() -> true once: kh2sora_cmenu_confirm ran Attack; cl_input.lua puts it into the next command.
 --   KH2Sora.CMenuDrive(src) -> bool: kh2sora_drive_menu (cl_drive.lua) while the menu is on: the Drive page opens / closes
 --     (in a form: the cursor goes to Revert); false = the menu is off, stage 1's picker answers.
+--   Boss override (plan 3 Task 5): KH2Sora.BossTop() (cl_bosshud.lua) -> his four ids and texts, or nil: the top rows are his
+--     (core/cmenu.lua st.boss_top); a confirm sends KH2Sora.BossCmdPress(cmd, slot, src).
 --   KH2Sora.CMenuRcUsed(): the Reaction key was used (cl_input.lua duelSend): the slot flashes (comw ag 4).
 --   Items (items plan task 5, kh2sora_feature_items 1): the Items row opens its page (cl_items.lua KH2Sora.ItemRows), a pick = that slot's
 --     item (KH2Sora.ItemPick; refused there = the error sound, the page stays open).
@@ -72,7 +74,7 @@ local cvStyle = CreateClientConVar("kh2sora_cmd_style", MenuStyle.DEFAULT, true,
 	"The look of KH2's command menu (only you see it; list: spawn menu > Utilities > GMODHearts): a key such as zz0 = Kingdom Hearts, tt0 = Twilight Town")
 
 local HURT = { flinch = true, airflinch = true, blow = true, blowland = true } -- core/loco.lua HURT (as cl_reaction.lua)
-local ROWS_AGE = 0.1 -- s, the open Drive page re-reads the grey rules (bars / air) this often; a press always does
+local ROWS_AGE = 0.1 -- s, the menu re-reads the Drive rows' grey rules at least this often; a press always does
 local NO_ROWS = {}
 
 local m = CMenu.new()
@@ -96,16 +98,21 @@ local function formOf(ply) return ply.GetKS_form and ply:GetKS_form() or 0 end
 
 -- core/cmenu.lua's st, refilled in place; fresh = re-read stage 1's rows now
 local st = { form = 0, drive_on = false, drive_rows = NO_ROWS, slot_owns_down = false }
-local rowsAt = -1
+-- when the Drive rows were read, and for which gauge, form and end of the fight: a change of these shows at once. The rest they hang on (the forms'
+-- settings and models, Anti's battle, a Limit's MP, ground and shots) by ROWS_AGE, on the top page too: "Drive" / "Limit" / Revert are dim by them
+local rowsAt, rowsPts, rowsForm, rowsOver = -1, nil, nil, nil
 local function state(ply, fresh)
 	st.form = formOf(ply)
 	st.drive_on = cvDrive ~= nil and cvDrive:GetBool() and ply.GetDrivePts ~= nil
+	st.over = KH2Sora.FightOver ~= nil and KH2Sora.FightOver(ply)
+	local pts = st.drive_on and ply:GetDrivePts() or 0
 	if not st.drive_on then
 		st.drive_rows = NO_ROWS
-	elseif fresh or m.page ~= "top" and (RealTime() - rowsAt >= ROWS_AGE or RealTime() < rowsAt) then
-		st.drive_rows, rowsAt = KH2Sora.DriveRows(), RealTime()
+	elseif fresh or pts ~= rowsPts or st.form ~= rowsForm or st.over ~= rowsOver or RealTime() - rowsAt >= ROWS_AGE or RealTime() < rowsAt then
+		st.drive_rows, rowsAt, rowsPts, rowsForm, rowsOver = KH2Sora.DriveRows(), RealTime(), pts, st.form, st.over
 	end
 	st.limit = st.form == Limit.FORM and st.drive_on -- limit task 11
+	st.limit_runs = st.limit and KH2Sora.LimitRuns ~= nil and KH2Sora.LimitRuns() ~= nil
 	st.mp_charge = st.limit and ply:GetNW2Float("kh2sora_mpcharge", 0) > 0
 	st.magic_rows, st.magic_charge, st.magic_form = nil, nil, nil
 	if KH2Sora.MagicRows then st.magic_rows, st.magic_charge, st.magic_form = KH2Sora.MagicRows() end
@@ -114,6 +121,8 @@ local function state(ply, fresh)
 	if KH2Sora.ItemRows then st.items_rows, st.items_why, st.items_dim = KH2Sora.ItemRows() end
 	local e = KH2Sora.ReactionSlot and KH2Sora.ReactionSlot.top()
 	st.slot_owns_down = e ~= nil and e.id == "duel_invite"
+	st.boss_top, st.boss_names = nil, nil -- plan 3 Task 5: a boss's override of the four rows (cl_bosshud.lua)
+	if KH2Sora.BossTop then st.boss_top, st.boss_names = KH2Sora.BossTop() end
 	return st
 end
 
@@ -125,9 +134,12 @@ local function ui(name)
 end
 
 function KH2Sora.CMenuPress(ev, src)
+	if KH2Sora.BossIntroPress then KH2Sora.BossIntroPress() end -- D-BOSS-32: also the wheel and the bound keys
 	local out = CMenuIn.route(m, state(LocalPlayer(), true), ev)
 	local a = out.action
-	if a and (a.kind == "drive" or a.kind == "revert" or a.kind == "item" or a.kind == "magic" or a.kind == "limit") then
+	if a and a.kind == "bosscmd" then -- plan 3 Task 5: the server checks it (cl_bosshud.lua -> sv_boss.lua)
+		if KH2Sora.BossCmdPress then KH2Sora.BossCmdPress(a.cmd, a.slot, src) end
+	elseif a and (a.kind == "drive" or a.kind == "revert" or a.kind == "item" or a.kind == "magic" or a.kind == "limit") then
 		local ok, why
 		if a.kind == "item" then ok, why = KH2Sora.ItemPick(a.slot, src)
 		elseif a.kind == "magic" then ok, why = KH2Sora.MagicPick(a.spell, src)
@@ -189,13 +201,22 @@ end)
 local lastForm = 0
 local fallbackSaid = false
 
+-- a hit closes the page once; he may open it again while the reaction plays (Drive goes from its GFR 8 on: D-DF-4)
+local hurt = { on = false, seq = 0 }
+local function hitNow(ply)
+	local on = ply.GetMode ~= nil and HURT[Pack.mode_name(ply:GetMode()) or ""] == true
+	local seq = ply.GetHitSeq and ply:GetHitSeq() or 0
+	local new = on and (not hurt.on or seq ~= hurt.seq)
+	return new, on, seq
+end
+
 local function closeWhy(ply)
 	if not (cvHud and cvHud:GetBool()) or not IsValid(ply) or not KH2Sora.IsSora(ply) then return "off" end
 	if not ply:Alive() then return "dead" end
 	if KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then return "abil" end
 	if not KH2Sora.CMenuActive() then return "weapon" end
 	if KH2Sora.EngineMoves(ply) then return "engine" end
-	if ply.GetMode and HURT[Pack.mode_name(ply:GetMode()) or ""] then return "hit" end
+	if hitNow(ply) then return "hit" end
 	if formOf(ply) ~= lastForm then return "form" end
 	return nil
 end
@@ -251,7 +272,11 @@ hook.Add("Think", "kh2sora_cmenu", function()
 			dbg("CMENU reset why=%s", why)
 		end
 	end
-	if IsValid(ply) then lastForm = formOf(ply) end
+	if IsValid(ply) then
+		lastForm = formOf(ply)
+		local _, on, seq = hitNow(ply)
+		hurt.on, hurt.seq = on, seq
+	end
 end)
 
 -- ---------------------------------------------------------------- text
@@ -267,9 +292,9 @@ local RC_SUB_Y, RC_SUB_H = -41, 16 -- the decline hint's line, over the slot's f
 local tcol = KH2Text.passes -- a KH2 text colour (0x80 = 1.0) as the passes that show it
 -- KH2's text colours by row state (hud_kh2 via Kairi sora_hud.c COL_ST / SEL_ST)
 local COL = { [0] = tcol(0xb4, 0xb4, 0xb4), [2] = tcol(0xb7, 0x79, 0), [5] = tcol(0x64, 0x64, 0x64) }
-COL[1], COL[6] = COL[0], COL[5] -- GUESS: how KH2 draws states 1 (nothing usable inside) and 6 (used up) was not read
+COL[1], COL[6] = COL[5], COL[5] -- 1 (nothing usable inside, as Items in the air): grey (FOOTAGE: 105 of 255, the white rows 186). GUESS: 6 (used up)
 local SEL = { [0] = tcol(0xe6, 0xe6, 0xe6), [2] = tcol(0xff, 0xa7, 0), [5] = tcol(0x96, 0x96, 0x96) }
-SEL[1], SEL[6] = SEL[0], SEL[5]
+SEL[1], SEL[6] = SEL[5], SEL[5] -- 1: FOOTAGE (DC 275.3 s, the cursor on a dim "Drive"). GUESS: 6
 local WHITE = { 1, 1, 1, 1 }
 
 -- one cell of a cell sheet (font / icons) as a polygon, its top left at (x, y), sx / sy units per PS2 px
@@ -325,12 +350,13 @@ end
 local function drawText(t, ox, oy, unit, c)
 	KH2Sora.HudDraw.keep(t, c, 1, ox, oy, unit, glyphs) -- kept as meshes per text and colour: both tables stay
 	if t.missing then
+		local ux = KH2Sora.HudDraw.ux or unit
 		surface.SetFont(fallbackFont(t.h, unit))
 		local f = c.full
 		surface.SetTextColor(255 * f[1], 255 * f[2], 255 * f[3], 255)
 		for _, e in ipairs(t.missing) do
-			local x, y = ox + e[1] * unit, oy - t.h * unit * 0.5
-			local w, adv = surface.GetTextSize(e[2]), e[3] * unit
+			local x, y = ox + e[1] * ux, oy - t.h * unit * 0.5
+			local w, adv = surface.GetTextSize(e[2]), e[3] * ux
 			if w > adv then -- squeezed name or a wide letter: it would lie over the next one (3-copy run HM9)
 				letterMat = letterMat or Matrix()
 				letterMat:SetField(1, 1, adv / w)
@@ -397,24 +423,24 @@ local function start(name, ag, once)
 	return s
 end
 
-local ox, oy, unit = 0, 0, 1
+local ox, oy, unit, ux = 0, 0, 1, 1 -- ux = px per unit across (HudDraw.ux while this file draws)
 local function group(name, x, y, dt)
 	local s = q[name]
 	HudSeq.advance(s, dt)
 	local f = HudSeq.frame(KH2Sora.HudBake(style.seq), style.seq, s)
-	return KH2Sora.HudDraw.seq(style.seq, s.ag, f, ox + x * unit, oy + y * unit, unit, 1)
+	return KH2Sora.HudDraw.seq(style.seq, s.ag, f, ox + x * ux, oy + y * unit, unit, 1)
 end
 -- the plain rows (ag 11 / 16 / 75 / 76) on one clock: two equal frames, only lm0's are a 50-frame loop (DATA comw)
 local rowClock = HudSeq.new(0)
 local function plain(ag, x, y)
 	rowClock.ag = ag
 	local f = HudSeq.frame(KH2Sora.HudBake(style.seq), style.seq, rowClock)
-	return KH2Sora.HudDraw.seq(style.seq, ag, f, ox + x * unit, oy + y * unit, unit, 1)
+	return KH2Sora.HudDraw.seq(style.seq, ag, f, ox + x * ux, oy + y * unit, unit, 1)
 end
 
 -- a text dx units right of its piece's anchor an (HudDraw.seq's; read only)
 local function anchored(t, an, x, y, dx, c)
-	drawText(t, ox + (x + (an and an.x or 0) + dx) * unit, oy + (y + (an and an.y or 0)) * unit, unit, c)
+	drawText(t, ox + (x + (an and an.x or 0) + dx) * ux, oy + (y + (an and an.y or 0)) * unit, unit, c)
 end
 
 local shownCur, shownSub, shownPage, shownIcon = nil, nil, nil, nil
@@ -424,7 +450,8 @@ local function topPage(P, rows, dt, covered)
 	local n = #rows
 	if m.cur ~= shownCur or rows[m.cur].icon ~= shownIcon then
 		shownCur, shownIcon = m.cur, rows[m.cur].icon
-		start("sel", P.ag_row_sel); start("frame", P.ag_icon_frame); start("icon", shownIcon); start("cursor", P.ag_cursor)
+		start("sel", P.ag_row_sel); start("cursor", P.ag_cursor)
+		if shownIcon then start("frame", P.ag_icon_frame); start("icon", shownIcon) end
 	end
 	group("back", P.x, P.y, dt)
 	group("title", P.x, P.title_y0 - P.row_step * n, dt)
@@ -434,8 +461,10 @@ local function topPage(P, rows, dt, covered)
 		if i == m.cur then
 			local x = P.x + P.sel_dx
 			local an = group("sel", x, y, dt)
-			group("frame", x, y, dt); group("icon", x, y, dt)
-			if m.page == "top" then group("cursor", x, y, dt) end
+			if r.icon then -- (a boss's commands: neither icon nor cursor)
+				group("frame", x, y, dt); group("icon", x, y, dt)
+				if m.page == "top" then group("cursor", x, y, dt) end
+			end
 			if i <= n - covered then anchored(r.label and textOf(r.label) or label(r.id), an, x, y, P.label_dx, SEL[r.state]) end
 		else
 			local an = plain(i == n and P.ag_row_last or P.ag_row, P.x, y)
@@ -484,7 +513,7 @@ local function slotGlyph(i, x, y)
 	local cell = Glyph.slot_cell(icons.buttons, dev, i)
 	if not cell then
 		scKeys[i] = scKeys[i] or buildText(tostring(i), FONT_H)
-		return drawText(scKeys[i], x - 4 * unit, y, unit, SEL[0])
+		return drawText(scKeys[i], x - 4 * ux, y, unit, SEL[0])
 	end
 	if not scPolys[cell] then
 		local k = SC_ICON / icons.cell[2]
@@ -503,7 +532,7 @@ local function shortPage(P, rows, dt)
 	for i = 1, n do
 		local y = P.row_y0 - P.row_step * (n - i + 1)
 		local an = plain(S[i + 1], P.x, y)
-		slotGlyph(i, ox + (P.x + (an and an.x or 0)) * unit, oy + (y + (an and an.y or 0)) * unit)
+		slotGlyph(i, ox + (P.x + (an and an.x or 0)) * ux, oy + (y + (an and an.y or 0)) * unit)
 		if rows[i].name then anchored(textOf(rows[i].name), an, P.x, y, P.label_dx, COL[rows[i].state]) end
 	end
 end
@@ -517,7 +546,7 @@ function KH2Sora.CMenuRcUsed()
 	if KH2Sora.Hud.ok2 then start("flash", KH2Sora.Hud.data.pieces[style.rc].ag_flash, true) end
 end
 
-local function rcGlyph(x, y)
+local function rcGlyph(x, y, unit)
 	local Hud = KH2Sora.Hud
 	local icons = Hud.data.icons
 	local dev = device()
@@ -530,7 +559,7 @@ local function rcGlyph(x, y)
 		if not cell then -- a key without a cap in KH2's sheet
 			local k = string.upper(useKey or "-")
 			keyTexts[k] = keyTexts[k] or buildText(k, RC_SUB_H, 20)
-			return drawText(keyTexts[k], x - 9 * unit, y, unit, SEL[0])
+			return drawText(keyTexts[k], x - 9 * (KH2Sora.HudDraw.ux or unit), y, unit, SEL[0])
 		end
 	else
 		cell = Glyph.cell(icons.buttons, dev, "triangle", nil)
@@ -544,10 +573,20 @@ local function rcGlyph(x, y)
 	KH2Sora.HudDraw.poly(Hud.mats.icon, Hud.data.sheets.icon, p, x, y, unit, WHITE, 0)
 end
 
+-- the same button elsewhere on the screen, h of KH2's units high (a boss's prompt: cl_bosshud.lua)
+function KH2Sora.CMenuRcGlyph(x, y, h)
+	if not KH2Sora.CMenuActive() then return end
+	local HD, L, k = KH2Sora.HudDraw, HudLayout.frame(ScrW(), ScrH()), h / FONT_H
+	local was = HD.ux
+	HD.ux = L.ux * k
+	rcGlyph(x, y, L.unit * k)
+	HD.ux = was
+end
+
 local function rcSlot(n, dt)
 	local R = KH2Sora.Hud.data.pieces[style.rc]
 	local y = R.y0 - R.row_step * n
-	local sx, sy = ox + R.x * unit, oy + y * unit
+	local sx, sy = ox + R.x * ux, oy + y * unit
 	local e = KH2Sora.ReactionSlot and KH2Sora.ReactionSlot.top()
 	local key = e and e.id or nil
 	if key ~= rcKey then
@@ -560,8 +599,8 @@ local function rcSlot(n, dt)
 		local left = g and (g[11] or 0) ~= 0
 		local dx, tw = left and RC_TEXT_DX_LEFT or RC_TEXT_DX, left and RC_TEXT_W_LEFT or RC_TEXT_W
 		if tw ~= rcW then rcW, rcText, rcSub = tw, nil, nil end -- another look
-		local tx, ty = sx + ((an and an.x or 0) + dx) * unit, sy + (an and an.y or 0) * unit
-		if e.glyph then rcGlyph(tx + (RC_GLYPH_DX + MenuStyle.get(KH2Sora.CMenuLook()).rc_dx + FONT_H / 2) * unit, ty) end
+		local tx, ty = sx + ((an and an.x or 0) + dx) * ux, sy + (an and an.y or 0) * unit
+		if e.glyph then rcGlyph(tx + (RC_GLYPH_DX + MenuStyle.get(KH2Sora.CMenuLook()).rc_dx + FONT_H / 2) * ux, ty, unit) end
 		local text = e.text or ""
 		if text ~= rcText then rcText, mText = text, buildText(text, FONT_H, tw) end
 		drawText(mText, tx, ty, unit, SEL[0])
@@ -583,16 +622,26 @@ local pvSt = HudSeq.new(0)
 local function pv(ag, x, y)
 	pvSt.ag = ag
 	local f = HudSeq.frame(KH2Sora.HudBake(style.seq), style.seq, pvSt)
-	return KH2Sora.HudDraw.seq(style.seq, ag, f, ox + x * unit, oy + y * unit, unit, 1)
+	return KH2Sora.HudDraw.seq(style.seq, ag, f, ox + x * ux, oy + y * unit, unit, 1)
+end
+
+-- what the menu may cover (any look, the Reaction slot too): its top, left and right edge, px; nil = this build has no menu (cl_chatup.lua)
+function KH2Sora.CMenuTop()
+	if not KH2Sora.Hud.ok2 then return nil end
+	local L = HudLayout.frame(ScrW(), ScrH())
+	local x, y = HudLayout.px(L, PV_X, PV_Y, "left")
+	return y, x, (HudLayout.px(L, PV_X + PV_W, PV_Y, "left"))
 end
 
 function KH2Sora.CMenuPreview(w, h, x0, y0) -- x0, y0: where, in px (nil = 0)
 	local Hud = KH2Sora.Hud
 	if not Hud.ok2 or not (cvHud and cvHud:GetBool()) then return false end
 	followLook()
-	local ox0, oy0, unit0 = ox, oy, unit
+	local ox0, oy0, unit0, ux0 = ox, oy, unit, ux
 	unit = math.min(w / PV_W, h / PV_H)
-	ox, oy = (x0 or 0) + (w - PV_W * unit) / 2 - PV_X * unit, (y0 or 0) - PV_Y * unit
+	ux = unit
+	KH2Sora.HudDraw.ux = ux
+	ox, oy = (x0 or 0) + (w - PV_W * ux) / 2 - PV_X * ux, (y0 or 0) - PV_Y * unit
 	pvSt.t = RealTime() * 60
 	local P, n = Hud.data.pieces[style.menu], #PV_ROWS
 	pv(P.ag_back, P.x, P.y)
@@ -609,18 +658,15 @@ function KH2Sora.CMenuPreview(w, h, x0, y0) -- x0, y0: where, in px (nil = 0)
 		end
 		anchored(label(id), an, x, y, P.label_dx, (i == 1 and SEL or COL)[0])
 	end
-	ox, oy, unit = ox0, oy0, unit0
+	ox, oy, unit, ux = ox0, oy0, unit0, ux0
+	KH2Sora.HudDraw.ux = nil
 	return true
 end
 
 -- ---------------------------------------------------------------- hooks
 local layoutW, layoutH, layout = nil, nil, nil
 local was = false
-hook.Add("HUDPaint", "kh2sora_cmenu", function()
-	if not KH2Sora.CMenuActive() then
-		was = false
-		return
-	end
+local function paint()
 	local P = KH2Sora.Hud.data.pieces[style.menu]
 	if not was or restart then
 		was, restart = true, false
@@ -632,8 +678,9 @@ hook.Add("HUDPaint", "kh2sora_cmenu", function()
 	if w ~= layoutW or h ~= layoutH then
 		layoutW, layoutH, layout = w, h, HudLayout.frame(w, h)
 		ox, oy = HudLayout.px(layout, 0, 0, "left")
-		unit = layout.unit
+		unit, ux = layout.unit, layout.ux
 	end
+	KH2Sora.HudDraw.ux = ux
 	local dt = FrameTime()
 	HudSeq.advance(rowClock, dt)
 	local s = state(LocalPlayer(), false)
@@ -652,4 +699,12 @@ hook.Add("HUDPaint", "kh2sora_cmenu", function()
 	end
 	shownPage = m.page
 	rcSlot(#rows, dt)
+end
+hook.Add("HUDPaint", "kh2sora_cmenu", function()
+	if not KH2Sora.CMenuActive() then
+		was = false
+		return
+	end
+	paint()
+	KH2Sora.HudDraw.ux = nil
 end)

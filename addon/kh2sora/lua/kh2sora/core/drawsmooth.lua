@@ -28,7 +28,9 @@
 --   DS.lerp_angle(a, b, f) -> degrees (the short way)
 --   DS.step_yaw(prev, cur, clockfrac, step) -> degrees   prev = the yaw before the last step, clockfrac 0..step
 --   DS.new() -> state
---   DS.draw(st, r, tick, key, raw, yaw, tick_gfr, info, seq, kq) -> t_draw, yaw_draw, info_draw   (local player)
+--   DS.draw(st, r, tick, key, raw, yaw, tick_gfr, info, seq, kq, slow) -> t_draw, yaw_draw, info_draw   (local player)
+--     slow = the GFR his clock ran in this tick when that is not tick_gfr (D-BOSS-71: 0 = it stands, a tenth ..), else nil: the time between
+--     two ticks runs at it. With tick_gfr there the pose stood for half the frames and jumped up to 0.4 GFR at 144 fps
 --     kq = true (kh2sora_feature_chaintime): raw is KH2's motion clock with its first-frame skip (0, 2, 3 ...; D4).
 --     r = the render time in ticks (UnPredictedCurTime() / TickInterval - 1), tick = the tick the values belong to
 --     (floor(UnPredictedCurTime() / TickInterval)), key = the motion name, raw = its time (GFR) at that tick, yaw = the facing at that tick
@@ -124,7 +126,7 @@ function DS.kh2_shown(k)
 	return k
 end
 
-function DS.draw(st, r, tick, key, raw, yaw, tick_gfr, info, seq, kq)
+function DS.draw(st, r, tick, key, raw, yaw, tick_gfr, info, seq, kq, slow)
 	if seq ~= nil then key = key .. "#" .. tostring(seq) end
 	-- kq (kh2sora_feature_chaintime, D4): raw is KH2's motion clock (0, then 2, 3 ... per frame, EXE); the
 	-- clock works on the real time since the motion began (Clock.kh2_inv) and returns the KH2 clock again
@@ -142,13 +144,13 @@ function DS.draw(st, r, tick, key, raw, yaw, tick_gfr, info, seq, kq)
 		elseif stale(key, raw, b, tick_gfr) then
 			raw = b.raw
 		end
-		b.key, b.raw, b.yaw, b.info, b.exact = key, raw, yaw, info, seq ~= nil
+		b.key, b.raw, b.yaw, b.info, b.exact, b.rate = key, raw, yaw, info, seq ~= nil, slow
 	elseif b and tick > b.tick and stale(key, raw, b, tick_gfr) then
 		-- a newer tick, but the value is not newer (one frame late past the tick edge, or a correction back): the
 		-- newest value keeps its tick; the drawn time holds at it rather than going back
 		st.stale = (st.stale or 0) + 1
 	else
-		local s = { tick = tick, key = key, raw = raw, yaw = yaw, info = info, seg = st.seg or 0, exact = seq ~= nil }
+		local s = { tick = tick, key = key, raw = raw, yaw = yaw, info = info, seg = st.seg or 0, exact = seq ~= nil, rate = slow }
 		if not b or tick < b.tick then
 			st.a, st.old = nil, nil   -- the first value, or the clock went far back (a snap-back / new map / reconnect)
 			local hold = false
@@ -177,15 +179,16 @@ function DS.draw(st, r, tick, key, raw, yaw, tick_gfr, info, seq, kq)
 		st.b, b = s, s
 	end
 	-- the motion time at the render time: the tick value run back (or on) at tick_gfr per tick, never past it
-	local t, drawn = b.raw - (b.tick - r) * tick_gfr, b
+	local rate = b.rate or tick_gfr
+	local t, drawn = b.raw - (b.tick - r) * rate, b
 	if t > b.raw then t = b.raw end
 	if t < 0 then
 		local old = st.old
 		if old then
 			-- the cut is still ahead of the render time: the old motion, run on from its last value
-			t, drawn = old.raw + (r - old.tick) * tick_gfr, old
-			if t > old.raw + (b.tick - old.tick) * tick_gfr - b.raw then
-				t = old.raw + (b.tick - old.tick) * tick_gfr - b.raw -- its cut frame (float guard)
+			t, drawn = old.raw + (r - old.tick) * rate, old
+			if t > old.raw + (b.tick - old.tick) * rate - b.raw then
+				t = old.raw + (b.tick - old.tick) * rate - b.raw -- its cut frame (float guard)
 			end
 			if t < 0 then t = 0 end
 		else
@@ -206,13 +209,14 @@ function DS.draw(st, r, tick, key, raw, yaw, tick_gfr, info, seq, kq)
 			-- press tick is 0.9-1.8 in); one first drawn well into its motion (hitch, mode start seen late, MP correction,
 			-- a restart seen late) draws as before, never a GFR 0 pop mid-motion
 			if st.cutseg == drawn.seg and t <= DS.FIRST_HOLD_GFR + tick_gfr + EPS then
-				st.hr0, st.hD = r, math.min(math.max(t, 0), DS.FIRST_HOLD_GFR)
+				st.hdone, st.hr0, st.hD = nil, r, math.min(math.max(t, 0), DS.FIRST_HOLD_GFR)
 			else
 				st.hr0, st.hD = nil, 0
 			end
 		end
 		if drawn.seg == st.hseg and st.hr0 then
-			held = (r - st.hr0) * tick_gfr < DS.FIRST_HOLD_GFR - EPS
+			held = not st.hdone and (r - st.hr0) * rate < DS.FIRST_HOLD_GFR - EPS
+			if not held then st.hdone = true end -- (over once: a clock that slows down later does not bring it back)
 			t = t - st.hD
 			if t < 0 then t = 0 end
 			-- float guard: the hold ends exactly 1 GFR in, where the delayed clock is 1 (KH2 clock 2)

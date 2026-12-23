@@ -140,7 +140,9 @@ hook.Add("Tick", "kh2sora_anti", function()
 	for _, ply in ipairs(player.GetAll()) do
 		local now = ply.kh2sora_anti_now
 		if now then
-			if inAnti(ply) then clamp(ply, now) else leave(ply, now) end
+			if inAnti(ply) then clamp(ply, now)
+			-- (in the end scene of a beaten boss no weapon changes hands, sv_boss.lua: it comes back after it)
+			elseif not (ply:Alive() and KH2Sora.BossScene and KH2Sora.BossScene(ply)) then leave(ply, now) end
 		end
 	end
 end)

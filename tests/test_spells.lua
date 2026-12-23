@@ -2,6 +2,7 @@
 local check = require("lib.check")
 local Spells = require("kh2sora.core.spells")
 local Magic = require("kh2sora.core.magic")
+local SpellDraw = require("kh2sora.core.spelldraw")
 local Rehit = require("kh2sora.core.rehit")
 local Damage = require("kh2sora.core.damage")
 local ref = require("fixtures.magic_ref")
@@ -68,9 +69,26 @@ run("fire_volume_tiers", function()
 		local _, vols = play(o, { owner_pos = V(1, 2, 3) })
 		check.eq(vols[1].r, want[1]) check.eq(vols[1].h, want[2])
 		check.eq(vols[1].tier, lv * 2 - 2) check.eq(vols[1].atkp, 502)
-		check.eq(#vols, 44, "44 GFR") check.eq(vols[44].g, 43)
+		check.eq(#vols, 42, "the file's 44 is 42 at 60 steps a second") check.eq(vols[42].g, 41)
 		check.eq(o.done, true) check.eq(o.why, "done")
 	end
+end)
+
+-- EXE: only a time of exactly 44 is changed; the forms' 52 (Master) and 56 (a finisher of Wisdom / Final) stay
+run("fire_time_other_rows", function()
+	local row = Magic.row("fire", 1, false)
+	local was = row[3]
+	local ok, err = pcall(function()
+		for _, t in ipairs({ 52, 56 }) do
+			row[3] = t
+			local o = Spells.spawn("fire", 1, false, { pos = O, yaw = 0 })
+			local _, vols = play(o, { owner_pos = O })
+			check.eq(#vols, t); check.eq(SpellDraw.life("fire", row), t)
+		end
+	end)
+	row[3] = was
+	if not ok then error(err, 0) end
+	check.eq(was, 44, "the build keeps the file's number"); check.eq(SpellDraw.life("fire", row), 42)
 end)
 
 -- DATA FIRE_n.mag: the attack sits where element 2 (5 in the air) is: that far over his root
@@ -211,7 +229,12 @@ run("ellipsoid hits", function()
 	check.eq(hit(0, 89, 20, 10), true) check.eq(hit(0, 91, 20, 10), false)
 	check.eq(hit(180, 75, 10, 5), false, "the corner of a cylinder is outside")
 	local out = Spells.hits({ v, v }, { { id = "a", pos = O, r = 1, h = 1 } })
-	check.eq(#out, 2, "one per volume") check.eq(out[1].target.id, "a") check.eq(out[1].vol, v)
+	check.eq(#out, 2, "one per volume") check.eq(out[1].target.id, "a") check.eq(out[1].vol, v) check.eq(out[1].ball, nil)
+	-- a boss: the balls on his bones, not his box; two round shapes meet by the sum of their radii and of their half heights (EXE)
+	local function balls(...) return Spells.hits({ v }, { { pos = O, r = 500, h = 500, balls = { ... } } })[1] end
+	check.eq(balls({ pos = V(226, 0, 0), r = 25 }), nil) check.eq(balls({ pos = V(224, 0, 0), r = 25 }).ball, 1)
+	check.eq(balls({ pos = V(0, 106, 0), r = 25 }), nil)
+	check.eq(balls({ pos = V(0, 106, 0), r = 25 }, { pos = V(0, 104, 0), r = 25 }, { pos = O, r = 25 }).ball, 2, "the first in order")
 end)
 
 run("deterministic", function()
@@ -242,7 +265,7 @@ end
 run("take: one target's hits, timers and rows", function()
 	local o, st = shot("fire", 1, "1:1"), {}
 	local got = {}
-	for g = 0, 43 do
+	for g = 0, 41 do
 		local v = Spells.step(o, 1, { owner_pos = O })[1]
 		local row, n = Spells.take(o, "npc", st, v, 1000 + g, false)
 		if row then got[#got + 1] = g .. "/" .. n .. "/" .. row.power end
@@ -255,7 +278,7 @@ run("take: two casters on one target", function()
 	a.serial, b.serial = 1, 1 -- each caster counts his own
 	local npc, sora = {}, {}
 	local na, nb, pa, pb, resets = 0, 0, 0, 0, 0
-	for g = 0, 43 do
+	for g = 0, 41 do
 		local va, vb = Spells.step(a, 1, { owner_pos = O })[1], Spells.step(b, 1, { owner_pos = O })[1]
 		if Spells.take(a, "npc", npc, va, g, false) then na = na + 1 end
 		local r, n = Spells.take(b, "npc", npc, vb, g, false)

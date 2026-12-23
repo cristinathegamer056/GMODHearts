@@ -186,3 +186,24 @@ check.run("damage_attack_then_sup", function() -- 4th the Keyblades' Attack (mas
 	Damage.sora_str = real
 	check.eq(seen, nil); check.eq(type(info), "table")
 end)
+
+-- bossboost work: the attacker's steps after the base damage, shared by every victim (EXE): the element Boost
+-- (ceil(pct x d / 100)), then Combo Boost / Air Combo Boost (d + ceil(n x pct x d / 100)). The order changes the rounding
+check.run("test_boosts: element Boost first, then Combo Boost; either alone; none", function()
+	local Abil = require("kh2sora.core.abil")
+	local fire = function(k) return math.floor((k * 120 + 99) / 100) end
+	local sup = { lim = Abil.limits({ comboboost = 1 }), d74 = 3 }
+	local k, info = Strike.boosts(11, 1, sup, fire)
+	check.eq(k, 19, "ceil(13.2) = 14, then 14 + ceil(4.2) = 19 (the other order: 18)")
+	check.eq(info.base, 14); check.eq(info.pct, 30)
+	check.eq((Strike.boosts(11, 1, sup, nil)), 15, "Combo Boost alone")
+	k, info = Strike.boosts(11, 1, nil, fire)
+	check.eq(k, 14, "element Boost alone (support feature 0: no sup)"); check.eq(info, nil)
+	check.eq((Strike.boosts(11, 2, sup, nil)), 11, "a ground Boost on an air finisher: nothing")
+	check.eq((Strike.boosts(11, nil, nil, nil)), 11)
+	check.eq((Strike.boosts(0, 1, sup, fire)), 0, "a hit the resistance took to 0 stays 0")
+	-- Strike.damage still runs the same steps
+	local sup2 = { lim = Abil.limits({ comboboost = 1 }), d74 = 3, elem = fire }
+	local kd, _, i2 = Strike.damage({ power = 200, boost = 1 }, false, 1, nil, sup2)
+	check.eq(kd, (Strike.boosts(10, 1, sup2, fire))); check.eq(i2.base, 12); check.eq(i2.pct, 30)
+end)

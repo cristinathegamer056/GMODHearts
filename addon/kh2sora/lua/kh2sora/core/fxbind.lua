@@ -7,8 +7,8 @@
 -- finalfx (wish: Final Form's effects stood wrong): what KH2 makes of the bone (EXE the bone's matrix, EXE its use):
 --   bit 2 clear: place, offset and turn all by the bone's whole matrix, not by his facing. Bit 2 set: the element's offset is laid out by the
 --   bone's matrix, its turn is its own in the WORLD's axes (neither the bone nor his facing turns it).
---   FxBind.glue(elem, bound, pos, basis) -> pos, basis | nil   pos = the bone's origin (GMod), basis = KH2's +x, +y, +z of the bone in GMod
---       (FX.build_batch's); nil = draw it at FxBind.WORLD_YAW
+--   FxBind.glue(elem, bound, pos, basis) -> pos, basis | nil   pos = the bone's origin (GMod), basis = the axes of what the packs hold there
+--       (FX.build_batch's): FxBind.turned(a real bone's own), FxBind.root(yaw) for his origin; nil = draw it at FxBind.WORLD_YAW
 --   FxBind.world(elem, bound) -> bool   bit 2: drawn in the world's axes. bound is clear for it, the lists tell it from an untied one
 --   FxBind.root(yaw) -> basis   bone word 0x4000: his own axes at that yaw (GMod degrees)
 local FxBind = {}
@@ -67,6 +67,15 @@ end
 
 function FxBind.world(elem, bound) return not bound and FxBind.mode(elem) ~= nil end
 function FxBind.offset(elem) return OFFSET[elem] end
+
+--   FxBind.turned(basis) -> basis   a real bone's own axes (+x, +y, +z in GMod) -> the axes of what the packs hold of an effect
+--       tied to it: (x, -y, -z). KH2 multiplies a real bone's matrix by diag(1, -1, -1) on the MODEL's side (EXE; the mesh
+--       alike, EXE; the Keyblade words 0x4003 to 0x4008 end there too, EXE), so a point lies where a mesh vertex
+--       with the same numbers does; the packs turn every tied element over, which is right for 0x4000 alone. cl_fx.lua boneBasis
+function FxBind.turned(b)
+	local y, z = b.y, b.z
+	return { x = b.x, y = { x = -y.x, y = -y.y, z = -y.z }, z = { x = -z.x, y = -z.y, z = -z.z } }
+end
 
 function FxBind.root(yaw)
 	local a = math.rad(yaw)

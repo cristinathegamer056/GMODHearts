@@ -26,6 +26,10 @@
 --   receiver hands it here first) -> the attacker's drawn swing -> its atkp row's effect (core/fxpick.lua hit_element:
 --   1 hit, 2 hit_finish, else none) -> spawned at the sent position (the target may already be gone), the attacker's
 --   drawn yaw (GUESS: KH2 orients from the attack, EXE).
+-- Every Keyblade's own (kbhit; kh2sora_feature_keyblades 1, EXE: the effect file of the attack's owner = the Keyblade that hit):
+--   the hit, finisher and wall spark and the trail's picture, colour and blend of the set drawn in that hand (gen/fxdrive.lua kb, a pack
+--   "kb_<set>" each: decoded when a Sora is first seen with it, dropped DRIVE_GRACE s after the last one put it away). The hit message says
+--   which hand. The Kingdom Key, a build without them, a missing pack: gen/fx.lua's hit / hit_finish / hit_guard / kiseki as before.
 -- Guard spark: a Sora's BlockSeq goes up (sv_hurt.lua bumps it per blocked hit) -> element GUARD_ELEM at
 --   core/fxpick.lua guard_spot (chest, towards the attacker: GUESS) + its own sound (cl_sound.lua play_effect: the recipe
 --   "effects" row of that element). KH2 picks element 0xB or 0xC by owner +0x6C8 bit 7 (EXE), set for a
@@ -43,7 +47,10 @@
 --   turned back against his facing.
 -- Drawing: PostDrawTranslucentRenderables (not the depth / skybox passes): one material per (texture, blend), UnlitGeneric
 --   $additive (blend 0) / $translucent (blend 1), $vertexcolor $vertexalpha $nocull (no texture: vgui/white);
---   sparks = triangle lists (fxrec batches), trail = quads, mesh.Begin / mesh.End per batch.
+--   blend 3 (Curaga's flower, D-FX-17) is solid: neither of the two, no $vertexalpha (it would make it see-through), it writes depth;
+--   blend 2 (plan 5 Task 3) takes away: picture - source x alpha (KH2's GS 0x41 / 0x42, EXE), drawn
+--   with render.OverrideBlend's reverse subtract over the additive material;
+--   an effect's batches: core/fxlean.lua (quads, nothing outside the view, his sky as kept meshes; D-FX-16), trail = quads, mesh.Begin / mesh.End per batch.
 -- Drive Forms (drive task 9, kh2sora_feature_drive 1 only): a form drawn by cl_parts.lua (KH2Sora.FormDrawn) gets a
 --   ribbon per hand from gen/<form>_blade.lua r / l (each hand's own trail windows): right = the form's right Keyblade
 --   (PartEnt "keyblade", kb02), left = PartEnt "keyblade_l" (kc02, same axis: GUESS); no left Keyblade = right only;
@@ -84,7 +91,7 @@
 --   An index without them: ONE "FX no ability effects for <move> ..".
 -- KH2Sora.FX.spawn(elemName, pos, yaw) -> bool   (task 6 uses it for the wall spark) pos Vector, yaw GMod degrees.
 -- KH2Sora.FX.code(ply, what, at, tag) / .code_end(ply, tag)   effects started by code (fx hookup task 4; no caller yet: Limit)
--- KH2Sora.FX.on_hit(attacker, pos, n, yaw)        (cl_sound.lua's receiver) the spark of the window's owner (fx hookup task 3): the
+-- KH2Sora.FX.on_hit(attacker, pos, n, yaw, left, eoh, body, form)   (cl_sound.lua's receiver) the spark of the window's owner (fx hookup task 3): the
 --   Keyblade's, or for a body volume / atkp Flags & 2 the form's own (packs) / base Sora's (pack "ground" / "air")
 -- Logs: "kh2sora: FX no data (run Setup)" (once), "kh2sora: FX data elements=%d frameHz=%d blade=%d ms=%.0f" (once);
 --   with kh2sora_debug_fx 1: "kh2sora: FX spawn <elem> pos=%.0f,%.0f,%.0f", "kh2sora: FX trail on|off <motion> gfr=%d
@@ -112,6 +119,8 @@ local FxPick = need("kh2sora/core/fxpick.lua")
 local Units = need("kh2sora/core/units.lua")
 local Params = need("kh2sora/core/params.lua")
 local Attack = need("kh2sora/core/attack.lua")
+local Lean = need("kh2sora/core/fxlean.lua") -- fewer corners for the same picture
+local FxJit = need("kh2sora/core/fxjit.lua")
 local FxFlow = need("kh2sora/core/fxflow.lua") -- fxsmooth
 local FxPack = need("kh2sora/core/fxpack.lua")
 local FxDrive = need("kh2sora/core/fxdrive.lua")
@@ -181,21 +190,85 @@ end
 
 -- ---- materials ----
 local mats = {}
-local function matFor(tex, blend)
-	local name = FxPick.mat_name(tex, blend)
+local OVER = 16 -- batch flag (core/fxpack.lua): KH2 draws it with its depth test off. Only where its owner says so (inst.over: sight below; cl_bossfx.lua)
+local FRONT = 32 -- .. only the triangles that face the eye (core/fxplay.lua front)
+local MORE = 64 -- .. a second draw of an older build's packs, not drawn any more
+-- D-FX-19: KH2 works in the picture's own numbers: corner colour up to 2 x full, x picture, cut, blended. GMod's shader does all that in linear
+-- light unless told not to ($gammacolorread, $linearwrite: measured, within 1 of 255 of KH2), and keeps a $color2 over 1. half = the element's
+-- colours are KH2's own, 128 = full: the material brings the rest. 0 = the look before, for a comparison
+local cvLook = CreateClientConVar("kh2sora_test_fxlook", "1", false, false, "TEST ONLY: 1 = effects laid on the picture as KH2 does, 0 = as before (linear light, colours over full brightness cut)")
+local GAIN = string.format("[%f %f %f]", FX.GAIN, FX.GAIN, FX.GAIN)
+-- D-FX-21 (our choice): how much of the added light this player gets, 100 = KH2. It is a factor on the colour before that is cut, so what
+-- was white gets its colours back and the hue stays. Not on what covers or takes away (petals, leaves, stars, dark parts), else an effect would turn
+-- grey or see-through; nor on a scene's sky. A light is a sum of many layers, half of each is still white: hence the power
+local cvLight = CreateClientConVar("kh2sora_fx_bright", "100", true, false, "Brightness of KH2's light effects on your screen: 100 = as in KH2, down to 40", 40, 100)
+local dimmed = {} -- material -> its factor at 100
+local light -- the factor now | nil = not asked yet
+local function shine(m, full)
+	local g = full * light
+	if g < 1 then g = g ^ (1 / 2.2) end -- (the engine makes ^2.2 of a $color2 up to 1 and takes a larger one as it is: SDK 2013)
+	m:SetVector("$color2", Vector(g, g, g))
+end
+local function askLight() light = (math.max(40, math.min(100, cvLight:GetFloat())) / 100) ^ 1.5 end
+cvars.AddChangeCallback("kh2sora_fx_bright", function()
+	askLight()
+	for m, full in pairs(dimmed) do shine(m, full) end
+end, "kh2sora_fx")
+local function matFor(tex, blend, over, half, scene)
+	local kh2 = cvLook:GetBool()
+	local dims = kh2 and (blend or 0) == 0 and not scene
+	local name = FxPick.mat_name(tex, blend, over, kh2 and ((half and "h" or "k") .. (scene and blend == 0 and "s" or "")) or nil)
 	local m = mats[name]
 	if m then return m end
 	local kv = {
 		["$basetexture"] = tex and ("kh2sora/fx/" .. tex) or "vgui/white",
 		["$vertexcolor"] = 1, ["$vertexalpha"] = 1, ["$nocull"] = 1,
 	}
-	if blend == 1 then kv["$translucent"] = 1 else kv["$additive"] = 1 end
+	if kh2 then kv["$gammacolorread"], kv["$linearwrite"] = 1, 1 end
+	if kh2 and half then kv["$color2"] = GAIN end
+	if over then kv["$ignorez"] = 1 end
+	if blend == 1 then kv["$translucent"] = 1 elseif blend == 3 then kv["$vertexalpha"] = nil else kv["$additive"] = 1 end
 	m = CreateMaterial(name, "UnlitGeneric", kv)
 	mats[name] = m
+	if dims then
+		if not light then askLight() end
+		dimmed[m] = half and FX.GAIN or 1
+		shine(m, dimmed[m])
+	end
 	return m
 end
 
+-- D-FX-22: LuaJIT gives the hot loops up after a while. The remedy is more room for it (sh_fastcode.lua); in some starts one is lost all the same
+-- (core/fxjit.lua), and nothing but starting it anew brings it back. In the log, a few lines at most: "FX loops slow kind=build ns=%.0f best=%.0f",
+-- "FX loops anew n=%d", "FX loops helped | no help kind= ns= best="
+local cvRepair = CreateClientConVar("kh2sora_test_fxrepair", "1", false, false, "TEST ONLY: 0 = the effects' loops stay as slow as LuaJIT has made them (with kh2sora_fast_code 1 they are else compiled anew, a few times at most)")
+local J = FxJit.new({ FX.chunk, Lean.chunk, debug.getinfo(1, "f").func })
+J.lua = { FX.chunk, Lean.chunk } -- (FxJit.keep)
+Pub.loops = J -- (tests, probes: J.kinds.build / .hand .last, .best = s a corner)
+local function looked(kind, seconds, n)
+	local now = SysTime()
+	local what, ns, best = FxJit.note(J, now, kind, seconds, n)
+	J.lines = J.lines or 0
+	if what and J.lines < 20 then
+		J.lines = J.lines + 1
+		KH2Sora.Log("FX loops %s kind=%s ns=%.0f best=%.0f", what, kind, ns, best)
+	end
+	-- (asked again and again: it may have become slow while the switch was off, or in the fight before)
+	if n < FxJit.MANY or not cvRepair:GetBool() or KH2Sora.FastCode and not KH2Sora.FastCode.on then return end
+	FxJit.keep(J, now, J.lua)
+	if FxJit.slow(J) and FxJit.repair(J, now) and J.lines < 20 then KH2Sora.Log("FX loops anew n=%d", J.fixed) end
+end
+
 local VP = Vector(0, 0, 0)
+local function vertices(v, n)
+	for i = 1, n * STRIDE, STRIDE do
+		VP:SetUnpacked(v[i], v[i + 1], v[i + 2])
+		mesh.Position(VP)
+		mesh.TexCoord(0, v[i + 3], v[i + 4])
+		mesh.Color(v[i + 5], v[i + 6], v[i + 7], v[i + 8])
+		mesh.AdvanceVertex()
+	end
+end
 -- per = vertices per primitive (3 triangles, 4 quads); a count that is not whole primitives drops the rest
 -- n = the vertices of v to draw (nil = all of them)
 local function drawVerts(mat, v, prim, per, n)
@@ -203,25 +276,43 @@ local function drawVerts(mat, v, prim, per, n)
 	if np < 1 then return end
 	render.SetMaterial(mat)
 	mesh.Begin(prim, np)
-	for i = 1, np * per * STRIDE, STRIDE do
-		VP:SetUnpacked(v[i], v[i + 1], v[i + 2])
-		mesh.Position(VP)
-		mesh.TexCoord(0, v[i + 3], v[i + 4])
-		mesh.Color(v[i + 5], v[i + 6], v[i + 7], v[i + 8])
-		mesh.AdvanceVertex()
-	end
-	mesh.End()
+	local ok, err = pcall(vertices, v, np * per)
+	mesh.End() -- (also after an error: a mesh left open would break everything drawn after it)
+	if not ok then error(err, 0) end
 end
 
 -- ---- drawn between KH2's steps (fxsmooth job) ----
 -- KH2 steps its effects at 30 Hz; with 1 what has a partner in the next step runs to it (core/fxflow.lua), drawing only. 0 = the
 -- recording as it is. This client's own, read every frame.
 local cvSmooth = CreateClientConVar("kh2sora_fx_smooth", "0", true, false, "1 = draw KH2's effects between their 30 Hz steps (this client only)", 0, 1)
-local flowQ, flowOf, flowJob = {}, setmetatable({}, { __mode = "k" }), nil -- elements waiting for their flow, seen ones, the one at work
-local function wantFlow(e, front)
-	if flowOf[e] or e.flow or e.packed and e.packed.flow then return end
-	flowOf[e] = true
-	table.insert(flowQ, front and 1 or #flowQ + 1, e)
+-- Two smoothings must never run at the same time: core/fxplay.lua and core/fxflow.lua fill tables of their own again and again (their
+-- numbers would mix at a pause). So there is this one queue, his effects' too (cl_bossfx.lua flow_ahead), and one job at work
+-- flowQ.late = the boss's that are not on the screen: seconds of work, after all of Sora's (D-FX-26)
+local flowQ, flowOf, flowJob = { late = {} }, setmetatable({}, { __mode = "k" }), nil -- elements waiting for their flow, seen ones, the one at work
+local function wantFlow(e, front, late) -- front: it is drawn now
+	if e.flow or e.packed and e.packed.flow then return end
+	local was = flowOf[e]
+	if front then
+		if was == "ahead" then -- it waits behind what is only made ready ahead
+			for _, q in ipairs({ flowQ, flowQ.late }) do
+				for i, x in ipairs(q) do if x == e then table.remove(q, i) was = nil break end end
+			end
+		end
+	end
+	if was then return end
+	flowOf[e] = front and "front" or "ahead"
+	if front then return table.insert(flowQ, 1, e) end
+	local q = late and flowQ.late or flowQ
+	q[#q + 1] = e
+end
+function Pub.flows() return flowJob ~= nil or #flowQ > 0 or #flowQ.late > 0 end
+-- one of these elements still waits for its flow (what cannot have one does not)
+function Pub.unsmoothed(elems)
+	if not cvSmooth:GetBool() then return false end
+	for _, e in pairs(elems) do
+		if e and flowOf[e] ~= "over" and not (e.flow or e.packed and e.packed.flow) then return true end
+	end
+	return false
 end
 -- one Think's share; -> the ms used
 local function flowTick(budget)
@@ -229,7 +320,7 @@ local function flowTick(budget)
 	local function clock() return (SysTime() - t0) * 1000 end
 	while clock() < budget do
 		if not flowJob then
-			local e = table.remove(flowQ, 1)
+			local e = table.remove(flowQ, 1) or table.remove(flowQ.late, 1)
 			if not e then break end
 			flowJob = { e = e, ms = 0, max = 0 }
 		end
@@ -237,13 +328,17 @@ local function flowTick(budget)
 		local done, st, err = FxDrive.slice(job, function(pause)
 			local b = job.e.frames[1]
 			for _, f in ipairs(job.e.frames) do if f.batches[1] then b = f break end end
-			return FxFlow.build(b and b.batches[1] and b.batches[1].verts and FxFlow.packed(job.e) or job.e, pause)
+			local e = b and b.batches[1] and b.batches[1].verts and FxFlow.packed(job.e) or job.e
+			if KH2Sora.FxStore then return KH2Sora.FxStore.job(e, pause) end -- (kept from the last time: cl_fxstore.lua)
+			return FxFlow.build(e, pause)
 		end, clock, budget - a)
 		a = clock() - a
 		job.ms, job.max = job.ms + a, math.max(job.max, a)
 		if not done then break end
-		flowJob = nil
-		if not st then
+		flowOf[job.e], flowJob = "over", nil
+		if st == false then
+			dbg("FX smooth cut bone=%s: its late frames are out of memory again", tostring(job.e.boneName or "-")) -- (core/bossfxload.lua)
+		elseif not st then
 			KH2Sora.Log("FX smooth failed: %s", tostring(err)) -- it plays in KH2's steps
 		else
 			dbg("FX smooth bone=%s frames=%d paired=%d/%d blended=%d/%d ms=%.1f longest=%.1f", tostring(job.e.boneName or "-"), #job.e.frames,
@@ -257,36 +352,278 @@ local flowAll, flowSeen -- the decoded set whose flows are asked for
 local vbuf = {} -- every effect batch is built in this one table, then drawn (no garbage per frame)
 
 -- cl_magic.lua's decoded elements: their flow before they are drawn; where its followed effects stand this frame
-function Pub.flow_ahead(e) if cvSmooth:GetBool() then wantFlow(e) end end
+function Pub.flow_ahead(e, late) if cvSmooth:GetBool() then wantFlow(e, false, late) end end
 -- where another player's Sora is drawn (sh_anim.lua DO.other); the local one and everything else: the entity's own place, as before
 local function at(ply) return ply.GetDrawPos and ply ~= LocalPlayer() and Pub.origin(ply) or ply:GetPos() end
 Pub.place = at
 function Pub.origin(ply) return cvSmooth:GetBool() and KH2Sora.DrawOrigin and KH2Sora.DrawOrigin(ply) or ply:GetPos() end
 
--- draws FX.frames' list (also cl_magic.lua's, magic task 9)
-function Pub.draw(live)
-	if #live == 0 then return end
-	local ang = EyeAngles()
-	local right, up = ang:Right(), ang:Up()
-	local smooth = cvSmooth:GetBool()
+-- Every corner costs five calls into the engine, far more than working it out. So (core/fxlean.lua): two triangles with a common edge go as one quad,
+-- what lies outside the view stays out, and a batch that stays the same (his sky) is kept as a mesh
+local cvPlain = CreateClientConVar("kh2sora_test_fxplain", "0", false, false, "TEST ONLY: 1 = every triangle of an effect handed over by itself, also outside the view, nothing kept (the same picture)")
+local kept, noMesh, sweepAt = Lean.store(), false, 0
+local idx = {}
+local function freeMesh(m) m:Destroy() end
+local AT = Vector(0, 0, 0)
+local function onScreen(x, y, z)
+	AT:SetUnpacked(x, y, z)
+	local s = AT:ToScreen()
+	return s.x, s.y
+end
+local C = {} -- what one Pub.draw call has for all its effects
+-- this pass's view for Lean.pick | nil: only on the screen itself (a water's picture looks from elsewhere), and not just after the angle of view
+-- changed (should ToScreen be a frame behind)
+local fov, fovAt = nil, 0
+local function viewNow(ang, eye)
+	local s = render.GetViewSetup and render.GetViewSetup()
+	if s and s.fov ~= fov then fov, fovAt = s.fov, C.frameNo end
+	if s and C.frameNo - fovAt < 2 and C.frameNo >= fovAt then return nil end
+	if not AT.ToScreen or render.GetRenderTarget and render.GetRenderTarget() then return nil end
+	return Lean.view(eye, ang:Forward(), ang:Right(), ang:Up(), onScreen, ScrW())
+end
+-- the corners idx[1 .. n] of v
+local function corners(v, n)
+	for k = 1, n do
+		local i = idx[k]
+		VP:SetUnpacked(v[i + 1], v[i + 2], v[i + 3])
+		mesh.Position(VP)
+		mesh.TexCoord(0, v[i + 4], v[i + 5])
+		mesh.Color(v[i + 6], v[i + 7], v[i + 8], v[i + 9])
+		mesh.AdvanceVertex()
+	end
+end
+-- target = a mesh to fill | nil = drawn at once
+local function hand(v, prims, per, target)
+	local prim = per == 4 and MATERIAL_QUADS or MATERIAL_TRIANGLES
+	if target then mesh.Begin(target, prim, prims) else mesh.Begin(prim, prims) end
+	local ok, err = pcall(corners, v, prims * per)
+	mesh.End() -- (also after an error, as drawVerts)
+	if not ok then error(err, 0) end
+end
+local function drawPlain(mat, v, n) drawVerts(mat, v, MATERIAL_TRIANGLES, 3, n) end
+local function drawLean(mat, v, n, view)
+	local prims, per = Lean.pick(v, n, view, idx)
+	if prims < 1 then return end
+	render.SetMaterial(mat)
+	hand(v, prims, per)
+end
+local function drawKept(mat, m)
+	render.SetMaterial(mat)
+	m:Draw()
+end
+local function sweepKept(now, all)
+	if all then Lean.clear(kept, freeMesh) return end
+	if now >= sweepAt or now < sweepAt - 2 then
+		sweepAt = now + 1
+		Lean.sweep(kept, now, freeMesh)
+	end
+end
+hook.Add("OnScreenSizeChanged", "kh2sora_fx", function() sweepKept(0, true) end) -- the screen was made anew: so are the meshes (as cl_hud.lua)
+hook.Add("ShutDown", "kh2sora_fx", function() sweepKept(0, true) end)
+-- The map's exposure (HDR) is a factor on every shader's light; KH2's effects know none, and on the picture's own numbers it would be the wrong one
+local unexposed
+do -- (blocks like this one: a file has room for 200 locals)
+local NO_EXPOSURE = Vector(1, 1, 1)
+function unexposed(fn, ...)
+	local was = cvLook:GetBool() and render.GetToneMappingScaleLinear and render.GetToneMappingScaleLinear()
+	if not was or was.x == 1 and was.y == 1 and was.z == 1 then return fn(...) end
+	render.SetToneMappingScaleLinear(NO_EXPOSURE)
+	local ok, err = pcall(fn, ...)
+	render.SetToneMappingScaleLinear(was)
+	if not ok then error(err, 0) end
+end
+end
+local quads
+do
+local function drawQuads(mat, v, n)
+	render.SetMaterial(mat)
+	hand(v, n, 4)
+end
+function quads(L, v)
+	local n = #v / STRIDE
+	if n < 4 then return end
+	if L.half and not cvLook:GetBool() then FX.cut_full(v, n) end
+	local mat, view = matFor(L.tex, L.blend or 0, nil, L.half), nil
+	if not cvPlain:GetBool() and EyePos then
+		C.frameNo = FrameNumber()
+		view = viewNow(EyeAngles(), EyePos())
+	end
+	if not view then return unexposed(drawVerts, mat, v, MATERIAL_QUADS, 4) end
+	local seen = Lean.quads(v, n, view, idx)
+	if seen > 0 then unexposed(drawQuads, mat, v, seen) end
+end
+end
+-- KH2's third blend: the colour is taken away
+local function minus(fn, ...)
+	render.OverrideBlend(true, BLEND_SRC_ALPHA, BLEND_ONE, BLENDFUNC_REVERSE_SUBTRACT)
+	local ok, err = pcall(fn, ...) -- (an error in between must not leave the override on for all that is drawn after it)
+	render.OverrideBlend(false)
+	if not ok then error(err, 0) end
+end
+local ORIGIN = { x = 0, y = 0, z = 0 }
+-- Sora's effects KH2 draws with its depth test off (OVER; the boss's: cl_bossfx.lua inSight): over the floor and him, but not through a wall
+-- of the map between the camera and the effect (ours: KH2 has none there)
+local OVER_UP = 16 -- u: his place at his feet lies on the floor (ours)
+local function sight(live)
+	local eye
 	for _, f in ipairs(live) do
-		local basis = f.inst and f.inst.basis
-		local fd, e = f.frame_data, smooth and f.inst and f.inst.e
-		if e then
-			wantFlow(e, true)
-			if e.packed and e.packed.flow then fd = e.packed.frames[f.frame + 1] end
-		end
-		for _, b in ipairs(fd.batches) do
-			local n
-			if e and b.tk then
-				n = FX.build_between(vbuf, b, f.pos, f.yaw, right, up, f.bound, f.alpha, f.u, f.scale, basis)
-			else
-				n = FX.build_batch(vbuf, b, f.pos, f.yaw, right, up, f.bound, f.alpha, f.scale, basis)
-			end
-			drawVerts(matFor(b.tex, b.blend), vbuf, MATERIAL_TRIANGLES, 3, n)
+		local inst = f.inst
+		if inst and inst.e and inst.e.over then
+			eye = eye or EyePos()
+			local p = f.pos
+			inst.over = not util.TraceLine({ start = eye, endpos = Vector(p.x, p.y, p.z + OVER_UP), mask = MASK_SOLID_BRUSHONLY }).Hit or nil
 		end
 	end
 end
+-- KH2 draws most parts of an effect 10 to 100 cm nearer in depth (FX.nearer). Ours: not while a wall or floor of the map hides the effect's
+-- own place, else it would shine through a thin one (KH2's does; its rooms have none). The surface it sits on does not count, nor does ground that
+-- rises a little before it (grass, a slope, seen from low down): the place RISE higher is looked at too (D-BOSS-88)
+local hidden
+do
+local SITS, RISE = 8, 16 -- units
+local wallTr, wallOut, wallTo = {}, {}, Vector(0, 0, 0)
+local function covered(x, y, z)
+	wallTo.x, wallTo.y, wallTo.z = x, y, z
+	wallTr.start, wallTr.endpos, wallTr.mask, wallTr.output = C.eye, wallTo, MASK_SOLID_BRUSHONLY, wallOut
+	local tr = util.TraceLine(wallTr) or wallOut
+	local p = tr.Hit and tr.HitPos
+	return p and (p.x - x) ^ 2 + (p.y - y) ^ 2 + (p.z - z) ^ 2 > SITS * SITS or false
+end
+function hidden(f)
+	local p, e, w = f.pos, C.eye, f.inst and f.inst.wall
+	-- kept for 1/20 s while neither it nor the eye moves 4 u (a trace makes four Vectors; as groundOf)
+	if w and C.now >= w.at and C.now - w.at < 0.05 and math.abs(p.x - w.x) + math.abs(p.y - w.y) + math.abs(p.z - w.z) < 4
+		and math.abs(e.x - w.ex) + math.abs(e.y - w.ey) + math.abs(e.z - w.ez) < 4 then return w.is end
+	local is = covered(p.x, p.y, p.z) and covered(p.x, p.y, p.z + RISE)
+	if f.inst then
+		w = w or {}
+		f.inst.wall = w
+		w.at, w.x, w.y, w.z, w.ex, w.ey, w.ez, w.is = C.now, p.x, p.y, p.z, e.x, e.y, e.z, is
+	end
+	return is
+end
+end
+
+-- the ground under an effect that lies on it (core/fxplay.lua FX.ground, D-BOSS-85): looked for once where it stands, again when it has gone 8 u
+-- (at most every 1/20 s)
+local GROUND = { mask = MASK_SOLID_BRUSHONLY, start = Vector(0, 0, 0), endpos = Vector(0, 0, 0) }
+local function probe(x, y, z)
+	GROUND.start:SetUnpacked(x, y, z + 30)
+	GROUND.endpos:SetUnpacked(x, y, z - 50)
+	local tr = util.TraceLine(GROUND)
+	return tr.Hit and not tr.StartSolid and tr.HitPos.z or nil
+end
+local function groundOf(f)
+	local inst, p = f.inst, f.pos
+	local g = inst.stands
+	if g then
+		local dx, dy, dz = p.x - g.x, p.y - g.y, p.z - g.z
+		if dx * dx + dy * dy + dz * dz < 1 or C.now - g.at < 0.05 and C.now >= g.at then return end
+		if dx * dx + dy * dy < 64 and math.abs(dz) < 1 then return end
+	else
+		g = {}
+		inst.stands = g
+	end
+	g.x, g.y, g.z, g.at = p.x, p.y, p.z, C.now
+	inst.ground = FX.ground(p, probe)
+end
+
+-- draws FX.frames' list (also cl_magic.lua's, magic task 9)
+local function drawOne(f)
+	local behind = nil -- not asked yet
+	local right, up, view, draw = C.right, C.up, C.view, C.draw
+	local basis, over = f.inst and f.inst.basis, f.inst and f.inst.over
+	local half = f.inst and f.inst.e and f.inst.e.half
+	local fd, e = f.frame_data, C.smooth and f.inst and f.inst.e
+	if e then
+		wantFlow(e, true)
+		if e.packed and e.packed.flow then fd = e.packed.frames[f.frame + 1] end
+	end
+	if f.inst and f.inst.e and f.inst.e.aged then FX.trace(f) end
+	local rec = C.meshes and f.inst and f.inst.e
+	local all = rec and (fd == rec.frames[f.frame + 1] and rec.frames or rec.packed and rec.packed.frames)
+	for bi, b in ipairs(fd.batches) do
+		if math.floor((b.flags or 0) / MORE) % 2 == 0 then
+			local mat = matFor(b.tex, b.blend, over and math.floor((b.flags or 0) / OVER) % 2 == 1, half and b.tex ~= nil, f.inst and f.inst.scene) -- (no picture: 255 = full, D-FX-25)
+			local front = math.floor((b.flags or 0) / FRONT) % 2 == 1
+			if f.inst and f.inst.e and FX.grounded(f.inst.e, b) then groundOf(f) end
+			if b.push and behind == nil then behind = hidden(f) end
+			local k, m, n = all and not front and Lean.steady(all, f.frame, bi, b), nil, nil
+			if k then
+				local pos, way = FX.lay(f, b, basis)
+				k = Lean.keep(kept, b, mat, pos, f.yaw or 0, f.scale or 1, f.alpha or 1, way, C.frameNo, C.now)
+				m = k and k.mesh
+			end
+			if not m then
+				local t0 = SysTime()
+				n = FX.draw_batch(vbuf, b, f, right, up, e and true)
+				C.took, C.built = C.took + SysTime() - t0, C.built + n
+			end
+			if front then n = FX.front(vbuf, n, C.eye) end
+			if b.push and not behind then
+				C.fwd = C.fwd or C.ang:Forward()
+				FX.nearer(vbuf, n, C.eye, C.fwd, type(b.push) == "table" and FX.toward(b.push, f.yaw or 0, basis, C.fwd) or b.push)
+			end
+			if half and b.tex and C.old then FX.cut_full(vbuf, n) end
+			if k and k.want then
+				m = Mesh(mat)
+				if m then
+					local prims, per = Lean.pick(vbuf, n, nil, idx)
+					k.mesh, k.want = m, nil
+					local ok, err = pcall(hand, vbuf, prims, per, m)
+					if not ok then
+						Lean.fail(kept, k, freeMesh)
+						error(err, 0)
+					end
+				else
+					noMesh, C.meshes, all = true, false, nil
+					Lean.clear(kept, freeMesh)
+					KH2Sora.Log("FX meshes: Mesh() gave nothing, every effect is handed over again from now on")
+				end
+			end
+			if m then
+				if b.blend == 2 then minus(drawKept, mat, m) else drawKept(mat, m) end
+			else
+				local t0 = SysTime()
+				if b.blend == 2 then minus(draw, mat, vbuf, n, view) else draw(mat, vbuf, n, view) end
+				C.gave, C.given = C.gave + SysTime() - t0, C.given + n
+			end
+		end
+	end
+end
+local badSaid = {}
+local function drawAll(live)
+	for _, f in ipairs(live) do
+		local ok, err = pcall(drawOne, f)
+		if not ok then -- this one only: it is not drawn again (core/fxplay.lua frames), the others go on
+			if f.inst then f.inst.bad = true end
+			local name = tostring(f.elem)
+			if not badSaid[name] then
+				badSaid[name] = true
+				KH2Sora.Log("FX draw failed %s: %s", name, tostring(err))
+			end
+		end
+	end
+end
+function Pub.draw(live, sora) -- sora: his own, a form's or a spell's effects (sight)
+	if #live == 0 then return end
+	if sora then sight(live) end
+	local ang = EyeAngles()
+	C.right, C.up, C.smooth = ang:Right(), ang:Up(), cvSmooth:GetBool()
+	C.old = not cvLook:GetBool()
+	C.ang, C.fwd = ang, nil
+	C.now, C.eye, C.frameNo = UnPredictedCurTime(), EyePos and EyePos() or ORIGIN, FrameNumber()
+	local plain = cvPlain:GetBool()
+	C.view = not plain and viewNow(ang, C.eye) or nil
+	C.draw, C.meshes = plain and drawPlain or drawLean, not plain and Mesh ~= nil and not noMesh and not C.old
+	C.took, C.built, C.gave, C.given = 0, 0, 0, 0
+	unexposed(drawAll, live)
+	looked("build", C.took, C.built)
+	looked("hand", C.gave, C.given)
+end
+
+-- a ribbon's quads (cl_bossfx.lua)
+function Pub.draw_quads(row, v) quads(row, v) end
 
 -- ---- public ----
 function Pub.spawn(elem, pos, yaw)
@@ -466,6 +803,7 @@ local function formBladeOf(key)
 	end
 	return t or nil
 end
+Pub.form_blade = formBladeOf -- (cl_fxready.lua: read before it is needed)
 local TRAIL_BONE_L = "kc02" -- the left Keyblade's W_EX010 bone 2 (builder/gmod/forms.py prefix "kc"); same axis (GUESS)
 
 -- one hand's ribbon: s = its trail state, data = name -> {trail}, kb = the Keyblade model drawn in that hand, bone = its
@@ -501,6 +839,7 @@ local function handStep(ply, s, now, pick, data, kb, bone, base)
 	local key = FxPick.trail_key(pick.base, ply.GetKS_mseq and ply:GetKS_mseq() or nil,
 		ply.GetKS_swing and ply:GetKS_swing() or nil)
 	local span = spanOf(ply, bone == TRAIL_BONE_L)
+	s.look = Pub.kb_look(ply, bone == TRAIL_BONE_L)
 	Trail.set_span(s.r, span)
 	Trail.update(s.r, key, pick.frame, base, axis, now, window)
 	logSpan(ply, s, span, bone == TRAIL_BONE_L)
@@ -601,6 +940,7 @@ function Pub.item(ent, elem)
 	return ok, not ok and "elem" or nil
 end
 
+local keySpark -- (below: it needs the packs)
 local WALL_ELEM = "hit_guard"
 local function wallSpark(ply, mseq)
 	local pos, normal, hit, how = nil, nil, false, "tip"
@@ -636,7 +976,7 @@ local function wallSpark(ply, mseq)
 		end
 	end
 	local yaw = normal and FxPick.wall_yaw(normal) or (yawOf(ply) + 180)
-	Pub.spawn(WALL_ELEM, pos, yaw)
+	keySpark(ply, WALL_ELEM, false, pos, yaw)
 	local key = KH2Sora.Sound and KH2Sora.Sound.play_effect and KH2Sora.Sound.play_effect(pos, "wall", nil, ply) or nil
 	dbg("FX wall ply=%d mseq=%d elem=%s trace=%s snd=%s", ply:EntIndex(), mseq, WALL_ELEM, how,
 		key and tostring(key) or "none")
@@ -657,12 +997,55 @@ local DRIVE_BUDGET_MS, AHEAD_BUDGET_MS = 2.2, 1
 -- one budget per frame for every decoder (the forms' pump and flows here, the spells' pump in cl_magic.lua): whoever comes
 -- second gets what the first left
 local spentAt, spentMs = -1, 0
-function Pub.budget(ms)
+local lastMs, frameT, lastT = 0, 0, 0 -- the frame before: what they used of it, its length (s)
+local function newFrame()
 	local f = FrameNumber()
-	if f ~= spentAt then spentAt, spentMs = f, 0 end
+	if f == spentAt then return end
+	local next_ = f == spentAt + 1
+	lastMs, lastT = next_ and spentMs or 0, next_ and frameT or 0
+	spentAt, spentMs, frameT = f, 0, RealFrameTime and RealFrameTime() or 0
+	if Pub.holds() then Pub.rest(frameT) end
+end
+function Pub.budget(ms)
+	newFrame()
 	return math.max(0, math.min(ms, DRIVE_BUDGET_MS - spentMs))
 end
-function Pub.spent(ms) spentMs = spentMs + ms end
+do -- (a block of its own: a file has room for 200 locals)
+local Ready = include("kh2sora/core/fxready.lua")
+local INTRO_MS, LEAST = 2, 0.3 -- ms: a frame while his start wait runs, nobody fights yet; less than that is saved up for a later frame
+local IDLE = 0.3 -- ms a frame when no time is left, outside a fight. In one: nothing, also for what is on the screen (it plays in KH2's own steps): the smoothing's code takes
+-- room from the drawing's, too (live: with it 116 to 127 fps, without any 134 to 142)
+local S, cvMax, credit, asked = Ready.spare(), GetConVar("fps_max"), 0, false
+function Pub.spent(ms)
+	spentMs = spentMs + ms
+	if asked then credit, asked = credit - ms, false end
+end
+-- once a frame (newFrame): what may go into things nobody waits for grows and shrinks with the time that is left (core/fxready.lua)
+function Pub.rest(ft)
+	local calm = not KH2Sora.FxReady.fight()
+	local ms = Ready.frame(S, ft, cvMax and cvMax:GetFloat() or 0, calm and IDLE or 0, calm)
+	credit = math.min(S.top, credit + ms)
+end
+-- the share of what is only made ready (cl_fxready.lua): one for all of it together
+function Pub.small()
+	newFrame()
+	if KH2Sora.FxReady.intro() then return math.max(0, INTRO_MS - spentMs) end
+	if credit < LEAST then return 0 end
+	asked = true
+	return math.max(0, math.min(credit, S.top - spentMs))
+end
+end
+function Pub.holds() return KH2Sora.FxReady ~= nil and KH2Sora.FxReady.held() end
+-- a boss's effects while one of them is due or what they keep at rest is not loaded yet (cl_bossfx.lua): a share for the time that passes, not for the frame, so that a slow
+-- PC decodes as much a second: 2.2 ms x (frame time x 60), 1 to 3 times. The shorter of two frames counts: one hitch gives nothing
+-- extra. Less what Sora's decoders use (in this frame, or in the last one when they come after), but always half of it. It is
+-- not taken from theirs
+local BOSS_MOST = 3
+function Pub.boss_budget()
+	newFrame()
+	local share = DRIVE_BUDGET_MS * math.max(1, math.min(BOSS_MOST, math.min(frameT, lastT) * 60))
+	return math.max(share - math.max(spentMs, lastMs), share / 2)
+end
 local DRIVE_FADE = 0.25     -- s, a loop's fade at its motion's end (GUESS: Kairi sora_form.h fm_fx_end(FXS_ENTER, 15) at 60 Hz)
 local DRIVE_MAXWAIT = 2     -- s, a fired element not decoded by then is not played
 local DRIVE_CAP = 48        -- live Drive effects per Sora, his own pool (ours; one Drive holds ~28: review I1)
@@ -778,7 +1161,7 @@ local function loadElem(name, pause)
 	elseif not E then
 		KH2Sora.Log("FX drive decode %s ok=0 ms=%.1f err=%s", name, ms, tostring(err))
 	end
-	if E then E.boneName = FxDrive.bone_name(E.bone) end
+	if E then E.boneName, E.store = FxDrive.bone_name(E.bone), name end
 	return E, err
 end
 
@@ -786,14 +1169,21 @@ end
 local boneIds = {}
 local CENTRE = Vector(0, 0, Units.khcm_to_u(Params.soraMiddleUp.value)) -- "@centre", as cl_magic.lua's
 -- KH2's axes of a bone in a converted model: +x = the matrix's y, +y = its z, +z = its x (builder/gmod/skel.py KH2_TO_SOURCE), unit vectors
-local function boneBasis(m)
-	local function col(c)
-		local v = Vector(m:GetField(1, c), m:GetField(2, c), m:GetField(3, c))
-		v:Normalize()
-		return v
-	end
-	return { x = col(2), y = col(3), z = col(1) }
+-- For an effect the axes of what the packs hold of it are wanted, not the bone's: FxBind.turned (user 2026-12-21, after a comparison
+-- with KH2: Sora's and the forms' too, D-FX-15). kh2 = false: the bone's own, for a ribbon's points
+-- into = a basis made here before, to be filled again (cl_bossfx.lua: his effects stand anew every drawn frame)
+local COL = Vector(0, 0, 0)
+local function column(to, m, c, k)
+	COL:SetUnpacked(m:GetField(1, c), m:GetField(2, c), m:GetField(3, c))
+	COL:Normalize()
+	to.x, to.y, to.z = COL.x * k, COL.y * k, COL.z * k
 end
+local function boneBasis(m, kh2, into)
+	local b, k = into or { x = {}, y = {}, z = {} }, kh2 == false and 1 or -1 -- (-1: FxBind.turned)
+	column(b.x, m, 2, 1) column(b.y, m, 3, k) column(b.z, m, 1, k)
+	return b
+end
+Pub.bone_basis = boneBasis -- (cl_bossfx.lua)
 -- the drawn Keyblade's W_EX010 bone 2 -> its matrix | nil
 local function gripAt(ply, left)
 	if not (KH2Sora.BladeDrawn and KH2Sora.BladeDrawn(ply)) then return nil end
@@ -836,6 +1226,7 @@ local function boneAt(ply, name)
 	end
 	return m and m:GetTranslation() or nil
 end
+Pub.bone_at = boneAt -- (cl_bossfx.lua)
 local function bonePos(ply, name)
 	local order = FxDrive.place_order(name)
 	for i, n in ipairs(order) do
@@ -854,6 +1245,15 @@ end
 
 -- at (fx hookup task 3) = a point, or a function giving one (task 4): the effect stays there, its bone word is not used
 local function drivePlace(ply, name, e, t0, tag, at)
+	if KH2Sora.Smear and ply == LocalPlayer() and not at then -- (its pass over the picture has no recording: cl_smear.lua)
+		local b = e.boneName
+		KH2Sora.Smear(name, t0, function()
+			if not IsValid(ply) then return nil end
+			local p, axes
+			if b and b ~= "@root" and e.bound then p, axes = Pub.bone_at(ply, b, true) end
+			return p or Pub.place(ply), axes, yawOf(ply)
+		end)
+	end
 	if not FxDrive.visible(e) then -- review Minor 6: recorded-invisible (valor.100-102 ..): no slot, no build
 		dbg("FX drive skip elem=%s why=invisible", name)
 		return
@@ -884,10 +1284,12 @@ end
 
 -- review I2 / I3: forget every decoded element, the queue, the waiting triggers and the pack bytes (dIdx stays: small)
 -- keep (fx hookup task 2) = the packs that stay, pack -> true (the ability packs while kh2sora_feature_drive goes 0)
+-- -> true when something went
 local function driveReset(why, keep)
-	if not dHeld then return end
+	if not dHeld then return false end
 	local function goes(name) return not (keep and keep[dIdx and dIdx.pack_of[name] or ""]) end
 	local n = FxDrive.drop(dCache, goes)
+	local gone = n > 0
 	for i = #dPend, 1, -1 do
 		if goes(dPend[i].name) then table.remove(dPend, i) end
 	end
@@ -897,18 +1299,19 @@ local function driveReset(why, keep)
 			held = true
 		else
 			packDrop(pk)
-			dWorn[pk] = nil
+			dWorn[pk], gone = nil, true
 		end
 	end
 	if held then
-		KH2Sora.Log("FX drive drop n=%d why=%s", n, why)
-		return
+		if gone then KH2Sora.Log("FX drive drop n=%d why=%s", n, why) end
+		return gone
 	end
 	dPacks, dPackIdx, dWorn = {}, {}, {}
 	dHeld = false
 	dEpoch = dEpoch + 1
 	dIdle = FxDrive.idle()
 	KH2Sora.Log("FX drive drop n=%d why=%s", n, why)
+	return true
 end
 
 local function driveSpawn(ply, name, t0, tag, at)
@@ -924,6 +1327,37 @@ local function driveSpawn(ply, name, t0, tag, at)
 		return
 	end
 	drivePlace(ply, name, e, t0, tag, at)
+end
+
+-- kbhit: every Keyblade has its own sparks and trail (its own W_EX010_<set>.a.us, the attack owner's effect file: EXE); the
+-- Kingdom Key's are gen/fx.lua's, and what a build without the others shows. The set drawn in that hand now, so a changed Keyblade counts
+-- at once; a Sora out of this client's view: the one he holds
+local function kbSet(ply, left)
+	if not (KH2Sora.KbOn and KH2Sora.KbOn() and KH2Sora.DrawnKb) then return "00" end
+	if not ply:IsDormant() then return KH2Sora.DrawnKb(ply, left) or "00" end
+	return left and KH2Sora.HeldSlot(ply) or not left and KH2Sora.HeldKeyblade(ply) or "00"
+end
+function Pub.kb_look(ply, left)
+	local set = kbSet(ply, left)
+	return set ~= "00" and FxDrive.kb_trail(driveIndex(), set) or nil
+end
+keySpark = function(ply, spark, left, pos, yaw)
+	local set = kbSet(ply, left)
+	local name = set ~= "00" and FxDrive.kb_elem(driveIndex(), set, spark) or nil
+	if name and FxDrive.get(dCache, name) ~= false then -- (false: no pack, or it failed)
+		driveSpawn(ply, name, UnPredictedCurTime(), "hit", { x = pos.x, y = pos.y, z = pos.z, yaw = yaw })
+	else
+		Pub.spawn(spark, pos, yaw)
+	end
+end
+-- the sparks of the Keyblades he holds are decoded when he is first seen with them
+local function kbNeed(ply, worn, left)
+	local set = kbSet(ply, left)
+	if set == "00" then return end
+	local names, pk = FxDrive.kb_want(driveIndex(), set)
+	if not names then return end
+	worn[pk], dHeld = true, true
+	FxDrive.want(dCache, names)
 end
 
 -- limit task 10: the spark of a Limit projectile's hit (atkp 1862 / 1866 / 1867), missed = on a wall. Whose spark (the Keyblade's or the
@@ -946,7 +1380,7 @@ function Pub.shot_spark(ply, atkp, pos, missed)
 	if owner == "body" then
 		driveSpawn(ply, elem, UnPredictedCurTime(), "hit", { x = pos.x, y = pos.y, z = pos.z })
 	else
-		Pub.spawn(elem, pos, yawOf(ply))
+		keySpark(ply, elem, false, pos, yawOf(ply))
 	end
 end
 
@@ -1102,7 +1536,11 @@ end
 local cvAbilA
 -- n (review I1) = the sound number of the hit message: whose window it was when both hands are live; nil = not known
 -- yaw (finalfx) = KH2's turn of the spark, from him to what he hit (GMod degrees; core/blade.lua contact); nil = his own facing
-function Pub.on_hit(atk, pos, n, yaw)
+-- left (kbhit) = the Keyblade in his left hand hit
+-- eoh, body, form (finalair) = the row's EffectOnHit, his body's own spark or not, the form he hit in, as the server knows them: his Keyblades hit in
+-- jumps, glides and landings too, and by the time the message is here he may do something else. eoh nil = a server of an older version: worked
+-- out from his swing, below
+function Pub.on_hit(atk, pos, n, yaw, left, eoh, body, form)
 	if not on() or not check() then return end
 	if not IsValid(atk) or not atk:IsPlayer() then
 		dbg("FX hit atk=0 motion=- f=-1 atkp=- elem=none")
@@ -1114,6 +1552,15 @@ function Pub.on_hit(atk, pos, n, yaw)
 	-- tests/test_no_net_anim.lua scans this function and the kh2sora_snd receiver for a KH2Sora.Anim call.
 	local mode = atk.GetMode and KH2Sora.AnimPick and KH2Sora.AnimPick.mode_name(atk:GetMode()) or nil
 	local base = FxPick.hit_motion(mode, atk.GetKS_atk and atk:GetKS_atk() or nil, Attack.motion_name)
+	if eoh then
+		local fkey = form and form ~= 0 and Forms.name(form) or nil
+		local owner = body and "body" or "key"
+		local elem = FxPick.hit_spark(body and driveIndex() or nil, fkey, owner, eoh)
+		dbg("FX hit atk=%d motion=%s eoh=%d elem=%s owner=%s form=%s", atk:EntIndex(), base or mode or "-", eoh, elem or "none", owner, fkey or "-")
+		if not elem then return end
+		if body then return driveSpawn(atk, elem, UnPredictedCurTime(), "hit", { x = pos.x, y = pos.y, z = pos.z, yaw = yaw }) end
+		return keySpark(atk, elem, left, pos, yaw or yawOf(atk))
+	end
 	local shot = KH2Sora.LimitHitAtkp and KH2Sora.LimitHitAtkp(atk, base) -- limit task 10: a thrown Keyblade / shot has no window
 	if shot then return Pub.shot_spark(atk, shot, pos, false) end
 	local f = base and atk.GetModeGFR and atk.GetClockFrac and (atk:GetModeGFR() + atk:GetClockFrac()) or nil
@@ -1136,7 +1583,7 @@ function Pub.on_hit(atk, pos, n, yaw)
 		driveSpawn(atk, elem, UnPredictedCurTime(), "hit", { x = pos.x, y = pos.y, z = pos.z, yaw = yaw })
 		return
 	end
-	Pub.spawn(elem, pos, yaw or yawOf(atk))
+	keySpark(atk, elem, left, pos, yaw or yawOf(atk))
 end
 
 -- fx hookup task 4: the effects KH2's code starts, for the form he wears (Limit's charge, shot, trail, catch, arcanum; the Limit plan
@@ -1164,12 +1611,15 @@ end
 
 -- fxsmooth: a Sora in view whose gauge pays a form (or half a bar before): its effects and the drive-in's are decoded ahead, so that nothing is
 -- left to do at the transformation; asked once a second, and they count as needed (packs out[key] = true)
-local function driveAhead(ply, s, now, out)
+-- wide = this player in a boss fight: all the forms in the Drive list, with the sparks of the Keyblade each has in the left hand, after the spells
+local function driveAhead(ply, s, now, out, wide)
+	if wide and KH2Sora.FxReady.waits() then return end
+	if s.dwide ~= wide then s.dwide, s.dnear = wide, nil end
 	if not s.dnear or now >= (s.dnearT or 0) or now < s.dnearT - 2 then
 		s.dnearT = now + 1
 		local idx = driveIndex()
-		s.dnear = idx and ply.GetDrivePts and FxDrive.near(idx, Forms.DEFS, ply:GetDrivePts(), function(id)
-			return Forms.enabled(id, function(n)
+		s.dnear = idx and ply.GetDrivePts and FxDrive.near(idx, Forms.DEFS, wide and math.huge or ply:GetDrivePts(), function(id)
+			return not (wide and Forms.DEFS[id].noMenu) and Forms.enabled(id, function(n)
 				local cv = GetConVar(n)
 				return cv ~= nil and cv:GetBool()
 			end)
@@ -1179,8 +1629,22 @@ local function driveAhead(ply, s, now, out)
 			for _, k in ipairs(s.dnear) do FxDrive.want(dCache, FxDrive.preload(idx, k)) end
 			dHeld = true
 		end
+		s.dkb = nil
+		if wide and KH2Sora.KbOn and KH2Sora.KbOn() and KH2Sora.HeldSlot then
+			s.dkb = {}
+			for _, id in ipairs(KH2Sora.FxReady.forms()) do
+				local set = KH2Sora.HeldSlot(ply, id)
+				local names, pk = nil, nil
+				if set and set ~= "00" then names, pk = FxDrive.kb_want(idx, set) end
+				if names and pk then
+					s.dkb[#s.dkb + 1], dHeld = pk, true
+					FxDrive.want(dCache, names)
+				end
+			end
+		end
 	end
 	for _, k in ipairs(s.dnear) do out[k] = true end
+	for _, k in ipairs(s.dkb or {}) do out[k] = true end
 end
 
 -- once per Think: decode a little, start the waiting triggers, drop everything once nobody needed it for
@@ -1189,7 +1653,9 @@ end
 local function driveTick(now, anyForm, worn, soon)
 	if not dIdx or not dHeld then return 0 end
 	local t0, used = SysTime(), 0
-	local left = Pub.budget((soon or #dPend > 0) and DRIVE_BUDGET_MS or AHEAD_BUDGET_MS)
+	local left
+	if Pub.holds() and #dPend == 0 and not FxDrive.hurried(dCache) then left = FxDrive.busy(dCache) and Pub.small() or 0
+	else left = Pub.budget((soon or #dPend > 0) and DRIVE_BUDGET_MS or AHEAD_BUDGET_MS) end
 	if left > 0 and FxDrive.busy(dCache) then
 		local n = FxDrive.pump(dCache, loadElem, function() return SysTime() * 1000 end, left)
 		used = (SysTime() - t0) * 1000
@@ -1211,6 +1677,8 @@ local function driveTick(now, anyForm, worn, soon)
 			end
 		end
 	end
+	-- over the limit in a fight: from now on only the forms his gauge pays stay (Think), the others go after DRIVE_GRACE_FULL
+	Pub.tight = Pub.holds() and (Pub.tight or dBytes > DRIVE_MAXBYTES) or false
 	local busy = anyForm or #dPend > 0 or FxDrive.busy(dCache)
 	if not busy then
 		for _, inst in ipairs(fxp.live) do
@@ -1225,16 +1693,26 @@ local function driveTick(now, anyForm, worn, soon)
 		for _, p in pairs(per) do p.dwant, p.awant, p.dnear = nil, nil, nil end -- everyone asks again for what he still needs
 		KH2Sora.Log("FX drive drop n=%d why=unworn form=%s", n, k)
 	end
-	if FxDrive.idle_step(dIdle, busy, now, grace) then driveReset("idle") end
+	if FxDrive.idle_step(dIdle, busy, now, grace) and driveReset("idle", FxDrive.kept(worn)) then
+		dEpoch = dEpoch + 1 -- (also when a Keyblade's stay: everyone asks again for his form's)
+		for _, p in pairs(per) do p.dwant, p.awant, p.dnear = nil, nil, nil end
+	end
 	return used
+end
+
+-- how far the forms are, their smoothing too (cl_fxready.lua); the boss's own goes on after them
+function Pub.decoded()
+	return { busy = FxDrive.busy(dCache) or Pub.unsmoothed(dCache.elems), n = FxDrive.count(dCache), mb = FxDrive.bytes(dCache) / 1048576 }
 end
 
 hook.Add("Think", "kh2sora_fx", function()
 	if not on() then
 		if fxp and #fxp.live > 0 then fxp.live = {} end -- off: no spark left to finish later
 		driveReset("off") -- review I3: fx 0 keeps no Drive effect data
+		sweepKept(0, true)
 		return
 	end
+	sweepKept(UnPredictedCurTime())
 	if not check() then return end -- no data (missing or stale gen/fx.lua): fxp is nil, nothing to do (one log line from check)
 	local drive, anyForm, now = driveOn(), false, UnPredictedCurTime()
 	local worn = dNeed -- the packs in use (FxDrive.need): forms worn or driven into, ability moves
@@ -1285,12 +1763,19 @@ hook.Add("Think", "kh2sora_fx", function()
 				local to = mname == "drive" and ply.GetKS_drive_to and math.floor(ply:GetKS_drive_to() + 0.5) or 0
 				FxDrive.need(worn, dIdx, not dorm and s.dtb or nil, true, f ~= 0 and (Forms.name(f) or "") or nil,
 					to ~= 0 and (Forms.name(to) or "") or nil)
-				if f == 0 and to == 0 and not dorm then driveAhead(ply, s, now, worn) end
+				local hold = not dorm and Pub.holds() and ply == LocalPlayer()
+				local wide = hold and KH2Sora.FxReady.all() and not KH2Sora.FxReady.lean and not Pub.tight
+				if wide or f == 0 and to == 0 and not dorm then driveAhead(ply, s, now, worn, wide) end
+				if hold and not Pub.tight then for pk in pairs(FxDrive.ABILITY_PACK) do if dPacks[pk] then worn[pk] = true end end end -- his moves' stay
 			elseif abil then
 				FxDrive.need(worn, dIdx, s.dtb, false)
 			else
 				if s.dtag then driveCut(ply, s, now) end
 				driveForget(s) -- drive final fix (T9-M2): feature 0 = a first sight on re-enable, no stale revert
+			end
+			if not dorm then
+				kbNeed(ply, worn, false)
+				if KH2Sora.FormDrawn and KH2Sora.FormDrawn(ply) then kbNeed(ply, worn, true) end
 			end
 			s.seen = not dorm
 			if not dorm then FX.move(fxp, ply, at(ply), yawOf(ply)) end
@@ -1301,27 +1786,31 @@ hook.Add("Think", "kh2sora_fx", function()
 		end
 	end
 	if not drive and dWas and dHeld then -- review I3: drive 0 keeps no Drive effect data, none of its effects play on
-		FX.clear(fxp, function(inst) return not FxDrive.ABILITY_PACK[dIdx and dIdx.pack_of[inst.elem] or ""] end)
-		driveReset("off", FxDrive.ABILITY_PACK)
+		FX.clear(fxp, function(inst) local pk = dIdx and dIdx.pack_of[inst.elem] or "" return not (FxDrive.ABILITY_PACK[pk] or FxDrive.kb_pack(pk)) end)
+		driveReset("off", FxDrive.kept(worn, FxDrive.ABILITY_PACK))
 	end
 	dWas = drive
-	local used = driveTick(now, anyForm or next(worn) ~= nil, worn, anyForm)
+	local used = driveTick(now, anyForm or FxDrive.others(worn), worn, anyForm)
 	if cvSmooth:GetBool() then
 		if flowAll ~= dCache.elems or flowSeen ~= dBytes then -- what is decoded, once it changed (a flow changes the size too)
 			flowAll, flowSeen = dCache.elems, dBytes
 			for _, e in pairs(dCache.elems) do if e then wantFlow(e) end end
 		end
-		local left = used < 1 and (flowJob or #flowQ > 0) and Pub.budget(#fxp.live > 0 and DRIVE_BUDGET_MS or AHEAD_BUDGET_MS) or 0
+		local left = 0
+		if Pub.flows() then
+			if Pub.holds() then left = Pub.small() -- (what is on the screen goes first in the row, not with more time: until then it plays in KH2's own steps)
+			elseif used < 1 then left = Pub.budget(#fxp.live > 0 and DRIVE_BUDGET_MS or AHEAD_BUDGET_MS) end
+		end
 		if left > 0 then
 			Pub.spent(flowTick(left))
-			if not flowJob and #flowQ == 0 then
+			if not Pub.flows() then
 				dBytes = FxDrive.bytes(dCache)
 				flowSeen = dBytes
 				dbg("FX smooth ready n=%d MB=%.1f", FxDrive.count(dCache), dBytes / 1048576)
 			end
 		end
 	elseif flowAll then
-		flowAll, flowQ, flowOf, flowJob = nil, {}, setmetatable({}, { __mode = "k" }), nil
+		flowAll, flowQ, flowOf, flowJob = nil, { late = {} }, setmetatable({}, { __mode = "k" }), nil
 	end
 end)
 
@@ -1354,6 +1843,7 @@ local function bladeStep(ply, s, now)
 	s.kbWas, s.kbAt = drawn, now
 end
 
+local WHITE = { 255, 255, 255 }
 local function drawPass()
 	local fn = FrameNumber()
 	-- the trail follows the blade as drawn: once per frame per Sora drawn this frame
@@ -1367,14 +1857,15 @@ local function drawPass()
 	end
 	local K = fxData.elements.kiseki
 	if K then
-		local mat, col, segs = matFor(K.tex, K.blend or 0), K.color or { 255, 255, 255 }, K.segs or 64
 		for ply, s in pairs(per) do
 			if IsValid(ply) and s.frame == fn then
 				for _, h in ipairs({ s, s.lh }) do -- drive task 9: s.lh = Valor's left hand
 					if h.r.active then
-						local v = FxPick.trail_quads(Trail.strip(h.r, segs), col)
+						local L = h.look or K -- kbhit: his own Keyblade's
+						h.strip, h.quads = h.strip or {}, h.quads or {}
+						local v = FxPick.trail_quads(Trail.strip(h.r, L.segs or 64, h.strip), L.color or WHITE, h.quads)
 						h.maxq = math.max(h.maxq or 0, #v / (4 * STRIDE))
-						drawVerts(mat, v, MATERIAL_QUADS, 4)
+						quads(L, v)
 					end
 				end
 			end
@@ -1405,7 +1896,7 @@ local function drawPass()
 			f.pos = KH2Sora.DrawOrigin(inst.follow)
 		end
 	end
-	Pub.draw(live)
+	Pub.draw(live, true)
 end
 
 -- cost log (kh2sora_debug_fx_cost 1, this client only): the CPU time of the trail step + draw submission per frame that
@@ -1442,7 +1933,9 @@ local function costLine()
 end
 
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_fx", function(depth, sky, sky3d)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
 	if depth or sky or sky3d or not on() or state ~= "on" then return end
+	if KH2Sora.BossDry and KH2Sora.BossDry("fx", fxp.live) then return end -- (the water's pictures in a boss fight: cl_bossfx.lua)
 	if not cvCost:GetBool() then
 		memKB = nil
 		return drawPass()
@@ -1462,3 +1955,4 @@ hook.Add("PostDrawTranslucentRenderables", "kh2sora_fx", function(depth, sky, sk
 	cost.n = cost.n + 1
 	if cost.n >= 300 or cost.swing.n >= 100 then costLine() end
 end)
+function KH2Sora.FxHold(who, dt) return FX.hold(fxp, who, dt) end -- (cl_boss.lua: the end scene, D-BOSS-74)

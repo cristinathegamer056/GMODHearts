@@ -51,6 +51,11 @@ def opt_forms():
     return ps_list("OptForms")
 
 
+def bosses():
+    """the $Bosses list (plan 3 Task 1): bosses built after the forms (step boss_<b>), each one's failure costs only that boss"""
+    return ps_list("Bosses")
+
+
 class OddFolder(unittest.TestCase):
     def test_steps_are_found_in_a_folder_with_brackets(self):
         """relkit review: a player's folder may be named `b [v1]`, which glob reads as a pattern"""
@@ -107,7 +112,9 @@ class Tree(unittest.TestCase):
         wanted = build_steps()
         self.assertEqual(wanted, ["sora_model", "sora_mp", "sora_hits", "sounds_build", "gmod_skel", "gmod_bodyvol", "form_valor", "form_master"])
         self.assertEqual(opt_forms(), ["wisdom", "limit", "final", "anti", "roxas"])
-        wanted = wanted + ["form_" + f for f in opt_forms()]
+        self.assertEqual(bosses(), ["roxas"])
+        self.assertEqual(ps_list("OptSteps"), ["floating"])
+        wanted = wanted + ["form_" + f for f in opt_forms()] + ["boss_" + b for b in bosses()] + ps_list("OptSteps")
         run = sorabuild.order(steps, wanted)   # raises SystemExit on an unknown step or a loop
         self.assertEqual(set(run), set(steps), "a copied step nothing needs (trim it) or a needed one missing")
         outs = {o for n in run for o in steps[n].outputs}

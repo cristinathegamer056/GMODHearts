@@ -46,6 +46,7 @@
 -- net "kh2sora_live" type 1 to the HOST's client only (duel task 5: it went to every client, so a second human on a
 -- listen server pressed / swung along with the host), and one "released" message when it ends. cl_live.lua turns it into
 -- KH2Sora.LiveInput (contract documented there).
+local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local LiveCmd = include("kh2sora/core/live_cmd.lua")
 assert(LiveCmd, "kh2sora: core/live_cmd.lua did not load")
 local Policy = include("kh2sora/core/live_policy.lua")
@@ -170,11 +171,11 @@ end
 local function sendHost()
 	if game.IsDedicated() then
 		local h = host()
-		if IsValid(h) then net.Send(h) end
+		if IsValid(h) then NetEnd.to(h) end
 		return
 	end
 	for _, p in ipairs(player.GetHumans()) do
-		if game.SinglePlayer() or p:IsListenServerHost() then return net.Send(p) end
+		if game.SinglePlayer() or p:IsListenServerHost() then return NetEnd.to(p) end
 	end
 end
 
@@ -272,7 +273,7 @@ local function applySetAs(who, k, v)
 	net.WriteUInt(MSG_SET, 4)
 	net.WriteString(name)
 	net.WriteString(v)
-	net.Send(p)
+	NetEnd.to(p)
 	KH2Sora.Log("live: set_as %s %s = %s", p:Nick(), name, v)
 end
 
@@ -309,7 +310,7 @@ local function doReset()
 		net.WriteUInt(MSG_RESET, 4)
 		net.WriteUInt(#names, 12)
 		for _, name in ipairs(names) do net.WriteString(name) end
-		net.Send(player.GetHumans())
+		NetEnd.to(player.GetHumans())
 	end
 	local respawned, healed = 0, 0
 	for _, p in ipairs(player.GetHumans()) do

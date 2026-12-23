@@ -13,6 +13,7 @@ else
 end
 local AG = Params.hudMarkAg.value[1]
 local LockMark = {}
+LockMark.SCALE = 0.5 -- of the HUD's size (FOOTAGE: PS4, Story and Data Roxas: 66 px wide at 1080p at every distance, the art is 134; the yellow one 46 of 86)
 
 function LockMark.new()
 	local out = {}

@@ -3,7 +3,7 @@
 
   python -E -P mine_misc.py --kh2 <KH2 extract> --exe "<KINGDOM HEARTS II FINAL MIX.exe>" --out <misc.json>
 
-system  the 12 menu / HUD sounds the runtime asks for by name (sfxpack NAMES "system" rows).  The names and which KH2 id
+system  the 13 menu / HUD / boss-finish sounds the runtime asks for by name (sfxpack NAMES "system" rows).  The names and which KH2 id
         each one is are OUR table (SYSTEM below): KH2 plays these se000 ids through its system-SE call
         EXE(id, 0) -> EXE(2, id, ...) (Ghidra headless, KH2 FM exe sha1 2548F119...: call sites pass 1, 2, 3,
         4, 5, 7, 8, 19, 20, 32, 33 among others; danger 9 is started elsewhere).  The sound key is checked against the
@@ -28,11 +28,16 @@ import kh2snd  # noqa: E402
 # OUR constants -------------------------------------------------------------------------------------------------------
 # runtime name -> KH2 se000 sound id (the names are the sfx.bin event names, see fx/sfxpack.py NAMES)
 SYSTEM = [("cursor", 1), ("decide", 2), ("submenu", 3), ("cancel", 4), ("error", 5), ("lock_on", 7), ("lock_off", 8),
-          ("danger", 9), ("page", 20), ("drive_bar", 32), ("drive_full", 33), ("game_over", 19)]
+          ("danger", 9), ("page", 20), ("drive_bar", 32), ("drive_full", 33), ("game_over", 19),
+          ("boss_finish", 23)]  # plan 3 Task 6: a boss's finish (DATA msn re_deadboss header +0x14 = 23; EXE)
 # KH2 FM exe sha1 -> RVA of the icon-width table (the exes fxrec runs: Steam, Epic)
 ICON_RVA = {"2548f1191fe6587a34947952763ce6bb4f3b5c1a": 0x5C8680, "f9758c7782c4dd03c5bf8a4bcce9d897cb21cd62": 0x5C87F0}
 ICON_N = 256
 FONTINFO = "msg/us/fontinfo.bar"
+
+
+# rows a player's SCD may lack: left out with one WARNING (the client plays nothing for them), not the whole mine
+OPTIONAL = {"boss_finish"}  # a boss feature (still off by default) must not break Sora's sounds
 
 
 def mine_system(cache):
@@ -40,6 +45,9 @@ def mine_system(cache):
     for name, se in SYSTEM:
         key = kh2snd.se_key(se)
         if not kh2snd.sound_record(cache, key):
+            if name in OPTIONAL:
+                print("WARNING: system sound %s: %s is not a playable sound in the player's SCD; left out" % (name, key))
+                continue
             raise SystemExit("system sound %s: %s is not a playable sound in the player's SCD" % (name, key))
         out[name] = {"sound": key, "se": se}
     return out

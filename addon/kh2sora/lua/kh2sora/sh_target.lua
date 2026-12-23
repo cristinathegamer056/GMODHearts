@@ -7,6 +7,7 @@
 --     larger than lockRange (1200) and Target.keep must still see a lock out to 1500 cm surface distance, else a lock
 --     between the two would read as "gone" (both longer with a longer stance slider: KH2Sora.LockRange). keep_ent (the current lock) is added when the sphere missed it.
 --     Candidates: NPCs, NextBots, and other players when kh2sora_pvp 1 or my duel opponent (KH2Sora.DuelCanHit, sh_duel.lua)
+--     and the boss of my fight (KH2Sora.BossOf; not while his script has the lock-on off: core/actor.lua, nor while he holds me)
 --     (never props, never Sora himself). Row (core/target.lua
 --     shape): id = EntIndex, centre = the world OBB centre, r = half the smaller horizontal OBB side, h = half the OBB height
 --     (GUESS: GMod entities have no KH2 parts; target.lua's `h` is a half height; a degenerate OBB leaves r / h nil, so
@@ -34,6 +35,8 @@ local Units = need("kh2sora/core/units.lua")
 local M = need("kh2sora/core/movemath.lua")
 local Friend = need("kh2sora/core/friend.lua")
 local BStance = need("kh2sora/core/bstance.lua")
+local Actor = need("kh2sora/core/actor.lua")
+local Ring = need("kh2sora/core/ring.lua")
 
 local KEYBLADE = "weapon_kh2_keyblade"
 local CAND_MARGIN = 300 -- KH cm past max(lockRange, lockRelease): a big target's centre may lie past its surface (GUESS)
@@ -45,8 +48,28 @@ local function P(k) return Params[k].value end
 -- Dead for combat: players not Alive(); others Health() <= 0 with a max health (many NextBots report 0 / 0 while alive,
 -- so 0 health with no max health counts as alive). Used by sh_target row(), sv_combat kindOf / applyHit, sv_react.
 function KH2Sora.IsDead(ent)
-	if ent:IsPlayer() then return not ent:Alive() end
+	if Actor.boss(ent) then return ent.kh2sora_done == true end -- his HP is his script's sheet (sv_boss.lua), not GMod's health
+	if ent:IsPlayer() then return not ent:Alive() or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(ent) > 0 end -- (D-BOSS-80: beaten, not yet GMod's death)
 	return ent:Health() <= 0 and ent:GetMaxHealth() > 0
+end
+
+-- The boss this player fights now, whatever may be done with him this moment; nil = none, or this player is out of the fight or
+-- only watches. sv_boss.lua keeps the NW2Entity (cleared at HP 0, when he is out, at the fight's end); both realms ask the same.
+KH2Sora.IsBoss = Actor.boss
+function KH2Sora.BossOf(ply)
+	local e = ply.GetNW2Entity and ply:GetNW2Entity("kh2sora_boss") or nil
+	if not IsValid(e) or not Actor.boss(e) then return nil end
+	if SERVER and KH2Sora.BossCanHit and not KH2Sora.BossCanHit(ply, e) then return nil end
+	return e
+end
+
+-- The ring this player fights in -> { x, y, z, r } (u) | nil (no fight). sv_boss.lua networks this fight's own centre and radius (the
+-- ConVar may change during it).
+function KH2Sora.BossRing(ply)
+	local e = KH2Sora.BossOf(ply)
+	if not e then return nil end
+	local x, y, z, r = Ring.of(e)
+	return x and { x = x, y = y, z = z, r = r } or nil
 end
 
 function KH2Sora.HasKeyblade(ply)
@@ -58,7 +81,16 @@ function KH2Sora.TargetSora(pos)
 	return M.from_gmod(pos.x, pos.y, pos.z)
 end
 
+-- a boss: KH2's own lock-on part (core/actor.lua), not his GMod box
+local function bossRow(ent)
+	local c, t = Actor.point_now(ent), Actor.target(ent)
+	local k = M.from_gmod(c.x, c.y, c.z)
+	return { id = ent:EntIndex(), x = k.x, y = k.y, z = k.z, r = t.r, h = t.h, alive = true, kind = "boss", ent = ent,
+		noauto = not Actor.auto(ent) or nil }
+end
+
 local function row(ent, kind)
+	if kind == "boss" then return bossRow(ent) end
 	local c = ent:LocalToWorld(ent:OBBCenter())
 	local k = M.from_gmod(c.x, c.y, c.z)
 	local mn, mx = ent:OBBMins(), ent:OBBMaxs()
@@ -66,7 +98,7 @@ local function row(ent, kind)
 	local hgt = mx.z - mn.z
 	local alive
 	if kind == "player" then
-		alive = ent:Alive()
+		alive = not KH2Sora.IsDead(ent)
 	elseif SERVER then
 		alive = not KH2Sora.IsDead(ent)
 	else
@@ -109,18 +141,22 @@ function KH2Sora.IsHostile(ply, ent)
 	return ent:GetNW2Var(Friend.hkey(ply:EntIndex()), nil)
 end
 
+-- he holds this fighter: attached to him, no target for him (EXE). The others keep their lock (KH2 has one player: ours)
+local function heldBy(ply) return ply.GetNW2Int ~= nil and ply:GetNW2Int("kh2sora_cap", 0) > 0 end
 local function kindOf(ply, ent)
 	if ent == ply or not IsValid(ent) then return nil end
 	if ent:IsPlayer() then
 		-- duel plan task 2: everyone with kh2sora_pvp 1, else only my current duel opponent (server table on the server,
 		-- NW2 kh2sora_duel_opp on the client: sh_duel.lua)
-		if cvPvp and cvPvp:GetBool() then return "player" end
+		-- (D-BOSS-93: never a friend of my boss fight)
+		if cvPvp and cvPvp:GetBool() and not (KH2Sora.BossFriends and KH2Sora.BossFriends(ply, ent)) then return "player" end
 		return (KH2Sora.DuelCanHit and KH2Sora.DuelCanHit(ply, ent)) and "player" or nil
 	end
 	if ent:IsNPC() then
 		return (not KH2Sora.IsFriendly(ply, ent) and not KH2Sora.IsNeutral(ply, ent)) and "npc" or nil
 	end
 	if ent.IsNextBot and ent:IsNextBot() then return "nextbot" end
+	if Actor.boss(ent) and Actor.lockable(ent) and KH2Sora.BossOf(ply) == ent and not heldBy(ply) then return "boss" end
 	return nil
 end
 

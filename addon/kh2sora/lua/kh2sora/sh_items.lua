@@ -58,7 +58,8 @@ end
 local function friendly(ply, e)
 	if e == ply or not IsValid(e) then return false end
 	if e:IsPlayer() then
-		return e:Alive() and not (CV.Pvp and CV.Pvp:GetBool()) and not fights(e)
+		local foe = CV.Pvp and CV.Pvp:GetBool() and not (KH2Sora.BossFriends and KH2Sora.BossFriends(ply, e)) -- (D-BOSS-93)
+		return e:Alive() and not foe and not fights(e)
 	end
 	return e:IsNPC() and e:Health() > 0 and KH2Sora.IsFriendly(ply, e)
 end

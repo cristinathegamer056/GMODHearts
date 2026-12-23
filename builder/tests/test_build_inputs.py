@@ -173,6 +173,11 @@ class BuildInputs(unittest.TestCase):
         self.assertIn("SLUS_210.05", log)
         self.assert_nothing_written()
 
+    def test_facesfrom_without_iso(self):
+        rc, log = run_args(["-FacesFrom", "x", "-KH2", self.empty_kh2(), "-Out", self.out])
+        self.assertEqual(rc, 2, log)
+        self.assertIn("-FacesFrom needs -PS2Iso", log)
+
     def test_ps2sfx_without_iso(self):
         rc, log = run_args(["-PS2Sfx", "-KH2", self.empty_kh2(), "-Out", self.out])
         self.assertEqual(rc, 2, log)

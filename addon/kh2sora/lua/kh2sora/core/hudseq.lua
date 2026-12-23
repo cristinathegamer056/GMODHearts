@@ -286,6 +286,133 @@ function HudSeq.quads(data, seq, ag, f)
 	return e[1], e[2]
 end
 
+-- HudSeq.look_through(data, seq [, ags]): still() of all groups (or of the list ags) now, so that no picture has to wait for it (2 ms for one)
+-- HudSeq.still(data, seq, ag) -> true: every frame of the group looks the same (memoised; not asked of a group longer than KEEP_ALL frames: false)
+local scache = setmetatable({}, { __mode = "k" })
+local function alike(a, b)
+	if a.blend ~= b.blend or a.u0 ~= b.u0 or a.v0 ~= b.v0 or a.u1 ~= b.u1 or a.v1 ~= b.v1 then return false end
+	for i = 1, 4 do
+		if a.x[i] ~= b.x[i] or a.y[i] ~= b.y[i] then return false end
+		for k = 1, 4 do if a.c[i][k] ~= b.c[i][k] then return false end end
+	end
+	return true
+end
+local seen, seenAn = {}, { c = {} } -- one frame at a time, written over: none of them is kept
+local function giveBack(t)
+	for i = #t, 1, -1 do
+		free[#free + 1] = t[i]
+		t[i] = nil
+	end
+end
+local function forget() giveBack(seen) end
+local function stillNow(data, seq, ag, n)
+	local q0, a0 = HudSeq.quads(data, seq, ag, 0)
+	for f = 1, n - 1 do
+		forget()
+		local q, a = build(data, seq, ag, f, seen, seenAn)
+		if #q ~= #q0 or (a == nil) ~= (a0 == nil) then return false end
+		if a and (a.x ~= a0.x or a.y ~= a0.y or a.c[1] ~= a0.c[1] or a.c[2] ~= a0.c[2] or a.c[3] ~= a0.c[3] or a.c[4] ~= a0.c[4]) then return false end
+		for i = 1, #q do if not alike(q[i], q0[i]) then return false end end
+	end
+	return true
+end
+local looked = 0
+function HudSeq.looked() return looked end -- how many groups were looked through so far (tests)
+function HudSeq.still(data, seq, ag)
+	local a = scache[data]
+	if not a then a = {}; scache[data] = a end
+	local b = a[seq]
+	if not b then b = {}; a[seq] = b end
+	if b[ag] == nil then
+		local n = HudSeq.length(data, seq, ag)
+		looked = looked + 1
+		b[ag] = n > 0 and n <= KEEP_ALL and stillNow(data, seq, ag, n)
+		forget()
+	end
+	return b[ag]
+end
+
+-- HudSeq.learn(data, seq, ag): finds out which frames of the group look exactly like an earlier one (a digit of 301 frames: 21 pictures). Up to a few
+-- ms: to be called while nothing waits for it (cl_hud.lua). HudSeq.first(data, seq, ag, f) -> that earlier frame, else (or not learned yet) f
+local fcache = setmetatable({}, { __mode = "k" })
+local floor = math.floor
+local MOST = 1024 -- frames; a longer loop is not learned
+local twin, twinAn = {}, { c = {} }
+-- a way from a number to the same number is not quite that number (rounding, 1e-16): equal = to a millionth of a unit / of a colour
+local TINY = 1e-6
+local function near(x, y) return x - y < TINY and y - x < TINY end
+local function twinQuad(a, b)
+	if a.blend ~= b.blend or not (near(a.u0, b.u0) and near(a.v0, b.v0) and near(a.u1, b.u1) and near(a.v1, b.v1)) then return false end
+	for i = 1, 4 do
+		if not (near(a.x[i], b.x[i]) and near(a.y[i], b.y[i])) then return false end
+		for k = 1, 4 do if not near(a.c[i][k], b.c[i][k]) then return false end end
+	end
+	return true
+end
+local function sum(q, a) -- equal frames have equal sums (all but a few at a rounding's edge: they count as different); the rest is compared
+	local s, w = #q, 1
+	local function add(x) w = (w * 1.6180339887 + 0.137) % 7.3 s = s + floor(x * 1e5 + 0.5) * floor(1 + w * 1000) end
+	for i = 1, #q do
+		local p = q[i]
+		add(p.u0); add(p.v0); add(p.u1); add(p.v1); add(p.blend)
+		for k = 1, 4 do
+			local c = p.c[k]
+			add(p.x[k]); add(p.y[k]); add(c[1]); add(c[2]); add(c[3]); add(c[4])
+		end
+	end
+	if a then add(a.x); add(a.y); add(a.c[1]); add(a.c[2]); add(a.c[3]); add(a.c[4]) end
+	return s
+end
+local function sameFrame(q, a, r, b)
+	if #q ~= #r or (a == nil) ~= (b == nil) then return false end
+	if a and not (near(a.x, b.x) and near(a.y, b.y) and near(a.c[1], b.c[1]) and near(a.c[2], b.c[2]) and near(a.c[3], b.c[3]) and near(a.c[4], b.c[4])) then
+		return false
+	end
+	for i = 1, #q do if not twinQuad(q[i], r[i]) then return false end end
+	return true
+end
+function HudSeq.learn(data, seq, ag)
+	local a = fcache[data]
+	if not a then a = {}; fcache[data] = a end
+	local b = a[seq]
+	if not b then b = {}; a[seq] = b end
+	if b[ag] ~= nil then return end
+	b[ag] = false
+	local n = HudSeq.length(data, seq, ag)
+	if n < 2 or n > MOST then return end
+	local by, map, any = {}, {}, false
+	for f = 0, n - 1 do
+		giveBack(seen)
+		local _, an = build(data, seq, ag, f, seen, seenAn)
+		local s = sum(seen, an)
+		local g = by[s]
+		if g then
+			giveBack(twin)
+			local _, bn = build(data, seq, ag, g, twin, twinAn)
+			if sameFrame(seen, an, twin, bn) then map[f], any = g, true end
+		else
+			by[s] = f
+		end
+	end
+	giveBack(seen); giveBack(twin)
+	if any then b[ag] = map end
+end
+function HudSeq.first(data, seq, ag, f)
+	local t = fcache[data]
+	t = t and t[seq]
+	t = t and t[ag]
+	return t and t[f] or f
+end
+
+function HudSeq.look_through(data, seq, ags)
+	if ags then
+		for _, ag in ipairs(ags) do HudSeq.still(data, seq, ag) end
+		return
+	end
+	local q = data.seqs[seq]
+	for ag in pairs(q and q.agroups or {}) do HudSeq.still(data, seq, ag) end
+end
+
 -- the colour of the group's first animation running at whole frame f (the sprite's own colour left out), memoised
 local tcache = setmetatable({}, { __mode = "k" })
 function HudSeq.tint(data, seq, ag, f)

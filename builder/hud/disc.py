@@ -297,12 +297,59 @@ def widen(seq):
     return True
 
 
-def inset(seq):
+BLEED = 24      # of 255: how much a pixel behind a side may differ from the one before it, unseen (ours)
+
+
+def _bleeds(im, s, i):
+    """does side i (0 left, 1 top, 2 right, 3 bottom, as the sprite counts them) of sprite s show its neighbour when it is read to the edge?"""
+    ax = i % 2
+    here, there = s[i], s[(i + 2) % 4]
+    out, into = (here - 1, here) if here < there else (here, here - 1)
+    lo, hi = sorted((s[1 - ax], s[3 - ax]))
+    size, px = im.size, im.load()
+    if not 0 <= out < size[ax] or not 0 <= into < size[ax]:
+        return False
+
+    def seen(x, y):
+        r, g, b, a = px[x, y]
+        return r * a // 255, g * a // 255, b * a // 255, a
+    for k in range(max(int(lo), 0), min(max(int(hi), int(lo) + 1), size[1 - ax])):
+        p, q = ((into, k), (out, k)) if ax == 0 else ((k, into), (k, out))
+        if max(abs(a - b) for a, b in zip(seen(*p), seen(*q))) > BLEED:
+            return True
+    return False
+
+
+GREEN_BAR = [-100, 41, 0, 28]   # DATA es0field 'gaug' sg 94 of the disc
+
+
+def seat_bar(seq, sg=94):
+    """the HP gauge's green bar one unit down (changed in place; True = done). It is drawn upside down (its first corner is the lower one), and a PS2
+    reads such a sprite a line further on (the GS reads the picture at a pixel's upper left corner), so there it lies exactly between the black
+    lines of its bar (27 .. 44: gray 30 .. 41). Drawn by its numbers it covers the upper line and leaves a dark strip below, which ends in a
+    step where the ring begins (decided, 2026-12-22)"""
+    groups, parts = seq["sgroups"], seq["parts"]
+    if not 0 <= sg < len(groups):
+        return False
+    p = parts[groups[sg][0]]
+    if list(p[:4]) != GREEN_BAR:
+        return False
+    p[1], p[3] = p[1] + 1, p[3] + 1
+    return True
+
+
+def inset(seq, im=None):
     """every sprite of a disc sequence read half a pixel inside its edges (changed in place): the game smooths between pixels, and
     on a sheet this small the neighbour sprite would show as a thin line. The PC's sheets are 2-4 times larger and need none.
-    A sprite that is one line of the sheet (left = right or top = bottom) keeps that line"""
+    A sprite that is one line of the sheet (left = right or top = bottom) keeps that line.
+    im = the sheet: only the sides where something else would show (the HP gauge: a piece read half a pixel inside is drawn a little too large,
+    each by its own size, so its lines missed those of the next piece)"""
     for s in seq["sprites"]:
+        was = list(s[:4])
         for a, b in ((0, 2), (1, 3)):
             if s[a] != s[b]:
                 d = 0.5 if s[b] > s[a] else -0.5
-                s[a], s[b] = s[a] + d, s[b] - d
+                if im is None or _bleeds(im, was, a):
+                    s[a] += d
+                if im is None or _bleeds(im, was, b):
+                    s[b] -= d

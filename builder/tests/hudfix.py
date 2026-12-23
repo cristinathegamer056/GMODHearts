@@ -119,6 +119,21 @@ def kh2(s):
     return bytes(out)
 
 
+# an actor's HP-gauge face (made up): 2 faces on a 32 x 16 sheet, ag 0 = the low one, ag 1 = the normal one
+FACE = dict(sprites=[(0, 0, 0, 16, 16, 0.0, 0.0, 0x80808080, 0x80808080, 0x80808080, 0x80808080),
+                     (0, 16, 0, 32, 16, 0.0, 0.0, 0x80808080, 0x80808080, 0x80808080, 0x80808080)],
+            parts=[(-8, -10, 8, 6, 0), (-8, -10, 8, 6, 1)], sgroups=[(0, 1), (1, 1)],
+            anims=[anim(0, 0, 29, 0, 0), anim(1, 0, 60, 0, 0)], agroups=[(0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0), (1, 1, 0, 0, 60, 0, 0, 0, 0, 0, 0)])
+
+
+def actor_face(page, face=FACE):
+    """an actor archive (.a.us): its effects entry and the face IMGD + SEQD (EXE looks for entry 'face')"""
+    return bar([(0x12, "p_ex", b"PAX_"), (0x18, "face", page), (0x19, "face", seqd(**face))])
+
+
+FORM_FACES = (("face_valor", (120, 10, 20), FACE), ("face_limit", (10, 20, 120), dict(FACE, parts=[(-7, -9, 9, 7, 0), (-7, -9, 9, 7, 1)])))
+
+
 LOOKS = {"zz0": (10, 20, 200, 255), "tt6": (90, 90, 90, 255), "wm0": (90, 90, 90, 255)}   # 3 command menu looks, 2 pictures
 
 ABILITY_ROWS = [  # (item, type, cat, ap, name msg, desc msg): made up, 2 abilities + 1 plain item
@@ -128,8 +143,8 @@ ABILITY_ROWS = [  # (item, type, cat, ap, name msg, desc msg): made up, 2 abilit
 ]
 
 
-def make_extract(root, skip=()):
-    """write the fake extract under root; rel paths in `skip` are left out"""
+def make_extract(root, skip=(), actor=False):
+    """write the fake extract under root; rel paths in `skip` are left out; actor = also Sora's actor face (pieces.ACTOR_FACE)"""
     from hud import pieces
 
     def put(rel, data):
@@ -159,6 +174,14 @@ def make_extract(root, skip=()):
     put(cp[0], bar([(0x1D, "camp", imgz(32, 32)), (0x1C, "camp", lay)]))
     put_png(cp[2], 64, 64)
     put(pieces.FACE, dds32(8, 8, bytes([10, 20, 30, 255]) * 64))
+    if actor:   # KH2's own HP-gauge faces (optional): Sora's with its HD picture, Roxas' archive without (its PS2 picture is used)
+        rel, hd = pieces.ACTOR_FACE["face"]
+        put(rel, actor_face(disc_page(32, 16, b"\x01" * 512, {1: (9, 9, 9, 0x80)})))
+        put(hd, dds32(128, 64, bytes([1, 2, 3, 255]) * (128 * 64)))
+        put(pieces.ACTOR_FACE["face_roxas"][0], actor_face(disc_page(32, 16, b"\x01" * 512, {1: (70, 80, 90, 0x80)})))
+        for name, c, d in FORM_FACES:   # two of the forms' (optional too): Valor's as Sora's, Limit's with cells of its own
+            put(pieces.ACTOR_FACE[name][0], actor_face(disc_page(32, 16, b"\x01" * 512, {1: (*c, 0x80)}), d))
+            put(pieces.ACTOR_FACE[name][1], dds32(128, 64, bytes([c[2], c[1], c[0], 255]) * (128 * 64)))
     put_png(pieces.FONT_PNG, 1008, 64)
     put_png(pieces.ICON_PNG, 1008, 96)
     put(pieces.FONTINFO, bar([(2, "sys", bytes(range(5, 15)) * 28), (2, "icon", b"\x12" * 60)]))
@@ -229,7 +252,7 @@ def disc_fontimage(glyphs):
 BOX = ["0" * 18] * 2 + ["00" + "3" * 10 + "0" * 6] * 14 + ["0" * 18] * 2      # a "letter": 10 wide, 14 high
 
 
-def make_disc(root, skip=()):
+def make_disc(root, skip=(), actor=False):
     """write a fake disc extract under root: the 2dd / 2ld files of make_extract with a picture inside, no HD PNG at all"""
     from hud import disc, pieces
 
@@ -253,6 +276,11 @@ def make_disc(root, skip=()):
     lay = layd([(0, 1, 0, 0, 10, 20), (0, 1, 0, 5, 30, 40)], [(0, 2)], [seqd(**COMW), seqd(**GAUG)])
     put(cp[0], bar([(0x1D, "camp", b"IMGZ" + struct.pack("<5I", 256, 16, 1, 0x18, len(i)) + i), (0x1C, "camp", lay)]))
     put(pieces.DISC_FACE, b"\0" * 32 + disc_page32(8, 8, (30, 20, 10, 255)))
+    if actor:
+        put(pieces.ACTOR_FACE["face"][0], actor_face(page(32, 16, (40, 50, 60, 0x80))))
+        put(pieces.ACTOR_FACE["face_roxas"][0], actor_face(page(32, 16, (70, 80, 90, 0x80))))
+        for name, c, d in FORM_FACES:
+            put(pieces.ACTOR_FACE[name][0], actor_face(page(32, 16, (*c, 0x80)), d))
     put(pieces.DISC_FONT, disc_fontimage({cell: BOX for cell in set(disc.CELLS.values()) | set(disc.SMALL.values())}))
     put(pieces.FONTINFO, bar([(2, "sys", bytes([15]) * 1568)]))
     items = struct.pack("<II", 1, len(ABILITY_ROWS)) + b"".join(item_row(*r) for r in ABILITY_ROWS)

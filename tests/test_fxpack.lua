@@ -33,16 +33,39 @@ local function same(E, X, name)
 			for i = 1, #xb.verts do
 				check.near(v[i], xb.verts[i], 1e-6, name .. " v" .. i)
 			end
+			check.eq(b.a ~= nil, xb.ages ~= nil, name .. " ages")
+			for i, a in ipairs(xb.ages or {}) do check.eq(b.a:byte(i) / 4, a, name .. " age " .. i) end
+			check.eq(b.f ~= nil, xb.fwd ~= nil, name .. " forward")
+			for i, z in ipairs(xb.fwd or {}) do
+				local l, h = b.f:byte(i * 2 - 1, i * 2)
+				check.near((l + (h > 127 and h - 256 or h) * 256) * b.q[2], z, 1e-4, name .. " forward " .. i)
+			end
 		end
 	end
 end
+
+check.run("fxpack_half", function() -- D-FX-19: the element says that its colours are KH2's own; an older pack does not
+	check.eq(FxPack.element(R.dat, "sora.2").half, nil)
+	local at = FxPack.index(R.dat).entries["sora.2"].off
+	local dat = R.dat:sub(1, at) .. string.char(R.dat:byte(at + 1) + 32) .. R.dat:sub(at + 2)
+	check.eq(FxPack.element(dat, "sora.2").half, true)
+end)
 
 check.run("fxpack_decode_matches_python", function()
 	for _, n in ipairs({ "valor.1", "sora.2" }) do
 		local E, err = FxPack.element(R.dat, n)
 		check.eq(err, nil, n .. " no error")
 		same(E, R.expect[n], n)
+		if n == "sora.2" then check.near(E.up.y, 1, 1e-9) check.eq(E.up.x + E.up.z, 0) else check.eq(E.up, nil, "a pack without it") end
 	end
+end)
+
+check.run("fxpack_nearer_in_depth", function() -- a batch's push (cm, - = nearer), also of a delta batch; none = nil
+	local E = assert(FxPack.element(R.dat, "sora.2"))
+	check.eq(E.frames[1].batches[3].push, -80); check.eq(E.frames[2].batches[3].push, -80); check.eq(E.frames[2].batches[2].push, nil)
+	check.eq(FxPack.element(R.dat, "valor.1").frames[1].batches[1].push, nil)
+	local a, b = E.frames[1].batches[4].push, E.frames[2].batches[4].push -- along the owner's axes
+	check.eq(table.concat(a, " "), "-10 20 -300"); check.eq(a, b, "one table for all alike")
 end)
 
 check.run("fxpack_delta_frame", function()
@@ -84,6 +107,7 @@ check.run("fxpack_decode_in_slices", function()
 		check.eq(ok, true, tostring(E))
 		check.eq(pauses > 8, true, n .. " pauses " .. pauses)
 		same(E, R.expect[n], n)
+		if n == "sora.2" then check.near(E.up.y, 1, 1e-9) check.eq(E.up.x + E.up.z, 0) else check.eq(E.up, nil, "a pack without it") end
 	end
 end)
 
@@ -166,6 +190,39 @@ check.run("fxpack_empty_and_broken_batches", function()
 end)
 
 -- fxsmooth: a pack read piece by piece from its file, its chunks decompressed one by one as the decode needs them
+check.run("fxpack_says_when_an_element_has_a_draw_over_everything", function()
+	local function u32(v) return string.char(v % 256, math.floor(v / 256) % 256, 0, 0) end
+	local function payload(flags) -- one frame, one plain triangle
+		return string.char(0, 0, 0, 1, 0) .. u32(1) .. u32(1) .. u32(1) .. "\0" .. "\1\0" .. string.char(255, 0, flags) .. u32(3) .. "\0" .. string.rep("\9", 54)
+	end
+	check.eq(assert(FxPack.decode(payload(1))).over, nil); check.eq(assert(FxPack.decode(payload(17))).over, true)
+	check.eq(FxPack.decode(payload(17)).frames[1].batches[1].flags, 17)
+end)
+
+-- the freezes in the Roxas fight: decoding made three times its raw bytes in garbage (every chunk joined to the rest of the last one,
+-- strings of zeros to compare with, every packed string once in pieces)
+check.run("fxpack_garbage", function()
+	local n, N, CH = 300, 200, 65536
+	local zero, col, fr = fill(n, function() return 0 end), string.rep("c", 4 * n), {}
+	for f = 1, N do fr[f] = { batch(n, 0, fill(n, function(k, i) return (i * k * 31 + f * 7) % 65536 end), col), batch(n, f == 1 and 0 or 1, f == 1 and fill(n, function(k, i) return k * i end) or zero, col) } end
+	local raw = payload(fr)
+	local parts = {}
+	for i = 1, #raw, CH do parts[#parts + 1] = raw:sub(i, i + CH - 1) end
+	local function made(fn)
+		collectgarbage() collectgarbage("stop")
+		local k = collectgarbage("count")
+		local r = fn()
+		k = (collectgarbage("count") - k) * 1024
+		collectgarbage("restart")
+		return k, r
+	end
+	local i = 0
+	local k, E = made(function() return FxPack.decode("", nil, nil, function() i = i + 1 return parts[i] end) end)
+	check.eq(#E.frames, N)
+	local more = k - E.bytes
+	check.eq(more < 0.35 * #raw, true, ("%.2f of the raw bytes"):format(more / #raw))
+end)
+
 check.run("fxpack_streamed", function()
 	local n = 600
 	local frames = {}

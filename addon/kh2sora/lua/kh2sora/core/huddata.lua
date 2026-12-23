@@ -29,6 +29,10 @@
 --   HudData.abil_costs(t) -> { [item] = { ap, order } } (what a server keeps of the bake)
 --   HudData.has(t, seq, ags) -> true | false, "ag <n>"   every listed animation group is there down to its sprites (the
 --                                 enemy bar, the MP bar: pieces check(t) does not ask for)
+--   HudData.split_prompt(t, seq, M, k) -> true (done) | false (nothing to do: t is as it was)   M = { on, off, push } (core/bosscmd.lua MARK).
+--                                 The PS2 disc has the button and "PUSH!" inside its prompt's burst `on`; the PC has "PUSH!" as the group `push`
+--                                 and no button in it (DATA tt0field 'fiel' of both). This makes the first like the second: the player's own button
+--                                 is drawn there. k = the burst's size against that of `push`
 local Abil
 if include then
 	Abil = include("kh2sora/core/abil.lua")
@@ -297,6 +301,44 @@ function HudData.anims(t, seq, ag)
 	local q = seqOf(t, seq)
 	if not q or type(ag) ~= "number" then return nil end
 	return rows(t, "ag", seq, ag, q.agroups, q.anims)
+end
+
+local A_SG, A_TY, A_SC0, A_SC1 = 2, 7, 19, 20 -- cols.anim
+local LOW = 20 -- the letters stand this far below the middle at least (DATA: 30; the lights 0 and 4)
+function HudData.split_prompt(t, seq, M, k)
+	local q = seqOf(t, seq)
+	if not q or at(q.agroups, M.push) then return false end
+	local on, off = at(q.agroups, M.on), at(q.agroups, M.off)
+	if not on or not off or off[2] ~= 2 then return false end
+	local light, button = at(q.anims, off[1]), at(q.anims, off[1] + 1) -- what goes: the light and the button
+	if not light or not button or light[A_SG] == button[A_SG] then return false end
+	local rest, push, had = {}, {}, false
+	for i = on[1], on[1] + on[2] - 1 do
+		local a = at(q.anims, i)
+		if not a then return false end
+		if a[A_SG] == button[A_SG] then
+			had = true
+		elseif a[A_TY] >= LOW then
+			local c = {}
+			for j = 1, #a do c[j] = a[j] end
+			c[A_SC0], c[A_SC1] = c[A_SC0] * k, c[A_SC1] * k
+			push[#push + 1] = c
+		else
+			rest[#rest + 1] = a
+		end
+	end
+	if not had or #push == 0 or #rest == 0 then return false end
+	local function group(ag, like, list)
+		local g = {}
+		for j = 1, #like do g[j] = like[j] end
+		g[1], g[2] = #q.anims + 1, #list
+		for _, a in ipairs(list) do q.anims[#q.anims + 1] = a end
+		q.agroups[ag] = g
+	end
+	group(M.push, on, push)
+	group(M.on, on, rest)
+	group(M.off, off, { light })
+	return true
 end
 
 function HudData.piece(t, key)

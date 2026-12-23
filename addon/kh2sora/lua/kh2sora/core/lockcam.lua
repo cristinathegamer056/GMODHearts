@@ -30,7 +30,7 @@
 --   LockCam.v3(x, y, z), LockCam.FLAG = { TOP, BOTTOM, LEFT, RIGHT, BEHIND }
 --   LockCam.params([fieldPreset]) -> p   (plain numbers; fieldPreset = core/fieldcam.lua FieldCam.preset(0) by default)
 --   LockCam.screen_flags(pt, eye, look, fovyDeg, aspect, p) -> flags
---   LockCam.new() -> cam; LockCam.start(cam, eye, look, feet, p)  (KH2 keeps the field camera's yaw and distance)
+--   LockCam.new() -> cam; LockCam.start(cam, eye, look, feet, p[, yaw, dist, yawT])  (KH2 keeps the field camera's yaw and distance)
 --   LockCam.frame(cam, in, p[, collide]) -> out          one KH2 frame
 --     in  = { feet, target (KH cm), stickX (+ = yaw up = view right), stickY (+ = farther), stickOk = true, reset,
 --             run = 8, fovyDeg, aspect, flagsT, flagsS (given: the caller's own screen test replaces the core's),
@@ -133,14 +133,15 @@ function LockCam.new()
 	}
 end
 
--- the lock begins: KH2 keeps the normal camera's yaw and distance (EXE only switches the mode)
-function LockCam.start(c, curEye, curLook, feet, p)
+-- the lock begins: KH2 keeps the normal camera's yaw and distance (EXE only switches the mode: yaw, dist, yawT = its own,
+-- which the eye need not have reached yet; nil = as the eye stands)
+function LockCam.start(c, curEye, curLook, feet, p, yaw, dist, yawT)
 	local chest = V(feet.x, feet.y + p.chestUp, feet.z)
 	c.active, c.frames, c.squeezed = true, 0, false
-	c.yaw = yaw_of(chest, curEye)
-	c.yawT = c.yaw
+	c.yaw = yaw or yaw_of(chest, curEye)
+	c.yawT = yawT or c.yaw -- (where it is still turning to: R3 just before)
 	local dx, dz = curEye.x - chest.x, curEye.z - chest.z
-	c.dist = clamp(sqrt(dx * dx + dz * dz), p.distMin, p.distMax)
+	c.dist = clamp(dist or sqrt(dx * dx + dz * dz), p.distMin, p.distMax)
 	c.handDist = c.dist
 	c.eye, c.eyeT, c.prevEyeT = copy(curEye), copy(curEye), copy(curEye)
 	c.look, c.lookT, c.prevLookT = copy(curLook), copy(curLook), copy(curLook)

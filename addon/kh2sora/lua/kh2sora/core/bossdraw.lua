@@ -1,0 +1,180 @@
+-- How a boss is drawn (plan 3 Task 3): the server sends a motion record only when the drawn motion changes; every client
+-- turns it into the same pose from server time (core/actorclock.lua). Pure: no GMod globals (tests/test_bossdraw.lua).
+-- Under GMod: include("kh2sora/core/bossdraw.lua"); LuaJIT: require("kh2sora.core.bossdraw").
+--
+-- def = a boss def / gen table (builder/gmod/bossdata.py): motions = {[slot] = {len, loop_top}}, motion_sets = {[set] =
+--   {[slot] = {len, loop_top, same}}} (the hooked set is looked up first, EXE; `same` = the slot is set 1's
+--   motion: drawn with set 1's sequence). Sequences (builder/gmod/actor.py seq_name): p<slot> (set 1), p<slot>_<set>.
+--   BossDraw.entry(def, slot, hook) -> motion row, set drawn (1 or the hook) | nil (a slot in neither set)
+--   BossDraw.seq(slot, set, blend) -> sequence name: p<slot>[_<set>] for a cut (blend <= 2, EXE), its
+--     fade-in variant ..._b8 for a blend of 3..12 and ..._b16 above 12 (builder/gmod/qc.py BLENDS: fadein 8 / 16 GFR)
+--   BossDraw.exact(blend) -> true when the variant's fade is the blend's own length (0, 8, 16); else the nearest is drawn
+--   BossDraw.now(o) -> {slot, set, frame, speed, blend} | nil   the drawn motion of a core/bossobj.lua object. During a
+--     blend (t runs from 2 to b, EXE) the new motion is held at its start frame (speed 0), as KH2's +0x128
+--     (EXE); blend = the start's blend (m.blend0) for the motion's whole life, so the client draws the fade-in
+--     variant and Source cross-fades from the old pose frozen at its last cycle (playback rate 0) = KH2's +0x120 snapshot,
+--     EXE weight t / b (D-BOSS-17: Source's fade 0 -> 1 over 8 / 60 s, KH2's 2/8 -> 1 over 6 / 60 s). A slot in neither set (m.none,
+--     core/bossobj.lua motion_start): the old motion held where it stopped (in a blend: its start frame). Frame 0 at
+--     speed 1 is given as 1 (KH2's 0 -> 2 first step drawn continuously: one record per motion start, not two)
+--   BossDraw.anchor(def, rec, st, t) -> new record | nil   rec = the last record sent {slot, set, start (server s), f0,
+--     speed, blend, hide}; hide = 1 while his script hides parts of him (o.parts_hidden: obj_hide_part, EXE) or all of it (o.hidden: obj_hide), else 0; st = BossDraw.now at server time t. A new record when there was none, the slot / set / speed / blend changed, or
+--     the clock's frame at t is more than TOL off the object's (a restart, a jump, KH2's 0 -> 2 first step).
+--   BossDraw.frame(def, rec, t) -> frame, motion row | nil   the frame to draw at time t (the client's drawn time)
+--   BossDraw.probe(side, ent, def, rec, t, x, y, z) -> "ACTOR ..." line | nil   the sync probe at mark t (Task 7)
+--   BossDraw.parts(sp, slot, set, frame[, hide]) -> {[group id] = on}   scaleparts.events (a part KH2 scales to zero); hide = 1: all off
+--     (D-BOSS-56. Roxas' script hides parts 1 and 2 together, his two Keyblades, and they are his only group: DATA)
+--   BossDraw.soft(sp, slot, set, frame) -> {[b<bone>] = {x, y, z}}   scaleparts.soft[slot][bone].f: per-frame
+--     ManipulateBoneScale factors from GFR `from` (builder/gmod/actor.py; D-T7-1 as Sora's scalekeys.lua), lerped
+--   Facing snaps (plan 4 Task 8, D-BOSS-25): KH2 sets the yaw at once on the frame of set_dir / xyzrot (EXE,
+--   EXE) and turn_dir steps at most rate x 2 a frame (EXE: 0.069813 x 2 = 8 deg). A snap is marked on its frame
+--   (sv_boss.lua sendPlace, core/bossclock.lua) and drawn at once:
+--   BossDraw.yaw_delta(a, b) -> b - a in degrees, wrapped to [-180, 180)
+--   BossDraw.yaw_snap(a, b) -> true when one KH2 frame turned more than YAW_SNAP (only set_dir / xyzrot can)
+local Clock
+if include then Clock = include("kh2sora/core/actorclock.lua") else Clock = require("kh2sora.core.actorclock") end
+
+local BossDraw = {}
+
+BossDraw.TOL = 0.5 -- GFR: a drawn frame this far from the object's is sent again (ours)
+
+function BossDraw.entry(def, slot, hook)
+	if type(def) ~= "table" or type(slot) ~= "number" or slot < 0 then return nil end
+	local s = hook and def.motion_sets and def.motion_sets[hook]
+	local m = s and s[slot]
+	if m then return m, m.same and 1 or hook end
+	m = def.motions and def.motions[slot]
+	if m then return m, 1 end
+	return nil
+end
+
+BossDraw.BLEND_MIN = 2.0 -- a blend at or below this is a cut (EXE = 2.0; core/bossobj.lua)
+BossDraw.B8_MAX = 12 -- ours: a blend up to this draws _b8, above it _b16 (the nearer of the two baked fades)
+
+function BossDraw.seq(slot, set, blend)
+	local name
+	if set == 1 or not set then name = ("p%03d"):format(slot) else name = ("p%03d_%d"):format(slot, set) end
+	blend = blend or 0
+	if blend <= BossDraw.BLEND_MIN then return name end
+	return name .. (blend > BossDraw.B8_MAX and "_b16" or "_b8")
+end
+
+function BossDraw.exact(blend)
+	blend = blend or 0
+	return blend <= BossDraw.BLEND_MIN or blend == 8 or blend == 16
+end
+
+function BossDraw.now(o)
+	local m = o and o.motion
+	if not m or m.slot < 0 then return nil end
+	local _, set = BossDraw.entry(o.def, m.slot, m.hook)
+	-- during a blend m.t is the blend counter: the motion's own frame is its start frame, held
+	local frame, speed = m.t, m.speed
+	if m.blend > 0 then frame, speed = m.t0_gfr, 0
+	-- KH2's first step from 0 lands on 2 (EXE: t 0 + 1 = 1 -> 2): frame 0 at speed 1 is drawn as 1, so the
+	-- clock (continuous 0 -> 2 over that frame, as core/clock.lua Clock.kh2) fits the next frames with ONE record
+	elseif frame == 0 and speed == 1 then frame = 1 end
+	if m.none then speed = 0 end -- stopped (no motion): held where it was
+	return { slot = m.slot, set = set or 1, frame = frame, speed = speed, blend = m.blend0 or 0,
+		hide = (o.hidden or next(o.parts_hidden or {}) ~= nil) and 1 or 0 }
+end
+
+-- the row the drawn set uses (set 1's for a `same` slot: the same numbers)
+local function row(def, slot, set)
+	if set ~= 1 then
+		local s = def.motion_sets and def.motion_sets[set]
+		if s and s[slot] then return s[slot] end
+	end
+	return def.motions and def.motions[slot]
+end
+
+function BossDraw.anchor(def, rec, st, t)
+	if not st then return nil end
+	local fresh = { slot = st.slot, set = st.set, start = t, f0 = st.frame, speed = st.speed, blend = st.blend or 0, hide = st.hide or 0 }
+	if not rec or rec.slot ~= st.slot or rec.set ~= st.set or rec.speed ~= st.speed
+		or (rec.blend or 0) ~= (st.blend or 0) or (rec.hide or 0) ~= (st.hide or 0) then return fresh end
+	local m = row(def, st.slot, st.set)
+	if not m then return nil end -- not drawn from a row: nothing to correct
+	local f = Clock.frame(t, rec.start, m.len, m.loop_top, rec.speed, rec.f0)
+	local d = math.abs(f - st.frame)
+	local span = m.len - (m.loop_top or 0)
+	if span > 0 and f >= m.loop_top and st.frame >= m.loop_top then d = math.min(d, span - d) end -- across the seam
+	if d > BossDraw.TOL then return fresh end
+	return nil
+end
+
+function BossDraw.frame(def, rec, t)
+	if not rec then return nil end
+	local m = row(def, rec.slot, rec.set)
+	if not m then return nil end
+	return Clock.frame(t, rec.start, m.len, m.loop_top, rec.speed, rec.f0), m
+end
+
+local function setOf(sp, set)
+	if set == 1 or not set then return sp.events, sp.soft end
+	local s = sp.sets and sp.sets[set] or {}
+	return s.events, s.soft
+end
+
+-- plan 3 Task 7: the sync probe (tools/actor_sync.py): one side's line at a mark t (server seconds), frame from the record
+-- at t, span = the slot's loop span (len - loop_top; 0 = no loop), x y z = his place at t (GMod u)
+function BossDraw.probe(side, ent, def, rec, t, x, y, z)
+	local f, m = BossDraw.frame(def, rec, t)
+	if not f then return nil end
+	local span = (m.loop_top and m.loop_top < m.len) and (m.len - m.loop_top) or 0
+	return ("ACTOR side=%s ent=%d owner=0 slot=%d frame=%.1f pos=%.1f,%.1f,%.1f t=%.2f span=%d"):format(side, ent, rec.slot,
+		f, x, y, z, t, span)
+end
+
+function BossDraw.parts(sp, slot, set, frame, hide)
+	local on = {}
+	if type(sp) ~= "table" then return on end
+	for id in pairs(sp.groups or {}) do on[id] = hide ~= 1 end
+	if hide == 1 then return on end
+	local ev = setOf(sp, set)
+	ev = ev and ev[slot]
+	if not ev then return on end
+	local g = math.floor(frame)
+	local keys = {}
+	for f in pairs(ev) do if f <= g then keys[#keys + 1] = f end end
+	table.sort(keys)
+	for _, f in ipairs(keys) do
+		for _, e in ipairs(ev[f]) do on[e[1]] = e[2] and true or false end
+	end
+	return on
+end
+
+function BossDraw.soft(sp, slot, set, frame)
+	local out = {}
+	if type(sp) ~= "table" then return out end
+	local _, soft = setOf(sp, set)
+	soft = soft and soft[slot]
+	if not soft then return out end
+	for b, r in pairs(soft) do
+		local a = r.f
+		if a and #a >= 3 then
+			local n = math.floor(#a / 3)
+			local x = frame - (r.from or 0)
+			local i = math.floor(x)
+			if i >= 0 and i < n then
+				local w = x - i
+				local j = i + 1 < n and i + 1 or i
+				local i0, i1 = 3 * i, 3 * j
+				out[b] = {
+					a[i0 + 1] + (a[i1 + 1] - a[i0 + 1]) * w,
+					a[i0 + 2] + (a[i1 + 2] - a[i0 + 2]) * w,
+					a[i0 + 3] + (a[i1 + 3] - a[i0 + 3]) * w,
+				}
+			end
+		end
+	end
+	return out
+end
+
+-- ------------------------------------------------------------------ facing snaps (plan 4 Task 8)
+BossDraw.YAW_SNAP = 24 -- deg in one KH2 frame: ours, just over the fastest turn (EXE: his own rate 11.25 x 2 = 22.5)
+
+function BossDraw.yaw_delta(a, b) return (b - a + 180) % 360 - 180 end
+
+function BossDraw.yaw_snap(a, b) return math.abs(BossDraw.yaw_delta(a, b)) > BossDraw.YAW_SNAP end
+
+return BossDraw

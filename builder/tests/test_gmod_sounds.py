@@ -150,6 +150,49 @@ class Sounds(unittest.TestCase):
         d = sounddata.build_sounds(r, t, s, True)
         self.assertEqual(d["ui"], {})
 
+    def test_ui_game_over(self):
+        """D-BOSS-82: se000 #19 at Sora's defeat (EXE(0x13)); mined for long, now the client plays it"""
+        r, t, s = fixture()
+        r["system"] = {"game_over": {"sound": "se/se000.win32.scd#19"}}
+        t["se/se000.win32.scd#19"] = snd("se/se000.win32.scd#19")
+        self.assertEqual(sounddata.build_sounds(r, t, s, True)["ui"], {"game_over": "se/se000.win32.scd#19"})
+
+    def test_ui_boss_finish(self):
+        # plan 3 Task 6: a boss's finish sound (se000 #23, DATA msn re_deadboss) is a system row the client plays by name
+        r, t, s = fixture()
+        r["system"] = {"boss_finish": {"sound": "se/se000.win32.scd#23"}}
+        t["se/se000.win32.scd#23"] = snd("se/se000.win32.scd#23")
+        d = sounddata.build_sounds(r, t, s, True)
+        self.assertEqual(d["ui"], {"boss_finish": "se/se000.win32.scd#23"})
+        self.assertEqual(d["files"]["se/se000.win32.scd#23"]["file"], "kh2sora/se/se000/023.wav")
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sorabuild", "sounds", "mine",
+                            "mine_misc.py")
+        spec = importlib.util.spec_from_file_location("mine_misc_t6", path)
+        mm = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mm)
+        self.assertIn(("boss_finish", 23), mm.SYSTEM)
+        # fix round 1: a player whose SCD lacks it loses only that sound (one warning), not the whole mine
+        import contextlib
+        import io
+        real = mm.kh2snd.sound_record
+        mm.kh2snd.sound_record = lambda cache, key: key != mm.kh2snd.se_key(23)
+        try:
+            err = io.StringIO()
+            with contextlib.redirect_stdout(err):
+                out = mm.mine_system({})
+        finally:
+            mm.kh2snd.sound_record = real
+        self.assertNotIn("boss_finish", out)
+        self.assertIn("cursor", out)
+        self.assertEqual(err.getvalue().count("WARNING"), 1, err.getvalue())
+        mm.kh2snd.sound_record = lambda cache, key: key != mm.kh2snd.se_key(1)
+        try:
+            with self.assertRaises(SystemExit):
+                mm.mine_system({})
+        finally:
+            mm.kh2snd.sound_record = real
+
     def test_ps2_variants_and_stereo_prefix(self):
         f = self.build(ps2=True)["files"]["se/se705.win32.scd#20"]
         self.assertEqual(f["variants"], ["kh2sora/se/se705/020_v1.wav", "kh2sora/se/se705/020_v2.wav"])
@@ -544,6 +587,88 @@ class MasterSounds(unittest.TestCase):   # master task 3: recipe actor 13 (DATA 
             m = d["motions"]["a160"]
             self.assertIn((1, "se/se999.win32.scd#19"), [(t["f"], t["key"]) for t in m["trig"] if t["kind"] == "se"])
             self.assertEqual((m["len"], m.get("loop_from")), (12, 4))
+
+
+class BossSounds(unittest.TestCase):   # plan 5 Task 7: gen/sounds.lua boss.<name>
+    SE, VO = "se/se393.win32.scd#%d", "voice/us/battle/n_roxas.win32.scd#%d"
+
+    def build(self, snd=None, **kw):
+        r, t, s = fixture()
+        for i in (17, 81, 84):
+            t[self.SE % i] = snd_row = snd_wav("se/se393", i)
+        snd_row["loop"] = True   # 84, the last one
+        for i in (4, 9):
+            t[self.VO % i] = snd_wav("voice/us/battle/n_roxas", i)
+        for i in (5, 6):
+            t["se/se507.win32.scd#%d" % i] = snd_wav("se/se507", i)
+        base = {"bank": 393, "voice": "n_roxas", "kb": {"light": None, "dark": None}, "se": [393017, 393084],
+                "trig": {"roxas_4": {"len": 38, "loop_top": 14, "rows": [[4, "se", 393017], [9, "voice", 99]]},
+                         "roxas_cap253": {"len": 210, "loop_top": 210, "rows": [[1, "se", 393081]]}}}
+        return sounddata.build_sounds(r, t, s, True, bosses={"roxas": dict(base, **(snd or {}))}, **kw)
+
+    def test_section(self):
+        d = self.build()
+        b = d["boss"]["roxas"]
+        self.assertEqual(b["se"], {393000 + i: self.SE % i for i in (17, 81, 84)}, "every cue of his bank, by its KH2 id")
+        self.assertEqual(b["voice"], {i: self.VO % i for i in (4, 9)}, "9 = his script's death line")
+        self.assertEqual(b["trig"]["roxas_4"], [[4, "se", 393017], [9, "voice", 99]], "cue 99 has no clip: the row stays, nothing plays")
+        self.assertEqual(b["trig"]["roxas_cap253"], [[1, "se", 393081]])
+        self.assertEqual(b["len"], {"roxas_4": [38, 14], "roxas_cap253": [210, 210]})
+        for k in list(b["se"].values()) + list(b["voice"].values()):
+            self.assertIn(k, d["files"])
+        self.assertIs(d["files"][self.SE % 84].get("loop"), True)
+        self.assertNotIn("loop", d["files"][self.SE % 17])
+        self.assertNotIn("boss", sounddata.build_sounds(*fixture(), True), "a bake without him: no section")
+
+    def test_weapon_bank(self):
+        """an id 500xxx = the cue in the hand's weapon bank (EXE); no bank there = the id as it is (se500)"""
+        b = self.build({"kb": {"light": 507, "dark": 508}, "se": [500005]})["boss"]["roxas"]
+        self.assertEqual(b["se"][500005], "se/se507.win32.scd#5")
+        self.assertNotIn(500006, b["se"], "only the ones he uses")
+        b = self.build({"se": [500001, 500099]})["boss"]["roxas"]
+        self.assertEqual(b["se"][500001], "se/se500.win32.scd#1")
+        self.assertNotIn(500099, b["se"], "no such clip: silent")
+
+    def test_no_se(self):
+        r, t, s = fixture()
+        d = sounddata.build_sounds(r, t, s, False, bosses={"roxas": {"bank": 393, "voice": "n_roxas", "trig": {}}})
+        self.assertEqual(d["boss"]["roxas"]["se"], {}, "a bake older than his clips: an empty section, no error")
+
+    def test_lua_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "sounds.lua")
+            sounddata.write_lua(self.build(), p)
+            with open(p, encoding="ascii") as f:
+                src = f.read()
+        self.assertIn('["trig"]={["roxas_4"]={{4,"se",393017},{9,"voice",99}},', src)
+
+
+def snd_wav(bank, i):
+    return {"file": "%s/%03d.wav" % (bank, i), "rate": 48000, "channels": 1, "volume": 0.7}
+
+
+@unittest.skipUnless(os.path.isfile(os.path.join(os.environ.get("GMODSORA_BAKE", ""), "sounds", "kh2_sounds.kh.json")), "no bake (GMODSORA_BAKE)")
+class RealBossSounds(unittest.TestCase):
+    def test_counts(self):
+        """DATA (our notes): PC se393 has 67 playable cues, n_roxas 22 (that script said 20: it read the audio table too short; builder
+        /tests/test_mine_runtime.py MoreStreamsThanSounds)"""
+        import json
+        bake = os.environ["GMODSORA_BAKE"]
+        with open(os.path.join(bake, "sounds", "kh2_sounds.kh.json"), encoding="utf-8") as f:
+            t = json.load(f)["sounds"]
+        with open(os.path.join(bake, "out", "boss", "roxas", "roxas.json"), encoding="utf-8") as f:
+            s = json.load(f)["snd"]
+        b = sounddata.boss_section(s, t, lambda k: k)
+        self.assertEqual((len(b["se"]), len(b["voice"])), (67, 22), "20: a bake from before plan 5 Task 8 fix round 1")
+        for i in (393037, 393051, 393061, 393062):
+            self.assertNotIn(i, b["se"], "KH2 has no audio for it either")
+        for c in (20, 22):
+            self.assertIn(c, b["voice"], "his motions 202, 204 and 210")
+        self.assertTrue({393084, 393073, 393081, 393082, 393083} <= set(b["se"]) and 9 in b["voice"])
+        self.assertEqual(b["trig"]["roxas_cap253"], [[1, "se", 393081], [120, "row", 5]])
+        self.assertEqual(b["trig"]["roxas_212_161"], [[12, "voice", 27]])
+        self.assertEqual(s["kb"], {"light": None, "dark": None}, "DATA: his Keyblades' .a.us has no sound bank")
+        self.assertFalse([i for r in b["trig"].values() for _f, k, i in r if k == "se" and i // 1000 != 393], "and he uses no 500xxx")
 
 
 class BuildInfo(unittest.TestCase):

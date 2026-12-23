@@ -7,6 +7,7 @@ RENAMES (PS2 name -> PC name, applied to the part after `KH2/` or `<sub>/`; PUBL
 folders `jp`/`fm`, the PC extract names them `us`):
   .a.fm        -> .a.us          player/party objects (end of the name)
   msg/jp/      -> msg/us/
+  msn/jp/      -> msn/us/       (DATA: 000eh/msn/jp/EH21_MS101.bar = the PC file, byte for byte)
   menu/fm/     -> menu/us/       (DATA cmp_all.json: menu/fm/camp.2ld = PC menu/us/camp.2ld)
   field2d/jp/  -> field2d/us/    (DATA cmp_all.json: 000es, 000tt sub-IDX)
   `KH2/` or `000xx/` (the sub-IDX) -> `kh2_<pkg>/original/`, pkg taken from the PC row.
@@ -26,6 +27,7 @@ RENAMES = [
     # (kind, ps2, pc)
     ("suffix", ".a.fm", ".a.us"),
     ("prefix", "msg/jp/", "msg/us/"),
+    ("prefix", "msn/jp/", "msn/us/"),
     ("prefix", "menu/fm/", "menu/us/"),
     ("prefix", "field2d/jp/", "field2d/us/"),
 ]

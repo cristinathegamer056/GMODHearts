@@ -261,6 +261,12 @@
    "b5eabf9932cbc66f271b8d764f373c4ef20365c2e8c4aff584187f6588d3e9a5"
   ],
   [
+   "kh2_fifth/original/msn/us/EH21_MS101.bar",
+   "000eh/msn/jp/EH21_MS101.bar",
+   59808,
+   "ae792d39b81f8ae65b37704d67914e74e2a9fc2b25915d1938cf7174f56811d8"
+  ],
+  [
    "kh2_fifth/original/obj/B_CA040.a.us",
    "KH2/obj/B_CA040.a.fm",
    346032,
@@ -277,6 +283,30 @@
    "KH2/obj/B_CA040.mset",
    773520,
    "c434706d5373d2f16df44c7615fca9e414adcb6ed395a79634201edcca429053"
+  ],
+  [
+   "kh2_fifth/original/obj/B_EX390.a.us",
+   "KH2/obj/B_EX390.a.fm",
+   2212404,
+   "94e139d98e617d0e8510e8be8cf1020d58e3e038c4cac6f65710f1006421e53e"
+  ],
+  [
+   "kh2_fifth/original/obj/B_EX390.mdlx",
+   "KH2/obj/B_EX390.mdlx",
+   367492,
+   "157a9235d7da8ed8a36f23de0ae83cd96f8149963c199fef0ba856aa40f75c64"
+  ],
+  [
+   "kh2_fifth/original/obj/B_EX390.mset",
+   "KH2/obj/B_EX390.mset",
+   2778496,
+   "5d36f90e5ace81cbbae5a8e91522a19c77339fba2e45cdad03663d50e1796afa"
+  ],
+  [
+   "kh2_fifth/original/obj/B_EX390_2.mset",
+   "KH2/obj/B_EX390_2.mset",
+   758868,
+   "31b3365b80fd35339a393407865a703c253f87b06e0bb8497534a4f843ea0384"
   ],
   [
    "kh2_fifth/original/obj/F_EX030.mset",
@@ -1569,6 +1599,42 @@
    "3e8c5f3f4c4a5298b8c365e812d82e887bd6bcf9a3117413ce80fadfb6141312"
   ],
   [
+   "kh2_sixth/original/obj/W_EX010_ROXAS_DARK.a.us",
+   "KH2/obj/W_EX010_ROXAS_DARK.a.fm",
+   277744,
+   "b868d06571e949ec1b6d1bb0ec5bfcabb96617079ca760c9b151417be78ce6f8"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_ROXAS_DARK.mdlx",
+   "KH2/obj/W_EX010_ROXAS_DARK.mdlx",
+   59768,
+   "43fc6cf974af5629d9481c41f8bf8266eed2bd8723b525db4290b2f2d349475a"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_ROXAS_DARK.mset",
+   "KH2/obj/W_EX010_ROXAS_DARK.mset",
+   53834,
+   "fa6497aeddbf2f8c475d08382dd2de16e7e74c93230143e30a6682a48f4220c0"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_ROXAS_LIGHT.a.us",
+   "KH2/obj/W_EX010_ROXAS_LIGHT.a.fm",
+   338208,
+   "e87a10c38f9f2dd9986a442013308b88ba8fd3ad2ffeda0b5ca9177f2e51d512"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_ROXAS_LIGHT.mdlx",
+   "KH2/obj/W_EX010_ROXAS_LIGHT.mdlx",
+   59640,
+   "746594d37f75b72359bde2e6e7df1ed3715e4691d97970bc4cdf6c96e55559bd"
+  ],
+  [
+   "kh2_sixth/original/obj/W_EX010_ROXAS_LIGHT.mset",
+   "KH2/obj/W_EX010_ROXAS_LIGHT.mset",
+   54362,
+   "6d1a307d0e34c008abfcc765d66de899c07c7d6c2c1885dff992d203986ee8a1"
+  ],
+  [
    "kh2_sixth/original/obj/W_EX010_RX_BTLF_L.mset",
    "KH2/obj/W_EX010_RX_BTLF_L.mset",
    47526,
@@ -1866,7 +1932,7 @@
    "count": 314,
    "proven": true,
    "max_id": 314,
-   "used": 78,
+   "used": 84,
    "note": "excluded ids (patterns differ): [174]",
    "seb": {
     "file": "se/se000.seb",
@@ -1924,7 +1990,7 @@
    "count": 155,
    "proven": true,
    "max_id": 155,
-   "used": 70,
+   "used": 76,
    "note": "",
    "seb": {
     "file": "se/se999.seb",
@@ -1965,7 +2031,7 @@
    "count": 40,
    "proven": true,
    "max_id": 40,
-   "used": 21,
+   "used": 35,
    "note": "",
    "vsb": {
     "file": "voice/us/battle/tt0_roxas.vsb",
@@ -2264,6 +2330,46 @@
    "pattern_diff": 1,
    "where": "a.fm type 31"
   },
+  "se/se393.win32.scd": {
+   "kind": "se",
+   "pc_count": 101,
+   "count": 101,
+   "proven": true,
+   "max_id": 101,
+   "used": 67,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries; excluded ids (patterns differ): [37, 51, 61, 62]",
+   "seb": {
+    "file": "obj/B_EX390.a.us",
+    "ps2": "KH2/obj/B_EX390.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/B_EX390.a.us",
+    "ps2": "KH2/obj/B_EX390.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 44
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 9
+    }
+   ],
+   "ps2_present": 71,
+   "excluded_ids": [
+    37,
+    51,
+    61,
+    62
+   ],
+   "pattern_diff": 4,
+   "where": "a.fm type 31"
+  },
   "se/se409.win32.scd": {
    "kind": "se",
    "pc_count": 21,
@@ -2282,7 +2388,7 @@
    "count": 61,
    "proven": true,
    "max_id": 61,
-   "used": 36,
+   "used": 37,
    "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries; excluded ids (patterns differ): [15]",
    "seb": {
     "file": "obj/W_EX010.a.us",
@@ -2389,7 +2495,7 @@
    "count": 53,
    "proven": true,
    "max_id": 53,
-   "used": 14,
+   "used": 30,
    "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
    "seb": {
     "file": "obj/W_EX000.a.us",
@@ -3987,6 +4093,27 @@
    "excluded_ids": [],
    "pattern_diff": 0,
    "where": "same name"
+  },
+  "voice/us/battle/n_roxas.win32.scd": {
+   "kind": "voice",
+   "pc_count": 30,
+   "count": 30,
+   "proven": true,
+   "max_id": 30,
+   "used": 22,
+   "note": "1 .a.fm hold this voice bank, 1 identical",
+   "vsb": {
+    "file": "obj/B_EX390.a.us",
+    "ps2": "KH2/obj/B_EX390.a.fm",
+    "bar_type": 34
+   },
+   "ps2_present": 22,
+   "rates": [
+    22050
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 34"
   },
   "voice/us/battle/peterpan.win32.scd": {
    "kind": "voice",

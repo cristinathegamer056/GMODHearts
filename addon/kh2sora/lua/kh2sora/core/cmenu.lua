@@ -1,11 +1,13 @@
 -- KH2's command menu as pure state (HUD plan H2 task 10; spec G4 / G5). No GMod globals.
 -- Under GMod: local CMenu = include("kh2sora/core/cmenu.lua"). cl_cmenu.lua draws it and runs its actions,
 -- core/cmenuinput.lua routes the presses.
+--   (st.over = the fight is decided: KH2Sora.FightOver)
 --   st = { form = KS_form (0 = base), drive_on = kh2sora_feature_drive, drive_rows = core/drivemenu.lua rows(st),
 --     items_rows = core/items.lua rows (cl_items.lua) | nil = kh2sora_feature_items 0, items_why = the top row is greyed: "empty" (no row) | "anti",
 --     items_dim = every row is greyed or used up;
 --     magic_rows = { { id = spell, state = 0 | 2 | 5, why } } (cl_magic.lua) | nil = kh2sora_feature_magic 0,
 --     magic_charge = MP Charge runs (the top row greys: EXE Execute 2, EXE) }
+--     limit_runs = one of his Limits runs now
 --     limit = he is in Limit Form (limit task 11; drive_rows then = the four Limit commands + Revert), mp_charge = MP Charge runs
 --   Limit Form: the Magic row is KH2's "Limit" (DATA 03system cmd 707 in Magic's slot, its icon 7), its page the four
 --     commands: a pick = { kind = "limit", cmd = key } (state 2 = below cost too), CMenu.go_drive opens it
@@ -22,6 +24,7 @@
 --     "attack" | "open" (id = the page) | "drive" + form | "item" + slot | "magic" + spell (state 2 too: KH2 casts it) | "revert" | "error" + why ("grey", "norow" or DriveMenu's
 --     "bars" / "air" / "nobuild"). No dead time: KH2's confirm and execute set no timer (EXE); how
 --     soon a press counts is the game's command gate (core/loco.lua cmd_lock)
+--     "bosscmd" + cmd + slot (plan 3 Task 5: a boss's override row, st.boss_top / boss_names; the server checks it)
 --   CMenu.picked(m): a drive / item / magic / revert action went through: the page closes, the cursor goes to Attack (GUESS for Revert:
 --     else the next attack press in Valor would Revert him). Refused = not called: the page stays open
 --   CMenu.go_drive(m, st) -> action: the cursor to the Drive row and its page opened ("open" | "error"); in a form there
@@ -41,6 +44,7 @@ local CMenu = {}
 local ICONS = Params.cmenuIcons.value
 local DRIVE = 4 -- the Drive / Revert row
 local NONE = {}
+local NOTHING = 104 -- the command "?" (core/bosscmd.lua)
 
 -- limit task 11: the Limit page = the Limit commands of the Drive rows (Revert is the Drive row itself)
 local function limitRows(m, st)
@@ -66,12 +70,41 @@ function CMenu.new()
 end
 
 local LIMIT_TEXT = "Limit" -- DATA 03system cmd 707 MessageId 0xCF0B = sys.bar 20235 (the form's own name is 20095)
+-- plan 3 Task 5: a boss's command_override_top (EXE: the four top slots get his ids, priority
+-- 100; core/bosscmd.lua). st.boss_top = { id1..id4 }, st.boss_names = their texts. GUESS: the open page closes (KH2 writes
+-- the top rows), the rows draw usable with Attack's icon (the cmd rows' own icon column was not read)
+local function bossRows(m, st)
+	if m.page ~= "top" then m.page = "top" end
+	local b = m.btop
+	if not b then b = { {}, {}, {}, {} }; m.btop = b end
+	for i = 1, 4 do
+		local e = b[i]
+		-- the empty command is always grey (EXE: its type 0x68 -> 5), and no row of his has an icon or the cursor (PUBLIC DP 294 s)
+		e.id, e.cmd, e.state, e.why, e.icon = "bosscmd", st.boss_top[i], st.boss_top[i] == NOTHING and 5 or 0, nil, nil
+		e.label = st.boss_names and st.boss_names[i] or tostring(st.boss_top[i])
+	end
+	return b
+end
+
+local NONE_LEFT = { limit = true, air = true, nodata = true }
 function CMenu.rows(m, st)
+	if st.boss_top then return bossRows(m, st) end
 	local r = m.top
 	r[1].state = 0
 	local no = not st.magic_rows and "grey" or (st.form or 0) ~= 0 and not st.magic_form and "form" or st.magic_charge and "charge" or nil
-	if st.limit then no = st.mp_charge and "charge" or nil end
-	r[2].id, r[2].state, r[2].why = st.limit and "limit" or "magic", no and 5 or 0, no
+	local dim = false
+	if st.limit then
+		no = st.mp_charge and "charge" or nil
+		dim = st.limit_runs == true or st.over == true
+		if not dim then -- none of the commands inside can be used (a swing of his does not count: FOOTAGE)
+			local n, off = 0, 0
+			for _, e in ipairs(st.drive_rows or NONE) do
+				if e.id ~= "revert" then n = n + 1; if e.grey and NONE_LEFT[e.why] then off = off + 1 end end
+			end
+			dim = n > 0 and off == n
+		end
+	end
+	r[2].id, r[2].state, r[2].why = st.limit and "limit" or "magic", no and 5 or dim and 1 or 0, no
 	no = not st.items_rows and "grey" or st.items_why
 	r[3].state, r[3].why = no and 5 or st.items_dim and 1 or 0, no
 	r[DRIVE].id = (st.form or 0) ~= 0 and "revert" or "drive"
@@ -80,6 +113,11 @@ function CMenu.rows(m, st)
 		if e.id == "revert" and e.grey then grey = e.why or "grey" end
 	end
 	r[DRIVE].state, r[DRIVE].why = st.drive_on and not grey and 0 or 5, grey
+	if r[DRIVE].id == "drive" and r[DRIVE].state == 0 then -- dim: no form in it can be used (EXE), D-HUD-65
+		local rows, off = st.drive_rows or NONE, 0
+		for i = 1, #rows do if rows[i].grey then off = off + 1 end end
+		if #rows > 0 and (st.over or off == #rows) then r[DRIVE].state = 1 end
+	end
 	for i = 1, #r do r[i].icon = ICONS[i] end
 	r[2].label = st.limit and LIMIT_TEXT or nil
 	if st.limit then r[2].icon = Params.cmenuLimitIcon.value end
@@ -116,6 +154,7 @@ function CMenu.confirm(m, st)
 	local r = rows[onPage and m.sub or m.cur]
 	local id = r and r.id or "none"
 	if not r then return { kind = "error", id = id, why = "norow" } end
+	if id == "bosscmd" then return { kind = "bosscmd", id = id, cmd = r.cmd, slot = m.cur } end
 	if r.state == 5 or r.state == 6 then return { kind = "error", id = id, why = r.why or "grey" } end
 	if m.page == "items" then return { kind = "item", id = "slot" .. id, slot = id } end
 	if m.page == "magic" then return { kind = "magic", id = id, spell = id } end

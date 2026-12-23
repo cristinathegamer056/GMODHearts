@@ -53,6 +53,8 @@ function React.kind(info)
 		if info.duel and info.is_sora then return "sora" end
 		return nil
 	end
+	-- plan 2 Task 7: an Organization XIII boss (entities/kh2sora_boss.lua): the boss fight takes the hit (sv_boss.lua), no push
+	if info.is_boss then return "boss" end
 	if info.is_nextbot then return "nextbot" end
 	if info.is_npc then return "npc" end
 	if info.phys then return "prop" end

@@ -35,6 +35,7 @@ _G.ClientsideModel = function(path)
 	c.SetBoneMatrix = function(_, b, m) c.put = m end
 	c.DrawModel = function() c.drawn = c.drawn + 1 end
 	for _, n in ipairs({ "SetNoDraw", "SetPos", "SetAngles", "SetPlaybackRate", "SetCycle", "ResetSequence", "InvalidateBoneCache", "ManipulateBoneScale" }) do c[n] = nop end
+	c.GetPos, c.GetAngles = function() return Vector(0, 0, 0) end, function() return Angle(0, 0, 0) end
 	c.Remove = function() c.gone = true end
 	made[#made + 1] = c
 	return c
@@ -152,3 +153,57 @@ check.run("somebody who is not Sora: no error", function()
 	seen({}, true)
 	check.eq(true, true)
 end)
+
+check.run("D-BOSS-89: he floats: no parts on the hidden ragdoll, also when it had them already; how he looked last", function()
+	local p = fresh()
+	think() draw(p)
+	local look = KH2Sora.DeathLook(p)
+	check.eq(#look.mdls, 3, "all but the Keyblade") check.eq(look.mdls[1]:find("fingers", 1, true) ~= nil, true) check.eq(look.name ~= nil, true) check.eq(look.skin, nil)
+	local rag = ply(9)
+	rag.GetPhysicsObjectCount, rag.IsDormant = function() return 0 end, function() return false end
+	p.Alive, p.GetRagdollEntity = function() return false end, function() return rag end
+	made = {}
+	local floats = true
+	KH2Sora.FloatOf = function() return floats and {} or nil end
+	think() check.eq(#made, 0)
+	floats = false think() check.eq(#made, 3, "not on this screen: the ragdoll as ever")
+	floats = true think()
+	for _, c in ipairs(made) do check.eq(c.gone == true, true) end
+	KH2Sora.FloatOf = nil
+	local new = KH2Sora.DeathLook(ply(12)) check.eq(#new.mdls, 3, "one never drawn here: Sora's own parts") check.eq(new.char, "sora")
+	local char, has = KH2Sora.CharacterOf, KH2Sora.HasFile
+	KH2Sora.CharacterOf, KH2Sora.HasFile = function() return "roxas" end, function() return true end
+	new = KH2Sora.DeathLook(ply(13))
+	check.eq(new.char, "roxas") check.eq(new.mdls[1], "models/kh2sora/roxas/sora_body.mdl") check.eq(new.skin, new.mdls[1]) check.eq(#new.mdls, 3) check.eq(new.mdls[3]:find("_own", 1, true) ~= nil, true) check.eq(new.moves, "models/kh2sora/roxas/sora_moves.mdl")
+	KH2Sora.CharacterOf, KH2Sora.HasFile = char, has
+end)
+
+-- D-FX-26: the first Drive reads its models from the disk in one frame: what is made ready before is what the Drive then makes, all of it
+for _, who in ipairs({ { "sora", 4 }, { "sora", 5 }, { "roxas", 5 } }) do
+	check.run("ready before a fight: the same models as the Drive makes, " .. who[1] .. " " .. who[2], function()
+		local real = _G.GetConVar
+		_G.GetConVar = function(n) return { GetBool = function() return true end, GetFloat = function() return 0 end, GetString = function() return n:find("keyblade") and "r0" or "" end } end
+		KH2Sora.GenLoad.read = function() return nil end
+		for _, h in pairs(hooks) do h.kh2sora_parts = nil end
+		dofile("addon/kh2sora/lua/kh2sora/cl_parts.lua") -- (the Drive on)
+		keyblade = "m0"
+		for i = #made, 1, -1 do made[i] = nil end
+		local p = ply(7)
+		p.char, p.form = who[1], 0
+		p.GetKS_form = function(s) return s.form end
+		players = { p }; think()
+		local n = #made
+		local need = KH2Sora.FormNeeds(p, who[2])
+		check.eq(#made, n, "asking makes nothing")
+		p.form = who[2]; think()
+		local got = {}
+		for i = n + 1, #made do got[#got + 1] = made[i].path end
+		check.eq(#got >= 5, true); check.eq(table.concat(need, "\n"), table.concat(got, "\n"))
+		n = #made
+		KH2Sora.FormWarm(need[1]); check.eq(#made, n + 1); check.eq(made[n + 1].gone, true, "given back at once")
+		check.eq(KH2Sora.FormNeeds(ply(8), who[2]), nil, "nobody with parts here")
+		p.form, players, keyblade = 0, {}, nil
+		p.gone = true; think()
+		_G.GetConVar = real
+	end)
+end

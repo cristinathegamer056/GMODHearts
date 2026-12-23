@@ -15,7 +15,11 @@ JOINT = 0x40
 
 
 def bone2_len(d):
-    """joint 2's +0x1C of the mdlx bytes (its scale w = the bone's length)"""
+    return joint_len(d, 2)
+
+
+def joint_len(d, joint):
+    """a joint's +0x1C of the mdlx bytes (its scale w = the bone's length)"""
     if d[:4] != b"BAR\x01":
         raise ValueError("not a BAR file")
     for i in range(struct.unpack_from("<I", d, 4)[0]):
@@ -23,9 +27,9 @@ def bone2_len(d):
         if t == 4:
             m = off + MODEL_HEAD
             n, at = struct.unpack_from("<H", d, m + 0x10)[0], struct.unpack_from("<I", d, m + 0x14)[0]
-            if n < 3:
+            if n <= joint:
                 raise ValueError(f"{n} joints")
-            return struct.unpack_from("<f", d, m + at + 2 * JOINT + 0x1C)[0]
+            return struct.unpack_from("<f", d, m + at + joint * JOINT + 0x1C)[0]
     raise ValueError("no model entry")
 
 

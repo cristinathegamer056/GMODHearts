@@ -29,7 +29,7 @@ end
 
 local CMenuIn = {}
 local out = {}
-local SOUND = { open = "submenu", drive = "decide", item = "decide", magic = "decide", limit = "decide", revert = "decide", error = "error" } -- DATA se000 #3 #2 #5; Attack is silent
+local SOUND = { open = "submenu", drive = "decide", item = "decide", magic = "decide", limit = "decide", revert = "decide", bosscmd = "decide", error = "error" } -- DATA se000 #3 #2 #5; Attack is silent
 
 local function act(a)
 	out.action, out.sound = a, SOUND[a.kind]

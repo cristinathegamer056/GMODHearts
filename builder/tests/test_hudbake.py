@@ -163,6 +163,99 @@ class BakeTests(unittest.TestCase):
         with open(os.path.join(self.out, "hud.json"), encoding="utf-8") as f:
             self.assertIsNone(json.load(f)["icons"]["widths"])
 
+    def test_actor_face(self):
+        """KH2's own HP-gauge face (P_EX100.a.us 'face') takes the face sheet's place, with its sequence"""
+        kh2 = hudfix.make_extract(os.path.join(self.tmp.name, "kh2a"), actor=True)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertIsNotNone(hudbake.bake(kh2, self.out))
+        lines = buf.getvalue().splitlines()
+        with open(os.path.join(self.out, "hud.json"), encoding="utf-8") as f:
+            h = json.load(f)
+        f = h["sheets"]["face"]
+        self.assertEqual([f[k] for k in ("w", "h", "ps2w", "ps2h", "scale")], [128, 64, 32, 16, 4])
+        self.assertIn("P_EX100.a.us 'face'", f["src"])
+        with Image.open(os.path.join(self.out, f["file"])) as im:
+            self.assertEqual(im.convert("RGBA").getpixel((0, 0)), (3, 2, 1, 255))
+        q = h["seqs"]["face"]
+        self.assertEqual(q["sheet"], "face")
+        self.assertEqual(q["parts"], [list(r) for r in hudfix.FACE["parts"]])
+        self.assertEqual(q["agroups"][1][:2], [1, 1])
+        self.assertFalse(os.path.exists(os.path.join(self.out, "sheets", "face_new.png")))
+        self.assertEqual([l for l in lines if "WARNING" in l], [])
+        # Roxas: his archive without the HD picture -> its own (PS2) picture at scale 1, as a PS2 build has it; one note
+        r = h["sheets"]["face_roxas"]
+        self.assertEqual([r[k] for k in ("w", "h", "ps2w", "ps2h", "scale")], [32, 16, 32, 16, 1])
+        self.assertIn("P_EX110_BTLF.a.us 'face'", r["src"])
+        with Image.open(os.path.join(self.out, r["file"])) as im:
+            self.assertEqual(im.convert("RGBA").getpixel((5, 5)), (70, 80, 90, 255))
+        self.assertEqual(h["seqs"]["face_roxas"]["sprites"][0][:4], [0.5, 0.5, 15.5, 15.5])   # inset as on the disc
+        note = [l for l in lines if "face_roxas" in l]
+        self.assertEqual(len(note), 1, lines)
+        self.assertIn("its PS2 picture is used", note[0])
+
+    def test_the_forms_faces(self):
+        """each Drive form's own face (its actor archive), its own cells; one that is missing is a note, Sora's stays (D-HUD-64)"""
+        self.assertEqual({n for n in pieces.ACTOR_FACE if n.startswith("face_")} - {"face_roxas"},
+                         {"face_" + f for f in ("valor", "wisdom", "limit", "master", "final", "anti")})
+        for ps2 in (False, True):
+            with self.subTest(ps2=ps2):
+                kh2 = (hudfix.make_disc if ps2 else hudfix.make_extract)(os.path.join(self.tmp.name, "kh2f%d" % ps2), actor=True)
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    self.assertIsNotNone(hudbake.bake(kh2, self.out, ps2=ps2))
+                with open(os.path.join(self.out, "hud.json"), encoding="utf-8") as f:
+                    h = json.load(f)
+                for name, c, d in hudfix.FORM_FACES:
+                    r = h["sheets"][name]
+                    self.assertEqual((r["scale"], r["ps2w"]), (1 if ps2 else 4, 32))
+                    with Image.open(os.path.join(self.out, r["file"])) as im:
+                        self.assertEqual(im.convert("RGBA").getpixel((5, 5)), (*c, 255))
+                    self.assertEqual((h["seqs"][name]["sheet"], h["seqs"][name]["parts"]), (name, [list(p) for p in d["parts"]]))
+                self.assertNotIn("face_wisdom", h["sheets"])
+                notes = [l for l in buf.getvalue().splitlines() if l.startswith("hud: no HUD face of")]
+                self.assertEqual([l.split()[5] for l in notes], ["wisdom", "master", "final", "anti"])
+                self.assertTrue(all(l.endswith("Sora's is shown") for l in notes), notes)
+
+    def test_actor_faces_are_in_the_kit_lists(self):
+        """every file pieces.ACTOR_FACE reads is one sorabuild's kh2pick extracts (PC) / builder/ps2 unpacks (PS2)"""
+        kit = os.path.join(BUILDER, "sorabuild", "kit")
+        with open(os.path.join(kit, "kh2_files.json"), encoding="utf-8") as f:
+            pc = {r[0] for r in json.load(f)["files"]}
+        with open(os.path.join(kit, "kh2_files_ps2.json"), encoding="utf-8") as f:
+            ps2 = json.dumps(json.load(f)["files"])
+        for name, (rel, hd) in pieces.ACTOR_FACE.items():
+            self.assertIn(rel, pc, name); self.assertIn(hd, pc, name); self.assertIn(f'"{rel}"', ps2, name)
+
+    def test_no_actor_face_keeps_the_shop_portrait(self):
+        r, lines = self.bake()
+        self.assertIsNotNone(r)
+        warn = [l for l in lines if l.startswith("hud: WARNING: no HUD face")]
+        self.assertEqual(len(warn), 1, lines)                      # Sora: shop portrait
+        self.assertTrue(warn[0].endswith("the shop portrait is shown"), warn)
+        note = [l for l in lines if l.startswith("hud: no HUD face of Roxas")]
+        self.assertEqual(len(note), 1, lines)                      # Roxas' file is optional: a plain note
+        with open(os.path.join(self.out, "hud.json"), encoding="utf-8") as f:
+            h = json.load(f)
+        self.assertEqual([h["sheets"]["face"][k] for k in ("w", "h", "scale")], [8, 8, 1])
+        self.assertNotIn("face", h["seqs"])
+
+    def test_bad_actor_face_keeps_the_shop_portrait(self):
+        kh2 = hudfix.make_extract(os.path.join(self.tmp.name, "kh2b"), actor=True)
+        with open(os.path.join(kh2, pieces.ACTOR_FACE["face"][1]), "wb") as f:   # an HD picture of the wrong shape
+            f.write(hudfix.dds32(100, 64, bytes(4 * 100 * 64)))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertIsNotNone(hudbake.bake(kh2, self.out))
+        self.assertTrue(any("not a whole multiple" in l for l in buf.getvalue().splitlines()))
+        with open(os.path.join(self.out, "hud.json"), encoding="utf-8") as f:
+            h = json.load(f)
+        self.assertEqual([h["sheets"]["face"][k] for k in ("w", "h")], [8, 8])
+        self.assertNotIn("face", h["seqs"])
+        with Image.open(os.path.join(self.out, "sheets", "face.png")) as im:
+            self.assertEqual(im.convert("RGBA").getpixel((0, 0)), (30, 20, 10, 255))
+        self.assertFalse(os.path.exists(os.path.join(self.out, "sheets", "face_new.png")))
+
     def test_missing_file_is_one_line_skip(self):
         for rel in (pieces.SHEETS["camp"][2], pieces.FACE, pieces.SYSBAR):
             with self.subTest(rel=rel):
@@ -348,7 +441,7 @@ class DiscTests(unittest.TestCase):
         with Image.open(os.path.join(self.out, sh["face"]["file"])) as im:
             self.assertEqual(im.getpixel((0, 0)), (30, 20, 10, 255))
         g = h["seqs"]["gauge"]
-        self.assertEqual(g["sprites"][1][:4], [16.5, 0.5, 31.5, 7.5])            # half a pixel inside its edges
+        self.assertEqual(g["sprites"][1][:4], [16, 0, 32, 8])                      # (nothing else beside it in this made-up sheet)
         self.assertEqual(g["parts"][1], [8, -4, 24, 4, 1])                       # the layout is the file's own
         self.assertIn("hud: the disc's Abilities page keeps its 4:3 sides (not the page that was measured)", lines)
         self.assertEqual(sorted(h["labels"]), sorted(list(pieces.LABELS) + ["item269_name", "item269_desc", "item564_name",
@@ -356,6 +449,21 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(h["labels"]["cmd_attack"], {"msg": pieces.LABELS["cmd_attack"], "codes": list(hudfix.kh2("Attack")),
                                                      "text": "Attack"})
         self.assertEqual([(a["item"], a["ap"], a["cat_name"]) for a in h["abilities"]], [(269, 2, "action"), (564, 3, "growth")])
+
+    def test_actor_face(self):
+        kh2 = hudfix.make_disc(os.path.join(self.tmp.name, "kh2a"), actor=True)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertIsNotNone(hudbake.bake(kh2, self.out, ps2=True))
+        h = self.load()
+        f = h["sheets"]["face"]
+        self.assertEqual([f[k] for k in ("w", "h", "ps2w", "ps2h", "scale")], [32, 16, 32, 16, 1])
+        self.assertIn("PS2 disc", f["src"])
+        with Image.open(os.path.join(self.out, f["file"])) as im:
+            self.assertEqual(im.getpixel((5, 5)), (40, 50, 60, 255))
+        self.assertEqual(h["seqs"]["face"]["sprites"][0][:4], [0.5, 0.5, 15.5, 15.5])   # inset as the disc's other sheets
+        self.assertEqual([h["sheets"]["face_roxas"][k] for k in ("w", "scale")], [32, 1])
+        self.assertIn("face_roxas", h["seqs"])
 
     def test_looks(self):
         _r, lines = self.bake()
@@ -494,6 +602,60 @@ class DiscTests(unittest.TestCase):
         want = json.dumps(other)
         self.assertFalse(disc.widen(other))
         self.assertEqual(json.dumps(other), want)
+
+    def test_hd_faces_of_the_own_pc_copy(self):
+        """a PS2-disc build with the HD portraits of the player's own PC copy: that picture, the disc's cells untouched; without one, or with one that
+        cannot be used, the disc's own"""
+        kh2 = hudfix.make_disc(os.path.join(self.tmp.name, "kh2h"), actor=True)
+        faces = os.path.join(self.tmp.name, "pcfaces")
+
+        def put(name, data):
+            p = os.path.join(faces, pieces.ACTOR_FACE[name][1])
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(data)
+        put("face", hudfix.dds32(128, 64, (3, 2, 1, 255) * (128 * 64)))
+        put("face_valor", b"no picture")
+        put("face_limit", hudfix.dds32(100, 64, (3, 2, 1, 255) * (100 * 64)))      # not a multiple
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertIsNotNone(hudbake.bake(kh2, self.out, ps2=True, faces=faces))
+        h = self.load()
+        f = h["sheets"]["face"]
+        self.assertEqual([f[k] for k in ("w", "h", "ps2w", "ps2h", "scale")], [128, 64, 32, 16, 4])
+        self.assertIn("own PC copy", f["src"])
+        self.assertEqual(h["seqs"]["face"]["sprites"][0][:4], [0, 0, 16, 16])       # as in a PC build: no inset
+        with Image.open(os.path.join(self.out, f["file"])) as im:
+            self.assertEqual((im.size, im.getpixel((5, 5))), ((128, 64), (1, 2, 3, 255)))
+        for name in ("face_roxas", "face_valor", "face_limit"):
+            self.assertEqual([h["sheets"][name][k] for k in ("w", "scale")], [32, 1], name)
+            self.assertIn("PS2 disc", h["sheets"][name]["src"])
+        self.assertIn("hud: face_valor: the HD picture cannot be used", buf.getvalue())
+        self.assertIn("PS2 disc", h["sheets"]["gauge"]["src"])
+
+    def test_inset_only_where_the_neighbour_shows(self):
+        """with the picture: a side whose pixels go on the same (or are invisible) on the other side is read to its edge, so that a piece
+        keeps its size in pixels and the HP gauge's bar and ring meet; a side with something else behind it half a pixel inside"""
+        im = Image.new("RGBA", (16, 16), (90, 90, 90, 0))
+        for y in range(4, 9):
+            for x in range(16):
+                im.putpixel((x, y), (0, 200, 0, 255))
+        im.putpixel((10, 5), (255, 0, 0, 255))
+        s = {"sprites": [[2, 3, 6, 10], [2, 3, 10, 10], [2, 4, 6, 9], [0, 3, 16, 10], [5, 3, 5, 10], [6, 10, 2, 3]]}
+        disc.inset(s, im)
+        self.assertEqual(s["sprites"], [[2, 3, 6, 10],              # the bar goes on left and right, nothing above and below
+                                        [2, 3, 9.5, 10],            # the red pixel is not let in
+                                        [2, 4.5, 6, 8.5],           # its own edge row against nothing: a joint would show through
+                                        [0, 3, 16, 10],             # the picture's edge
+                                        [5, 3, 5, 10], [6, 10, 2, 3]])
+
+    def test_the_green_bar_sits_in_its_black_one(self):
+        """the disc's green bar of the HP gauge (part -100 41 0 28) is drawn upside down: the PS2 shows it a line further down than its numbers"""
+        seq = {"parts": [[-100, 27, 0, 44, 111], [-100, 41, 0, 28, 110]], "sgroups": [[0, 1], [1, 1]]}
+        self.assertTrue(disc.seat_bar(seq, 1))
+        self.assertEqual(seq["parts"], [[-100, 27, 0, 44, 111], [-100, 42, 0, 29, 110]])
+        self.assertFalse(disc.seat_bar(seq, 1))                     # not as measured (or done): left alone
+        self.assertFalse(disc.seat_bar(seq, 7))
 
     def test_inset(self):
         s = {"sprites": [[4, 8, 12, 9], [12, 3, 4, 3]]}

@@ -29,8 +29,8 @@ _G.draw = { RoundedBox = function() end, SimpleText = function(t) drawn[#drawn +
 _G.timer = { Simple = function(t, f) timers[#timers + 1] = { t, f } end }
 _G.file = { Read = function(n) return files[n] end, Write = function(n, s) files[n] = s end, CreateDir = function() end }
 local cur
-_G.net = { Start = function(n) cur = { n } end, WriteString = function(s) cur[2] = s end, SendToServer = function() sent[#sent + 1] = cur end,
-	Receive = function(n, f) recv[n] = f end, ReadEntity = function() return cur[1] end, ReadUInt = function() return cur[2] end }
+_G.net = require("lib.netend_stub")({ Start = function(n) cur = { n } end, WriteString = function(s) cur[2] = s end, SendToServer = function() sent[#sent + 1] = cur end,
+	Receive = function(n, f) recv[n] = f end, ReadEntity = function() return cur[1] end, ReadUInt = function() return cur[2] end })
 local panel
 _G.vgui = { CursorVisible = function() return panel ~= nil end, Create = function()
 	panel = { SetPos = function() end, SetSize = function() end, MakePopup = function() end, GetSize = function() return 1920, 1080 end,

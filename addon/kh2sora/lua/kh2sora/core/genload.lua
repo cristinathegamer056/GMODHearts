@@ -95,7 +95,8 @@ end
 local BASE_TABLES = { "blade", "bodyvol", "combat", "forms", "fx", "fxdrive", "hud", "kbreach", "kbsounds", "kbtrail",
 	"keyblades", "magic", "music", "rootmotion", "scalekeys", "sounds" }
 -- the server's alone: no hash is published, no client reads it (it differs between a PC and a PS2 disc build: D-HIT-1)
-GenLoad.SERVER_ONLY = { ["kh2sora/gen/hitlines.lua"] = true }
+-- (plan 2 Task 7: soralevel.lua, the boss fights' "Sora level": one brain on the server, the clients never use it)
+GenLoad.SERVER_ONLY = { ["kh2sora/gen/hitlines.lua"] = true, ["kh2sora/gen/soralevel.lua"] = true }
 local FORM_TABLES = { "blade", "combat", "rootmotion", "scalekeys", "sounds" }
 function GenLoad.known_rels(defs)
 	local out = {}

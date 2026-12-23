@@ -1,4 +1,4 @@
-<p align="center"><img src="branding/png/gmodhearts-logo-dark-1280.png" alt="GMODHearts" width="800"></p>
+<p align="center"><img src="branding/png/gmodhearts-logo-readme.png" alt="GMODHearts" width="800"></p>
 
 # GMODHearts
 
@@ -28,7 +28,8 @@ from the game.
 - **KH2's ability screen**: all players turn their own abilities on and off, within a number of Ability Points.
 - **KH2's command menu and gauges** (health, MP, Drive) on the screen. The menu has **28 looks** to choose from: the
   worlds and places of KH2, and the Kingdom Hearts 1 style.
-  A build from the PS2 disc has them too, with the disc's own smaller pictures.
+  A build from the PS2 disc has them too, with the disc's own smaller pictures. If you also have the PC release on this PC,
+  Sora's portrait is taken from there in HD.
 - **Drive Forms**, with the Drive gauge, Drive orbs and each form's own Keyblades and moves:
   - **Valor Form**: two Keyblades and a higher jump.
   - **Wisdom Form**: shoots magic and glides over the ground with Quick Run.
@@ -38,6 +39,10 @@ from the game.
   - **Anti Form**: as in KH2 you cannot choose it. Sometimes it comes instead of the form you picked.
 - **Roxas** as a second look: his own model, face, portrait and voice on Sora's moves. Each player picks Sora or Roxas in the
   settings, and he stays Roxas in every Drive Form.
+- **A boss fight against Data Roxas**, alone or with up to eight Soras in one ring: his moves, The End, Reversal, his two
+  Keyblades that fight for you afterwards, and his song if you turned KH2's music on. The fighters see KH2's own stained-glass
+  floor in the dark, on any map with enough flat ground, or the normal map if they choose it (setting **Boss arena**).
+  Call him from the spawn menu (Q) > **Utilities > GMODHearts > Bosses**. On a dedicated server only admins can, unless the owner allows everyone.
 - **A settings screen** in the look of KH2's pause menu, with every option, a search and help, for mouse, keyboard and controller.
 - **Magic**: Fire, Blizzard, Thunder and Cure, Magnet and Reflect, each in three levels, with MP and MP Charge.
 - **All 24 Keyblades** of KH2, each with its own model, reach, strength, ability and sounds. All players pick their own.
@@ -61,11 +66,12 @@ from the game.
   - the PC release, **KINGDOM HEARTS -HD 1.5+2.5 ReMIX-** from the Epic Games Store or Steam (Setup checks the game
     exe and refuses other or modified versions), or
   - the Japanese PS2 disc **KINGDOM HEARTS II FINAL MIX (Japan), SLPM-66675 v1.01**, as an `.iso` image.
-- About **5 GB** of free disk space. Most of it is Setup's `build` folder; you may delete that folder afterwards (it
-  never holds files of yours: those are in `your-files-kept`, see below; the
-  next Setup then starts from the beginning). The finished addon takes about 435 MB from the PC release (194 MB of it music)
-  and about 320 MB from the PS2 disc (132 MB of it music). With the music, keep **6 GB** free. `Setup.cmd -NoMusic` leaves it out; adding or removing it later builds Sora's data again,
-  which takes a few minutes.
+- **Free disk space while Setup runs: 13.2 GB with the PC release, 4.9 GB with the PS2 disc.** Setup checks this first. (If Garry's Mod is on another
+  drive: 0.6 GB there, the rest where GMODHearts is.) An older `build` folder that is still there counts: Setup uses its room again.
+  Afterwards Setup's `build` folder keeps about 8 GB (PC) or 3.5 GB (disc); you may delete it (it never holds files of yours: those are in
+  `your-files-kept`, see below; the next Setup then starts from the beginning). The finished addon takes about 500 MB from the PC release
+  (185 MB of it music) and about 390 MB from the PS2 disc (126 MB of it music). `Setup.cmd -NoMusic` leaves the music out; adding or
+  removing it later builds Sora's data again, which takes a few minutes.
 - Nothing else to install: the kit brings its own Python and .NET.
 
 ## Install
@@ -73,13 +79,13 @@ from the game.
    folder of your own with a short path, best `C:\Games\GMODHearts`, so that `Setup.cmd` and the folder `kit` are side by side. Use
    "Extract All...": Setup does not work from inside a zip. GMODHearts already has a small `kit` folder with the licence
    texts: let Windows merge the two. If the kit ends up one folder too deep, Setup finds it there. Do not use `Documents` or the desktop when they belong to
-   OneDrive: it would upload up to 5 GB of build files and can lock them (Setup asks first if you do).
+   OneDrive: it would upload up to 13 GB of build files and can lock them (Setup asks first if you do).
 2. Close Garry's Mod and double-click **`Setup.cmd`**. (Windows may warn about a file from the internet: "More info" >
    "Run anyway".) It
    - finds Kingdom Hearts II Final Mix in your Epic or Steam libraries or the usual game folders,
    - finds Garry's Mod in your Steam libraries (if it cannot find a game, it asks you to drag the folder into its window),
    - builds Sora's data from your game,
-   - makes Garry's Mod's models, textures, sounds and effects from it (both steps together took 16 to 19 minutes on our PC),
+   - makes Garry's Mod's models, textures, sounds and effects from it (both steps together took 22 to 26 minutes on our PC),
    - copies the finished addon into `GarrysMod\garrysmod\addons\kh2sora`, and
    - ends with `Setup done: GMODHearts built into <folder>`. Every path it wrote is listed in `build\setup.log`.
 3. Options, if Setup cannot find something or you want another source:
@@ -250,6 +256,10 @@ Server (host / admin; replicated):
 | `kh2sora_feature_items` | 1 | Items |
 | `kh2sora_item_uses` | 1 | How often a slot can be used per life, 1-9 |
 | `kh2sora_feature_duel` | 1 | Soras can duel each other (both have to agree) |
+| `kh2sora_feature_bosses` | 1 | Players can spawn Data Roxas and fight him, one fight per server |
+| `kh2sora_boss_admins` | -1 | Who can call a boss: -1 = everyone, but only admins on a dedicated server; 0 = everyone; 1 = only admins |
+| `kh2sora_sora_level_data` | 99 | Sora's KH2 level in that fight, 1-99 |
+| `kh2sora_boss_ring`, `kh2sora_boss_max` | 500, 8 | Radius of the ring in units, 200-3000; most fighters in it, 1-8 |
 | `kh2sora_feature_weapons` | 0 | Sora holds Garry's Mod weapons (in testing) |
 | `kh2sora_pvp` | 0 | Soras can target and hit other players |
 | `kh2sora_hp_max` | 100 | Health of every Sora, 10-999 |
@@ -270,6 +280,8 @@ Your own (client; saved):
 | `kh2sora_character` | sora | `sora` or `roxas` (needs a build with Roxas) |
 | `kh2sora_layout` | jp | `jp` = Circle attacks, Cross jumps; `west` = the other way round |
 | `kh2sora_camera_auto` | 1 | The KH2 camera swings behind Sora by itself |
+| `kh2sora_boss_arena` | 1 | 1 = you see boss fights on the glass platform, 0 = on the normal map |
+| `kh2sora_boss_intro` | 1 | A short camera shot of the boss when a fight starts |
 | `kh2sora_snd_gain` | 1 | Volume of Sora's sounds, 0-1 |
 | `kh2sora_snd_voice` | 1 | Sora's voice lines |
 | `kh2sora_music` | 0 | 1 = KH2's music for you (the host's `kh2sora_feature_music` must be 1 too) |
@@ -302,7 +314,7 @@ their causes and fixes is in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 - Sora's mover does not know moving platforms, conveyors or wind; crouching under low openings is not supported.
 - Guard: being pushed while guarding and guarding on stairs are not yet checked against KH2.
 - Garry's Mod weapons in Sora's hands are still in testing (off by default).
-- Not in this release: summons, enemies from KH2 and the reaction commands against them.
+- Not in this release: summons, the story fight against Roxas, KH2's other bosses and its enemies.
 - Xbox pads and Linux servers are not tested.
 
 ## Credits

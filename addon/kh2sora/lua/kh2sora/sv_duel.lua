@@ -11,7 +11,8 @@
 -- Rate limit: at most RATE_MAX requests a second per player (any source); extra ones are dropped and logged once per
 --   1 s window.
 -- Validation on req: both valid players, not self, DuelOn, both Sora (KH2Sora.IsSora), alive, Keyblade active
---   (KH2Sora.HasKeyblade), horizontal distance <= RANGE + SLACK and |dz| < DY + SLACK (KH cm via core/units.lua), then
+--   (KH2Sora.HasKeyblade), neither in a boss fight (KH2Sora.InBossFight, reason boss_fight; the 0.25 s tick drops an open
+--   invite of a fighter, a running duel goes on: D-BOSS-92), horizontal distance <= RANGE + SLACK and |dz| < DY + SLACK (KH cm via core/units.lua), then
 --   Duel.request (self / busy / pending / cooldown). On accept: both still Sora / alive / Keyblade, then Duel.accept.
 -- Cooldown mirror (task 5, spec 6.2): after a decline / timeout, net "kh2sora_duel_cool" (server -> client) goes to BOTH
 --   players of the pair: Entity other, Float end (CurTime) of the pair's re-invite cooldown (Duel.cooldown_until). The
@@ -36,6 +37,7 @@
 if not SERVER then return end
 KH2Sora = KH2Sora or {}
 
+local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local Duel = include("kh2sora/core/duel.lua")
 assert(Duel, "kh2sora: core/duel.lua did not load")
 local Units = include("kh2sora/core/units.lua")
@@ -60,7 +62,7 @@ local REASON_TEXT = {
 	pending = "an invite is already pending", cooldown = "wait a moment before inviting them again",
 	feature_off = "duels are off", not_sora = "both players must be Sora", dead = "both players must be alive",
 	no_keyblade = "both players need the Keyblade out", range = "too far away", not_player = "no such player",
-	none = "no invite", expired = "the invite ran out",
+	boss_fight = "not during a boss fight", none = "no invite", expired = "the invite ran out",
 }
 
 local function st() return KH2Sora.DuelTable() end
@@ -111,7 +113,7 @@ local function sendCool(a, b)
 			net.Start("kh2sora_duel_cool")
 			net.WriteEntity(other)
 			net.WriteFloat(t)
-			net.Send(to)
+			NetEnd.to(to)
 		end
 	end
 	KH2Sora.Log("duel: cooldown %s <-> %s until +%.1fs", name(a), name(b), t - CurTime())
@@ -126,6 +128,7 @@ local function fitness(p)
 	if not KH2Sora.IsSora(p) then return "not_sora" end
 	if not p:Alive() then return "dead" end
 	if not KH2Sora.HasKeyblade(p) then return "no_keyblade" end
+	if KH2Sora.InBossFight and KH2Sora.InBossFight(p) then return "boss_fight" end
 	return nil
 end
 
@@ -249,7 +252,7 @@ local function doReq(a, b)
 	if not b:IsBot() then
 		net.Start("kh2sora_duel_invchat")
 		net.WriteString(nick(a) .. " challenges you to a duel: E / Triangle accept, R / D-pad Down decline (or !accept / !decline)")
-		net.Send(b)
+		NetEnd.to(b)
 	end
 	chat(a, "Duel invite sent to " .. nick(b))
 	syncAll()
@@ -410,10 +413,13 @@ timer.Create("kh2sora_duel_tick", TICK, 0, function()
 		local why = judge(p)
 		if why then ends[#ends + 1] = { p, why } end
 	end
+	local function judgeInvite(p)
+		return judge(p) or (KH2Sora.InBossFight and KH2Sora.InBossFight(p) and "boss_fight" or nil)
+	end
 	for b, inv in pairs(s.to) do
-		local why = judge(b)
+		local why = judgeInvite(b)
 		if why then ends[#ends + 1] = { b, why } else
-			why = judge(inv.from)
+			why = judgeInvite(inv.from)
 			if why then ends[#ends + 1] = { inv.from, why } end
 		end
 	end

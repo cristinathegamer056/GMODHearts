@@ -231,8 +231,12 @@ check.run("sv_drive_max_rate_notsora", function()
 	check.eq(select(2, KH2Sora.DriveRequest(p, 1, 1, "net")), "nodata")
 	KH2Sora.FormData[1] = true
 	-- the Loco state not free
-	driveState = { grounded = false, free = false }
-	check.eq(select(2, KH2Sora.DriveRequest(p, 1, 1, "net")), "air")
+	driveState = { grounded = false, free = false, cmd = false }
+	check.eq(select(2, KH2Sora.DriveRequest(p, 1, 1, "net")), "busy", "the motion takes no command")
+	driveState = nil
+	check.eq(select(2, KH2Sora.DriveRequest(p, 1, 1, "net")), "busy", "no state: noclip, a seat, water")
+	driveState = { grounded = false, free = false, cmd = true }; now = now + 2
+	check.eq(KH2Sora.DriveRequest(p, 1, 1, "net"), true, "in the air (D-DF-4)")
 	driveState = { grounded = true, free = true }
 end)
 
@@ -437,4 +441,38 @@ check.run("sv_drive_always_full: off = nothing; on = the Drive gauge of every So
 	cv.kh2sora_drive_max = 9; callbacks.kh2sora_drive_max(nil, nil, "9"); tickN(1); check.eq(p.v.DrivePts, 900)
 	cv.kh2sora_drive_always = 0; KH2Sora.DriveFill(p, 100); tickN(5); check.eq(p.v.DrivePts, 100)
 	setFeature(0); cv.kh2sora_drive_always = 1; tickN(5); check.eq(p.v.DrivePts, 100, "Drive Forms off"); cv.kh2sora_drive_always = 0
+end)
+
+-- plan 4 Task 7 fix round 2 (N1): a form saved by a boss hold (ply.kh2sora_held_form, sh_move.lua) never outlives a Drive reset
+check.run("T7 fix N1: DriveReset clears the form a boss hold saved, for every reason", function()
+	cv.kh2sora_feature_drive = 1
+	for _, why in ipairs({ "off", "class", "death", "spawn", "on", "tp" }) do
+		local p = newPly(7); players = { p }; clear()
+		p.kh2sora_held_form = 1
+		KH2Sora.DriveReset(p, why)
+		check.eq(p.kh2sora_held_form, nil, why)
+	end
+end)
+
+check.run("D-BOSS-71: the form gauge runs on the end scene's time", function()
+	cv.kh2sora_feature_drive = 1
+	local p = newPly(71); players = { p }
+	KH2Sora.DriveFill(p, 300); KH2Sora.DriveRequest(p, 1, 1, "net"); step(p, { drive_start = 1 })
+	KH2Sora.DriveStep(p, { ev = { form_enter = 1 }, drive_done = 1, form = 1 }, 8)
+	p.v.KS_bmode = 1; tickN(1)
+	local left, slow, was = p.v.FormLeft, 0, _G.CurTime
+	_G.CurTime = _G.CurTime or function() return 0 end
+	KH2Sora.BossSceneTick = function() return slow end
+	tickN(100); check.eq(p.v.FormLeft, left, "KH2's world stands")
+	slow = 0.1; tickN(100); check.near(left - p.v.FormLeft, 10, 1.01)
+	KH2Sora.BossSceneTick = nil; _G.CurTime = was
+end)
+
+check.run("sv_drive_over", function() -- D-HUD-65: the fight is decided: no form any more, the points stay; Revert goes on
+	cv.kh2sora_feature_drive = 1
+	local p = newPly(72); players = { p }
+	KH2Sora.DriveFill(p, 300); KH2Sora.FightOver = function(q) return q == p end
+	check.eq(select(2, KH2Sora.DriveRequest(p, 1, 1, "net")), "over"); check.eq(p.v.DrivePts, 300); check.eq(p.v.DriveSeq, 0)
+	KH2Sora.FightOver = nil
+	check.eq(KH2Sora.DriveRequest(p, 1, 1, "net"), true)
 end)

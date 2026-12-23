@@ -1,0 +1,11 @@
+{"what": "KH2's HP-gauge portraits in HD (hud/pieces.py ACTOR_FACE): names, sizes, sha256 of the PC release's files, no KH2 bytes. For a PS2-disc build, from the player's own PC copy when there is one; optional: hud/picklooks.py --faces",
+ "files": [
+  ["kh2_sixth/remastered/obj/P_EX100.a.us/-8.dds", 2097280, "49f95527623d38e3470ffa566f69590cbcceb0bdd077bf0c9e484ece55423cd1"],
+  ["kh2_sixth/remastered/obj/P_EX110_BTLF.a.us/-0.dds", 2097280, "fd27bc29d1b4843d03d9a3dbc2754dfd4b83a7dc76844c54b2dbc81646e5cd5d"],
+  ["kh2_sixth/remastered/obj/P_EX100_BTLF.a.us/-4.dds", 2097280, "b2797b483760f734cbfdbed4d6793f0492b9a7775787a4f7729bae480a938303"],
+  ["kh2_sixth/remastered/obj/P_EX100_MAGF.a.us/-2.dds", 2097280, "65afb2c8f73f0793de5cf513a245b9adc75ddce34bc6f92dd546becb8360950f"],
+  ["kh2_sixth/remastered/obj/P_EX100_KH1F.a.us/-9.dds", 2097280, "6f4f00e2b5766a08469ba7aa7e2d40bf5c55e522370945151011a3bb0bc6d8a2"],
+  ["kh2_sixth/remastered/obj/P_EX100_TRIF.a.us/-5.dds", 2097280, "c1beb06ae028b5f462958756ebc3cc304942d2126c1db3255e15e8ba7f04dc6e"],
+  ["kh2_sixth/remastered/obj/P_EX100_ULTF.a.us/-10.dds", 2097280, "c11f33ce9b840f2b7ca28f8380e01616a04aad68fe76caa879e919fa39d553f4"],
+  ["kh2_sixth/remastered/obj/P_EX100_HTLF.a.us/-3.dds", 2097280, "fe6b0cae7ee3914b54c986b3cea1edc1321addd6f6d19be7dc9ca20dd99e1508"]
+ ]}

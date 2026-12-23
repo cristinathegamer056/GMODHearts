@@ -30,3 +30,8 @@ check.run("respawn_not_while_mashing", function()
 	check.eq(run(R.new(), { { true, 0, 5 }, { true, X, 5.2 }, { true, 0, 5.4 }, { true, 0, 7 } }), "0000", "the fight's last presses do not count")
 	check.eq(run(R.new(), { { true, 0, 5 }, { true, X, 5.5 }, { true, X, 6.5 } }), "000", "nor one held on from then")
 end)
+check.run("respawn_beaten_by_a_boss", function() -- D-BOSS-80: counted from the full white (the caller's wait)
+	local st, w = R.new(), 2.2
+	check.eq(R.step(st, true, 0, 5, w), false); check.eq(R.step(st, true, X, 6.5, w), false); check.eq(R.step(st, true, X, 7.3, w), false, "held since before")
+	check.eq(R.step(st, true, 0, 7.4, w), false); check.eq(R.step(st, true, X, 7.5, w), true)
+end)

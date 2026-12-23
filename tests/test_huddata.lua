@@ -138,3 +138,31 @@ check.run("test_huddata_check_look", function() -- menu looks task 4: gen/looks/
 	check.eq(why(function() end, { 0, 6 }), "agroup 6", "a group the menu draws")
 	check.eq(select(2, HudData.check_look(nil, {})), "not a table", "nil")
 end)
+
+-- The PS2 disc's prompt on an enemy (Reversal) has the button and "PUSH!" inside its burst, the PC's has "PUSH!" as a group of its own and no
+-- button: HudData.split_prompt makes the first as the second
+check.run("split_prompt", function()
+	local C = 0x80808080
+	local function anim(sg, f0, f1, ty, sc) local a = { 0x7031, sg, f0, f1, 0, 0, ty, ty } for i = 9, 18 do a[i] = 0 end for i = 19, 24 do a[i] = 1 end a[19], a[20] = sc, sc for i = 25, 35 do a[i] = 0 end a[36], a[37] = C, C return a end
+	local GLOW, BUTTON, PUSH, STAR = 0, 1, 2, 3
+	local function disc()
+		return { seqs = { mark = { sheet = "mark", sprites = {}, parts = {}, sgroups = {},
+			anims = { [0] = anim(GLOW, 0, 156, 4, 7), anim(BUTTON, 0, 156, 0, 1.5), anim(PUSH, 12, 156, 30, 2), anim(PUSH, 0, 12, 30, 2), anim(STAR, 84, 156, 0, 1.5), anim(GLOW, 0, 9, 4, 7), anim(BUTTON, 0, 9, 0, 1.5) },
+			agroups = { [57] = { 5, 2, 1, 997, 0, 0 }, [58] = { 0, 5, 0, 737, 84, 0 } } } } }
+	end
+	local M = { on = 58, off = 57, push = 77 }
+	local function sgs(t, ag) local o = {} for _, a in ipairs(HudData.anims(t, "mark", ag)) do o[#o + 1] = a[2] end return table.concat(o, " ") end
+	local t = disc()
+	check.eq(HudData.split_prompt(t, "mark", M, 0.5), true)
+	check.eq(sgs(t, 58), "0 3"); check.eq(sgs(t, 57), "0"); check.eq(sgs(t, 77), "2 2")
+	local p = HudData.anims(t, "mark", 77)
+	check.eq(p[1][19], 1, "drawn in the HUD's size, the burst in half: half of its own"); check.eq(p[1][20], 1); check.eq(p[1][7], 30, "at the PC's place")
+	check.eq(p[1][3], 12); check.eq(p[2][4], 12)
+	local g = HudData.agroup(t, "mark", 77); check.eq(g[5], 84, "the burst's loop"); check.eq(g[3], 0)
+	check.eq(HudData.agroup(t, "mark", 57)[3], 1)
+	check.eq(HudData.split_prompt(t, "mark", M, 0.5), false, "done already, or a PC's: left alone"); check.eq(sgs(t, 58), "0 3")
+	t = disc(); t.seqs.mark.agroups[57] = nil; check.eq(HudData.split_prompt(t, "mark", M, 0.5), false); check.eq(sgs(t, 58), "0 1 2 2 3", "not as read: untouched")
+	t = disc(); t.seqs.mark.anims[2][7], t.seqs.mark.anims[2][8], t.seqs.mark.anims[3][7], t.seqs.mark.anims[3][8] = 0, 0, 0, 0
+	check.eq(HudData.split_prompt(t, "mark", M, 0.5), false); check.eq(sgs(t, 58), "0 1 2 2 3")
+	check.eq(HudData.split_prompt({}, "mark", M, 0.5), false); check.eq(HudData.split_prompt(nil, "mark", M, 0.5), false)
+end)

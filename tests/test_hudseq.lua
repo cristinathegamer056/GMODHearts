@@ -149,3 +149,18 @@ check.run("test_hudseq_long_loop_right", function() -- a reused table holds the 
 	local a, b = HudSeq.quads(t, "gauge", 0, 7), HudSeq.quads(t, "gauge", 0, 8) -- two of its frames in one picture
 	check.eq(a[1].x[1] ~= b[1].x[1], true, "both stay whole"); near(a[1].x[1], got[7][1])
 end)
+
+check.run("test_seq_still_keeps_no_frames", function()
+	local Stub = require("lib.hud_stub")
+	local low, bakes = math.huge, {} -- the lowest of three (LuaJIT's own memory counts too when it compiles meanwhile), each on a bake of its own
+	for i = 1, 3 do
+		local T = dofile("tests/fixtures/hud_fake.lua")
+		bakes[i] = T -- (or an old one going would hide what a new one keeps)
+		Stub.add_ag(T, 9, { f1 = 99 }); Stub.add_ag(T, 10, { f1 = 99, c1 = 0x80404040 }); Stub.add_ag(T, 11, { f1 = 500 })
+		collectgarbage(); collectgarbage(); local k = collectgarbage("count")
+		check.eq(HudSeq.still(T, "gauge", 9), true); check.eq(HudSeq.still(T, "gauge", 10), false); check.eq(HudSeq.still(T, "gauge", 11), false, "too long: not asked")
+		collectgarbage(); collectgarbage()
+		low = math.min(low, collectgarbage("count") - k)
+	end
+	check.eq(low < 40, true, ("%.1f KB kept"):format(low))
+end)

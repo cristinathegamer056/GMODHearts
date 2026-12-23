@@ -36,6 +36,7 @@ if CLIENT then
 	end
 
 	function ENT:Draw()
+		if KH2Sora and KH2Sora.ArenaSkip and KH2Sora.ArenaSkip(self, self.Draw, self) then return end
 		local s = self:GetBig() and 22 or 13 -- u, GUESS look
 		render.SetMaterial(mat)
 		render.DrawSprite(self:GetPos() + Vector(0, 0, LIFT), s, s, COL)
@@ -55,8 +56,9 @@ local function kh(v)
 	return { x = Units.u_to_khcm(v.x), y = Units.u_to_khcm(v.z), z = Units.u_to_khcm(v.y) }
 end
 
+local Actor = include("kh2sora/core/actor.lua")
 local function solidFor(e)
-	return not (e:IsPlayer() or e:IsNPC() or e:IsNextBot() or e:GetClass() == "kh2sora_driveorb")
+	return not (Actor.is(e) or e:GetClass() == "kh2sora_driveorb")
 end
 
 function ENT:Initialize()

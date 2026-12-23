@@ -117,7 +117,7 @@
 --   Hits (phase 3 task 9): on the SERVER, with the attack enabled, every step that ends in a swing is handed to
 --   KH2Sora.CombatStep(ply, before {atk, swing, gfr}, after {atk, swing, gfr, d74, d75, yaw, pos (u), start}); sv_combat.lua
 --   sweeps them in FinishMove. KH2Sora.CombatGen = the loaded gen/combat.lua (its atkp rows).
---   Log (server): kh2sora: LOCK on ent=%s | LOCK off reason=toggle|lost|feature|weapon|dead|engine (dead: killed while locked; engine: noclip / vehicle / water / ladder) | LOCK switch ent=%s; with
+--   Log (server): kh2sora: LOCK on ent=%s | LOCK off reason=toggle|lost|feature|weapon|held|dead|engine (held: a boss holds him, heldMove; dead: killed while locked; engine: noclip / vehicle / water / ladder) | LOCK switch ent=%s; with
 --   kh2sora_debug_move 1 also kh2sora: ATTACK press on=%d keyblade=%d data=%d per IN_ATTACK press.
 --
 -- Magic (magic task 7, kh2sora_feature_magic 1; 0 = no input.magic, no latch: main): gen/magic.lua through GenLoad (shared, as
@@ -562,10 +562,9 @@ local HUMAN_VOL = 32 * 32 * 72 -- u^3: a player hull; an NPC's push weight grows
 local pushOn = false -- this Move call's kh2sora_feature_actorpush (hull() reads it; set at the Move hook's start)
 
 -- ---------------------------------------------------------------- collision (decision 0001 mode a, from the spike)
--- an actor Sora can overlap (NPC / NextBot / another player): the separation rule below applies to these only
-local function isActor(ent)
-	return IsValid(ent) and (ent:IsNPC() or ent:IsNextBot() or ent:IsPlayer())
-end
+-- an actor Sora can overlap (NPC / NextBot / another player / a boss: core/actor.lua): the separation rule below applies to these only
+local Actor = include("kh2sora/core/actor.lua")
+local function isActor(ent) return IsValid(ent) and Actor.is(ent) end
 -- the overlap kind M.overlap_skips takes: actor / world / physics (a free physics prop: M.prop_kind, from the class and
 -- the networked move type, the same on the server and a predicting client) / other
 local function overlapKind(ent)
@@ -593,9 +592,19 @@ local function skipActors(ent)
 end
 local ZERO = Vector(0, 0, 0)
 local UP = Vector(0, 0, 1)
+local hulls = setmetatable({}, { __mode = "k" }) -- ply -> { time, mins, maxs }: asked once a move (two new Vectors each time)
+local function hullOf(ply)
+	local h, now = hulls[ply], CurTime()
+	if not h or h[1] ~= now then
+		h = h or {}
+		hulls[ply] = h
+		h[1], h[2], h[3] = now, ply:GetHull()
+	end
+	return h[2], h[3]
+end
 local function hull(ply, s, e, solidProps, ray) -- ray: a line down his middle instead of the hull
-	local mins, maxs = ply:GetHull()
-	if ray then mins, maxs = ZERO, ZERO end
+	local mins, maxs = ZERO, ZERO
+	if not ray then mins, maxs = hullOf(ply) end
 	local filter = hullFilter
 	for i = #filter, 1, -1 do filter[i] = nil end
 	filter[1] = ply
@@ -706,7 +715,7 @@ local function pushBody(ent)
 		if not ent:Alive() or not ent:IsSolid() or ent:InVehicle() or ent:GetObserverMode() ~= OBS_MODE_NONE then
 			return nil
 		end
-	elseif not ent:IsSolid() or (ent:IsNPC() and ent:Health() <= 0) then
+	elseif not ent:IsSolid() and not Actor.boss(ent) or (ent:IsNPC() and ent:Health() <= 0) then -- (a boss: Actor.push knows; D-BOSS-75)
 		return nil
 	end
 	-- The actor's place. Default (kh2sora_dbg_pushlag 0): the client reads its last networked origin, the server the
@@ -716,6 +725,11 @@ local function pushBody(ent)
 	local p = (CLIENT and not CV.PushLag:GetBool()) and ent:GetNetworkOrigin() or ent:GetPos()
 	if ent:IsPlayer() and KH2Sora.IsSora(ent) then
 		return p + Vector(0, 0, PUSH_PH), PUSH_R, PUSH_H, PUSH_W, true
+	end
+	if Actor.boss(ent) then -- his own KH2 body and weight; his place, not where a motion draws him (row 1 is on the object: bone 0x4000)
+		local ph, r, h, w = Actor.push(ent)
+		if not ph then return nil end
+		return Actor.place_now(ent) + Vector(0, 0, Units.khcm_to_u(ph)), Units.khcm_to_u(r), Units.khcm_to_u(h), w, false
 	end
 	local mn, mx
 	if ent:IsPlayer() then mn, mx = ent:GetHull() else mn, mx = ent:OBBMins(), ent:OBBMaxs() end
@@ -738,6 +752,7 @@ end
 -- P2: an NPC / NextBot moved by its share on the server (KH2 adds it to that actor's move, +0xa48): a hull trace
 -- against the world / brushes only, so never into a wall
 local function shove1(ent, dx, dy, by)
+	if Actor.boss(ent) then return KH2Sora.BossShove and KH2Sora.BossShove(ent, dx, dy, by) and 1 or 0 end -- (sv_boss.lua moves him)
 	if KH2Sora.ReactShove and KH2Sora.ReactShove(ent, Vector(dx, dy, 0), by) then return 1 end
 	if ent:GetMoveType() == MOVETYPE_NONE then return 0 end -- held still by something else (a barnacle ...): not moved
 	local p = ent:GetPos()
@@ -786,7 +801,8 @@ local function actorPush(ply, pos)
 				local px, py = M.push_pen(d.x, d.y, d.z, PUSH_R + er, PUSH_H + eh, PUSH_MARGIN)
 				-- (shadowPush: who touched him lately, and where: a KH2 overlap, or the GMod boxes (hull / OBB, 2D) that
 				-- the engine's physics shadows solve, within PUSH_JUMP_SLACK: the step that closes the gap comes after this test)
-				if px or (math.abs(d.x) < hw + er + PUSH_JUMP_SLACK and math.abs(d.y) < hw + er + PUSH_JUMP_SLACK) then
+				-- (a boss has no physics body: nothing of the engine's pushes or pulls Sora out of him, sv_boss.lua's own SetPos does)
+				if not Actor.boss(ent) and (px or math.abs(d.x) < hw + er + PUSH_JUMP_SLACK and math.abs(d.y) < hw + er + PUSH_JUMP_SLACK) then
 					ply.kh2soraPushTouch = ply.kh2soraPushTouch or setmetatable({}, { __mode = "k" })
 					ply.kh2soraPushTouch[ent] = { t = CurTime(), x = ec.x, y = ec.y }
 					-- pushfix (cause B of the corrections in contact): the same line in both realms, joined by n (the user
@@ -844,7 +860,7 @@ local function shadowPush(ply, origin)
 	local pmn, pmx = ply:GetHull()
 	local list = {}
 	for _, ent in ipairs(ents.FindInSphere(dp + Vector(0, 0, PUSH_PH), PUSH_FIND)) do
-		if ent ~= ply and isActor(ent) then
+		if ent ~= ply and isActor(ent) and not Actor.boss(ent) then -- (no physics body, no shadow: actorPush)
 			local mn, mx
 			if ent:IsPlayer() then mn, mx = ent:GetHull() else mn, mx = ent:OBBMins(), ent:OBBMaxs() end
 			local ep = ent:GetPos()
@@ -1002,6 +1018,26 @@ local function apply(ply, pos, req, pgx, pgy)
 	return np, { on_ground = hitFloor or fl ~= nil, got_dz = Units.u_to_khcm(np.z - pos.z), req_dz = req.move.y }, fl
 end
 
+-- A boss's ring is a wall to his fighters (KH2's room has walls there): KH2 solves the map after the bodies' push (EXE), so
+-- the step ends on the edge, in both realms. A move, no jump: a wall or prop inside the ring still stops him. On CV: the Move hook's
+-- upvalue limit.
+do
+	local Ring = include("kh2sora/core/ring.lua")
+	function CV.RingStop(ply, from, pos, world, floor)
+		local ring = KH2Sora.BossRing and KH2Sora.BossRing(ply)
+		if not ring then return pos, floor end
+		local x, y = Ring.hold(ring, from, pos)
+		if not x then return pos, floor end
+		local d = Vector(x - pos.x, y - pos.y, 0)
+		if not world.on_ground then return (slide(ply, pos, d)), floor end
+		local step = ply:GetStepSize()
+		local np = groundStep(ply, pos, d, step, floor and floor.HitNormal or UP)
+		local fl = floorTrace(ply, np, step + SNAP_EXTRA)
+		if fl then return fl.HitPos, fl end
+		return np, floor
+	end
+end
+
 -- ---------------------------------------------------------------- state <-> NetworkVars
 -- "GetKS_<name>" / "SetKS_<name>" built once (KH2Sora.MOVE_VARS comes from sh_player_class.lua)
 local ksNames = nil
@@ -1083,10 +1119,16 @@ local function nearestEnemy(ply, cands, pos)
 	local best = nil
 	for _, c in ipairs(cands or {}) do
 		local e = c.ent
-		if c.alive ~= false and IsValid(e) and BStance.is_enemy(c.kind, KH2Sora.IsHostile(ply, e)) then
+		if c.alive ~= false and IsValid(e) and not Actor.boss(e) and BStance.is_enemy(c.kind, KH2Sora.IsHostile(ply, e)) then
 			local d = Units.u_to_khcm((e:GetPos() - pos):Length2D())
 			if best == nil or d < best then best = d end
 		end
+	end
+	-- the boss of his fight, also while nobody may lock on to him (KH2 counts the team, not the lock-on part)
+	local b = KH2Sora.BossOf and KH2Sora.BossOf(ply)
+	if b then
+		local d = Units.u_to_khcm((Actor.place_now(b) - pos):Length2D())
+		if best == nil or d < best then best = d end
 	end
 	return best
 end
@@ -1209,8 +1251,107 @@ local function lockInput(ply, mv, lockOn)
 	return lock, sw, mem
 end
 
+-- plan 4 Task 7: held in a boss's capture motion (sv_boss.lua NW2Int "kh2sora_cap" > 0; core/bosscmd.lua header). KH2 puts
+-- the player into the boss's motion (the capture bit, EXE): his own control stops. Ours: no Loco step and no
+-- press reaches him (attack, magic, items, Drive, jump, roll, Guard, lock presses dropped), he stays where he is (no gravity:
+-- KH2 places the held player itself, GUESS), and the state starts fresh when he is let go (Mode 0, as after the engine moved
+-- him: idle). The boss's reaction commands still reach the server (their own net message, cl_bosshud.lua). Predicted: the
+-- client reads the same NW2 value. sh_anim.lua draws the capture motion. Log (server, kh2sora_debug_move 1): "MOVE held slot=<n>"
+-- once per hold.
+-- Fix round 1 (I1): a Drive form is kept. The form he had when the hold began (ply.kh2sora_held_form) goes into the fresh
+-- state made when he is let go, and that fresh state does not call KH2Sora.DriveFresh (which would drop the form and its
+-- gauge). KS_form is not touched while held (no step saves), so cl_parts.lua draws the form body. The form's timer is
+-- sv_drive.lua's Tick hook, so it keeps running while held (GUESS: not traced in KH2). Everything else starts fresh (latches,
+-- combo, air state): the same as after the engine moved him. The name is KH2Sora.BossHeld: KH2Sora.HeldSlot is sh_keyblade.lua's.
+local function heldSlot(ply) return ply:GetNW2Int("kh2sora_cap", 0) end
+KH2Sora.BossHeld = heldSlot
+local function heldMove(ply, mv) -- true = held: this tick's move is done
+	local slot = heldSlot(ply)
+	local down = KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(ply) > 0 -- D-BOSS-80: beaten by a boss (EXE: on the spot, no step)
+	if slot <= 0 and not down then return false end
+	if SERVER and slot > 0 and not (KH2Sora.BossHolding and KH2Sora.BossHolding(ply)) then -- fix M1: no live fight holds him (sv_boss.lua)
+		if KH2Sora.BossUnhold then KH2Sora.BossUnhold(ply, "nofight") else ply:SetNW2Int("kh2sora_cap", 0) end
+		if not down then return false end
+	end
+	if ply:GetMode() ~= 0 then
+		ply.kh2sora_held_form = not down and ply:GetKS_form() or nil -- I1: the fresh state after the hold keeps it
+		ply:SetMode(0)
+		-- no step runs while he is held, so frames of invulnerability from before it (a roll, the Guard) would stand still and refuse the
+		-- blow that ends it; KH2's have run out by then
+		ply:SetKS_iframes(0); ply:SetKS_guard_inv(0)
+		if SERVER and CV.Debug:GetBool() then KH2Sora.Log("MOVE held slot=%d", slot) end
+	end
+	ply:SetHitDone(ply:GetHitSeq()) -- a push queued while held is dropped (a hit with a hurt motion has let him go before: sv_hurt.lua)
+	ply:SetKS_block_done(ply:GetBlockSeq())
+	if KH2Sora.ItemDrop then KH2Sora.ItemDrop(ply) end
+	if ply:GetKS_sw_latch() ~= 0 then ply:SetKS_sw_latch(0) end
+	if ply.GetKS_cast_latch and ply:GetKS_cast_latch() ~= 0 then ply:SetKS_cast_latch(0) end
+	-- the boss is attached to him now: KH2 drops the lock in that frame (EXE) and nothing gives it back: he
+	-- presses again. Here, not at the first step after the hold: by then the boss may be free already, and the lock lived on or not by chance
+	-- (a lock on somebody else has nothing to do with it and stays)
+	local lt, at = ply:GetLockTarget(), ply:GetAutoTarget()
+	if IsValid(lt) and lt.kh2sora_boss then
+		if SERVER then KH2Sora.Log("LOCK off reason=held") end
+		ply:SetLockTarget(NULL)
+	end
+	if IsValid(at) and at.kh2sora_boss then ply:SetAutoTarget(NULL); ply:SetAutoHold(0) end
+	mv:SetVelocity(Vector(0, 0, 0))
+	return true
+end
+if SERVER then
+	-- a GMod weapon out (kh2sora_feature_weapons) fires from the command's own buttons, outside the Move step: dropped while
+	-- held. Server only: the client's command menu reads IN_ATTACK in CreateMove (cl_input.lua), the server decides the shot
+	hook.Add("StartCommand", "kh2sora_held", function(ply, cmd)
+		if heldSlot(ply) > 0 and KH2Sora.IsSora(ply) then
+			cmd:SetButtons(bit.band(cmd:GetButtons(), bit.bnot(bit.bor(IN_ATTACK, IN_ATTACK2, IN_BULLRUSH, IN_RELOAD))))
+		end
+	end)
+end
+
+-- D-BOSS-71: he has beaten a boss (sv_boss.lua NW2Float "kh2sora_finish" = the scene's start, the fighters still in only). KH2 slows its whole
+-- world; ours: his own steps run on the scene's time (core/bossfinish.lua: stand, go, a tenth), so his swing, his fall and his blade's hits do,
+-- on every screen. He has no control (KH2's event takes it, EXE): stick, buttons, spells, items and Drive are dropped, also what was
+-- pressed just before. Over by the time alone at the full white. Predicted: both realms read the same value.
+local BossFinish = include("kh2sora/core/bossfinish.lua")
+assert(BossFinish, "kh2sora: core/bossfinish.lua did not load")
+function KH2Sora.BossScene(ply) -- -> GFR since its start | nil
+	if not ply.GetNW2Float then return nil end
+	return BossFinish.held(ply:GetNW2Float("kh2sora_finish", 0), CurTime())
+end
+function KH2Sora.BossSceneTick(ply, t) -- -> GFR of his time that the tick at time t runs | nil: his time is everybody's
+	if not ply.GetNW2Float then return nil end
+	return BossFinish.tick(ply:GetNW2Float("kh2sora_finish", 0), t, engine.TickInterval())
+end
+function CV.sceneStep(ply, g, dt) -- his latches emptied; dt = real seconds -> the scene's
+	for _, k in ipairs({ "atk", "lock", "jump", "roll", "rc" }) do
+		local n = "KS_" .. k .. "_latch"
+		if ply["Get" .. n] and ply["Get" .. n](ply) then ply["Set" .. n](ply, false) end
+	end
+	if ply:GetKS_sw_latch() ~= 0 then ply:SetKS_sw_latch(0) end
+	if ply.GetKS_cast_latch and ply:GetKS_cast_latch() ~= 0 then ply:SetKS_cast_latch(0) end
+	if KH2Sora.ItemDrop then KH2Sora.ItemDrop(ply) end
+	ply:SetHitDone(ply:GetHitSeq())
+	return (BossFinish.game(g + dt * 60) - BossFinish.game(g)) / 60
+end
+local sceneKeys = setmetatable({}, { __mode = "k" }) -- player -> BossFinish.keys' table, while he needs one
+hook.Add("StartCommand", "kh2sora_bossscene", function(ply, cmd)
+	local on = KH2Sora.BossScene(ply) ~= nil and KH2Sora.IsSora(ply)
+	local mem = sceneKeys[ply]
+	if not on and not mem then return end
+	if not mem then mem = {}; sceneKeys[ply] = mem end
+	cmd:SetButtons(BossFinish.keys(mem, cmd:CommandNumber(), cmd:GetButtons(), on))
+	if on then
+		mem.off = nil
+		cmd:ClearMovement(); cmd:SetImpulse(0)
+	elseif (mem.down or 0) == 0 then
+		mem.off = mem.off or CurTime() + 3 -- (long after any command that could run again)
+		if CurTime() > mem.off then sceneKeys[ply] = nil end
+	else mem.off = nil end
+end)
+
 hook.Add("Move", "kh2sora_move", function(ply, mv)
 	if not KH2Sora.IsSora(ply) or not ply.GetKS_y then return end
+	if KH2Sora.DownT0 and KH2Sora.DownT0(ply) > 0 and ply:Alive() and heldMove(ply, mv) then return true end -- D-BOSS-80: in water, on a ladder, in noclip too
 	if engineMoves(ply) then
 		if ply:GetMode() ~= 0 then ply:SetMode(0) end
 		ply:SetHitDone(ply:GetHitSeq()) -- a hit queued while the engine moves him is dropped, not kept for later
@@ -1231,6 +1372,9 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 		end
 		return
 	end
+	if heldMove(ply, mv) then return true end -- plan 4 Task 7
+	local tickS, scene = engine.TickInterval(), KH2Sora.BossScene(ply)
+	if scene then tickS = CV.sceneStep(ply, scene, tickS) end -- D-BOSS-71
 	local origin = mv:GetOrigin()
 	pushOn = CV.Push and CV.Push:GetBool() or false
 
@@ -1244,7 +1388,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	-- itself has run). Measured on g3 (s7 combofix): the tick's END instead put the chain about 1 frame late.
 	local kq = CV.Chain and CV.Chain:GetBool() or false
 	local pressF = M.press_frame(rest, frac)
-	local due = Clock.advance(clock, engine.TickInterval()) -- GFR this tick
+	local due = Clock.advance(clock, tickS) -- GFR this tick
 	n, rest = M.take_steps(rest, due, STEP)
 	if n > MAX_STEPS then n = MAX_STEPS end
 
@@ -1340,8 +1484,15 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 		rlatch = false
 		cl.fresh = true
 		s.block_done = ply:GetBlockSeq() -- a fresh state takes no block queued before it (guard task 3)
+		local keep = ply.kh2sora_held_form -- plan 4 Task 7 fix I1: let go by a boss's capture, the form goes on
+		ply.kh2sora_held_form = nil
+		-- fix N1: only while the form is still his: the server's gauge (sv_drive.lua) has it, the client's KS_form shows it
+		if keep and keep ~= 0 and (SERVER and not (ply.kh2sora_drive and ply.kh2sora_drive.form == keep)
+			or CLIENT and ply:GetKS_form() ~= keep) then keep = nil end
+		if keep and keep ~= 0 then
+			s.form = keep
 		-- drive task 7: nor a Drive / Revert queued before it (sv_drive.lua ends the old state's form, refunds an untaken one)
-		if SERVER and KH2Sora.DriveFresh then KH2Sora.DriveFresh(ply) end
+		elseif SERVER and KH2Sora.DriveFresh then KH2Sora.DriveFresh(ply) end
 		s.drive_done = ply:GetDriveSeq()
 	else
 		s = load(ply)
@@ -1432,7 +1583,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	local hjumpOff = driveOn and not KH2Sora.GrowthOn(ply, "highjump") -- HUD H4
 	if driveOn then
 		driveIn = { lvs = {}, q = { seq = ply:GetDriveSeq(), form = ply:GetDriveReq() }, limits = {} }
-		if not formOn(driveIn.q.form) then driveIn.q.off = true end -- switched off since the request: refused, refunded
+		if scene or not formOn(driveIn.q.form) then driveIn.q.off = true end -- switched off since the request: refused, refunded
 		for id, cv in pairs(CV.FormLv) do
 			driveIn.lvs[id] = cv and cv:GetInt() or 1
 			driveIn.limits[id] = Forms.limits(id, abilSet)
@@ -1574,7 +1725,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 		end
 		-- anti: in a form's ground swing that has him off the floor: is one within KH2's 24 cm (Loco high_up)
 		world.floor_high = nil
-		if s.mode == "attack" and ((s.form or 0) ~= 0 or s.atk == "a316") and not world.on_ground then
+		if (s.mode == "attack" and ((s.form or 0) ~= 0 or s.atk == "a316") or s.mode == "drive") and not world.on_ground then -- (drive: D-DF-4)
 			world.floor_high = floorTrace(ply, pos, Units.khcm_to_u(Params.kh2SnapDown.value)) == nil
 		end
 		local gdist = glideOn and world.floor_dist or nil
@@ -1714,6 +1865,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 		local pgx, pgy = 0, 0
 		if pushOn then pgx, pgy = actorPush(ply, pos) end
 		pos, world, floor = apply(ply, pos, req, pgx, pgy)
+		pos, floor = CV.RingStop(ply, p0, pos, world, floor)
 		if SERVER and driveOn and CV.Debug:GetBool() then -- drive task 7: the jump's height (High Jump, G5)
 			if s.ev.jump_h then
 				ply.kh2sora_jy, ply.kh2sora_jup = Units.u_to_khcm(p0.z), false
@@ -1739,9 +1891,10 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 			KH2Sora.MagicStep(ply, s, pos, magicIn.level, tgtOn and entOf(byId, lockId or autoId) or nil)
 		end
 		if SERVER and driveOn and KH2Sora.LimitStep then KH2Sora.LimitStep(ply, s, pos) end -- limit task 9 (sv_limit.lua)
-		if before and s.atk and s.mode ~= "cast" and KH2Sora.CombatStep then -- (a cast has no blade: magic task 7) -- sv_combat.lua (Task 9) sweeps the step in FinishMove
+		-- (a cast: only a form with castHits has Keyblades that hit then: magic task 7, finalair)
+		if before and s.atk and KH2Sora.CombatStep and (s.mode ~= "cast" or driveOn and (s.form or 0) ~= 0 and Forms.DEFS[s.form].castHits) then -- sv_combat.lua (Task 9) sweeps the step in FinishMove
 			KH2Sora.CombatStep(ply, before, { atk = s.atk, swing = s.swing, gfr = s.gfr, d74 = s.d74, d75 = s.d75,
-				yaw = s.yaw, pos = pos, start = s.ev.swing_start and true or false,
+				yaw = s.yaw, pos = pos, start = s.ev.swing_start and true or false, cast = s.mode == "cast" or nil,
 				form = driveOn and (s.form or 0) or 0 }) -- drive task 7: the form's blades (sv_combat.lua)
 		elseif before and driveOn and (s.form or 0) ~= 0 and KH2Sora.CombatStep and Forms.DEFS[s.form].motionHits
 			and Forms.DEFS[s.form].motionHits[req.anim] then -- final task 6: his Keyblades hit outside swings

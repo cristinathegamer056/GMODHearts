@@ -109,6 +109,18 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(j["_meta"], {"src": "00battle.bin fmlv", "tool": "builder/kh2params", "v": 1,
                                       "what": "KH2's fmlv table from the player's own KH2 FM files"})
 
+    def test_bons_and_btlv(self):
+        # boss fix wave A1: made-up records in KH2's layouts (16-byte bons, 32-byte btlv with 19 world levels)
+        bons = struct.pack("<ii", 2, 2) + struct.pack("<8BHHi", 69, 1, 5, 0, 0, 0, 0, 0, 539, 0, 0) \
+            + struct.pack("<8BHHi", 70, 2, 3, 4, 1, 1, 1, 1, 7, 8, 0)
+        btlv = struct.pack("<ii", 1, 1) + struct.pack("<ii", 0, 2071) + bytes(range(1, 20)) + b"\0" * 5
+        t = tables.read("bons", make_bar([("bons", bons)]))
+        self.assertEqual(t["cols"][:3], ["RewardId", "CharacterId", "HpIncrease"])
+        self.assertEqual(t["rows"], [[69, 1, 5, 0, 0, 0, 0, 0, 539, 0], [70, 2, 3, 4, 1, 1, 1, 1, 7, 8]])
+        t = tables.read("btlv", make_bar([("btlv", btlv)]))
+        self.assertEqual(t["cols"], ["Id", "ProgressFlag", "Levels"])
+        self.assertEqual(t["rows"], [[0, 2071, list(range(1, 20))]])
+
     def test_offset_table_moveset(self):
         rec = lambda v: struct.pack("<13f", *([v] * 13))  # noqa: E731
         offs = [0, 20, 20, 72]

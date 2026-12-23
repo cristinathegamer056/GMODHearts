@@ -32,6 +32,7 @@
 if not CLIENT then return end
 KH2Sora = KH2Sora or {}
 
+local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local DM = include("kh2sora/core/drivemenu.lua")
 local Forms = include("kh2sora/core/forms.lua")
 local Params = include("kh2sora/core/params.lua")
@@ -85,6 +86,7 @@ local function state(ply)
 		enabled = enabled(),
 		air = ds ~= nil and not ds.grounded,
 		battle = ply.GetKS_bmode ~= nil and ply:GetKS_bmode() == 1, -- anti task 6: no Revert out of Anti Form in a fight
+		over = KH2Sora.FightOver ~= nil and KH2Sora.FightOver(ply),
 		busy = ds ~= nil and ds.cmd == false, -- no Revert in a move's first GFR (D-DF-17)
 		-- limit task 11: the Limit rows (core/drivemenu.lua reads them in Limit Form only)
 		unfree = ds ~= nil and not ds.free,
@@ -168,7 +170,7 @@ local function pick(want)
 		net.WriteUInt(OP_DRIVE, 2)
 		net.WriteUInt(Forms.id_of(id), 4)
 	end
-	net.SendToServer()
+	NetEnd.server()
 	KH2Sora.DriveMenuClose("pick")
 	return true
 end

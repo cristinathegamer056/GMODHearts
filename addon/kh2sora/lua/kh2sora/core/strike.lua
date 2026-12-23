@@ -17,6 +17,10 @@
 --       sup (support_a task 4; nil = none, info nil) = { lim = Support.attack_limits of the attacker, d74 = his combo count,
 --       defUp, hp, max = the victim Sora's Defender sum and health }: Defender on the Def, then Combo Boost / Air Combo Boost on
 --       the KH2 damage (core/support.lua). info = { pct, base = the damage before the Boost, def = the Def with Defender | nil }
+--       sup.elem (nil = none) = the element Boost, handed on to Strike.boosts, which runs it before the Combo Boost
+--   Strike.boosts(kh2, bits, sup, elem) -> kh2, info   (bossboost work) the attacker's steps after the base damage, KH2's order (EXE
+--       EXE): elem(kh2) = the element Boost (nil = none), then Combo Boost / Air Combo Boost from sup (nil = none, info nil;
+--       bits = the row's `boost`). Strike.damage and the boss path (sv_boss.lua through sv_combat.lua's closure) share it
 --   Strike.pierces(row) -> true | nil   an atkp row of Type 1: no Guard stops it (core/guard.lua magic; EXE)
 --   Strike.enclose(spheres) -> c, r | nil   one sphere around every {c, r} (the ents.FindInSphere query)
 --   Strike.drive_new(plan) -> drive | nil   plan = React.plan's; drive = {kind, path = {{h, v}}, i, acc, done}
@@ -100,11 +104,23 @@ function Strike.damage(row, is_sora, scale, attack, sup)
 	end
 	local kh2 = Damage.kh2(row.power or 0, stat, def)
 	if sup then
-		if sup.elem then kh2 = sup.elem(kh2) end -- magic 2's element Boost comes first (EXE)
-		info.base = kh2
-		kh2, info.pct = Support.boost(kh2, row.boost, sup.d74, sup.lim)
+		local b
+		kh2, b = Strike.boosts(kh2, row.boost, sup, sup.elem)
+		info.base, info.pct = b.base, b.pct
 	end
 	return kh2, Damage.to_gmod(kh2, scale), info
+end
+
+-- bossboost work: the attacker's steps after the base damage (and the victim's resistance), the same for every victim (EXE
+-- EXE, one function for all): the element Boost first (elem, magic 2 task 7: ceil(pct x d / 100)), then Combo Boost /
+-- Air Combo Boost (support_a task 4: d + ceil(n x pct x d / 100)); the order changes the rounding. Victim steps (Damage Control)
+-- come after, on the victim's side
+function Strike.boosts(kh2, bits, sup, elem)
+	if elem then kh2 = elem(kh2) end
+	if not sup then return kh2, nil end
+	local info = { base = kh2 }
+	kh2, info.pct = Support.boost(kh2, bits, sup.d74, sup.lim)
+	return kh2, info
 end
 
 function Strike.pierces(row)

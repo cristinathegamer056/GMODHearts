@@ -163,13 +163,13 @@
 --       entry when the form has none: the base data plays). Limits: input.form_limits[form] whatever input.aircombo is (R6;
 --       none = Forms.limits(form) with no ability set). Combo ctx.jumpHeight = the jump height now (EXE).
 --     Queue (once per seq: input.drive.seq ~= s.drive_done -> s.drive_done = seq; Review Focus 5): form > 0 with s.form 0,
---       grounded and not hurt -> mode 'drive' (A120 drivein, base slot 210; ev.drive_start = form; intent zeroed, no move,
+--       also in the air (D-DF-4) -> mode 'drive' (A120 drivein, base slot 210; ev.drive_start = form; intent zeroed, no move, off the floor he hangs,
 --       no walk-off: DATA P_EX100.mset slot 210 range 3 NO_GRAVITY over 0..159); at GFR Params driveSwap (40, GUESS: A120
 --       return 40, Kairi sora_form.h:8) s.form = form, mode 'entry' (A121, the form's slot 215, AnimPick.length("entry",
---       form) GFR, DATA 6; ev.form_enter = form), then idle. s.iframes is held > 0 through drive / entry (DATA range 27 NO_HIT over all of A120 / A121) and is 0
+--       form) GFR, DATA 6; ev.form_enter = form), then idle, off the floor fall from rest. s.iframes is held > 0 through drive / entry (DATA range 27 NO_HIT over all of A120 / A121) and is 0
 --       once they are left. form == 0 in a form -> s.form = 0 at once, ev.revert = "queue" (the mode plays on with the
 --       base data). Refused (the seq is still taken; ev.drive_refused): "pending" (in drive / entry), "form" (a Drive in a
---       form), "noform" (a Revert with none), "air" (airborne / take-off / blow), "busy" (a hurt mode). The server clears
+--       form), "noform" (a Revert with none), "busy" (the take-off, a hurt motion before its range 14). The server clears
 --       its pending spend on a refusal and resets the gauge on every revert: Drive.follow (core/drive.lua, R3).
 --     input.drive_on false with s.form ~= 0 or in drive / entry -> s.form = 0, ev.revert = "off"; drive / entry -> idle, a
 --       ground swing -> idle, an air swing -> fall (the form's motion would run on the base data), other modes go on.
@@ -1035,6 +1035,34 @@ local function revert_swing(s)
 	end
 end
 
+-- the same out of a reaction: he falls (his sideways speed stays; a blow's arc is over: its action has flag 0x40, EXE) or stands
+local function revert_hurt(s)
+	local air = s.mode == "blow" or airborne(s)
+	s.push.v = 0
+	if air then
+		if s.mode == "blow" then arc_start(s, 0, s.y) end
+		set_mode(s, "fall")
+	else
+		s.vel.x, s.vel.y, s.vel.z = 0, 0, 0
+		set_mode(s, "idle")
+	end
+end
+
+-- the motion takes a Drive / a Revert now (EXE with command 4's flags 0x8111 / 5's 0x8131: the bits it asks are the same, DATA cmd: range 14 ALLOW_RC, else no
+-- command lock +0xb94 and range 0 / 1 / 2, 11 or 50): the server's Revert at an empty form gauge waits for it. Range 14
+-- (DATA): base Sora's swings from GFR 8 to the end (most), his reactions and the Guard; in Valor only a304 / a332 / a333 (from
+-- 65 / 46 / 89); no Master swing has one, so a Master swing takes a Revert from its range 11 (combo) / 50 (finisher) on
+local function command_free(s)
+	if DRIVE[s.mode] then return false end
+	local name, f = cur_motion(s), s.form or 0
+	local own_f = Loco.own_form(f, rootOn) -- formroot: the second finisher window takes it too (rootOn: the switch of the last step)
+	if Combo.motion_info(name, s.gfr, f, own_f).allow_rc then return true end
+	if (s.cmd_lock or 0) > 0 or not hurt_takes(s) and not wall_combo(s, s.gfr) then return false end
+	if not ATK[s.mode] and (name == nil or not Combo.can_end(name, f)) then return true end -- no row (on the server): never hold a Revert back for ever
+	local i = Combo.motion_info(name, s.gfr, f, own_f)
+	return i.free or i.allow_combo or i.allow_finisher
+end
+
 -- the server's queue head (input.drive), once per seq (Loco header "Drive Forms")
 local function drive_queue(s, input)
 	local q = input.drive
@@ -1064,7 +1092,8 @@ local function drive_queue(s, input)
 			s.ev.drive_refused = "noform"
 			return
 		end
-		if ATK[s.mode] and (own() or s.mode == "cast") then revert_swing(s) end
+		if ATK[s.mode] and (own() or s.mode == "cast") then revert_swing(s)
+		elseif HURT[s.mode] then revert_hurt(s) end
 		set_form(s, 0, true)
 		-- review F1: a swing only the form has (Master's a334) has no base row, so it would never get free: it ends here, in
 		-- the air as Fall (the arc goes on), else idle. One base Sora has too goes on with the base data (D-DF-17)
@@ -1084,11 +1113,9 @@ local function drive_queue(s, input)
 		s.ev.drive_refused = "form"
 		return
 	end
-	if airborne(s) or s.takeoff > 0 or s.roll_air or s.mode == "blow" then
-		s.ev.drive_refused = "air"
-		return
-	end
-	if HURT[s.mode] then
+	-- D-DF-4: the motion decides, not the floor (EXE); the server asked it at the press (Drive.decide). Here only what may have
+	-- come since: a hit whose motion takes nothing yet, the take-off
+	if s.takeoff > 0 or (HURT[s.mode] or s.mode == "jump") and not command_free(s) then
 		s.ev.drive_refused = "busy"
 		return
 	end
@@ -1098,6 +1125,7 @@ local function drive_queue(s, input)
 	s.push.v = 0
 	s.held, s.released, s.no_steer, s.land_age, s.ceiling_hit = false, false, 0, -1, false
 	s.hjump, s.jump_seq = false, "jump"
+	s.roll_air, s.last_drop, s.d74, s.d75 = false, 0, 0, 0 -- (a new Sora comes out of it: EXE)
 	s.ev.drive_start = form
 end
 
@@ -1117,20 +1145,6 @@ local function item_start(s, slot)
 	s.ev.item_start = slot
 end
 
--- the motion takes a Revert now (EXE with command 5's flags 0x8131, DATA cmd: range 14 ALLOW_RC, else no
--- command lock +0xb94 and range 0 / 1 / 2, 11 or 50): the server's Revert at an empty form gauge waits for it. Range 14
--- (DATA): base Sora's swings from GFR 8 to the end (most), his reactions and the Guard; in Valor only a304 / a332 / a333 (from
--- 65 / 46 / 89); no Master swing has one, so a Master swing takes a Revert from its range 11 (combo) / 50 (finisher) on
-local function command_free(s)
-	if DRIVE[s.mode] then return false end
-	local name, f = cur_motion(s), s.form or 0
-	local own_f = Loco.own_form(f, rootOn) -- formroot: the second finisher window takes it too (rootOn: the switch of the last step)
-	if Combo.motion_info(name, s.gfr, f, own_f).allow_rc then return true end
-	if (s.cmd_lock or 0) > 0 or not hurt_takes(s) and not wall_combo(s, s.gfr) then return false end
-	if not ATK[s.mode] and (name == nil or not Combo.can_end(name, f)) then return true end -- no row (on the server): never hold a Revert back for ever
-	local i = Combo.motion_info(name, s.gfr, f, own_f)
-	return i.free or i.allow_combo or i.allow_finisher
-end
 
 function Loco.drive_state(s)
 	local grounded = not (airborne(s) or s.takeoff > 0 or s.roll_air or s.mode == "blow" or s.mode == "jump")
@@ -1217,6 +1231,9 @@ local function cabil_of(s, via) if cswing(s.atk) then s.ev.cabil = { via = via }
 -- A NEW helper for pre() goes in here (or is a Loco.<name> field), not into a file-level local pre() uses (our notes
 -- "locoroom work", tests/test_upvalues.lua). The table is filled once, at load: define the helper above it.
 local PRE = {
+	entry_end = function(s) -- off the floor: the fall from rest (EXE)
+		if offGround then leave_ground(s) else set_mode(s, "idle") end
+	end,
 	drive_queue = drive_queue, set_form = set_form,
 	limits_of = limits_of, stats_of = stats_of,
 	wall_combo = wall_combo, hurt_takes = hurt_takes,
@@ -1759,7 +1776,7 @@ local function pre(s, input, fresh, floor)
 		end
 	elseif s.mode == "entry" then
 		if s.gfr >= entry_len(s.form) then
-			set_mode(s, "idle")
+			PRE.entry_end(s)
 		end
 	elseif s.mode == "flinch" then
 		-- BLEND_TO_IDLE from GFR 50 (Ref 8.2: "control returns at 50 frames"): with no input the flinch cuts to idle there,
@@ -1991,7 +2008,8 @@ local function move(s, speed, dx, dz)
 	end
 	if s.mode == "flinch" or s.mode == "blowland" or FREEZE[s.mode] or DRIVE[s.mode] then
 		s.vel.x, s.vel.y, s.vel.z = 0, 0, 0
-		return { x = 0, y = 0, z = 0 }, false -- the push (flinch, the Reflect's slide) is added by Loco.step
+		-- a Drive off the floor stays where it is (D-DF-4), but for a floor within 24 cm (world.floor_high; EXE)
+		return { x = 0, y = 0, z = 0 }, DRIVE[s.mode] and offGround and floorHigh ~= false or false -- the push (flinch, the Reflect's slide) is added by Loco.step
 	end
 	if s.mode == "attack" or s.mode == "limit" then
 		-- a ground swing: the root only, in the body yaw (Ref 7.1 / 18.1, EXE; core/attack.lua)
@@ -2282,7 +2300,7 @@ do
 			end
 			local req = step0(s, input, world)
 			if hung then s.ev.hang_end = "cut" end
-			if s.hang_off and not (airborne(s) or s.mode == "blow" or s.mode == "land" or s.mode == "blowland") then s.hang_off = false end
+			if s.hang_off and not (airborne(s) or DRIVE[s.mode] or s.mode == "blow" or s.mode == "land" or s.mode == "blowland") then s.hang_off = false end
 			return req
 		end
 		local step = P("physStep")

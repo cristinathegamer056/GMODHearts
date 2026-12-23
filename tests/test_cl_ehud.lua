@@ -60,7 +60,8 @@ check.run("test_cl_ehud_player", function() -- E5: PvP off / the duel over hides
 	local S = rig()
 	S.me.lock.IsPlayer = function() return true end
 	S.msg_(70, 100, 100)
-	check.eq(S.draw(), 0); S.cv.kh2sora_pvp = 1; check.eq(S.draw() > 0, true); S.cv.kh2sora_pvp = 0; check.eq(S.draw(), 0)
+	check.eq(S.draw(), 0); S.cv.kh2sora_pvp = 1; check.eq(S.draw() > 0, true)
+	S.K.BossFriends = function() return true end; check.eq(S.draw(), 0, "a friend in a boss fight"); S.K.BossFriends = nil; S.cv.kh2sora_pvp = 0; check.eq(S.draw(), 0)
 	S.duel = true; check.eq(S.draw() > 0, true); S.duel = false; check.eq(S.draw(), 0)
 end)
 
@@ -68,10 +69,9 @@ check.run("test_cl_ehud_pieces", function()
 	local S = rig()
 	S.msg_(70, 500, 500); S.draw()
 	check.eq(S.ags(), "38 42 39 40 43 45 44 45 44", "KH2's order")
-	local u = 1080 / 448
+	local L = require("kh2sora.core.hudlayout").frame(1920, 1080)
 	if not S.real then
-		local left = (1920 / u - 512) / 2
-		check.near(S.call(39).x, (left + 85 + 400) * u, 1e-6, "the anchor + the widescreen shift"); check.near(S.call(39).y, (32 + 50) * u, 1e-6)
+		check.near(S.call(39).x, (require("kh2sora.core.hudlayout").px(L, 400, 0, "right")), 1e-6, "the anchor on the right"); check.near(S.call(39).y, 50 * L.unit, 1e-6)
 	end
 	check.eq(S.call(39).sx, 1); check.eq(S.call(39).dx, -100); check.eq(S.call(40).dx, -100); check.eq(S.call(43).dx, -100)
 	check.eq(S.call(45, 2).dx, -11, "right to left")

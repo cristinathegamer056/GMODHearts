@@ -51,6 +51,8 @@ SetMenu.GROUPS = {
 	{ "Keyblades and abilities", "keyblades", "abilities_a", "abilities_b", "abilities_c", "support" },
 	{ "Magic and items", "magic", "magic2", "reflectrepel", "mpabil", "formmagic", "items" },
 	{ "Players and weapons", "duel", "pvp", "weapons" },
+	{ "Bosses", "bosses" }, -- plan 2 Task 7
+	{ "Speed", "fastcode" },
 }
 
 local function num(env, cvar) return tonumber(env.str(cvar)) or 0 end
@@ -105,6 +107,7 @@ function SetMenu.rows()
 		why = function(env) return isOn(env)("kh2sora_keyblade_lock") and "The host gives everyone the same Keyblade." or nil end,
 		back = function(env) return { { "kh2sora_menu_keyblade", serverSet(env) }, { "kh2sora_my_keyblade", "" } } end }) -- none of his own again
 	own("check", "crown", "Wear the crown", "kh2sora_crown", { help = "The little crown on Sora's head." })
+	own("check", "float", "Sora floats when beaten", "kh2sora_float", { help = "As on Kingdom Hearts II's Game Over screen. Off: he falls as a ragdoll. Only for you, and everyone sees it." })
 	own("check", "face", "Sora's face moves", "kh2sora_face", { hint = "blinks and speaks", help = "Sora blinks, and his mouth moves when he speaks." })
 
 	page("abil")
@@ -153,11 +156,28 @@ function SetMenu.rows()
 			return o
 		end,
 		args = function(_, v) return { "kh2sora_menu_cmd_style", v } end })
+	own("check", "chatup", "Chat above the command menu", "kh2sora_chat_up",
+		{ help = "Moves Garry's Mod's own chat box up while the Kingdom Hearts II HUD is shown, so the two do not cover each other." })
+	head = "Own portraits"
+	own("check", "ownface", "Use own portraits", "kh2sora_own_portraits", { need = "hud", hint = "if there are any in the folder",
+		help = "Shows your own pictures of Sora and Roxas at the health bar. They go into a folder, and the readme there says how. Only on your own screen." })
+	add("button", "ownreload", "Own portraits changed?", { need = "hud", button = "Reload own portraits", words = "Reload own portraits",
+		help = "Reads the folder again after you have put in or changed a picture.", args = function() return { "kh2sora_portraits_reload" } end })
+	add("button", "ownfolder", "The folder for them", { need = "hud", button = "Show where it is", words = "Show the portrait folder",
+		help = "In Steam, right-click Garry's Mod, then Manage, then Browse local files. There open garrysmod, data, kh2sora, portrait. The button writes this into the chat.", args = function() return { "kh2sora_portraits_folder" } end })
 	head = "Effects"
 	own("check", "gmodfx", "Garry's Mod screen effects as Sora", "kh2sora_gmod_effects",
 		{ help = "The red flash when hurt, colour fades, and everything from Garry's Mod's own effects menu. Kingdom Hearts II has none of them." })
+	own("check", "smear", "Smeared picture as in KH2", "kh2sora_screen_smear",
+		{ help = "At a Drive, a Quick Run and some of the fight's moves the picture smears for a moment. Turn it off if it makes you dizzy. Only on your own screen." })
+	own("check", "limitdim", "Darker map during a Limit or Drive", "kh2sora_limit_dim",
+		{ help = "Kingdom Hearts II darkens the place while one of Limit Form's attacks runs and while you change into a form. Only on your own screen." })
 	own("check", "smooth", "Smoother KH2 effects", "kh2sora_fx_smooth",
 		{ help = "Draws Kingdom Hearts II's effects between their own 30 steps a second. Off is how the game looks." })
+	own("slider", "fxbright", "Brightness of the light effects", "kh2sora_fx_bright", { lo = 40, hi = 100, step = 5,
+		help = "100 is as in Kingdom Hearts II. Lower it if bright maps blind you. Only on your own screen." })
+	own("check", "fastcode", "More room for fast code", "kh2sora_fast_code",
+		{ help = "Makes Kingdom Hearts II's effects run much faster. It counts for all your addons. Switch it off if another addon has trouble. Only for the 64-bit Garry's Mod." })
 	add("list", "standin", "Model for Soras without a build", { cvar = "kh2sora_standin_model",
 		help = "Without Kingdom Hearts II's files on this PC you see every Sora as this model.",
 		get = function(env) return env.str("kh2sora_standin_model") end, options = function(env) return env.models or {} end,
@@ -170,6 +190,16 @@ function SetMenu.rows()
 		args = function(_, v) return { "kh2sora_layout", v } end })
 	own("check", "camera", "Camera follows by itself", "kh2sora_camera_auto",
 		{ help = "The camera turns behind Sora by itself while you run. Off: only you turn it." })
+	head = "Boss fights" -- each player's own (the host's are on the page Gameplay)
+	-- cl_arena.lua makes and reads the setting
+	add("list", "bossarena", "Boss arena", { cvar = "kh2sora_boss_arena", words = "bosses floor stage",
+		help = "Where you see the fight against Roxas: on Kingdom Hearts II's stained glass in the dark, or on the map you are on. It works at once, also in the middle of a fight. Only on your own screen.",
+		why = function(env) return env.def("kh2sora_boss_arena") == nil and "This version has no glass platform." or nil end,
+		get = function(env) return tonumber(env.str("kh2sora_boss_arena")) == 0 and "0" or "1" end,
+		options = function() return { { "1", "Glass platform" }, { "0", "Normal map" } } end,
+		args = function(_, v) return { "kh2sora_boss_arena", v } end })
+	own("check", "bossintro", "Camera shot when a boss fight starts", "kh2sora_boss_intro",
+		{ help = "A short look at the boss before he attacks. Any action button skips it. Only for you." })
 
 	page("music", "Music")
 	own("check", "music", "KH2 music", "kh2sora_music", { need = "music", hint = "can be claimed in videos",
@@ -204,7 +234,7 @@ function SetMenu.rows()
 	own("slider", "roll", "Dodge Roll level", "kh2sora_roll_level", { host = true, cmd = "kh2sora_menu_roll_level", lo = 0, hi = 4, hint = "0: no roll",
 		help = "How good the Dodge Roll is. 0 means no roll." })
 	head = "For each player"
-	own("slider", "hp", "Health", "kh2sora_hp_max", { host = true, cmd = "kh2sora_menu_hp_max", lo = 10, hi = 999, drag = 10, help = "Every Sora's full health. 100 is normal." })
+	own("slider", "hp", "Health", "kh2sora_hp_max", { host = true, cmd = "kh2sora_menu_hp_max", lo = 10, hi = 999, drag = 10, help = "Every Sora's full health. 100 is normal, 200 is twice as much. In a boss fight Sora has more: 100 then gives him exactly his Kingdom Hearts II health." })
 	own("slider", "mp", "Magic Points", "kh2sora_mp_max", { host = true, cmd = "kh2sora_menu_mp_max", lo = 10, hi = 999, drag = 10,
 		help = "How much magic a player can use before MP Charge. Limit Form uses them too." })
 	own("slider", "ap", "Ability Points", "kh2sora_ap_max", { host = true, need = "hud", cmd = "kh2sora_menu_ap_max", lo = 0, hi = 999, drag = 5,
@@ -218,6 +248,22 @@ function SetMenu.rows()
 		help = "The Keyblade new Soras start with.", args = function(_, v) return { "kh2sora_menu_server_keyblade", v } end })
 	own("check", "lock", "Everyone holds that Keyblade", "kh2sora_keyblade_lock", { host = true, need = "keyblades", cmd = "kh2sora_menu_keyblade_lock",
 		help = "Nobody can pick a Keyblade of their own." })
+	head = "Bosses" -- plan 2 Task 7 (sv_boss.lua reads them when a boss is spawned)
+	add("list", "boss_admins", "Who can call a boss", { host = true, need = "bosses", cvar = "kh2sora_boss_admins", words = "admins spawn",
+		get = function(env) return ("%d"):format(num(env, "kh2sora_boss_admins")) end,
+		options = function() return { { "-1", "Automatic" }, { "0", "Everyone" }, { "1", "Only admins" } } end,
+		args = function(_, v) return { "kh2sora_menu_boss_admins", v } end,
+		help = "Automatic: everyone in a game that a player hosts, only admins on a dedicated server. Everyone in the ring can fight him, whoever called him." })
+	own("slider", "boss_level", "Level of a Story boss", "kh2sora_boss_level", { host = true, dev = true, need = "bosses", cmd = "kh2sora_menu_boss_level", lo = 1, hi = 99,
+		help = "49 is Roxas' own level in Kingdom Hearts II. Data bosses always stay at 99." })
+	own("slider", "sora_level", "Sora's level in Story fights", "kh2sora_sora_level", { host = true, dev = true, need = "bosses", cmd = "kh2sora_menu_sora_level", lo = 1, hi = 99,
+		help = "Sora's own Strength and Defense from Kingdom Hearts II for that level, only against Story bosses." })
+	own("slider", "sora_level_data", "Sora's level in Data fights", "kh2sora_sora_level_data", { host = true, need = "bosses", cmd = "kh2sora_menu_sora_level_data", lo = 1, hi = 99,
+		help = "Sora's own Strength, Defense and health from Kingdom Hearts II for that level. Data Roxas is too tough for a low level: 99 by default." })
+	own("slider", "boss_ring", "Size of the boss ring", "kh2sora_boss_ring", { host = true, need = "bosses", cmd = "kh2sora_menu_boss_ring", lo = 200, hi = 3000, drag = 50,
+		help = "The ring's radius. Fighters cannot leave it, and other players cannot come in." })
+	own("slider", "boss_max", "Most fighters in one ring", "kh2sora_boss_max", { host = true, need = "bosses", cmd = "kh2sora_menu_boss_max", lo = 1, hi = 8,
+		help = "The Sora and Roxas players nearest the boss when the ring forms. The others watch from outside." })
 
 	page("drive", "Drive gauge")
 	own("slider", "bars", "Bars of the Drive gauge", "kh2sora_drive_max", { host = true, need = "drive", cmd = "kh2sora_menu_drive_max", lo = 3, hi = 9, help = "How much Drive a player can save up." })
@@ -310,12 +356,12 @@ end
 function SetMenu.find(rows, query, env)
 	local out, words = {}, {}
 	for w in string.lower(query):gmatch("%S+") do words[#words + 1] = w end
-	for _, r in ipairs(rows) do
+	for _, r in ipairs(rows) do if SetMenu.there(r, env) then
 		local t = string.lower(table.concat({ r.label, SetMenu.say(r.hint, env), SetMenu.say(r.help, env), r.head or "", r.words or "", SetMenu.cat_label(r.cat) }, " "))
 		local all = #words > 0
 		for _, w in ipairs(words) do all = all and t:find(w, 1, true) ~= nil end
 		if all then out[#out + 1] = r end
-	end
+	end end
 	return out
 end
 
@@ -323,10 +369,11 @@ end
 function SetMenu.new() return { cat = 1, cur = 1, first = 1, query = "" } end
 function SetMenu.searching(st) return st.query:find("%S") ~= nil end
 
+function SetMenu.there(r, env) return not r.dev or env.dev == true end -- dev: the story fight's, only with kh2sora_debug_tools 1 (D-BOSS-96)
 function SetMenu.list(st, rows, env)
 	if SetMenu.searching(st) then return SetMenu.find(rows, st.query, env) end
 	local out, key = {}, SetMenu.CATS[st.cat].key
-	for _, r in ipairs(rows) do if r.cat == key then out[#out + 1] = r end end
+	for _, r in ipairs(rows) do if r.cat == key and SetMenu.there(r, env) then out[#out + 1] = r end end
 	return out
 end
 

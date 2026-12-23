@@ -23,9 +23,10 @@
 -- the same frame). Layout core/hudlayout.lua from ScrW() / ScrH() every frame; everything around Sora's orb (bake
 -- pieces.hp (455, 355), side "right" = + KH2 PC's widescreen shift).
 --   HP gauge (spec G2; core/hpgauge.lua; our notes section 5): the portrait frame (ag 137:
---     disc, then Sora's face (face sheet, a circle of r 34), then the rim), the black back (sg 91 ring, 92 bar) as long
+--     disc + rim), the black back (sg 91 ring, 92 bar) as long
 --     as max HP with its end cap (ag 123 sg 97) turned to that end, the red ghost (sg 95 / 96, colour of ag 126 / 127: bright,
---     steady, faded out at GFR 90), the green (sg 93 / 94) as long as HP (draw order EXE via Kairi). The ring is
+--     steady, faded out at GFR 90), the green (sg 93 / 94) as long as HP, then Sora's face over all of them (KH2's own: seqs.face at the orb,
+--     Params.hudFaceAg by state; else the shop portrait, FACE_SIZE / FACE_DY: his hair reaches over the ring's top; KH2's order EXE, see drawFrame). The ring is
 --     cut along its path from 9 o'clock (core/hudclip.lua ring_part), the bar's left end moved. Low HP: the green stays; the
 --     back takes the colour of ag 122 / 125 and the frame is ag 132 (red to normal and back, 41 GFR, with a growing red
 --     ring); the danger sound (se000 #9) runs until HP is no longer low or the HUD goes (death).
@@ -64,7 +65,8 @@ local HpGauge = include("kh2sora/core/hpgauge.lua")
 local DriveGauge = include("kh2sora/core/drivegauge.lua")
 local MenuStyle = include("kh2sora/core/menustyle.lua")
 local Params = include("kh2sora/core/params.lua")
-assert(MenuStyle and HudMesh and HudData and HudLayout and HudSeq and HudClip and HudHide and HpGauge and DriveGauge and Params,
+local Forms = include("kh2sora/core/forms.lua")
+assert(Forms and MenuStyle and HudMesh and HudData and HudLayout and HudSeq and HudClip and HudHide and HpGauge and DriveGauge and Params,
 	"kh2sora: a HUD core file did not load")
 
 local cvHud = GetConVar("kh2sora_feature_hud")
@@ -151,6 +153,7 @@ function KH2Sora.HudLook(key)
 			for _, a in ipairs(HudData.anims(t, "command", id)) do HudSeq.quads(t, "command", id, a[3]) end -- [3] = its first frame
 		end
 	end) then return false, "damaged" end
+	HudSeq.look_through(t, "command", groups)
 	local m = sheetMat(t.sheets.command)
 	if not m then return false, "material " .. t.sheets.command.mat:match("[^/]*$") end
 	Hud.look = { key = key, data = t, mat = m }
@@ -163,6 +166,9 @@ function KH2Sora.HudBake(seq)
 	local q = d and d.seqs[seq]
 	return d, q and Hud.mats[q.sheet]
 end
+
+local FORM_FACE = {} -- form id -> its portrait's sheet and sequence
+for id, f in pairs(Forms.DEFS) do FORM_FACE[id] = "face_" .. f.key end
 
 local tried = false
 local function load()
@@ -194,7 +200,14 @@ local function load()
 		Hud.ok4 = Hud.why4 == nil
 	end
 	if not Hud.ok4 then KH2Sora.Log("ABIL fallback: %s", tostring(Hud.why4)) end
-	if t.sheets.face_roxas then loadMats(t, { "face_roxas" }) end -- the Roxas skin's portrait; none (an older build) = Sora's
+	-- the Roxas skin's portrait and those of the forms (all now: one read at a Drive would be a stutter in the fight); none (an older build) = Sora's
+	if t.sheets.face_roxas then loadMats(t, { "face_roxas" }) end
+	for _, n in pairs(FORM_FACE) do if t.sheets[n] and t.seqs[n] then loadMats(t, { n }) end end
+	for name in pairs(t.seqs) do -- the gauges, the portraits; the menu's when it draws: menuGroups below, and each look (HudLook)
+		if name == "gauge" or name:sub(1, 4) == "face" then HudSeq.look_through(t, name) end
+		if name == "gauge" then for ag in pairs(t.seqs.gauge.agroups or {}) do HudSeq.learn(t, "gauge", ag) end end -- its digits burn: many equal frames
+	end
+	if Hud.ok2 then HudSeq.look_through(t, "command", menuGroups()) end
 	Hud.mark = t.sheets.mark ~= nil and t.seqs.mark ~= nil and loadMats(t, { "mark" }) == nil -- s9: KH2's target marks (cl_lockmark.lua)
 	local c = t.counts or {}
 	KH2Sora.Log("HUD bake loaded sprites=%d groups=%d labels=%d", tonumber(c.sprites) or 0, tonumber(c.groups) or 0,
@@ -228,14 +241,22 @@ local function dbg(fmt, ...)
 end
 
 local SEQ = "gauge" -- es0field 'gaug' (DATA, the bake's seq name)
-local FACE_R = 34 -- the portrait circle (GUESS-light: Kairi sora_hud.c FACE_R)
-local FACE_STEPS = 32 -- polygon steps of the face circle (GUESS: enough at 1080p)
+-- The portrait. KH2's own when the bake has it (seqs.face / seqs.face_roxas: the actor's 'face' SEQD + picture, builder
+-- pieces.ACTOR_FACE): its sequence anchored at the orb (DATA: the eyes then sit 6 units up, centred, as in the user's vanilla
+-- screenshot), ag by state (Params.hudFaceAg).
+-- Fallback (an older bake / a missing file): the shop portrait (menu/shopface), whole, not cut to a circle (EXE:
+-- a plain sprite). Size and place GUESS, fitted to the user's vanilla screenshot 2026-12-21: there the eyes are 13.0 units
+-- apart, 6.2 above the orb, centred (in the shop picture 80.4 of 384 px apart, at 256 px) -> side 62, centre 16.5 up; the
+-- hair then spans 0.69 of the ring's outer width and reaches over its top. It ends at the collar (14.5 below the centre),
+-- KH2's own at the chain (36 below).
+local FACE_SIZE = 62 -- HUD units, the picture's side (GUESS, see above)
+local FACE_DY = -16.5 -- HUD units, its centre above the orb's (GUESS, see above)
 
 KH2Sora.HudDraw = KH2Sora.HudDraw or {}
 local HudDraw = KH2Sora.HudDraw
 if HudDraw.mesh then HudDraw.mesh.drop() end -- the file loaded again (Lua refresh)
 HudDraw.mesh = HudMesh
--- HudDraw.ux: set only while the ability screen draws (cl_abilmenu.lua): px per unit across
+-- HudDraw.ux: px per unit across (HudLayout's; the ability page's are wider than tall, as KH2's), set by each HUD hook while it draws, else nil = unit
 
 -- one convex polygon (HUD units around the origin ox, oy in px, `unit` px per HUD unit; u / v in PS2 px of `sheet`)
 -- in colour c = {r, g, b, a} (1.0 = KH2 0x80; clamped to 1: surface cannot brighten), blend 0 normal / 1 add / 2 sub
@@ -443,13 +464,16 @@ local function keepable(d, seq, ag, f, alpha)
 	return not building and f == math.floor(f) and (alpha or 1) >= 1 and HudMesh.ready() and HudSeq.length(d, seq, ag) <= LONG
 end
 
-local function build(flat, o, a, b, fn, ...) -- fn(0, 0, 1, ...) as meshes; its result = the anchor
+local function gather(flat, fn, ...)
 	local ux = HudDraw.ux
 	HudDraw.ux, building = nil, true
 	HudMesh.begin(flat)
 	local an = fn(0, 0, 1, ...)
 	HudDraw.ux, building = ux, false
-	return HudMesh.store(o, a, b, an, setBlend)
+	return an
+end
+local function build(flat, o, a, b, fn, ...) -- fn(0, 0, 1, ...) as meshes; its result = the anchor
+	return HudMesh.store(o, a, b, gather(flat, fn, ...), setBlend)
 end
 
 function HudDraw.keep(o, a, b, ox, oy, unit, fn)
@@ -459,8 +483,13 @@ function HudDraw.keep(o, a, b, ox, oy, unit, fn)
 	HudMesh.paint(ox, oy, HudDraw.ux or unit, unit, setBlend, e)
 end
 
+local cutting = false -- partEdge has a part of the screen cut off
 function HudDraw.abort() -- an error in a HUD hook left something open: the next frame starts clean
 	HudMesh.abort()
+	if cutting then
+		cutting = false
+		render.SetScissorRect(0, 0, 0, 0, false)
+	end
 	if blendOn ~= 0 then setBlend(0) end
 	held, opened, building = nil, false, false
 	HudDraw.ux = nil
@@ -599,13 +628,98 @@ local function partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha, clip)
 	return anchor
 end
 
--- clip(poly, pool) -> polys (optional): each band cut before it is drawn (the Drive / form fill)
-function HudDraw.part(seq, ag, f, ox, oy, unit, sx, dx, alpha, clip)
+-- a step's kept meshes, built if need be; nil: no meshes any more
+local function stepOf(d, seq, ag, f)
+	local o, kind, key = d.seqs[seq], clamped() and 2 or 1, ag * STEPS + f
+	local e = HudMesh.find(o, kind, key)
+	if e then return e end
+	e = build(false, o, kind, key, partPolys, seq, ag, f, 1, 0, 1)
+	if e and e.own * HudSeq.length(d, seq, ag) > BIG then
+		big[o] = big[o] or {}
+		big[o][ag] = true
+	end
+	return e
+end
+
+-- A strip with a moving cut (the FORM fill while a form runs down, the Drive fill at every blow): most of its bands are whole, and they are the
+-- same picture as in the uncut strip. That one is kept (one for each step of its colour) and drawn up to a pixel's border inside the last whole
+-- band; only what is right of that border is worked out and sent anew. A border between two pixels, not the band's own edge: so no pixel gets
+-- both or neither, with antialiasing too. -> true, anchor | false: not such a strip, draw it as before
+local function partEdge(d, mat, seq, ag, f, ox, oy, unit, clip, whole)
+	if HudMesh.on or not render.SetScissorRect then return false end
+	local quads, anchor = HudSeq.quads(d, seq, ag, f)
+	local q = quads[1]
+	if #quads ~= 1 or q.x[2] <= q.x[1] or q.x[1] ~= q.x[3] or q.x[2] ~= q.x[4] or q.y[1] ~= q.y[2] or q.y[3] ~= q.y[4] then return false end
+	local n, to = bandsOf(q)
+	if to == 3 then return false end
+	local k = 0 -- the whole bands, from the left
+	while k < n do
+		bandOf(q, k + 1, n, to, 1, 0)
+		if not whole(strip) then break end
+		k = k + 1
+	end
+	local ux, from = HudDraw.ux or unit, nil
+	if k > 0 then
+		local e = stepOf(d, seq, ag, f)
+		if not e then return false end
+		if k == n then
+			HudMesh.paint(ox, oy, ux, unit, setBlend, e)
+			return true, anchor
+		end
+		bandOf(q, k, n, to, 1, 0)
+		local px = math.floor(ox + strip[2].x * ux)
+		cutting = true
+		render.SetScissorRect(0, 0, px, ScrH(), true)
+		HudMesh.paint(ox, oy, ux, unit, setBlend, e)
+		render.SetScissorRect(0, 0, 0, 0, false)
+		cutting = false
+		from = (px - ox) / ux
+	end
+	local sheet, ux0 = HudData.sheet(d, seq), HudDraw.ux
+	cutPool = cutPool or HudClip.pool()
+	HudClip.reset(cutPool)
+	alphaT[4] = 1
+	HudDraw.ux = nil
+	HudMesh.begin()
+	for only = 1, 2 do -- (as partPolys: all first passes, then all added ones)
+		local more = false
+		for j = math.max(k, 1), n do
+			bandOf(q, j, n, to, 1, 0)
+			if j == k then -- the rest of the last whole band
+				local p = HudClip.half(strip, 1, 0, -from, cutPool)
+				if #p >= 3 then more = polyTint(mat, sheet, p, 0, 0, 1, stripCol, alphaT, q.blend, only) or more end
+			else
+				local cut = clip(strip, cutPool)
+				for i = 1, #cut do more = polyTint(mat, sheet, cut[i], 0, 0, 1, stripCol, alphaT, q.blend, only) or more end
+			end
+		end
+		if not more then break end
+	end
+	HudDraw.ux = ux0
+	HudMesh.paint(ox, oy, ux, unit, setBlend)
+	return true, anchor
+end
+
+-- clip(poly, pool) -> polys (optional): each band cut before it is drawn (the Drive / form fill). o, a (optional): the cut is at rest: kept as
+-- meshes for owner table o, key a (a must change whenever clip's result does). whole(strip) -> bool (optional): clip leaves this band as it is,
+-- and every band left of it too: then only the bands at the cut are sent anew (partEdge)
+function HudDraw.part(seq, ag, f, ox, oy, unit, sx, dx, alpha, clip, o, a, whole)
 	local d, mat = KH2Sora.HudBake(seq)
 	if building or not mat or not HudMesh.ready() then
 		return partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha, clip)
 	end
 	local ux = HudDraw.ux or unit
+	if (o or whole or not clip) and f ~= 0 then f = HudSeq.still(d, seq, ag) and 0 or HudSeq.first(d, seq, ag, f) end -- one mesh for equal frames
+	if clip and o and not clamped() and keepable(d, seq, ag, f, alpha) then
+		local e = HudMesh.find(o, a, ag * STEPS + f) or build(false, o, a, ag * STEPS + f, partPolys, seq, ag, f, sx, dx, 1, clip)
+		if not e then return partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha, clip) end
+		HudMesh.paint(ox, oy, ux, unit, setBlend, e)
+		return e.anchor
+	end
+	if clip and whole and not clamped() and keepable(d, seq, ag, f, alpha) then
+		local ok, an = partEdge(d, mat, seq, ag, f, ox, oy, unit, clip, whole)
+		if ok then return an end
+	end
 	if clip or not keepable(d, seq, ag, f, alpha) then -- another picture every frame: gathered, not kept
 		local ux0 = HudDraw.ux
 		HudDraw.ux = nil
@@ -615,16 +729,8 @@ function HudDraw.part(seq, ag, f, ox, oy, unit, sx, dx, alpha, clip)
 		HudMesh.paint(ox, oy, ux, unit, setBlend)
 		return an
 	end
-	local o, kind, key = d.seqs[seq], clamped() and 2 or 1, ag * STEPS + f
-	local e = HudMesh.find(o, kind, key)
-	if not e then
-		e = build(false, o, kind, key, partPolys, seq, ag, f, 1, 0, 1)
-		if not e then return partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha) end -- no meshes any more
-		if e.quads * HudSeq.length(d, seq, ag) > BIG then
-			big[o] = big[o] or {}
-			big[o][ag] = true
-		end
-	end
+	local e = stepOf(d, seq, ag, f)
+	if not e then return partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha) end -- no meshes any more
 	HudMesh.paint(ox + (dx or 0) * ux, oy, ux * (sx or 1), unit, setBlend, e) -- stretched and moved by the matrix
 	return e.anchor
 end
@@ -632,9 +738,10 @@ end
 -- ---------------------------------------------------------------- HP gauge
 local AG = Params.hudHpAg.value[1]
 local WHITE = { 1, 1, 1, 1 }
-local RIM_PARTS = 4 -- the frame group's last parts = the rim, over the face (DATA sg 117: disc x 4, rim x 4)
 local ghost = HpGauge.ghost_new()
 local frameSt = HudSeq.new(AG.frame)
+local FACE_AG = Params.hudFaceAg.value[1]
+local faceSt = HudSeq.new(FACE_AG.normal)
 local lastHp, lastMax, lowOn = nil, nil, false
 local gauge = {} -- HpGauge.layout out table
 local mFace, mBack, mBackBar, mCap = {}, {}, {}, {} -- display-list memos (the back's ring and bar have their own colours)
@@ -668,39 +775,98 @@ local function piece(m, d, sg, fn, h)
 	return m.L
 end
 
-local function faceOf(d) -- his own portrait while he plays as Roxas
-	local me = LocalPlayer()
-	return Hud.mats.face_roxas and d.sheets.face_roxas and IsValid(me) and KH2Sora.CharacterOf and KH2Sora.CharacterOf(me) == "roxas" and "face_roxas" or "face"
+-- Whose portrait: Roxas' own while he plays as Roxas (he has no forms in KH2), in a Drive form that form's (D-HUD-64: KH2 reads the
+-- face of the leader's body anew when that is another one, EXE), else Sora's. It changes in the same picture as
+-- the plate and its burst (PUBLIC SN 54.6 s, back 81.4 s): FormTotal, as DriveGauge.view. The step's own form (KS_form) can be ahead of that
+local faceName, worn = "face", nil -- worn = the last form seen under the form gauge
+local function facePick(d, me)
+	if Hud.mats.face_roxas and d.sheets.face_roxas and KH2Sora.CharacterOf and KH2Sora.CharacterOf(me) == "roxas" then return "face_roxas" end
+	if not (me.GetFormTotal and me:GetFormTotal() > 0) then
+		worn = nil
+		return "face"
+	end
+	local n = me.GetKS_form and FORM_FACE[me:GetKS_form()]
+	worn = n or worn
+	return worn and Hud.mats[worn] and worn or "face"
 end
 local function buildFace(d, name)
 	local L = { n = 0 }
 	local face, fsh = Hud.mats[name], d.sheets[name]
 	if face and fsh then
-		local circle = {}
 		local fw, fh = fsh.w / fsh.scale, fsh.h / fsh.scale -- whole image (sheet px / scale: HudDraw.poly multiplies back)
-		for i = 0, FACE_STEPS - 1 do
-			local a = i / FACE_STEPS * 2 * math.pi
-			local x, y = math.cos(a) * FACE_R, math.sin(a) * FACE_R
-			circle[#circle + 1] = { x = x, y = y, u = (x + FACE_R + 1) / (2 * FACE_R + 2) * fw, v = (y + FACE_R + 1) / (2 * FACE_R + 2) * fh }
-		end
-		listAdd(L, face, fsh, circle, WHITE, 0)
+		local h = FACE_SIZE / 2
+		listAdd(L, face, fsh, { { x = -h, y = FACE_DY - h, u = 0, v = 0 }, { x = h, y = FACE_DY - h, u = fw, v = 0 },
+			{ x = h, y = FACE_DY + h, u = fw, v = fh }, { x = -h, y = FACE_DY + h, u = 0, v = fh } }, WHITE, 0)
 	end
 	return L
 end
 
--- the portrait: the frame group at its frame (placed in KH2's whole frame: its origin is the screen's), the face under its rim
+-- The frame group (disc + rim, ag 137 / low 132) at its frame (placed in KH2's whole frame: its origin is the screen's), under
+-- the HP gauge. KH2's order (player report 2026-12-21; EXE makes the elements in this order, one priority draws
+-- in that order, EXE): the frame (+0x1D40), the HP gauge's pieces (EXE), then the face (+0x50, EXE)
+-- over all of them; the MP bar and the Drive plate are made after it.
 local function drawFrame(d, hpP, ox, oy, unit)
 	local quads = HudSeq.quads(d, SEQ, frameSt.ag, HudSeq.frame(d, SEQ, frameSt))
-	local sheet, n = HudData.sheet(d, SEQ), #quads
-	local x, y = ox - hpP.x * unit, oy - hpP.y * unit
-	local name = faceOf(d)
-	if stale(mFace, d, name, nil) then mFace.L = buildFace(d, name) end
-	for i = 1, n do
-		if i == n - RIM_PARTS + 1 then listDraw(mFace.L, ox, oy, unit) end
+	local sheet = HudData.sheet(d, SEQ)
+	local x, y = ox - hpP.x * (HudDraw.ux or unit), oy - hpP.y * unit
+	for i = 1, #quads do
 		local qi = quadInfo(quads[i])
 		polyTint(Hud.mats.gauge, sheet, qi.poly, x, y, unit, qi.col, WHITE, quads[i].blend)
 	end
 end
+
+local function drawShop(ox, oy, unit, L) listDraw(L, ox, oy, unit) end
+-- the player's own picture of him in this state (cl_ownface.lua, D-HUD-67) | nil. Whose: also when this build has no such face
+local STATE = { [FACE_AG.normal] = "normal", [FACE_AG.hurt] = "hurt", [FACE_AG.low] = "low", [FACE_AG.ko] = "beaten" }
+local function ownFace()
+	if not KH2Sora.OwnFace then return nil end
+	local roxas = KH2Sora.CharacterOf and KH2Sora.CharacterOf(LocalPlayer()) == "roxas"
+	return KH2Sora.OwnFace(roxas and "roxas" or worn and worn:sub(6) or "sora", STATE[faceSt.ag] or "normal")
+end
+-- the face (Sora's, or Roxas' while he plays as Roxas), over the frame and the HP gauge
+local function drawFace(d, ox, oy, unit)
+	local name = faceName
+	local own = ownFace()
+	if own then -- in the colour KH2 gives the face now (red at low HP and at a hit)
+		local q = d.seqs[name] and HudSeq.quads(d, name, faceSt.ag, HudSeq.frame(d, name, faceSt))[1]
+		return polyTint(own.mat, own.sheet, own.poly, ox, oy, unit, q and quadInfo(q).col or WHITE, WHITE, 0)
+	end
+	if d.seqs[name] then -- KH2's own face, its sequence anchored at the orb
+		HudDraw.seq(name, faceSt.ag, HudSeq.frame(d, name, faceSt), ox, oy, unit, 1)
+		return
+	end
+	if stale(mFace, d, name, nil) then mFace.L = buildFace(d, name) end
+	HudDraw.keep(mFace.L, 1, 1, ox, oy, unit, drawShop)
+end
+
+-- the face's group (KH2's own face): a hit plays ag hurt once (EXE: KH2 starts it with the frame's hit flash,
+-- EXE - EXE; ours on any HP loss = GUESS-light), then the state's: beaten by a boss (KO), low HP or normal. A change of state sets the
+-- state's group at once, also during the hurt face (EXE); in the same frame as a hit the state wins
+-- (GUESS: KH2's order of the two calls not traced). No sequence to play (the shop portrait shows) = the hurt face is over.
+local faceWant = FACE_AG.normal
+local function faceState(d, low, hit, dt, ko)
+	local want = ko and FACE_AG.ko or low and FACE_AG.low or FACE_AG.normal
+	local name = facePick(d, LocalPlayer())
+	if name ~= faceName then -- another body's face: made in the state's group (EXE), also during the hurt face
+		faceName, faceWant = name, want
+		HudSeq.restart(faceSt, want)
+	end
+	if hit then HudSeq.restart(faceSt, FACE_AG.hurt) end
+	HudSeq.advance(faceSt, dt)
+	if want ~= faceWant then
+		faceWant = want
+		HudSeq.restart(faceSt, want)
+		return
+	end
+	if faceSt.ag == FACE_AG.hurt then
+		if d.seqs[name] then HudSeq.frame(d, name, faceSt) else faceSt.done = true end -- frame() sets done at its end
+		if not faceSt.done then return end
+	end
+	if faceSt.ag ~= want then HudSeq.restart(faceSt, want) end
+end
+
+-- the face's anim group now (tests / debug)
+function KH2Sora.HudFaceAg() return faceSt.ag end
 
 local function danger(on)
 	local S = KH2Sora.Sound
@@ -708,11 +874,21 @@ local function danger(on)
 	if on then S.loop_ui("danger") else S.stop_ui("danger") end
 end
 
+local RESTS = 30 -- pictures without a change before the Drive fill's cut is kept as meshes (ours)
+local gNow, glNow, gfNow -- this frame's gauge, for the three layers below
+local underKept, greenKept = {}, {} -- owner tables of their meshes
+local drawBack, drawGhost, drawGreen -- below
+local function drawUnder(ox, oy, unit) -- (HudDraw.keep's fn)
+	drawFrame(Hud.data, HudData.piece(Hud.data, "hp"), ox, oy, unit)
+	drawBack(ox, oy, unit)
+end
 local function drawHp(me, ox, oy, unit, dt)
 	local d = Hud.data
-	local hp, max = me:Health(), me:GetMaxHealth()
+	local ko = KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0
+	local hp, max = ko and 0 or me:Health(), me:GetMaxHealth() -- (beaten by a boss: KH2's 0)
 	local g = HpGauge.layout(hp, max, cvHpScale and cvHpScale:GetFloat() or 5, gauge)
 	local gl, gf = HpGauge.ghost_step(ghost, g.fill, g.back, dt * 60)
+	local hit = lastHp ~= nil and hp < lastHp
 	if hp ~= lastHp or max ~= lastMax then
 		lastHp, lastMax = hp, max
 		dbg("HUD hp=%d/%d kh2=%g back=%.1f/%.1f fill=%.1f/%.1f", hp, max, g.kh2max, math.deg(HpGauge.span(g.back)),
@@ -726,10 +902,35 @@ local function drawHp(me, ox, oy, unit, dt)
 		if not g.low then danger(false) end
 	end
 	if g.low then danger(true) end
-	local hpP = HudData.piece(d, "hp")
-	drawFrame(d, hpP, ox, oy, unit)
+	faceState(d, g.low, hit, dt, ko) -- (ko: red, his eyes shut, to the white: PUBLIC DC 91.5, 232.4, 380.7 s; the frame goes calm)
+	-- three layers, in KH2's order: the frame with the black back (low HP: its 41 steps, whatever HP is), the red ghost, the green. The first and
+	-- the last are kept as meshes; only the ghost is another picture every frame
+	gNow, glNow, gfNow = g, gl, gf
+	if clamped() then
+		local own = HudDraw.batch(true)
+		drawUnder(ox, oy, unit); drawGhost(ox, oy, unit); drawGreen(ox, oy, unit)
+		if own then HudDraw.batch(false) end
+	else
+		local f = HudSeq.frame(d, SEQ, frameSt)
+		if not g.low and HudSeq.still(d, SEQ, frameSt.ag) then f = 0 end
+		HudDraw.keep(underKept, g.back, frameSt.ag * STEPS + f, ox, oy, unit, drawUnder)
+		if gl then
+			local own = HudDraw.batch(true)
+			drawGhost(ox, oy, unit)
+			if own then HudDraw.batch(false) end
+		end
+		if g.fill > 0 then HudDraw.keep(greenKept, 1, g.fill, ox, oy, unit, drawGreen) end
+	end
+	drawFace(d, ox, oy, unit)
+end
+
+-- the black back with its cap, the ghost, the green (black < ghost < green as KH2, EXE; KH2 makes the cap
+-- last, over the green: ours under it, not changed here, GUESS which shows)
+drawBack = function(ox, oy, unit)
+	local d, g = Hud.data, gNow
 	if g.back <= 0 then return end
-	local ringSg, ghostSg = hpP.ring_sg, hpP.ghost_sg -- {91 black ring, 92 black bar, 93 green ring, 94 green bar}, {95, 96}
+	local hpP = HudData.piece(d, "hp")
+	local ringSg = hpP.ring_sg -- {91 black ring, 92 black bar, 93 green ring, 94 green bar}
 	capSprite = hpP.cap_sprite
 	local tr, tb = WHITE, WHITE
 	if g.low then
@@ -740,19 +941,31 @@ local function drawHp(me, ox, oy, unit, dt)
 	listTint(piece(mBackBar, d, ringSg[2], barFn, g.back), ox, oy, unit, tb)
 	local cap = HudData.anims(d, SEQ, AG.cap)
 	if cap and cap[1] then listDraw(piece(mCap, d, cap[1][2], capFn, g.back), ox, oy, unit) end -- [2] = its sprite group
-	if gl then
-		local f = math.floor(gf)
-		tr, tb = HudSeq.tint(d, SEQ, AG.ghost, f), HudSeq.tint(d, SEQ, AG.ghost_bar, f)
-		if tr then listTint(piece(mGhost, d, ghostSg[1], ringFn, gl), ox, oy, unit, tr) end
-		if tb then listTint(piece(mGhostBar, d, ghostSg[2], barFn, gl), ox, oy, unit, tb) end
-		if not tr and not tb then HpGauge.ghost_end(ghost) end
-	end
+end
+
+drawGhost = function(ox, oy, unit)
+	local d, gl = Hud.data, glNow
+	if not gl or gNow.back <= 0 then return end
+	local hpP = HudData.piece(d, "hp")
+	local ghostSg, f = hpP.ghost_sg, math.floor(gfNow) -- {95, 96}
+	capSprite = hpP.cap_sprite
+	local tr, tb = HudSeq.tint(d, SEQ, AG.ghost, f), HudSeq.tint(d, SEQ, AG.ghost_bar, f)
+	if tr then listTint(piece(mGhost, d, ghostSg[1], ringFn, gl), ox, oy, unit, tr) end
+	if tb then listTint(piece(mGhostBar, d, ghostSg[2], barFn, gl), ox, oy, unit, tb) end
+	if not tr and not tb then HpGauge.ghost_end(ghost) end
+end
+
+drawGreen = function(ox, oy, unit)
+	local d, g = Hud.data, gNow
+	if g.back <= 0 then return end
+	local hpP = HudData.piece(d, "hp")
+	capSprite = hpP.cap_sprite
 	if stale(mFill, d, g.fill, nil) then
 		local L, pool = begin(mFill)
 		curH = g.fill
 		if curH > 0 then
-			sgAdd(L, ringSg[3], ringFn, pool)
-			sgAdd(L, ringSg[4], barFn, pool)
+			sgAdd(L, hpP.ring_sg[3], ringFn, pool)
+			sgAdd(L, hpP.ring_sg[4], barFn, pool)
 		end
 	end
 	listDraw(mFill.L, ox, oy, unit)
@@ -789,6 +1002,17 @@ end
 local fillP, fillAng = nil, 0
 local function fillClip(p, pool)
 	return HudClip.outside_rect(p, fillP.mask_dx, fillP.mask_dy, fillAng, -fillP.mask_w, 0, -fillP.mask_h, 0, pool)
+end
+
+-- the fill at rest is kept as meshes; while it moves (every blow, a form's countdown) it is gathered: a new mesh each time would cost more
+local fillKept, fillLast, fillRest = {}, nil, 0
+
+-- a band of the fill (TL TR BR BL) left of the mask: the cut leaves it whole, and all bands left of it (the mask turns by less than a quarter)
+local function fillWhole(p)
+	local c, s = math.cos(fillAng), math.sin(fillAng)
+	local k = fillP.mask_w - (c * fillP.mask_dx + s * fillP.mask_dy)
+	for i = 1, 4 do if c * p[i].x + s * p[i].y + k > 0 then return false end end
+	return true
 end
 
 -- a burst: once, then nil
@@ -853,11 +1077,13 @@ local function drawDrive(me, ox, oy, unit, dt)
 	local part = HudDraw.part -- KH2's orange and cream are over 1.0: in added passes, side to side in bands
 	local an = part(SEQ, plate.ag, pf, ox, oy, unit)
 	if not an then return end
-	local ax, ay, alpha = ox + an.x * unit, oy + an.y * unit, math.min(1, an.c[4])
+	local ux = HudDraw.ux or unit
+	local ax, ay, alpha = ox + an.x * ux, oy + an.y * unit, math.min(1, an.c[4])
 	-- the fill, cut by the SECTOR_MASK around anchor + (mask_dx, mask_dy)
 	fillP, fillAng = P, v.angle
-	part(SEQ, fill.ag, HudSeq.frame(d, SEQ, fill), ax, ay, unit, 1, 0, alpha, fillClip)
-	part(SEQ, digit.ag, HudSeq.frame(d, SEQ, digit), ax + P.digit_dx * unit, ay + P.digit_dy * unit, unit, 1, 0, alpha)
+	if v.angle ~= fillLast then fillLast, fillRest = v.angle, 0 else fillRest = fillRest + 1 end
+	part(SEQ, fill.ag, HudSeq.frame(d, SEQ, fill), ax, ay, unit, 1, 0, alpha, fillClip, fillRest > RESTS and fillKept or nil, v.angle, fillWhole)
+	part(SEQ, digit.ag, HudSeq.frame(d, SEQ, digit), ax + P.digit_dx * ux, ay + P.digit_dy * unit, unit, 1, 0, alpha)
 	if barup then
 		local f = HudSeq.frame(d, SEQ, barup)
 		if barup.done then barup = nil else part(SEQ, P.ag_barup, f, ax, ay, unit, 1, 0, alpha) end
@@ -874,6 +1100,8 @@ local function resetAll()
 	HpGauge.ghost_reset(ghost)
 	lastHp, lastMax, lowOn = nil, nil, false
 	HudSeq.restart(frameSt, AG.frame)
+	HudSeq.restart(faceSt, FACE_AG.normal)
+	faceWant, faceName, worn = FACE_AG.normal, "face", nil
 	danger(false)
 	HudMesh.drop()
 	mFace.ok, mBack.ok, mBackBar.ok, mCap.ok = false, false, false, false -- lists / pools kept
@@ -882,8 +1110,64 @@ local function resetAll()
 	if KH2Sora.HudMP then KH2Sora.HudMP.reset() end
 end
 
+-- Built ahead: a step's meshes are made when it is first drawn, and a step of the burst at a Drive is 3 to 5 ms (live probe 2026-12-22), just when the
+-- fight is busiest. So those of the Drive's and the form's gauge, of the form's burning last digits and of the enemy's red ghost are made before, in
+-- small pieces: its polygons in one, then each of its meshes. A Think that took c ms with them is followed by c / WARM_MS without any. What is there
+-- already costs nothing; after a drop (another screen size ..) it begins again
+local WARM_MS, WARM_LOOK = 0.3, 32 -- ms a picture on average / pieces and steps looked at in one Think (ours)
+local clock = SysTime or function() return 0 end
+local warm, warmAt, warmWait, warmOf = nil, 1, 0, nil
+local function warmList(d)
+	local out, P, E = {}, HudData.piece(d, "drive"), Params.hudEnemyAg.value[1]
+	local function add(ag)
+		if type(ag) ~= "number" then return end
+		local n = HudSeq.length(d, SEQ, ag)
+		if n < 1 or n > LONG then return end
+		if HudSeq.still(d, SEQ, ag) then n = 1 end
+		for f = 0, n - 1 do if HudSeq.first(d, SEQ, ag, f) == f then out[#out + 1] = ag * STEPS + f end end
+	end
+	if cvDrive and cvDrive:GetBool() and P then
+		local art = hasFormArt(d)
+		if art then add(FORM.enter); add(FORM.fill); add(FORM.idle) end
+		add(P.ag_barup); add(P.ag_full); add(P.ag_fill)
+		if art then add(FORM.leave); add(FORM.digit0); add(FORM.digit0 + 1); add(FORM.digit0 + 2) end
+	end
+	add(E.ghost); add(E.pip_lost)
+	return out
+end
+local function warmPiece(d) -- -> false: all is there
+	if not HudMesh.piece() then return true end
+	local key = warm[warmAt]
+	if not key then return false end
+	warmAt = warmAt + 1
+	local ag, f = math.floor(key / STEPS), key % STEPS
+	local o = d.seqs[SEQ]
+	if keepable(d, SEQ, ag, f, 1) and not HudMesh.find(o, 1, key) then
+		HudMesh.aside(o, 1, key, gather(false, partPolys, SEQ, ag, f, 1, 0, 1))
+	end
+	return true
+end
+local function warmUp()
+	if HudMesh.on or not HudMesh.ready() or clamped() then return end
+	local d = Hud.data
+	local driveOn = cvDrive ~= nil and cvDrive:GetBool()
+	if not warm or warmOf ~= HudMesh.drops or warm.of ~= d or warm.drive ~= driveOn then
+		warm, warmAt, warmWait, warmOf = warmList(d), 1, 0, HudMesh.drops
+		warm.of, warm.drive = d, driveOn
+	end
+	if warmWait > 0 then warmWait = warmWait - 1 return end
+	local t, ms = clock(), 0
+	for _ = 1, WARM_LOOK do
+		if not warmPiece(d) then break end
+		ms = (clock() - t) * 1000
+		if ms >= WARM_MS then break end
+	end
+	warmWait = math.floor(ms / WARM_MS)
+end
+
 hook.Add("Think", "kh2sora_hud", function()
 	local on = KH2Sora.HudOn()
+	if on and wasOn then warmUp() end
 	if on == wasOn then return end
 	wasOn = on
 	resetAll()
@@ -907,10 +1191,10 @@ hook.Add("HUDPaint", "kh2sora_hud", function()
 	local ox, oy = HudLayout.px(layout, ax, ay, "right")
 	local dt = FrameTime()
 	local MP = KH2Sora.HudMP -- cl_hudmp.lua: KH2's MP bar
-	local own = HudDraw.batch(true)
+	HudDraw.ux = layout.ux
 	drawHp(me, ox, oy, layout.unit, dt)
-	if own then HudDraw.batch(false) end
 	if MP then MP.draw(me, ox, oy, layout.unit, dt) end
 	drawDrive(me, ox, oy, layout.unit, dt)
 	if MP then MP.sparks(me, ox, oy, layout.unit, dt) end
+	HudDraw.ux = nil
 end)

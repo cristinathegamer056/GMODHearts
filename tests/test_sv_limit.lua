@@ -395,3 +395,30 @@ check.run("a stalled client: the throw ends at its motion's length, the NO_HIT f
 	check.eq(r.K.LimitStale(r.players[1]), false)
 	tick(r, 3); to(r, p, "k423", 2); check.eq(p:GetKS_iframes(), 0)
 end)
+
+check.run("Strike Raid hits a boss on his balls, not on his box; the ball's number goes to the hit's message", function()
+	-- (bossodd work round 3) a boss: the balls on his bones (sv_boss.lua BossTarget), found by name when his box is out of the search
+	local function boss(r, at)
+		local b = require("lib.boss_stub").new(V, { pos = V(100, 0, 0) })
+		r.took, r.at = {}, at
+		r.K.BossCanHit = function() return true end
+		r.K.BossTakeHit = function(e, p, _, _, _, _, ball) r.took[#r.took + 1] = p; check.eq(ball, 1, "the ball he was hit on") end
+		r.K.BossNear = function(_, l) l[#l + 1] = b return l end
+		r.K.BossTarget = function(t, kh)
+			t.at = { { x = r.at.x, y = r.at.y, z = r.at.z, r = 10 }, place = V(100, 0, 0) }
+			t.balls = { { pos = kh(r.at), r = 25.4 } }
+			return t
+		end
+		return b
+	end
+	for _, c in ipairs({ { V(200, 0, 50), 1 }, { V(200, 400, 50), 0 } }) do
+		local r = world({ players = 3 })
+		boss(r, c[1])
+		local rel
+		r.K.SoundSrv = { hit = function(_, _, _, _, _, _, _, _, v, ball) rel = { v, ball } end }
+		local p = r.players[1]
+		tick(r, 5); enter(r, p); r.took = {}
+		check.eq(ask(r, p, "strike_raid"), true); to(r, p, "k423", 4)
+		check.eq(#r.took, c[2]); check.eq(rel and rel[2], c[2] == 1 and 1 or nil)
+	end
+end)

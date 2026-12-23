@@ -1,9 +1,12 @@
 """KH2 particle programs without the PC exe (gmod/ppp.py). Made-up effect files only: no KH2 bytes."""
+import importlib
 import math
 import os
 import struct
 import sys
 import unittest
+
+import numpy as np
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")))
@@ -30,8 +33,8 @@ def only(t, size=4):
     return struct.pack("<I", t).ljust(size, b"\0")
 
 
-def shape_key(shape, speed=1, sort=1):
-    return struct.pack("<IihxxBBBBB3x", 0, shape, speed, 0, 0, 0, sort, 0)
+def shape_key(shape, speed=1, sort=1, over=0):
+    return struct.pack("<IihxxBBBBB3x", 0, shape, speed, 0, 0, 0, sort, over)
 
 
 def program(commands, end=NEVER, start=0, size=0x200, loop=NEVER, pre=NEVER):
@@ -120,10 +123,10 @@ def pax(d, rows=((7, 0),), elements=((7, 21),), **kw):
 POINT, SCALE, COLOR, MSCL, FRONT, SHAPE = 40, 42, 43, 94, 113, 142
 
 
-def sprite(number=0, colour=(128, 128, 128, 128), place=(1, 2, 3), extra=(), **kw):
+def sprite(number=0, colour=(128, 128, 128, 128), place=(1, 2, 3), extra=(), over=0, **kw):
     return program([*extra, (POINT, [v3(0, *place)], (0x40, 0)), (SCALE, [v3(0, 1, 1, 1)], (0x50, 0)),
                     (COLOR, [col(0, *(c * 128 for c in colour))], (0x60, 0)), (MSCL, [only(0)], (0x40, 0x50)),
-                    (FRONT, [only(0)], (0x70, 0)), (SHAPE, [shape_key(number)], (0x80, 0x60))], **kw)
+                    (FRONT, [only(0)], (0x70, 0)), (SHAPE, [shape_key(number, over=over)], (0x80, 0x60))], **kw)
 
 
 def one(programs, total=4 * STEP, **kw):
@@ -169,6 +172,15 @@ class Parse(unittest.TestCase):
         w, _h, px = ppp.picture((TBP, 4, 16, 4), bank)
         self.assertEqual((w, px[4 * 7], px[4 * 15]), (16, 107, 107))
 
+    def test_a_page_of_16_colours(self):
+        """GS format 0x14: two pixels a byte, the first in the low half; 16 colours in plain order (Photon Debugger's file has one)"""
+        pal = b"".join(bytes((i * 10, 0, 0, 128)) for i in range(16))
+        raw = struct.pack("<4h4h", TBP, 0, 2, 0x14, 0, 0, 8, 4).ljust(0x20, b"\0") + bytes((0x21, 0x93, 0xFE, 0x00)) * 4 + pal
+        t = ppp.Texture(raw, 0)
+        self.assertEqual(t.pixels[:8], bytes((1, 2, 3, 9, 14, 15, 0, 0)))
+        w, h, rgba = ppp.picture((TBP, 0, 8, 4), [t])
+        self.assertEqual((w, h, [rgba[4 * i] for i in range(8)], rgba[3]), (8, 4, [10, 20, 30, 90, 140, 150, 0, 0], 255))
+
     def test_the_later_of_two_pieces_on_one_place(self):
         bank = ppp.Dpd(dpd([], textures=[texture(), texture(red=100)])).textures()
         self.assertEqual(ppp.picture((TBP, 0, 8, 4), bank)[2][4 * 7], 107)
@@ -198,6 +210,8 @@ class Play(unittest.TestCase):
         self.assertEqual([f[0][1][0][0] for f in fr], [1, 1, 2, 2, 4, 4, 6, 6])     # 30 Hz: every place twice
 
     def test_program_start_and_end(self):
+        fr = ppp.play(one([sprite(over=1), sprite()]), 21)
+        self.assertEqual([s[2] & ppp.OVER for s, _v in fr[0]], [ppp.OVER, 0], "a key may switch its depth test off")
         fr = ppp.play(one([sprite(start=STEP, end=2 * STEP)]), 21)
         self.assertEqual([len(f) for f in fr], [0, 0, 1, 1, 1, 1, 0, 0])
 
@@ -258,6 +272,61 @@ class Play(unittest.TestCase):
         a = ppp.play(self.fountain(bytes={0x27: 90}, far=5), 21)
         self.assertEqual(a, ppp.play(self.fountain(bytes={0x27: 90}, far=5), 21))
         self.assertTrue(a != ppp.play(self.fountain(bytes={0x27: 90}, far=5), 21, seed=2))
+
+    def test_a_fountain_whose_colours_move(self):
+        """key byte 0xC9: each place of the fountain has a colour of its own on top of the source's, that moves (floats +0x28) ever faster
+        (+0x38). A new drop starts its speed anew, its colour goes on from the last one's (EXE: only the speed is set)"""
+        def colours(life, *floats):
+            b = {0xC9: 1}
+            for at, v in floats:
+                b.update({at + i: x for i, x in enumerate(struct.pack("<f", v))})
+            fr = ppp.play(self.fountain(room=1, life=life, bytes=b), 21)
+            return [tuple(round(c / 32767 * 255) for c in f[0][1][0][10:14]) for f in fr[1::2] if f]
+        still, = set(colours(2))
+        moved = colours(9, (0x28, -8.0), (0x30, -4.0), (0x34, -16.0))
+        ratio = [[round((still[i] - c[i]) / still[i] * 128) for i in range(4)] for c in moved]
+        self.assertEqual(ratio, [[8 * n, 0, 4 * n, max(16 * n - 1, 0)] for n in range(len(moved))])      # (alpha stops at 127)
+        faster = [round((still[0] - c[0]) / still[0] * 128) for c in colours(9, (0x28, -2.0), (0x38, -2.0))]
+        self.assertEqual(faster, [0, 2, 6, 12][:len(faster)])
+        again = [round((still[0] - c[0]) / still[0] * 128) for c in colours(1, (0x28, -8.0))]
+        self.assertEqual(again, [0, 8])                                 # (one step of life; its place stands empty a step between)
+
+    def test_a_share_upwards_only(self):
+        """pppRandUpFV, command 64 (EXE name table, between RandFV 63 and RandDownFV 65)"""
+        def xs(cid):
+            k = struct.pack("<Ii3fi", 0, 0x40, 10, 0, 0, 0)
+            g = sprite(place=(0, 0, 0))
+            g["commands"].insert(1, (cid, [k], (0xA0, 0)))
+            return [ppp.play(one([g]), 21, seed=s)[0][0][1][0][0] for s in range(1, 9)]
+        self.assertTrue(all(0 <= x <= 10 for x in xs(64)))
+        self.assertEqual(xs(64), [-x for x in xs(65)])
+
+    def pushed(self, z=-80.0, mode=1, on=0x20, draw=None):
+        """what row word 9 of each corner says: a sprite with pppKeZCrctShp (125) before its draw"""
+        g = sprite()
+        shift = struct.pack("<I6fB3x", 0, 0, 0, z, 1, 1, 1, mode)
+        key = bytearray(g["commands"][-1][1][0].ljust(0x14, b"\0"))
+        key[0xE] = on
+        g["commands"][-1:] = [(125, [shift], (0x70, 0)), (g["commands"][-1][0], [bytes(key)], g["commands"][-1][2])]
+        return {v[9] for f in ppp.play(one([g]), 21) for _s, vs in f for v in vs}
+
+    def test_a_draw_nearer_in_depth(self):
+        """commands 124 / 125 (EXE re names pppKeZCrct, pppKeZCrctShp): a matrix of its own for the depth, shifted along the view's axis; the draw
+        takes it when its key says so. The picture stays (vertex shader: only the position's z comes from it)"""
+        self.assertEqual(self.pushed(), {-80})
+        self.assertEqual(self.pushed(z=50.0), {50})
+        self.assertEqual(self.pushed(on=0), {0}, "the draw does not ask for it")
+        self.assertEqual(self.pushed(mode=3), {-80}, "an upright draw's view matrix: the same way")
+        self.assertEqual(self.pushed(mode=2), {0}, "along the map's axes: not copied")
+        self.assertEqual(self.pushed(mode=0), {ppp.ALONG}, "along the owner's axes: the number of the shift")
+        self.assertEqual(self.pushed(mode=0, z=4.0), {0}, "too small to matter")
+
+    def test_a_fountain_nearer_in_depth(self):
+        """a fountain has it in its own key: byte 0xE, the view's z at +0x18"""
+        b = {0xE: 1, **{0x18 + i: x for i, x in enumerate(struct.pack("<f", -30.0))}}
+        self.assertEqual({v[9] for f in ppp.play(self.fountain(bytes=b), 21) for _s, vs in f for v in vs}, {-30})
+        b[0xE] = 0
+        self.assertEqual({v[9] for f in ppp.play(self.fountain(bytes=b), 21) for _s, vs in f for v in vs}, {0})
 
     def test_random_share(self):
         k = struct.pack("<Ii3fi", 0, 0x40, 10, 0, 0, 0)
@@ -360,6 +429,46 @@ class Play(unittest.TestCase):
         far = [v[8] for v in ppp.play(self.ribbon(_11=1), 21)[4][0][1][:3]]
         self.assertEqual(far, [0, 2, 0])                                    # in the world: every place has its age
 
+    def test_how_a_ribbon_picture_is_laid(self):
+        """0 along it, 1 along it from the far end, 2 / 3 the same down the picture (KH2 keeps 0.01 away from the edges)"""
+        def laid(way):
+            (_s, vs), = ppp.play(self.ribbon(_A0=way), 21)[4]
+            return [round(vs[i][6], 3) for i in (0, 1, 7)], [round(vs[i][7], 3) for i in (0, 1, 7)]
+        self.assertEqual(laid(0), ([0.01, 0.5, 0.99], [0.01, 0.01, 0.01]))
+        self.assertEqual(laid(1), ([0.99, 0.5, 0.01], [0.01, 0.01, 0.01]))
+        self.assertEqual(laid(2), ([0.01, 0.01, 0.01], [0.01, 0.5, 0.99]))
+        self.assertEqual(laid(3), ([0.01, 0.01, 0.01], [0.99, 0.5, 0.01]))
+        # with a length of its own (40 cm = the whole picture) the far end only says where it starts: it goes on from the near edge
+        (_s, vs), = ppp.play(self.ribbon(_A0=3, _90=40.0), 21)[4]
+        self.assertEqual([round(vs[i][7], 3) for i in (0, 1, 6, 7)], [0.99, 1.235, 0.255, 0.5])
+        for at in ({"_A0": 4}, {"_9E": 1}):
+            with self.assertRaises(ppp.Unsupported):
+                ppp.play(self.ribbon(**at), 21)
+
+    def test_the_blend_that_only_darkens(self):
+        state, _vs = ppp.play(one([sprite()], shapes=[shape(0, [(10, -1, (128,) * 4, 0x46)])]), 21)[0][0]
+        self.assertEqual(state[3:7], (1, 1, 1, 6))                          # the picture x (1 - alpha), nothing added
+        for number, want in ((0, (1, 1, 5, 6)), (1, (1, 1, 5, 2)), (2, (1, 3, 5, 2)), (3, (1, 3, 5, 2)), (4, (1, 1, 1, 6))):
+            (state, _vs), = ppp.play(self.ribbon(_15=number), 21)[4]
+            self.assertEqual(state[3:7], want, "a ribbon's blend %d" % number)
+
+    def test_the_effect_flags(self):
+        """pppRyjMngFlag: which layer the whole effect is drawn in, no drawing of its own; a pause or the camera's shift are not played"""
+        def flags(*v):
+            g = program([(202, [struct.pack("<I4B", 0, *v)], (0, 0))], end=STEP)
+            return [len(f) for f in ppp.play(one([g, sprite()]), 21)[:4]]
+        self.assertEqual(flags(0, 0, 3, 0), [1, 1, 1, 1])
+        for v in ((1, 0, 0, 0), (0, 1, 0, 0)):
+            with self.assertRaises(ppp.Unsupported):
+                flags(*v)
+
+    def test_lens_flares_are_named(self):
+        for cid in (221, 224, 225):
+            g = sprite()
+            g["commands"].append((cid, [only(0, 0x14)], (0xA0, 0x40)))
+            pl = ppp.Player(ppp.Pax(one([g])).effect(21))
+            self.assertEqual((pl.unshown, len(pl.frame())), ([cid], 1))
+
     def test_a_ribbon_that_ends_in_a_point_and_drifts(self):
         (_s, vs), = ppp.play(self.ribbon(_10=1), 21)[4]
         self.assertEqual([round(v[3], 3) for v in (vs[0], vs[1], vs[7])], [3, 1.5, 0])
@@ -371,6 +480,16 @@ class Play(unittest.TestCase):
         self.assertTrue(state[2] & ppp.LEFT_OUT)
         with self.assertRaises(ppp.Unsupported):
             ppp.play(self.ribbon(_15=9), 21)
+
+    def test_a_blade_whose_row_has_no_size(self):
+        """flag 0x10000 (a band between two bone points): neither the row's size nor its place moves the resting band"""
+        def blade(size):
+            g = program([(COLOR, [col(0, *[128 * 128] * 4)], (0x60, 0)), (200, [struct.pack("<Ii16x", 0, 3)], (0x60, 0))])
+            raw = one([g], models=[model(3, [(100, 0, 0), (0, 100, 0), (0, 0, 0), (0, 0, 0)])], element=dict(flags=0x10001, scale=(size,) * 3, place=(0, -5, 0)))
+            return ppp.play(raw, 21)
+        self.assertEqual(blade(0), blade(1))
+        (_s, vs), = blade(0)[1]                                              # a bound one waits one frame
+        self.assertEqual((len(vs), {v[:6] for v in vs}, {v[13] for v in vs}), (6, {(0,) * 6}, {0}))
 
     def test_screen_passes_are_named(self):
         g = sprite()
@@ -405,6 +524,207 @@ class Play(unittest.TestCase):
         kids = sorted((q.f3(0x40).tolist(), q.i3(0x90).tolist()) for q in pl.slots[1].run)
         self.assertEqual(kids, [([0, 0, 5], [-0x4000, 0, 0]), ([7, 0, 0], [0, 0, 0x4000])])
 
+    def test_born_at_a_point_that_goes_on(self):
+        """pppVertexApAt tells the new one the point's place in the list, pppVertexAttend keeps it on that point of its parent"""
+        born = struct.pack("<IhBBB3x2i", 0, 5, 2, 9, 0, 1, 0x98)
+        g = sprite(place=(0, 0, 0), extra=[(36, [v3(0, 10, 0, 0)], (0x40, 0x30))])
+        g["commands"] = g["commands"][:-2] + [(178, [born], (0xA0, 0))]
+        child = sprite(place=(50, 50, 50), start=0x7FFFFFFF)
+        child["commands"].insert(1, (45, [struct.pack("<I2ih2x", 0xFFFFFFFF, 0, 0x40, 5)], (0x98, 0x40)))
+        raw = one([g, child], models=[model(3, [(7, 0, 0), (0, 0, 5), (0, 0, 0), (0, 0, 0)])], point_lists=[points(5, 3, [1, 0])])
+        pl = ppp.Player(ppp.Pax(raw).effect(21))
+        out = [pl.frame() for _ in range(6)]
+        at = [sorted({tuple(round(x, 3) for x in v[:3]) for _s, rows in f for v in rows.tolist()}) for f in out]
+        self.assertEqual(at[2:], [[(20, 0, 5), (27, 0, 0)], [(20, 0, 5), (27, 0, 0)], [(30, 0, 5), (37, 0, 0)], [(30, 0, 5), (37, 0, 0)]])
+        self.assertEqual(sorted(struct.unpack_from("<H", q.work, 0x98)[0] for q in pl.slots[1].run), [0, 1])
+
+    def test_the_blend_that_takes_away_like_0x42(self):
+        for blend in (0x41, 0x42):
+            state, _vs = ppp.play(one([sprite()], shapes=[shape(0, [(10, -1, (128,) * 4, blend)])]), 21)[0][0]
+            self.assertEqual(state[3:7], (1, 3, 5, 2))
+
+    def test_a_loop_counts_its_points_from_the_start_again(self):
+        """pppVertexApAt's place in the list and its wait go back to 0 with the loop"""
+        born = struct.pack("<IhBBB3x2i", 0, 5, 1, 1, 0, 1, 0x98)
+        g = sprite(loop=2 * STEP, pre=0)
+        g["commands"].append((178, [born], (0xA0, 0)))
+        raw = one([g, sprite(start=0x7FFFFFFF)], loops=1, models=[model(3, [(7, 0, 0), (0, 0, 5), (0, 0, 0), (0, 0, 0)])],
+                  point_lists=[points(5, 3, [0, 1, 2, 3])])
+        pl = ppp.Player(ppp.Pax(raw).effect(21))
+        seen, order = set(), []
+        for _ in range(14):
+            pl.frame()
+            for q in pl.slots[1].run:
+                if id(q) not in seen:
+                    seen.add(id(q)), order.append(struct.unpack_from("<H", q.work, 0x98)[0])
+        self.assertEqual(order[:6], [0, 1, 0, 1, 0, 1])
+
+    def test_the_point_of_a_turned_parent(self):
+        """pppVertexAttend: the point goes through the parent's whole matrix, its turn too"""
+        born = struct.pack("<IhBBB3x2i", 0, 5, 1, 9, 0, 1, 0x98)
+        g = sprite(place=(1, 0, 0), extra=[(41, [i3(0, 0, 0, 0x4000)], (0x90, 0))])
+        g["commands"] = g["commands"][:-3] + [(87, [only(0)], (0x40, 0x90, 0x50)), (178, [born], (0xA0, 0))]
+        child = sprite(start=0x7FFFFFFF)
+        child["commands"].insert(1, (45, [struct.pack("<I2ih2x", 0, 0, 0x40, 5)], (0x98, 0x40)))
+        raw = one([g, child], models=[model(3, [(7, 0, 2), (0, 0, 0), (0, 0, 0), (0, 0, 0)])], point_lists=[points(5, 3, [0])])
+        (_s, vs), = ppp.play(raw, 21)[2]
+        self.assertEqual([round(x, 3) for x in vs[0][:3]], [1, 7, 2])
+
+    def fountain_of_models(self, colour=(128, 128, 128, 128), turn=0, seed=9, **at):
+        """a drop a step, straight up at 2 cm a step, gone after 3; each at its own axes. at = _<offset>: a float, a byte or an int in
+        a tuple. turn = the particle's own, about z. The seed: its dice show both signs in the tests below"""
+        k = bytearray(0x10C)
+        struct.pack_into("<2i", k, 0, 0, 3)
+        struct.pack_into("<4H", k, 0x1C, 8, 1, 1, 3)
+        for o in (0x7C, 0x80, 0x84, 0xF4, 0xF8, 0xFC, 0xC8):
+            struct.pack_into("<f", k, o, 1)
+        struct.pack_into("<f", k, 0xDC, 2)
+        struct.pack_into("<h", k, 0x108, -1)
+        k[8], k[0x105] = 2, 1
+        for o, v in at.items():
+            struct.pack_into("<f" if isinstance(v, float) else "<i" if isinstance(v, tuple) else "<B", k, int(o[1:], 16), v[0] if isinstance(v, tuple) else v)
+        g = sprite(place=(1, 0, 0), colour=colour)
+        g["commands"] = g["commands"][:-3] + [(41, [i3(0, 0, 0, turn)], (0x90, 0)), (87, [only(0)], (0x40, 0x90, 0x50)),
+                                              (208, [bytes(k)], (0x38, 0x60, 0x80))]
+        raw = one([g], total=9 * STEP, models=[model(3, [(100, 0, 0), (0, 100, 0), (0, 0, 100), (0, 0, 0)])], point_lists=[points(5, 3, [0, 1])])
+        return ppp.play(raw, 21, seed)
+
+    @staticmethod
+    def corners(frame):
+        return [tuple(round(x, 3) for x in v[:3]) for _s, vs in frame for v in vs]
+
+    def test_a_fountain_of_models(self):
+        fr = self.fountain_of_models()
+        self.assertEqual([sum(len(vs) for _s, vs in f) // 6 for f in fr[:10]], [0, 1, 1, 2, 2, 3, 3, 3, 3, 3])
+        # its own axes: up = the way it flies, z = up x (1, 0, 0), x = z x up .. the model's z points back
+        self.assertEqual(self.corners(fr[1])[:3], [(101, 0, 0), (1, 100, 0), (1, 0, -100)])
+        self.assertEqual(sorted({c[1] for c in self.corners(fr[5])}), [0, 2, 4, 100, 102, 104])
+
+    def test_a_fountain_of_models_turns_and_grows(self):
+        turned = self.fountain_of_models(_58=(0x4000,), _dc=0.0)            # a quarter turn a step about x
+        self.assertEqual(self.corners(turned[3])[:3], [(101, 0, 0), (1, 0, -100), (1, -100, 0)])
+        grown = self.fountain_of_models(_88=0.5, _dc=0.0)                   # wider by half a step
+        self.assertEqual(self.corners(grown[3])[0], (151, 0, 0))
+
+    def test_a_fountain_of_models_fades_and_slides(self):
+        fr = self.fountain_of_models(_25=2, _b0=0.25)
+        (_s, vs), = fr[5]
+        self.assertEqual([v[13] for v in vs[::6]], [0, 8224, 16320])     # 2 steps before its end it starts to go
+        self.assertEqual([v[6] for v in vs[::6]], [0.0625, 0.03125, 0])        # as pppDrawMdlTs3's
+        gone = self.fountain_of_models(colour=(128, 128, 128, 0))
+        self.assertEqual(sum(len(vs) for _s, vs in gone[1]), 6)             # unlike a single model it is drawn without alpha too
+
+    def test_a_picture_that_slides_without_end(self):
+        """a slide past 32 bits: the PC's conversion gives its lowest number (DATA recording of W_EX010_A0 element 0: -512 pages)"""
+        plain, far = self.fountain_of_models(), self.fountain_of_models(_b8=math.inf)
+        # (the page is 4 high: -2^31 / (4 x 16) of 4096 to a page)
+        self.assertEqual([v[7] - u[7] for u, v in zip(plain[1][0][1], far[1][0][1])], [-2 ** 31 / 64 / 4096] * 6)
+
+    def one_model(self, steps, **at):
+        """the only drop of a fountain that bears one, after so many steps: its first three corners, (100, 0, 0), (0, 100, 0) and
+        (0, 0, 100) of the model, less the particle's place"""
+        fr = self.fountain_of_models(**{"_1c": 1, "_22": 8, "_dc": 0.0, **at})
+        (_s, vs), = fr[2 * steps + 1]
+        self.assertEqual(len(vs), 6)
+        return [(round(v[0] - 1, 2), round(v[1], 2), round(v[2], 2)) for v in vs[:3]], vs[0]
+
+    @staticmethod
+    def throws(n):
+        """what the first drop's dice show: three for its way, four pairs for its tint (the first of a pair is not read), then the options"""
+        r = ppp.Rand(9)
+        return [float(r.unit()) for _ in range(11 + n)]
+
+    def test_a_model_drop_speeds_up_and_brakes(self):
+        up = lambda **at: [self.one_model(n, _dc=3.0, _e0=-1.0, **at)[0][0][1] for n in range(6)]  # noqa: E731
+        self.assertEqual(up(), [0, 2, 3, 3, 3, 3])                          # at rest it stays
+        self.assertEqual(up(_10b=1), [0, 2, 3, 3, 2, 0])                    # without the brake it comes back
+
+    def test_a_model_drop_falls(self):
+        """down is any way of any length: it is made 1 long"""
+        x = [self.one_model(n, _d0=3.0, _e8=1.0, _ec=0.5)[0][0][0] for n in range(4)]
+        self.assertEqual(x, [100, 101.5, 103.5, 106])
+
+    def test_a_model_drop_fades_in(self):
+        a = [self.one_model(n, _24=2)[1][13] for n in range(4)]
+        self.assertEqual(a, [0, 8224, 16320, 16320])
+
+    def test_a_model_drop_has_its_own_tint(self):
+        u = self.throws(0)
+        v = self.one_model(0, colour=(100, 100, 100, 60), _48=40, _4b=20)[1]
+        red, alpha = 100 + int(u[4] * 80 - 20), 60 + int(u[10] * 40 - 10)
+        self.assertEqual((v[10], v[13]), (round(red / 255 * 32767.5), round(alpha / 255 * 32767.5)))
+        self.assertNotEqual((int(u[4] * 80), int(u[10] * 40)), (int(u[3] * 80), int(u[9] * 40)))
+
+    def test_a_model_drop_turns_and_grows_ever_faster(self):
+        y = [self.one_model(n, _64=(0x4000,))[0][1] for n in range(4)]     # its speed joins after the turn
+        self.assertEqual(y, [(0, 100, 0), (0, 100, 0), (0, 0, -100), (0, 0, 100)])
+        x = [self.one_model(n, _94=0.5)[0][0][0] for n in range(4)]
+        self.assertEqual(x, [100, 100, 150, 250])
+
+    def test_a_model_drop_without_axes_of_its_own(self):
+        self.assertEqual(self.one_model(0, _105=0)[0], [(100, 0, 0), (0, 100, 0), (0, 0, 100)])
+
+    def test_a_turned_particle_moves_the_drop_but_does_not_turn_it(self):
+        self.assertEqual(self.one_model(1, turn=0x4000, _dc=2.0)[0], [(98, 0, 0), (-2, 100, 0), (-2, 0, -100)])
+
+    def test_the_dice_for_a_model_drop_size(self):
+        u, r = self.throws(6), (0.5, 0.25, 0.75)
+        each = [a * b for a, b in zip(r, u[11:14])]
+        flip = [-1 if x > 0.5 else 1 for x in u[14:17]]
+        self.assertEqual(len(set(flip)), 2)                                 # or the test below would show nothing
+        same, sign = [r[0] * u[11]] * 3, -1 if u[12] > 0.5 else 1
+        for bits, steps, want in ((5, 0, each), (6, 0, [-x for x in each]), (7, 0, [x * s for x, s in zip(each, flip)]), (0x25, 0, same),
+                                  (0x26, 0, [-x for x in same]), (0x27, 0, [x * sign for x in same]), (1, 1, [0] * 3), (9, 0, [0] * 3),
+                                  (9, 1, each), (0x11, 1, [0] * 3), (0x11, 2, each)):
+            c = self.one_model(steps, _102=bits, _a0=r[0], _a4=r[1], _a8=r[2])[0]
+            for got, w in zip((c[0][0], c[1][1], -c[2][2]), want):
+                self.assertAlmostEqual(got, 100 + 100 * w, 1, (hex(bits), steps))
+
+    def test_the_dice_for_a_model_drop_turn(self):
+        u, wide = self.throws(6), 0x2000
+        each = [int(wide * x) for x in u[11:14]]
+        flip = [-1 if x > 0.5 else 1 for x in u[14:17]]
+        deg = lambda a: a * 2 * math.pi / 65536  # noqa: E731
+        for axis in range(3):
+            only_it = {"_%x" % (0x70 + 4 * axis): (wide,)}
+            for bits, steps, want in ((5, 0, each[axis]), (6, 0, -each[axis]), (7, 0, each[axis] * flip[axis]), (9, 0, 0), (9, 1, each[axis]),
+                                      (0x11, 1, 0), (0x11, 2, each[axis])):
+                c = self.one_model(steps, _103=bits, **only_it)[0]
+                # the turned axis' neighbour goes towards the next one; the drop's z points back
+                got = {0: (c[1][1], -c[1][2]), 1: (-c[2][2], c[2][0]), 2: (c[0][0], c[0][1])}[axis]
+                for g, w in zip(got, (100 * math.cos(deg(want)), 100 * math.sin(deg(want)))):
+                    self.assertAlmostEqual(g, w, 1, (axis, hex(bits), steps))
+        one_ = int(wide * u[11])                                            # 0x20: one throw, the first range, one sign
+        c = self.one_model(0, _103=0x26, _70=(wide,))[0]
+        a = -deg(one_)
+        m = np.eye(3)
+        for i, j in ((0, 1), (2, 0), (1, 2)):                              # z first, then y, then x
+            t = np.eye(3)
+            t[i, i] = t[j, j] = math.cos(a)
+            t[i, j], t[j, i] = -math.sin(a), math.sin(a)
+            m = t @ m
+        for got, w in zip(c, (np.diag([100, 100, -100]) @ m).T):
+            for g, x in zip(got, w):
+                self.assertAlmostEqual(g, x, 1)
+
+    def test_the_dice_for_a_model_drop_speed(self):
+        u = self.throws(1)
+        self.assertAlmostEqual(self.one_model(1, _dc=2.0, _e4=1.5)[0][0][1], 2 + 3 * u[11] - 1.5, 2)
+
+    def test_the_dice_for_a_model_drop_slide(self):
+        u, across, down = self.throws(2), 100.0, 50.0
+        for how, a, b in ((0, 1, 1), (1, u[11], 1), (2, 1, u[11]), (3, u[11], u[11]), (4, u[11], u[12])):
+            v = self.one_model(0, _104=how, _ac=across, _b8=down)[1]
+            self.assertAlmostEqual(v[6], across * a * 65536 / 128 / 4096, 3, how)       # an 8 x 4 page
+            self.assertAlmostEqual(v[7], down * b * 65536 / 64 / 4096, 3, how)
+        v = [self.one_model(n, _b0=1.0, _b4=0.5, _bc=0.5, _c0=0.25)[1][6:8] for n in range(3)]
+        self.assertEqual([tuple(round(x * 8, 3) for x in t) for t in v], [(0, 0), (1, 1), (2.5, 2.5)])
+
+    def test_a_fountain_of_models_says_what_it_cannot(self):
+        for at in ({"_101": 1}, {"_106": 1}, {"_0d": 1}, {"_26": 1}, {"_26": 9}, {"_26": 10}, {"_09": 1}):
+            with self.assertRaises(ppp.Unsupported):
+                self.fountain_of_models(**at)
+
     def lightning(self, speed, near, smooth=False):
         """a target at x = 70; a thread of 16 points from 0, 150 cm long at the most, that pulls straight at it"""
         k = bytearray(0x5C)
@@ -430,6 +750,88 @@ class Play(unittest.TestCase):
         self.assertEqual(max(long), 6)                                      # 10 cm from it is near enough
         self.assertEqual([round(float(x)) for x in th.pts[:7, 0]], [0, 10, 20, 30, 40, 50, 60])
         self.assertEqual(len(set(dice)), 6)                                 # it throws dice every step, for everybody behind it too
+
+
+BAKE, BAKE_PS2 = os.environ.get("GMODSORA_BAKE") or "", os.environ.get("GMODSORA_BAKE_PS2") or ""
+ROXAS = os.path.join(BAKE_PS2 + ".work", "kh2", "kh2_fifth", "original", "obj", "B_EX390.a.us")
+
+
+@unittest.skipUnless(BAKE_PS2 and os.path.isfile(ROXAS), "no disc files of Roxas (GMODSORA_BAKE_PS2 = a PS2 bake with its .work next to it)")
+class RealRoxas(unittest.TestCase):
+    """his own effect file from the disc; the numbers are DATA of that file played by the EXE's rules"""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(ROXAS, "rb") as f:
+            cls.raw = f.read()
+        cls.pax = ppp.Pax(cls.raw)
+
+    def length(self, ident, let_go=60, most=1200):
+        pl, n, drawn = ppp.Player(self.pax.effect(ident), element=self.pax.element(ident)), 0, 0
+        while n < most:
+            f = pl.frame()
+            if f is None:
+                break
+            drawn += sum(len(rows) for _s, rows in f)
+            n += 1
+            if pl.fx.flags & 1 and n == let_go:
+                pl.loop_end()
+        return n - let_go if pl.fx.flags & 1 else n, drawn
+
+    def test_the_lifetime_commands(self):
+        """how long they live on after loop_end, GFR; the PC recording's numbers (played with the PAX row, as paxlife.py does)"""
+        for ident, tail in ((14, 70), (17, 70), (21, 327), (39, 14)):
+            with self.subTest(element=ident):
+                n, drawn = self.length(ident)
+                self.assertEqual(n, tail)
+                self.assertTrue(drawn)
+
+    def test_against_the_pc_recording(self):
+        """tools/ppp_compare.py's own check at its thresholds. GMODSORA_FXREC = a PC recording (kh2_fx.bin) that has his elements;
+        without it the one of the GMODSORA_BAKE bake"""
+        rec = os.environ.get("GMODSORA_FXREC") or os.path.join(BAKE, "fx", "kh2_fx.bin")
+        if not os.path.isfile(rec):
+            self.skipTest("no PC recording (GMODSORA_FXREC)")
+        sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools")))
+        try:
+            ppp_compare = importlib.import_module("ppp_compare")
+        except ImportError:
+            self.skipTest("tools/ppp_compare.py is not in the public copy")
+        ppp_compare.start(rec, os.path.join(BAKE_PS2 + ".work", "kh2"))
+        have = [n for n in ppp_compare.G["rec"].effects if n.startswith("bex390.")]
+        if not have:
+            self.skipTest("this recording has none of his elements")
+        for ident in (14, 17, 18, 19, 21, 36, 37, 39, 40, 43, 59, 80):
+            for name in ("bex390.%d" % ident, "bex390.%d~60" % ident):
+                if name in have or "~" not in name:
+                    with self.subTest(name):
+                        _n, verdict, d = ppp_compare.one((name, "obj/B_EX390.a.us", ident, 60 if "~" in name else None, 0))
+                        self.assertEqual(verdict, "PASS", d)
+
+    def test_the_looks(self):
+        for ident in (*range(24, 37), 37, 43, 59, 80):
+            with self.subTest(element=ident):
+                n, drawn = self.length(ident)
+                self.assertTrue(0 < n < 1140 and drawn, (n, drawn))
+
+    def test_the_pillar_ring(self):
+        """24..35: twelve copies 30 degrees apart, all standing at (0, -251, -20) cm (DATA)"""
+        turns = []
+        for ident in range(24, 36):
+            v = struct.unpack_from("<9f", self.pax.element(ident), 0x1C)
+            self.assertEqual([round(x) for x in v[:3]], [0, -251, -20])
+            turns.append(round(math.degrees(v[4])) % 360)
+        self.assertEqual(sorted(turns), list(range(0, 360, 30)))
+
+    def test_what_is_left(self):
+        """nothing: 18 and 40 (what his hits show) were the last, fountains of models that ask for lights"""
+        left = []
+        for ident in sorted(self.pax.elements):
+            try:
+                self.length(ident, most=400)
+            except ppp.Unsupported:
+                left.append(ident)
+        self.assertEqual(left, [])
 
 
 if __name__ == "__main__":

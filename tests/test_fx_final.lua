@@ -29,7 +29,7 @@ end)
 check.run("i1_sv_combat_passes_pos_first", function()
 	local src = strip_comments(slurp(LUA .. "kh2sora/sv_combat.lua"))
 	check.eq(src:find("SoundSrv.hit(h.at", 1, true), nil, "no h.at as the sound position")
-	check.eq(src:find("SoundSrv.hit(h.pos, row, not sw.melee, ply, h.win.atkp, h.at, refused, h.atYaw)", 1, true) ~= nil, true,
+	check.eq(src:find("SoundSrv.hit(h.pos, row, not sw.melee, ply, h.win.atkp, h.at, refused, h.atYaw, h.rel, h.ball, h.hand ~= nil and h.hand:sub(-2) == \"_l\", h.bvol ~= nil or h.win.r ~= nil, h.form)", 1, true) ~= nil, true,
 		"h.pos first, then the contact point (and iframehit: no spark on a refused hit)")
 	local snd = strip_comments(slurp(LUA .. "kh2sora/sv_sound.lua"))
 	check.eq(snd:find("SndEvent.hit_pos(", 1, true) ~= nil, true, "sv_sound picks the position with SndEvent.hit_pos")

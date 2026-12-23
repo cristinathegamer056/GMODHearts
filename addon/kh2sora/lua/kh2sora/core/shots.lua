@@ -9,7 +9,7 @@
 --   Shots.live(b) -> bool   it can still hit: also while it fades (the attack goes with the effect); Shots.alpha(b) -> 1..0 for the picture
 --   Shots.stops(ent) -> bool   a solid thing that ends it like the map: brushes (func_door), props, prop_dynamic, prop doors; not players
 --     and NPCs (GUESS, ours: KH2 has only its map). One rule for the server's hits and every client's picture
---   Shots.hits(b, targets) -> index | nil   targets = { { pos = feet, r, h }, ... }: the first one its last GFR's way touched
+--   Shots.hits(b, targets) -> index[, ball] | nil   (a target with balls = { { pos, r } .. }, a boss: those instead)   targets = { { pos = feet, r, h }, ... }: the first one its last GFR's way touched
 --   Shots.budget(list, max) -> dropped   oldest first
 -- The flight is DATA: the script (BDX) of the object `wisd` in P_EX100_MAGF.mdlx, read 2026-12-15 (offsets in it as `wisd` 04f4 ...).
 -- Not here: `wisd` 034e..0408, a bullet whose attack was reflected starts again as a new one of whoever threw it back (D-WF-13).
@@ -129,15 +129,16 @@ end
 
 function Shots.hits(b, targets)
 	if not Shots.live(b) then return nil end
-	local best, bu = nil, 2
-	for i, t in ipairs(targets) do
+	local best, bu, ball = nil, 2, nil
+	local function try(i, t, k)
 		local r = P("shotRadius") + (t.r or 0)
 		local d2, u = way_dist2(b, t)
-		if d2 <= r * r and u < bu then
-			best, bu = i, u
-		end
+		if d2 <= r * r and u < bu then best, bu, ball = i, u, k end
 	end
-	return best
+	for i, t in ipairs(targets) do
+		if t.balls then for k, p in ipairs(t.balls) do try(i, p, k) end else try(i, t) end
+	end
+	return best, ball
 end
 
 function Shots.budget(list, n)

@@ -35,6 +35,20 @@ SYSTEM = "kh2_first/original/03system.bin"
 DISC_FACE = "kh2_fifth/original/menu/us/shopface/p_ex100.bin"   # the same portrait, 48 x 48 (the disc's menu/fm)
 DISC_FACE_ROXAS = "kh2_fifth/original/menu/us/shopface/p_ex110.bin"
 DISC_FONT = "kh2_first/original/msg/us/fontimage.bar"           # sys font + icons
+# KH2's own HP-gauge face (EXE: the actor's archive, entry 'face': IMGD 0x18 + SEQD 0x19; EXE draws it
+# as the gauge's face element, ag by state EXE: 3 normal, 0 low HP, 2 KO, 1 a hit). sheet -> (archive (PC original =
+# the PS2 file's layout), the PC's HD picture of its IMGD). Sora's is needed for KH2's look (without it: the shop portrait and
+# one WARNING); Roxas' is optional (a note). Roxas: P_EX110_BTLF.a.us, byte-identical to P_EX110.a.us (fxbake.py), is the one
+# both kit lists carry (its HD -0.dds added to kit/kh2_files.json by a kh2pick probe of the Epic install). A missing HD
+# picture: the IMGD's own picture at scale 1, as a PS2 build has it.
+ACTOR_FACE = {"face": ("kh2_sixth/original/obj/P_EX100.a.us", "kh2_sixth/remastered/obj/P_EX100.a.us/-8.dds"),
+              "face_roxas": ("kh2_sixth/original/obj/P_EX110_BTLF.a.us", "kh2_sixth/remastered/obj/P_EX110_BTLF.a.us/-0.dds")}
+# Sora's in a Drive form: that body's own archive, with its own clothes and its own cells (Limit's differ from Sora's). KH2 reads the
+# face anew when the leader's object is another one (EXE), in the first picture of the plate's burst (PUBLIC SN 54.6 s,
+# back 81.4 s). Optional one by one; the HD picture = the archive's 1024 x 512 one (DATA: a different number in each; all in the kit lists)
+ACTOR_FACE.update({"face_" + form: (f"kh2_sixth/original/obj/{a}.a.us", f"kh2_sixth/remastered/obj/{a}.a.us/-{n}.dds") for form, a, n in (
+    ("valor", "P_EX100_BTLF", 4), ("wisdom", "P_EX100_MAGF", 2), ("limit", "P_EX100_KH1F", 9), ("master", "P_EX100_TRIF", 5),
+    ("final", "P_EX100_ULTF", 10), ("anti", "P_EX100_HTLF", 3))})
 
 # ---------------------------------------------------------------- font / icon cells (PS2 px; the HD sheets are x2)
 FONT = {"cols": 28, "cell": [18, 24], "first": 32,

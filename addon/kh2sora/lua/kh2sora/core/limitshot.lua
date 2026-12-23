@@ -251,6 +251,7 @@ function LimitShot.hits(p, targets)
 	for _, h in ipairs(Spells.hits({ { c = c, r = r, h = r } }, targets)) do
 		local t = h.target
 		if not p.hit[t.key] then
+			t.ball = h.ball -- (a boss: which of his balls, core/spells.lua hits)
 			if p.kind == "throw" then
 				out[#out + 1] = t
 				p.hit[t.key] = true

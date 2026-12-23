@@ -1,17 +1,18 @@
 -- The Drive picker's state as pure logic (drive task 10; cl_drive.lua draws it and sends the pick). No GMod globals.
 -- Under GMod: local DriveMenu = include("kh2sora/core/drivemenu.lua").
---   DriveMenu.rows(st) -> { { id = <form key> | "revert", grey = bool, why = nil | "bars" | "nobuild" | "air" } }
+--   DriveMenu.rows(st) -> { { id = <form key> | "revert", grey = bool, why = nil | "bars" | "nobuild" | "busy" } }
 --     st = { form = KS_form (0 = base), bars = whole Drive bars held, built = { [key] = this client has the form's
---     models }, enabled = { [key] = bool } (nil = every row; master task 1), air = Sora is airborne }. Base -> one row per
+--     models }, enabled = { [key] = bool } (nil = every row; master task 1), air = Sora is airborne (the Limit rows) }. Base -> one row per
 --     Forms.ORDER key with a DEFS row and enabled[key] ~= false, grey when bars < that row's cost ("bars"), the client
---     lacks the form's models ("nobuild": spec "a build without them = picker shows the form greyed") or he is in the
---     air ("air": KH2 greys Drive in the air, Kairi GUESS). Check order: nobuild, air, bars. In a form -> revert only, its pick
---     refused ("busy", never drawn grey: whether KH2 greys it is not read) while st.busy = the motion takes no Revert (D-DF-17).
+--     lacks the form's models ("nobuild": spec "a build without them = picker shows the form greyed"). Not in the air (EXE, PUBLIC; D-DF-4).
+--     Check order: nobuild, bars. In a form -> revert only. Any of them is refused ("busy", never drawn grey: EXE does not ask the
+--     motion) while st.busy = the motion takes no command (D-DF-4, D-DF-17).
 --     In Limit Form (limit task 11) KH2's four Limit commands come first: { id = "sonic_rave" .., mp = cost, grey, why = "nodata" | "limit" (st.limit_runs: the last
 --       one's shots still fly) | "air" | "busy" (st.unfree: not on his feet and free) | "charge" (st.mp = { mp, charging }), below = true: less MP than it costs, not grey
 --       (EXE state 2, EXE: it starts all the same) }.
 --     anti task 4: in Anti with st.battle (KS_bmode 1) Revert is grey, why "anti" (EXE).
 --     A greyed row only tells the player early; the server (sv_drive.lua Drive.decide) checks everything again.
+--     st.over (KH2Sora.FightOver): the fight is decided, no form and no Limit can be used, grey, why "over" (EXE, D-HUD-65).
 --   DriveMenu.new(st) -> m { rows, sel = 1 }; DriveMenu.refresh(m, st) rebuilds the rows (sel kept, clamped).
 --   DriveMenu.move(m, d) -> sel (wraps both ways); DriveMenu.pick(m) -> id | nil, why (grey -> nil + the row's why).
 local Forms, Limit
@@ -28,7 +29,7 @@ local DM = {}
 function DM.rows(st)
 	if st.form == Limit.FORM then
 		local rows, mp = {}, st.mp or {}
-		local why = st.nodata and "nodata" or st.limit_runs and "limit" or st.air and "air" or st.unfree and "busy" or mp.charging and "charge" or nil
+		local why = st.nodata and "nodata" or st.limit_runs and "limit" or st.air and "air" or st.unfree and "busy" or mp.charging and "charge" or st.over and "over" or nil
 		for i, c in ipairs(Limit.CMDS) do
 			rows[i] = { id = c.key, mp = c.mp, grey = why ~= nil, why = why, below = not why and (mp.mp or 0) < c.mp or nil }
 		end
@@ -49,12 +50,12 @@ function DM.rows(st)
 			local why
 			if not (st.built and st.built[key]) then
 				why = "nobuild"
-			elseif st.air then
-				why = "air"
 			elseif (st.bars or 0) < Forms.DEFS[id].cost then
 				why = "bars"
+			elseif st.over then
+				why = "over"
 			end
-			rows[#rows + 1] = { id = key, grey = why ~= nil, why = why }
+			rows[#rows + 1] = { id = key, grey = why ~= nil, why = why or st.busy and "busy" or nil }
 		end
 	end
 	return rows

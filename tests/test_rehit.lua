@@ -143,6 +143,18 @@ check.run("test_rehit_new_serial", function()
 	check.eq(Rehit.can(b, "1:8:1", 2), 0, "next serial, same swing number: a first hit")
 end)
 
+-- finalair: a Keyblade that hits while its owner casts, and the spell, are two attack groups on one target (EXE)
+check.run("test_rehit_groups_meet", function()
+	local st = { group = "fire", n = 2 }
+	check.eq(Rehit.meet(st, "kb", 100, false), true); check.eq(st.group, "kb"); check.eq(st.n, 1, "the count starts again"); check.eq(st.till, nil, "only a player")
+	check.eq(Rehit.meet(st, "kb", 110, false), true); check.eq(st.n, 2)
+	local p = {}
+	check.eq(Rehit.meet(p, "right", 100, true), true); check.eq(Rehit.meet(p, "left", 100, true), false, "in the same moment: one hit")
+	check.eq(p.group, "right"); check.eq(p.n, 1); check.eq(Rehit.meet(p, "left", 129, true), false)
+	check.eq(Rehit.meet(p, "right", 122, true), true, "its own next one"); check.eq(Rehit.meet(p, "left", 151, true), false, "30 GFR from there")
+	check.eq(Rehit.meet(p, "left", 152, true), true)
+end)
+
 check.run("test_rehit_key_userid", function()
 	-- task 4 project decision: the key's attacker part is the player's UserID (unique per connection), not the EntIndex a
 	-- reconnecting player gets back with a serial that starts over: the old record must not block the new player

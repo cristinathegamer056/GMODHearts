@@ -85,6 +85,56 @@ class PickLooksTests(unittest.TestCase):
         self.assertEqual((self.pick(self.ok)[0], len(self.calls)), ("ok", 3))
         self.assertEqual((self.pick(self.ok)[0], len(self.calls)), ("done", 3))
 
+    def faces(self, files, rc=0):
+        """pick_faces with a list of made-up files; files = {name: bytes the PC copy has}"""
+        rows = [["a/-8.dds", 4, hashlib.sha256(b"good").hexdigest()], ["b/-0.dds", 4, hashlib.sha256(b"fine").hexdigest()]]
+        lst = os.path.join(self.tmp.name, "faces.json")
+        with open(lst, "w", encoding="utf-8") as f:
+            json.dump({"files": rows}, f)
+
+        def run(cmd, env, log):
+            self.calls.append(cmd)
+            if isinstance(rc, Exception):
+                raise rc
+            for rel, data in files.items():
+                p = os.path.join(cmd[3], rel)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "wb") as f:
+                    f.write(data)
+            return rc
+        buf = io.StringIO()
+        with mock.patch.object(picklooks, "FACES", lst), redirect_stdout(buf):
+            n = picklooks.pick_faces(self.kit, self.img, self.work, run=run)
+        return n, buf.getvalue().splitlines()
+
+    def test_faces_of_the_own_pc_copy(self):
+        n, lines = self.faces({"a/-8.dds": b"good", "b/-0.dds": b"fine"})
+        self.assertEqual((n, lines), (2, ["portraits: HD, from your own Kingdom Hearts II on this PC"]))
+        self.assertEqual(self.calls[0][3], os.path.join(self.work, "pcfaces"))      # apart from the disc's files
+        self.assertEqual((self.faces({})[0], len(self.calls)), (2, 1))               # there already
+
+    def test_faces_that_are_not_the_original_ones(self):
+        n, lines = self.faces({"a/-8.dds": b"good", "b/-0.dds": b"mods"}, rc=1)
+        self.assertEqual(n, 1)
+        self.assertFalse(os.path.exists(os.path.join(self.work, "pcfaces", "b", "-0.dds")))
+        self.assertEqual(len(lines), 1)
+        self.assertIn("1 of 2 in HD", lines[0])
+        self.assertIn("the others from the PS2 disc", lines[0])
+
+    def test_faces_never_stop_a_build(self):
+        for rc in (1, 134, OSError("gone")):
+            n, lines = self.faces({}, rc=rc)
+            self.assertEqual((n, len(lines)), (0, 1))
+            self.assertIn("portraits: from the PS2 disc", lines[0])
+
+    def test_faces_list_fits_pieces(self):
+        with open(picklooks.FACES, encoding="utf-8") as f:
+            rows = json.load(f)["files"]
+        self.assertEqual([r[0] for r in rows], [v[1] for v in pieces.ACTOR_FACE.values()])
+        for rel, size, sha in rows:
+            self.assertEqual(size, 128 + 1024 * 512 * 4, rel)
+            self.assertRegex(sha, r"^[0-9a-f]{64}$", rel)
+
     @unittest.skipUnless(sys.platform == "win32", "a Windows tool stands in for kh2pick.exe")
     def test_path_outside_the_code_page(self):
         exe = os.path.join(self.kit, "tools", "kh2pick", "kh2pick.exe")

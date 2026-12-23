@@ -13,6 +13,7 @@ Written (KH2-derived, gitignored): <out>/lua/kh2sora/gen/face.lua
 and <out>/materials/kh2sora/face/<body>.vtf + .vmt: the pictures, eyes from y = 0, mouths below. A body without the blocks (Anti Form) is left out.
 """
 import argparse
+import json
 import os
 import re
 import struct
@@ -20,7 +21,7 @@ import sys
 
 import numpy as np
 
-from . import forms, huddata, msetraw, skrg
+from . import bosscap, floating, forms, huddata, msetraw, skrg
 
 GEN = ("lua", "kh2sora", "gen", "face.lua")
 MAT = ("materials", "kh2sora", "face")
@@ -107,6 +108,22 @@ def motions(data, all_slots, form):
     return out
 
 
+def captures(bake):
+    """{sequence: [(a, b, slot)]}: Sora's halves of a boss's reaction commands (bosscap.py's names; the ranges of boss/<name>.json, DATA the boss's
+    .mset): the same trigger, in no .mset of his own"""
+    out = {}
+    for name in bosscap.BOSSES:
+        p = os.path.join(bake, "out", "boss", name, name + ".json")
+        if os.path.isfile(p):
+            with open(p, encoding="utf-8") as f:
+                caps = json.load(f).get("captures", {})
+            for slot, m in caps.items():
+                r = [(a, b, v[0]) for ty, a, b, v in m.get("rg", ()) if ty == R_FACE and len(v) == 1]
+                if r:
+                    out[bosscap.seq_name(name, slot)] = r
+    return out
+
+
 def body(kh2, model, skin, all_slots, form):
     """one body's table + its atlas RGB; None = no face blocks"""
     t = tim(kh2.read(f"obj/{model}.mdlx"))
@@ -171,7 +188,7 @@ def build(bake, out, all_slots, log=print):
     rox = os.path.join(bake, "out", "forms", "roxas_model.bin")
     bodies = {**MODELS, **({"roxas": "P_EX110"} if os.path.isfile(rox) else {})}
     os.makedirs(mats, exist_ok=True)
-    have = forms.available(bake)
+    have, caps = forms.available(bake), {**captures(bake), **floating.faces(bake)}
     for key, model in bodies.items():
         if key not in ("sora", "roxas") and key not in have:
             continue
@@ -192,6 +209,7 @@ def build(bake, out, all_slots, log=print):
             log(f"face: {key}: KH2 has no moving face for it")
             continue
         tabs[key], atlas, err = r
+        tabs[key]["motion"].update(caps)
         if key == "roxas":   # he plays Sora's motions: cl_face.lua takes their rows
             tabs[key]["motion"] = {}
             for n in ("eyes", "mouth"):
@@ -210,7 +228,6 @@ def build(bake, out, all_slots, log=print):
 
 def main(argv=None):
     """standalone (an addon folder that is converted already): python -m builder.gmod.face --bake <Build-KH2 out> --out <addon dir>"""
-    import json
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--bake", required=True)
     ap.add_argument("--out", required=True)

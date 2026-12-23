@@ -42,6 +42,21 @@ Output <out>/lua/kh2sora/gen/fx.lua     return { frameHz = 60, elements = { hit,
                   wisdom = ..., final = ..., master, limit, anti = ... } }
                   (formfx2) anti / limit .hit = { [atkp EffectOnHit] = elem } their own hit sparks (DATA PAX key words);
                   limit .code = { charge, shot, trail, catch, arcanum = { .. } } started by KH2's code (Kairi GUESS-light)
+        boss = { roxas = { pack = "bex390",   (plan 5 Task 3) a boss's effects, one pack: his own file and his Keyblades'
+                  el = { [id] = "bex390.<id>" }, kb = { light = { [id] = "rxkbl.<id>" }, dark = { [id] = "rxkbd.<id>" } },
+                  kbtail = { light = { [id] = "rxkbl.<id>~<at>" }, .. },   their loop ends, as tail
+                  kbribbon = { light = { [id] = as ribbon }, .. }, kbhit = { light = { [EffectOnHit] = id }, .. },   of their own files
+                  tail = { [id] = "bex390.<id>~<at>" }   a loop's end as recorded: loop_end sent at frame <at>, the frames before are empty
+                  screen = {id, ..}   his elements that only bend the picture behind them: not drawn (D-FX-12), in none of the others
+                  hit = { [n] = id }   what a struck one shows by the row's atkp EffectOnHit n (boss_hits); hit_off = when he takes no hurt
+                  layer = { [id] = n }   his elements that ask for a layer of the picture (boss_layers)
+                  cap = { [slot] = { {gfr, id}, .. } } } }   frame trigger 1 of his capture motions (DATA roxas.json captures)
+                  ribbon = { [id] = { tex, blend, color = {r, g, b}, tail = { {r, g, b}, .. }, samples, segs, a = {bone, x, y, z}, b = .. } }
+                      a Keyblade ribbon (boss_ribbons), drawn from the live bones (core/bossribbon.lua): the recorder has none
+                  An element that draws nothing is in none of them (one log line names them)
+        kb = { [set] = { el = { [id] = "w_ex010_<set>.<id>" },   (kbhit) every Keyblade but the Kingdom Key (gen/fx.lua hit, ..), "n0" = Ultima
+                  Weapon (forms.KEYBLADES): 0 appears, 1 hit, 2 finisher, 3 wall; each Keyblade's in a pack of its own, "kb_<set>"
+                  trail = T } }   its trail's look, as gen/fx.lua kiseki
       Only the recorded elements are listed. entry = the A121 (slot 215) frame-0 set .1..12 + .100..102 (DATA recipe, every form);
       aerialrec = the form's Aerial Recovery element (valor / wisdom .0 at slot 162, final .64 at slot 160: DATA recipe).
       triggers = the recipe's effect_caster rows (frame trigger 1, DATA P_EX100*.mset via sounds_recipe.json) of that form's
@@ -54,9 +69,12 @@ Output <out>/lua/kh2sora/gen/fx.lua     return { frameHz = 60, elements = { hit,
               (KH2 effect space, y DOWN) becomes (-p.x, -p.y, p.z); a bound one (PAX flag bit 0 set, bit 2 clear; `bound = true`
               on the element) (p.x, -p.y, -p.z). Dusklight core/kh2fx.cpp place(). DATA fxrec + PUBLIC (kh2fx.hpp)
       ox, oy  the camera-space offset of a billboard (batch flags bit 0), camera right and UP in KH2 cm (the recording's y is
-              DOWN: oy = -off.y). The offset's forward part is not written (0 for 92% of the offset vertices; GUESS: a depth push)
-      u, v    texture coordinates as recorded; r,g,b,a 0..255: KH2's colour x 1.992188, clamped (fxbake)
+              DOWN: oy = -off.y). Its forward part is not written (0 for 92% of the offset vertices), but for an UPRIGHT part (flags
+              bit 2): there oy = the forward part, and E.up = {x,y,z} the axis it turns about (place(), D-BOSS-85)
+      u, v    texture coordinates as recorded; r,g,b,a 0..255: r,g,b KH2's own (half), a x 1.992188, clamped
       blend   0 additive (dest ONE), 1 alpha (dest INVSRCALPHA); a batch with any other blend is dropped (fxbake: blend 2)
+      push    cm the batch counts further from the camera in depth, - = nearer; its picture stays (kbhit, gmod/fxpush.py); absent = 0;
+              {x, y, z} = shifted so along the owner's axes
       flags   PHF2 batch flags: 1 offsets (billboard), 2 sorted, 4 upright, 8 ribbon
   T = kiseki = { tex, blend, color = {r,g,b}, samples = 8, segs = M, keys = {...} }
       element 10 is a ribbon KH2 builds from the blade's motion at run time: the recording has no shape, so only its first frame
@@ -69,14 +87,18 @@ Output <out>/lua/kh2sora/gen/fx.lua     return { frameHz = 60, elements = { hit,
       EXE); every recorded frame is kept and played at 60 per second (see the task report for the check on `hit`).
 """
 import json
+import math
 import os
+import re
 import shutil
 import struct
 import zlib
 
-from . import combatdata, fxpack, textures
+from . import combatdata, fxpack, fxpush, textures
+from .forms import KEYBLADES
 
 FRAME_HZ = 60
+UPRIGHT, RIBBON = 4, 8   # PHF2 batch flags
 # element name in the PHF2 file -> key in fx.lua (research B / plan: hit = W_EX010 1, hit_finish = 2, hit_guard = 3, kiseki = 10,
 # sys11 / 12 / 13 = 00effect.bar system 11 / 12 / 13)
 ELEMENTS = {"kbappear": "w_ex010.0",   # the Keyblade appears (EXE), bound to the weapon's bone 2
@@ -145,24 +167,57 @@ MAGIC_SKIP = {"magnet": {5, 6}, "reflect": set(range(7, 12))}
 MAGIC_NO_GLOW = ("reflect",)   # its MAGIC_START starts no element (-1) and element 0 is the barrier (DATA reflect script)
 MAGIC_LIFE = {"magnet": {3: {1: 302, 2: 340, 3: 378}}}   # frames kept of a loop the script ends: grow + hold + shrink (DATA magi m[17..19]), the longest form's (Master; base 167 / 190 / 213)
 MAGIC_GLOW = 0   # element 0 = the cast glow loop (GUESS-light, Dusklight fxbake): only its tails ship, the raw 600-frame loop does not
+# plan 5 Task 3: a boss's effects (recording: builder/sorabuild/steps/fxrec.py ROXAS_*): pack = his own recording prefix too
+BOSSES = {"roxas": {"pack": "bex390", "file": "obj/B_EX390", "kb": {"light": "rxkbl", "dark": "rxkbd"},
+                    "kbfile": {"light": "obj/W_EX010_ROXAS_LIGHT", "dark": "obj/W_EX010_ROXAS_DARK"}}}
+BOSS_ROUNDS = 2   # ours: rounds (DPD total time) kept of a boss's loop, FORM_FRAME_CAP at least: his script ends a loop when it likes, so
+# the client goes round in it; the first round is the start, the second the steady one
+# kbhit: the other Keyblades (recording: steps/fxrec.py KB_SETS): set -> its recording prefix. DATA W_EX010_<set>.a.us: every file has the same
+# five elements with the same key words: 1 = EffectOnHit 1, 2 = EffectOnHit 2, 3 = a wall, 0 and 10 by the exe
+KB = {st: "w_ex010_" + st for st, _item, _name in KEYBLADES if st != "00"}
+KB_IDS, KB_TRAIL = (1, 2, 3, 0), 10
+KB_PACK = "kb_"
+RIBBON_FLAG = 0x10000   # PAX flags: the effect gets two points of its owner's bones (EXE)
+TRIG_EFFECT = 1   # mset frame trigger 1 "effect_caster" [element id] (DATA)
 RECIPE_REL = os.path.join("sounds", "sounds_recipe.json")
 SLOTS_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slots.json")
 SRC_NAME = "kh2_fx.bin"
 PKG_ORDER = ["kh2_first", "kh2_second", "kh2_third", "kh2_fourth", "kh2_fifth", "kh2_sixth"]   # later packages override (phf2write.kh2_path)
 SORA_WEAPON_SET = "obj/W_EX010.a.us"
 PPP_SHIPOLY_BONE = 0xC8   # command id (table index + 1) of pppRyjDrawShipolyBone in element 10's table (DATA W_EX010.a.us + EXE name table, fx-research-B 1.2)
+PPP_SCREEN = 160   # pppKeShpDtt (gmod/ppp.py SCREEN_COPY)
+SHIPOLY_SAMPLES = 0xE   # .. byte +0xE of it (kiseki_pax)
 SHIPOLY_BONE_PARAMS = 0x14   # its parameter block size in bytes (DATA W_EX010.a.us, fx-research-B 1.2: "20-byte parameter block")
 KEY_COMMANDS = {0x1F: "colAccele", 0x27: "colMove", 0x2B: "color"}   # ids (index + 1) of pppColAccele, pppColMove, pppColor: DATA W_EX010.a.us dpd 4 command table + EXE names (fx-research-B 1.2)
 KEY_END = 0xFFFFF000     # key-list terminator word: DATA W_EX010.a.us (every list ends with it, fx-research-B 1.2)
-COLOR_SCALE = 1.992188   # KH2 vertex colour x 1.992188, clamped: the factor Dusklight fxbake.py / Kairi use (PUBLIC); no exe address traced here, GUESS-light
+COLOR_SCALE = 1.992188   # KH2 vertex colour x 1.992188, not cut before the picture (EXE: the vertex shader at file EXE and eight more, "mul o1, r1, 1.992188"; D-FX-19)
 # D3D destination blend of a recorded batch: 2 = ONE (additive), 6 = INVSRCALPHA (alpha), others dropped: DATA PHF2 recording (fxbake.py)
 BLEND_ONE, BLEND_INVSRCALPHA = 2, 6
+BLEND_ZERO, BLEND_SRCALPHA, OP_ADD, OP_REVSUB = 1, 5, 1, 3   # the other D3D11 numbers a boss's batches have (PUBLIC d3d11.h)
+Z_ALWAYS = 8     # D3D11 depth test of a batch (its word 9, state +0x264): 2 = LESS, the usual one, 8 = ALWAYS (PUBLIC d3d11.h)
+OVER = 16        # pack batch flag: drawn over everything (cl_fx.lua)
+FRONT = 32       # .. only the triangles that face the eye (the PC port culls the back of a solid draw: its cull state, batch word 7, is 3 = BACK)
+# (64 = the second draw an older build had for what is over full brightness: the client leaves it out; 128: fxpack)
+NO_PICTURE = 0.5   # u and v of every corner of a draw without a picture (KH2 gives it the point 2048 of 4096)
+PPP_FLAGS = 202  # pppRyjMngFlag: its key byte 6 = the layer an effect asks for (EXE -> effect +0xC0)
+TAKES = 2   # pack blend: picture - source x alpha (cl_fx.lua)
+SOLID = 3   # .. covers and writes depth: a solid shape
 
 HEAD = struct.Struct("<4sIIIII")
 TEXENT = struct.Struct("<II")
 EFFENT = struct.Struct("<32sIIIIIhHI")
 BATCH = struct.Struct("<HBB4B4B4Bf4f4f3f3f3f9fII")
 VERT = struct.Struct("<3f3f2fHH4H")
+
+
+def numbers(vs):
+    """a batch's vertices; a triangle with a corner that is no number (DATA w_ex010_j0.2, flat particles: KH2's card draws nothing of it) becomes
+    nothing: all 0, seen by nobody. It keeps its place, so that the corners are as many as in the file's own play (fxpush.split)"""
+    if any(x != x for x in (v[0] + v[1] + v[2] + v[3] + v[4] + v[5] for v in vs)):
+        for k in range(0, len(vs), 3):
+            if any(c != c for v in vs[k:k + 3] for c in v[:6]):
+                vs[k:k + 3] = [(0.0,) * 6 + v[6:13] + (0,) for v in vs[k:k + 3]]
+    return vs
 
 
 class Phf2:
@@ -180,6 +235,12 @@ class Phf2:
             for i in range(ne):
                 nm, off, _ps, _us, nf, _fl, bone, pf, _r = EFFENT.unpack_from(self.raw, et + EFFENT.size * i)
                 self.effects[nm.split(b"\0", 1)[0].decode()] = (off, nf, bone, pf)
+            # a picture several files bring along (each Keyblade's copy of a common one) counts as its first
+            first, self.same = {}, {}
+            for i in range(nt):
+                b = self.texture(i)
+                if b and first.setdefault(b, i) != i:
+                    self.same[i] = first[b]
         except (struct.error, ValueError) as e:
             raise ValueError(f"{path}: {e}")
 
@@ -187,21 +248,39 @@ class Phf2:
         off, size = self.textures[i]
         return self.raw[off:off + size]
 
-    def frames(self, name, count=0):
-        """[[(batch tuple, [vertex tuple])]] per frame; count > 0 = only the first `count` frames"""
+    def _bytes(self, name, count):
+        """the unpacked bytes of each frame; count > 0 = only the first `count` frames"""
         off, nf, _bone, _pf = self.effects[name]
         table = struct.unpack_from(f"<{nf + 1}I", self.raw, off)
         base = off + 4 * (nf + 1)
-        out = []
         for i in range(min(nf, count) if count else nf):
-            d = zlib.decompress(self.raw[base + table[i]:base + table[i + 1]])
+            yield zlib.decompress(self.raw[base + table[i]:base + table[i + 1]])
+
+    def clamps(self, name, count=0):
+        """{(texture index, (clamp u, clamp v))} of an element's batches that have vertices, as clamp_flags reads them"""
+        out = set()
+        for d in self._bytes(name, count):
+            q = 4
+            for _ in range(struct.unpack_from("<I", d, 0)[0]):
+                b = BATCH.unpack_from(d, q)
+                q += BATCH.size + VERT.size * b[43]
+                if b[0] < 0xFFFE and b[43]:
+                    out.add((self.same.get(b[0], b[0]), (bool(b[12]), bool(b[13]))))
+        return out
+
+    def frames(self, name, count=0):
+        """[[(batch tuple, [vertex tuple])]] per frame; count > 0 = only the first `count` frames"""
+        out = []
+        for d in self._bytes(name, count):
             (nb,) = struct.unpack_from("<I", d, 0)
             q, fr = 4, []
             for _ in range(nb):
                 b = BATCH.unpack_from(d, q)
                 q += BATCH.size
+                if b[0] in self.same:
+                    b = (self.same[b[0]],) + b[1:]
                 nv = b[43]
-                fr.append((b, [VERT.unpack_from(d, q + k * VERT.size) for k in range(nv)]))
+                fr.append((b, numbers([VERT.unpack_from(d, q + k * VERT.size) for k in range(nv)])))
                 q += VERT.size * nv
             out.append(fr)
         return out
@@ -355,7 +434,19 @@ def num(x, nd):
 
 
 def colour(c):
+    """an alpha as GMod has it: 255 = full, more is cut"""
     return min(255, int(round(c / 32767.5 * COLOR_SCALE * 255)))
+
+
+def half(c):
+    """a colour as KH2 has it: its own byte, 128 = full, up to 255 = 2 x full. The element, trail or ribbon says `half`: its material brings COLOR_SCALE
+    (cl_fx.lua). Without `half` (an older build): 255 = full, more was cut"""
+    return max(0, min(255, int(round(c / 32767.5 * 255))))
+
+
+def rgba(q):
+    """a PHF2 vertex's colour as `half` has it"""
+    return half(q[10]), half(q[11]), half(q[12]), colour(q[13])
 
 
 def convert_batch(b, vs, bound, tex_name):
@@ -366,10 +457,35 @@ def convert_batch(b, vs, bound, tex_name):
         return None
     flat = []
     for p in vs:
-        x, y, z = (p[0], -p[1], -p[2]) if bound else (-p[0], -p[1], p[2])
-        flat += [num(x, 3), num(y, 3), num(z, 3), num(p[3], 3), num(-p[4], 3), num(p[6], 5), num(p[7], 5),
-                 *[str(colour(c)) for c in p[10:14]]]
+        x, y, z, ox, oy, u, v = place(p, bound, own_axis(b))
+        flat += [num(x, 3), num(y, 3), num(z, 3), num(ox, 3), num(oy, 3), num(u, 5), num(v, 5), *[str(c) for c in rgba(p)]]
     return blend, b[2], combatdata.Raw("{" + ",".join(flat) + "}")
+
+
+PUSH = 44        # behind a batch's 44 numbers: how much further from the camera it counts in depth, cm (- = nearer; near)
+
+
+def near(frames, push, bound, name="", log=print):
+    """raw PHF2 frames, every batch cut where KH2's push changes and with it as one number more (fxpush.split); push = fxpush's runs | None. A shift
+    along the owner's axes turns as place() turns the points: [x, y, z]"""
+    if not push:
+        return frames
+    s = 1 if bound else -1
+    along = lambda z: [s * z[0], -z[1], -s * z[2]] if isinstance(z, tuple) else z   # noqa: E731
+    return [[(b + (along(z),), vs) if z else (b, vs) for b, vs, z in fr] for fr in fxpush.split(frames, push, name, log)]
+
+
+def push_of(b):
+    return b[PUSH:PUSH + 1]
+
+
+def json_rows(bake):
+    """{name: row} of <bake>/fx/kh2_fx.json; {} when missing / unreadable"""
+    try:
+        with open(os.path.join(bake, "fx", "kh2_fx.json"), encoding="utf-8") as f:
+            return dict(json.load(f).get("effects", {}))
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def element_table(frames, bound, tex_name):
@@ -383,9 +499,12 @@ def element_table(frames, bound, tex_name):
             t = {"blend": c[0], "flags": c[1], "verts": c[2]}
             if b[0] < 0xFFFE:
                 t["tex"] = tex_name(b[0])
+            for z in push_of(b):
+                t["push"] = z
             bs.append(t)
         out.append({"batches": bs})
-    return {"frames": out}
+    up = own_up(frames, bound)
+    return {"frames": out, "half": True, "up": list(up)} if up else {"frames": out, "half": True}
 
 
 def kiseki_table(src, name, tex_name, pax, log):
@@ -396,7 +515,7 @@ def kiseki_table(src, name, tex_name, pax, log):
         return None
     b, vs = first
     blend = 0 if b[6] == BLEND_ONE else (1 if b[6] == BLEND_INVSRCALPHA else 2)
-    t = {"blend": blend if b[3] and blend != 2 else 0, "color": [colour(c) for c in vs[0][10:13]]}
+    t = {"blend": blend if b[3] and blend != 2 else 0, "color": list(rgba(vs[0])[:3]), "half": True}
     if b[0] < 0xFFFE:
         t["tex"] = tex_name(b[0])
     segs = len(vs) // 6 if len(vs) % 6 == 0 else None
@@ -461,7 +580,7 @@ def write_textures(src, used, clamps, work, log, extra=None):
 
 def clear_output(out):
     gen = os.path.join(out, "lua", "kh2sora", "gen")
-    for n in ("fx.lua", "fxdrive.lua"):
+    for n in ("fx.lua", "fxdrive.lua", "fxsmear.lua"):
         if os.path.isfile(os.path.join(gen, n)):
             os.remove(os.path.join(gen, n))
     shutil.rmtree(os.path.join(gen, "fx"), ignore_errors=True)   # formfx: an older layout's per-element files
@@ -506,9 +625,9 @@ def seq_names():
     return out
 
 
-def recipe_triggers(recipe, actor, keep, log):
+def recipe_triggers(recipe, actor, keep, log, elsewhere=()):
     """{seq: [[gfr, elem], ...]} of one recipe actor's effect_caster rows whose element is in `keep` (a row for an element the
-    recording lacks is logged once and left out); None when the actor is not in the recipe"""
+    recording lacks is logged once and left out; `elsewhere` = those another file has, gen/fx.lua: left out, no line); None when the actor is not in the recipe"""
     a = (recipe.get("actors") or {}).get(actor)
     if not isinstance(a, dict):
         return None
@@ -519,7 +638,8 @@ def recipe_triggers(recipe, actor, keep, log):
                 continue
             e = t["fx"]
             if e not in keep:
-                miss.add(e)
+                if e not in elsewhere:
+                    miss.add(e)
                 continue
             out.setdefault(names.get(int(sl), "s%d" % int(sl)), []).append([int(t.get("frame", 0)), e])
     if miss:
@@ -546,23 +666,160 @@ def drive_frames(src, name, cap):
     return src.frames(name, cap if cap and nf > cap else 0), bool(pf & 1) and not pf & 4, bone, (nf if cap and nf > cap else 0)
 
 
-def pack_frames(frames, bound, tex_name):
-    """raw PHF2 frames -> fxpack.encode_element's frames: [[(tex name, blend, flags, [11 floats])]], the values gen/fx.lua would
-    hold (convert_batch's transform and colours, unrounded)"""
-    out = []
+def boss_batches(b):
+    """how a boss's batch is drawn: [(textured, pack blend, colour kept)], one draw after the other, each the sum KH2's own blend gives
+    (EXE the GS ALPHA byte -> D3D op, source, dest, as recorded); None = no such draw in GMod.
+      s x a + d (0x48) = blend 0; s x a + d (1 - a) (0x44) = 1; d - s x a (0x41 / 0x42) = TAKES
+      d (1 - a) (0x46: only darkens) = blend 1 with a black source
+      s x a alone (dest ZERO) = the picture blacked out by a plain opaque black, then blend 0. The same sum but where triangles of
+      ONE batch lie over each other (KH2: the last one, here: all added): B_EX390 37's dome is black, so it has none"""
+    kind = tuple(b[4:7])
+    return {(OP_ADD, BLEND_SRCALPHA, BLEND_ONE): [(True, 0, True)],
+            (OP_ADD, BLEND_SRCALPHA, BLEND_INVSRCALPHA): [(True, 1, True)],
+            (OP_ADD, BLEND_ZERO, BLEND_INVSRCALPHA): [(True, 1, False)],
+            (OP_REVSUB, BLEND_SRCALPHA, BLEND_ONE): [(True, TAKES, True)],
+            (OP_ADD, BLEND_SRCALPHA, BLEND_ZERO): [(False, 1, False), (True, 0, True)]}.get(kind)
+
+
+def boss_frames(frames, bound, tex_name, name, log):
+    """pack_frames for a boss's element: every blend KH2 gives it (boss_batches), not only the destination's (Sora's packs). A draw without
+    a picture has none (the recorder names the page the draw before it used: Roxas' white sky 36 / 43 took a black point of it and
+    was not seen), and one whose depth test is off says so (OVER: the light of his dashes 5, of his spin 59, and 69)"""
+    out, lost = [], {}
     for fr in frames:
-        bs = []
+        ds = []
         for b, vs in fr:
-            en, dst = b[3], b[6]
-            blend = 0 if dst == BLEND_ONE else (1 if dst == BLEND_INVSRCALPHA else 2)
-            if not en or blend == 2:
+            if not b[3]:
                 continue
-            rows = []
-            for q in vs:
-                x, y, z = (q[0], -q[1], -q[2]) if bound else (-q[0], -q[1], q[2])
-                rows.append((x, y, z, q[3], -q[4], q[6], q[7], *[colour(c) for c in q[10:14]]))
-            bs.append((tex_name(b[0], bool(b[12]), bool(b[13])) if b[0] < 0xFFFE else None, blend, b[2], rows))
-        out.append(bs)
+            draws = boss_batches(b)
+            if draws is None:
+                lost[tuple(b[3:7])] = lost.get(tuple(b[3:7]), 0) + 1
+                continue
+            rows = batch_rows(b, vs, bound)
+            plain = all(q[6] == NO_PICTURE == q[7] for q in vs)
+            tex = tex_name(b[0], bool(b[12]), bool(b[13])) if b[0] < 0xFFFE and not plain else None
+            flags = b[2] | (OVER if b[9] == Z_ALWAYS else 0)
+            for textured, blend, keep in draws:
+                got = rows if keep else [r[:7] + (0, 0, 0, r[10] if textured else 255) + r[11:] for r in rows]
+                if any(fxpack.visible(got[k:k + 3], blend) for k in range(0, len(got) // 3 * 3, 3)):
+                    ds.append((tex if textured else None, blend, flags, got, *push_of(b)))
+        out.append(ds)
+    for kind, n in sorted(lost.items()):
+        log("WARNING fx: %s: a blend with no GMod draw %s, %d batches left out" % (name, kind, n))
+    return out
+
+
+def own_axis(b):
+    """the axis an UPRIGHT batch (flag 4) turns about: its owner's second one, in KH2's effect space (the batch's words 33 to 41 are the owner's
+    axes with his size); None = no such batch. Not always the world's: Final's flying Keyblades, his 16 / 17 / 42 and sora.32 lie on their side"""
+    if not b[2] & UPRIGHT:
+        return None
+    n = math.sqrt(sum(c * c for c in b[36:39]))
+    return tuple(c / n for c in b[36:39]) if n else (0.0, 1.0, 0.0)
+
+
+def own_up(frames, bound):
+    """that axis of a whole element as the packs have it, pointing up (DATA: each element has one); None = it has no such part"""
+    for fr in frames:
+        for b, vs in fr:
+            a = own_axis(b) if vs else None
+            if a:
+                return (-a[0], a[1], a[2]) if bound else (a[0], a[1], -a[2])   # its second axis points down, as KH2's y
+    return None
+
+
+def place(q, bound, axis=None):
+    """a PHF2 vertex's x, y, z, ox, oy, u, v as the packs have them (convert_batch's transform).
+    axis (own_axis) = an UPRIGHT part: it turns to the camera about that axis, so what the offset has along it belongs to the point, whoever looks.
+    The recorder cannot tell the two apart (fxsolve.py: both turn alike in all its cameras) and splits them as it falls: 384 - 319 cm in one
+    step, -142 + 207 in the next. The number that frees is the offset's FORWARD part (D-BOSS-85): a disc on the floor has its size to the front
+    and back only there. core/fxplay.lua turned() draws it"""
+    p, oy = q[:3], -q[4]
+    if axis:
+        p, oy = [c + a * q[4] for c, a in zip(p, axis)], q[5]
+    x, y, z = (p[0], -p[1], -p[2]) if bound else (-p[0], -p[1], p[2])
+    return x, y, z, q[3], oy, q[6], q[7]
+
+
+FLAT = 1.0      # cm, ours: a billboard no deeper than that counts as flat
+
+
+def batch_rows(b, vs, bound):
+    """a PHF2 batch's vertices for fxpack: [(x, y, z, ox, oy, u, v, r, g, b, a[, age[, forward]])]. age = how many 60 Hz frames ago its owner stood where the
+    point hangs (it stays there when the owner goes on); left out when the whole batch goes with him.
+    forward = a plain billboard's own size along the view, cm, + = away from the camera (the Drive's ball: 160; D-BOSS-87); left out under FLAT"""
+    if b[2] & RIBBON and len(vs) % 6 == 0 and vs:
+        rows = ribbon_rows(vs, bound)
+    else:
+        axis = own_axis(b)
+        rows = [place(q, bound, axis) + rgba(q) + (q[8],) for q in vs]
+        if b[2] & 1 and not axis and max([abs(q[5]) for q in vs] + [0]) >= FLAT:
+            return [r + (q[5],) for r, q in zip(rows, vs)]
+    return rows if any(r[11] for r in rows) else [r[:11] for r in rows]
+
+
+def ribbon_rows(vs, bound):
+    """a RIBBON batch (flag 8, pppEiDrawShipoly EXE): lines of points along a way, two or more quads across a segment, each quad 0 1 2 2 1 3
+    with 0 / 2 on the one line, 1 / 3 on the next. Its offset is the way there x the width, in SPACE, turned by 90 degrees on the screen of whoever
+    looks (fxsolve.py W = R J). So the rows keep the line's point, ox = the width across (signed), oy = 0, and core/fxplay.lua FX.widen turns it live.
+    The solver rounds: one line's points are made one again. It knows an age only where a line falls on a whole frame (KH2 lays them evenly
+    between its notes): the others lie evenly between those"""
+    out, lines, at, strips = [], [], [], []       # lines: [point, age]; at: a segment's two lines; strips: [first line, last line]
+    size = lambda v: math.sqrt(v[3] * v[3] + v[4] * v[4] + v[5] * v[5])
+    for k in range(0, len(vs), 6):
+        q = vs[k:k + 6]
+        if k == 0 or q[0][6:8] != vs[k - 4][6:8] or q[1][6:8] != vs[k - 1][6:8]:            # not the next one across: another segment
+            near = lines and math.dist(lines[-1][0], q[0][:3]) <= 0.05 + 1e-4 * math.sqrt(sum(c * c for c in q[0][:3]))
+            if not near:
+                strips.append([len(lines), 0])
+                lines.append([q[0][:3], 0])
+            lines.append([q[1][:3], 0])
+            strips[-1][1] = len(lines) - 1
+            edge = q[0][3:6], q[1][3:6]
+        pair = len(lines) - 2, len(lines) - 1
+        for i, v in enumerate(q):
+            e = i in (1, 4, 5)
+            lines[pair[e]][1] = max(lines[pair[e]][1], v[8])
+            at.append((pair[e], math.copysign(size(v), sum(a * c for a, c in zip(v[3:6], edge[e])) or 1)))
+    for first, last in strips:
+        known = [j for j in range(first + 1, last + 1) if lines[j][1]]
+        if known:
+            a, step = lines[first][1], (lines[known[-1]][1] - lines[first][1]) / (known[-1] - first)
+            for j in range(first, last + 1):
+                lines[j][1] = a + step * (j - first)
+    for (j, w), v in zip(at, vs):
+        out.append((*place((*lines[j][0], 0, 0, 0, 0, 0), bound)[:3], w, 0, v[6], v[7], *rgba(v), lines[j][1]))
+    return out
+
+
+SORA_BLENDS = {(OP_ADD, BLEND_SRCALPHA, BLEND_ONE): 0, (OP_ADD, BLEND_SRCALPHA, BLEND_INVSRCALPHA): 1,
+               (OP_REVSUB, BLEND_SRCALPHA, BLEND_ONE): TAKES, (OP_ADD, BLEND_SRCALPHA, BLEND_ZERO): SOLID}   # (op, source, dest) as recorded
+
+
+def pack_frames(frames, bound, tex_name, name="", log=print):
+    """raw PHF2 frames -> fxpack.encode_element's frames: [[(tex name, blend, flags, [11 floats])]] of Sora's, the forms', the Limits' and the
+    spells' elements (D-FX-19). KH2's own blend (SORA_BLENDS); a draw without a picture has none (boss_frames); OVER, FRONT; KH2's
+    own colours (half)"""
+    out, lost = [], {}
+    for fr in frames:
+        ds = []
+        for b, vs in fr:
+            if not b[3]:
+                continue
+            blend = SORA_BLENDS.get(tuple(b[4:7]))
+            if blend is None:
+                lost[tuple(b[3:7])] = lost.get(tuple(b[3:7]), 0) + 1
+                continue
+            rows = batch_rows(b, vs, bound)
+            plain = bool(vs) and all(q[6] == NO_PICTURE == q[7] for q in vs)
+            tex = tex_name(b[0], bool(b[12]), bool(b[13])) if b[0] < 0xFFFE and not plain else None
+            flags = b[2] | (FRONT if blend == SOLID else 0)
+            if b[9] == Z_ALWAYS and any(fxpack.visible(rows[k:k + 3], blend) for k in range(0, len(rows) // 3 * 3, 3)):
+                flags |= OVER
+            ds.append((tex, blend, flags, rows, *push_of(b)))
+        out.append(ds)
+    for kind, n in sorted(lost.items()):
+        log("WARNING fx: %s: a blend with no GMod draw %s, %d batches left out" % (name, kind, n))
     return out
 
 
@@ -622,7 +879,218 @@ def magic_index(names, packed):
     return out
 
 
-def build_drive(src, bake, out, base_clamps, log):
+def id_names(effects, prefix):
+    """{element id: recorded name} of one file, id order"""
+    pat = re.compile(re.escape(prefix) + r"\.(\d+)$")
+    return dict(sorted((int(m.group(1)), n) for n in effects for m in [pat.match(n)] if m))
+
+
+def boss_tails(effects, prefix):
+    """{element id: its loop-end tail "<prefix>.<id>~<at>"} of one file, id order"""
+    pat = re.compile(re.escape(prefix) + r"\.(\d+)~\d+$")
+    return dict(sorted((int(m.group(1)), n) for n in effects for m in [pat.match(n)] if m))
+
+
+def boss_sets(effects):
+    """{boss: {pack, el, tail, kb}} of BOSSES that the recording holds"""
+    out = {}
+    for b, d in BOSSES.items():
+        el = id_names(effects, d["pack"])
+        if el:
+            out[b] = {"pack": d["pack"], "el": el, "tail": boss_tails(effects, d["pack"]),
+                      "kb": {k: id_names(effects, pre) for k, pre in d["kb"].items()},
+                      "kbtail": {k: boss_tails(effects, pre) for k, pre in d["kb"].items()}}
+    return out
+
+
+def boss_names(d):
+    """the recorded names of one boss_sets() entry, each once"""
+    return [n for t in (d["el"], d["tail"], *d["kb"].values(), *d["kbtail"].values()) for n in t.values()]
+
+
+def boss_json(bake, boss):
+    """<bake>/out/boss/<boss>/<boss>.json; {} when missing / unreadable (builder/gmod/bossdata.py says so)"""
+    try:
+        with open(os.path.join(bake, "out", "boss", boss, boss + ".json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def boss_caps(table, d):
+    """{recorded name: frames kept} of his own loops whose total time the table has"""
+    rows = (table.get("fx") or {}).get("el") or {}
+    return {n: max(FORM_FRAME_CAP, BOSS_ROUNDS * rows[str(i)]["total"]) for i, n in d["el"].items() if str(i) in rows}
+
+
+def in_extract(kh2, rel):
+    """the bytes of <kh2>/<the last package that has it>/original/<rel> (phf2write.kh2_path); None when absent"""
+    hit = None
+    for p in PKG_ORDER if kh2 else ():
+        c = os.path.join(kh2, p, "original", *rel.split("/"))
+        if os.path.isfile(c):
+            hit = c
+    if hit is None:
+        return None
+    with open(hit, "rb") as f:
+        return f.read()
+
+
+def boss_ribbons(src, kh2, boss, d, tex_name, log, hand=None):
+    """{element id: row} of a boss's Keyblade ribbons (PAX flag 0x10000, pppRyjDrawShipolyBone): what core/bossribbon.lua needs to draw
+    them from his live bones. The look is the recording's (its shape is one point with alpha 0: the recorder has no bones):
+      tex, blend, color   its first drawn frame; segs = vertices / 6 of it
+      tail                the colours after loop_end, one for each change
+      samples             PPP command 200's key byte +0xE
+      a, b                the inner / outer point in its bone's own axes, KH cm (EXE): x = k x L, k = the PAX row's +0x44 /
+                          +0x48, bones +0x40 / +0x42, L = that joint's +0x1C in the .mdlx; + the row's off (a) / rot (b) when +0x4C is set
+    hand = "light" / "dark": that Keyblade's own file instead (D-BOSS-55)"""
+    from . import kbtrail, ppp
+    file, els, tails = (BOSSES[boss]["kbfile"][hand], d["kb"][hand], d["kbtail"][hand]) if hand else (BOSSES[boss]["file"], d["el"], d["tail"])
+    aus, mdlx = in_extract(kh2, file + ".a.us"), in_extract(kh2, file + ".mdlx")
+    if aus is None or mdlx is None:
+        if els:
+            log("WARNING fx: %s: no ribbons: no %s.a.us / .mdlx in the KH2 extract" % (boss, file))
+        return {}
+    pax, out = ppp.Pax(aus), {}
+    for i, n in els.items():
+        if i not in pax.elements or not struct.unpack_from("<I", pax.element(i), 0x10)[0] & RIBBON_FLAG:
+            continue
+        keys = next((c.keys for g in pax.effect(i).programs for c in g.commands if c.id == PPP_SHIPOLY_BONE), None)
+        look = next((f[0] for f in src.frames(n, 60) if f and f[0][1]), None)
+        draws = boss_batches(look[0]) if look else None
+        if not keys or not draws:
+            log("WARNING fx: %s: no ribbon %d: %s" % (boss, i, "no drawn frame in the recording" if keys else "no PPP command 200 in it"))
+            continue
+        (b, vs), tail = look, []
+        rgb = lambda v: list(rgba(v)[:3])   # noqa: E731
+        if i in tails:
+            last = rgb(vs[0])
+            for f in src.frames(tails[i])[int(tails[i].partition("~")[2]):]:
+                if f and f[0][1] and rgb(f[0][1][0]) != last:
+                    last = rgb(f[0][1][0])
+                    tail.append(last)
+        head = pax.element(i)
+        off, rot = struct.unpack_from("<3f", head, 0x1C), struct.unpack_from("<3f", head, 0x28)
+        ba, bb, k0, k1, moved = struct.unpack_from("<HHffI", head, 0x40)
+        ends = []
+        for bone, k, add in ((ba, k0, off), (bb, k1, rot)):
+            x, y, z = add if moved else (0.0, 0.0, 0.0)
+            ends.append({"bone": bone, "x": round(k * kbtrail.joint_len(mdlx, bone) + x, 4), "y": round(y, 4), "z": round(z, 4)})
+        out[i] = {"tex": tex_name(b[0], bool(b[12]), bool(b[13])) if b[0] < 0xFFFE else None, "blend": draws[-1][1], "color": rgb(vs[0]), "half": True, "tail": tail,
+                  "samples": keys[0][1][SHIPOLY_SAMPLES], "segs": len(vs) // 6, "a": ends[0], "b": ends[1]}
+    return out
+
+
+def two_rounds(frames, want):
+    """a boss loop's frames, `want` = BOSS_ROUNDS of its rounds. The client goes round in the last round it gets (core/bossfxplay.lua
+    loop_frame), and the recorder stops at 600 frames: where they are fewer, the recorded part of the second round goes round, so that
+    nothing of the first (B_EX390 21: its dark disc, to GFR 378) comes back"""
+    steady = frames[want // BOSS_ROUNDS:]
+    return frames + [steady[k % len(steady)] for k in range(want - len(frames))] if steady else frames
+
+
+def boss_screen(kh2, boss, d, packed):
+    """[element id] of his that only bend the picture behind them (PPP command pppKeShpDtt), which neither build draws (D-FX-12):
+    recorded, nothing in them, and not lost"""
+    from . import ppp
+    aus = in_extract(kh2, BOSSES[boss]["file"] + ".a.us")
+    pax = ppp.Pax(aus) if aus is not None else None
+    return [i for i, n in d["el"].items() if pax and n not in packed and i in pax.elements and PPP_SCREEN in pax.effect(i).uses]
+
+
+def boss_layers(kh2, boss, d):
+    """{element id: n} of his that ask for a layer (PPP_FLAGS). EXE: odd n = behind all others, 1 the
+    farthest (his clouds 37), then 3 (the white sky 36 / 43); even n = in front of all, 2 the nearest; the rest far to near"""
+    from . import ppp
+    aus, out = in_extract(kh2, BOSSES[boss]["file"] + ".a.us"), {}
+    pax = ppp.Pax(aus) if aus is not None else None
+    for i in d["el"] if pax else ():
+        if i in pax.elements:
+            n = next((c.keys[0][1][6] for g in pax.effect(i).programs for c in g.commands if c.id == PPP_FLAGS), 0)
+            if n:
+                out[i] = n
+    return out
+
+
+def boss_hits(kh2, boss, d, low=1, hand=None):
+    """{atkp EffectOnHit n: element id} of what his hits show (EXE: the first PAX row whose 64-bit key
+    +8 has bit (n - 1) of its high word and `low`: 1 = he is hurt, 4 = he takes no hurt (EXE)).
+    hand: of what that Keyblade of his hits (its own file: attack_set_obj_pax)"""
+    from . import ppp
+    aus, out = in_extract(kh2, (BOSSES[boss]["kbfile"][hand] if hand else BOSSES[boss]["file"]) + ".a.us"), {}
+    pax = ppp.Pax(aus) if aus is not None else None
+    for i in pax.elements if pax else ():   # (the file's order)
+        lo, hi = struct.unpack_from("<2I", pax.element(i), 8)
+        for n in range(1, 33) if lo & low else ():
+            if hi >> (n - 1) & 1:
+                out.setdefault(n, i)
+    return out
+
+
+def boss_index(d, table, packed):
+    """gen/fxdrive.lua boss.<name> over the packed names"""
+    kept = lambda t: {i: n for i, n in t.items() if n in packed}   # noqa: E731
+    out = {"pack": d["pack"], "el": kept(d["el"]), "tail": kept(d["tail"]), "kb": {k: kept(t) for k, t in d["kb"].items()}}
+    tails = {k: kept(t) for k, t in d["kbtail"].items() if kept(t)}
+    if tails:
+        out["kbtail"] = tails
+    caps = {int(s): [[r[1], r[2][0]] for r in m.get("ft", []) if r[0] == TRIG_EFFECT] for s, m in (table.get("captures") or {}).items()}
+    caps = {s: rows for s, rows in caps.items() if rows}
+    if caps:
+        out["cap"] = caps
+    return out
+
+
+def kb_names(effects):
+    """{set: [recorded names of KB_IDS]} of the Keyblades the recording holds"""
+    out = {st: ["%s.%d" % (pre, i) for i in KB_IDS if "%s.%d" % (pre, i) in effects] for st, pre in KB.items()}
+    return {st: v for st, v in out.items() if v}
+
+
+KB_FAR = 1e6     # KH cm (10 km): a corner further out, or without a number, has no place
+KB_PAGES = 16    # a picture that slid further than so many pages
+
+
+def kb_frames(frames):
+    """raw PHF2 frames of a Keyblade's element without what the packs cannot hold: triangles that are nowhere (the size of a model in Fatal
+    Crest's finisher runs over), and whole pages of a picture that is repeated and slid far (Gull Wing's appearing: 512 pages; it looks the
+    same there, and the packs have one step size for a whole element)"""
+    out = []
+    for fr in frames:
+        bs = []
+        for b, vs in fr:
+            keep = []
+            for k in range(0, len(vs) // 3 * 3, 3):
+                if all(abs(c) <= KB_FAR for v in vs[k:k + 3] for c in v[:8]):
+                    keep += vs[k:k + 3]
+            off = [0, 0]
+            for i in (0, 1):
+                c = [v[6 + i] for v in keep]
+                if not b[12 + i] and c and max(map(abs, c)) > KB_PAGES:
+                    off[i] = math.floor(min(c))
+            bs.append((b, [v[:6] + (v[6] - off[0], v[7] - off[1]) + v[8:] for v in keep] if any(off) else keep))
+        out.append(bs)
+    return out
+
+
+def kb_index(src, kh2, names, packed, tex_name, log):
+    """gen/fxdrive.lua `kb` over the packed names"""
+    out = {}
+    for st, ns in names.items():
+        row = {"el": {int(n.rpartition(".")[2]): n for n in ns if n in packed}}
+        n = "%s.%d" % (KB[st], KB_TRAIL)
+        if n in src.effects:
+            raw = in_extract(kh2, "obj/W_EX010_%s.a.us" % st.upper())
+            clamps = next(iter(sorted(c for _i, c in src.clamps(n, 2))), (False, False))
+            t = kiseki_table(src, n, lambda i, c=clamps: tex_name(i, *c), kiseki_pax(raw) if raw else None, log)
+            if t is not None:
+                row["trail"] = t
+        out[st] = row
+    return out
+
+
+def build_drive(src, bake, out, base_clamps, log, kh2=None):
     """the Drive form packs + the gen/fxdrive.lua index. base_clamps = {texture index: (clamp s, clamp t)} the Keyblade elements
     already decided (their VTFs stay as they were); a drive batch using one with other clamps gets its own VTF fx<N>_<s><t>.
     Returns (index table or None, {VTF name: (texture index, clamps set)} of the textures the packs use)"""
@@ -630,11 +1098,14 @@ def build_drive(src, bake, out, base_clamps, log):
     sets = drive_names(src.effects)
     forms = {f: form_names(src.effects, f) for f in FORM_PREFIXES}
     mnames = magic_names(src.effects)
+    bosses = boss_sets(src.effects)
+    btables = {b: boss_json(bake, b) for b in bosses}
     ground, air = ability_names(src.effects, GROUND_SETS), ability_names(src.effects, AIR_SETS)
     hits = {n: "sora.%d" % i for n, i in BODY_HIT.items() if "sora.%d" % i in src.effects}
+    kbs = kb_names(src.effects)
     if not any(sets.values()) and not any(forms.values()) and not ground and not air and not hits:
         log("fx: no Drive form effects in the recording (sora.1.., %s) and no ability effects (sora.14, .30-.56): none drawn" % " / ".join(FORM_PREFIXES))
-        if not mnames:
+        if not mnames and not bosses and not kbs:
             return None, {}
     if not mnames:
         log("fx: no spell effects in the recording (fire_1.. / blizzard / thunder / cure): magic draws none")
@@ -651,8 +1122,21 @@ def build_drive(src, bake, out, base_clamps, log):
             packs[pk] = names
     if mnames:
         packs["magic"] = [n for sp in MAGIC_SPELLS for lv in (1, 2, 3) for n in mnames.get(sp, {}).get(lv, [])]
-    raw = {n: drive_frames(src, n, (magic_life(n) or FORM_FRAME_CAP) if loops.get(n, 1) else 0) for names in packs.values() for n in names}
-    dclamps = clamp_flags([r[0] for r in raw.values()])
+    caps = {}
+    for b, d in bosses.items():
+        packs[d["pack"]] = boss_names(d)
+        caps.update(boss_caps(btables[b], d))
+    bpacks = {d["pack"] for d in bosses.values()}
+    packs.update({KB_PACK + st: names for st, names in kbs.items()})
+    cap = {n: (caps.get(n) or magic_life(n) or FORM_FRAME_CAP) if loops.get(n, 1) else 0 for names in packs.values() for n in names}
+    dclamps = {}   # (one element's vertices in memory at a time: a boss's take 10 GB as Python numbers)
+    for n in cap:
+        for i, c in src.clamps(n, cap[n]):
+            dclamps.setdefault(i, set()).add(c)
+    for st in kbs:
+        n = "%s.%d" % (KB[st], KB_TRAIL)
+        for i, c in src.clamps(n, 2) if n in src.effects else ():
+            dclamps.setdefault(i, set()).add(c)
     used = {}
 
     def tex_name(i, cs, ct):
@@ -660,11 +1144,10 @@ def build_drive(src, bake, out, base_clamps, log):
         batch; else fx<N>_<s><t>, its own VTF with this batch's clamps (the Keyblade VTFs stay as they were; formfx2: a pack
         texture used wrapped and clamped gets both, a wrapped batch's u / v run to about 2: DATA recording)"""
         if base_clamps[i] != (cs, ct) if i in base_clamps else len(dclamps.get(i, ())) > 1:
-            nm = "fx%d_%d%d" % (i, cs, ct)
-            used[nm] = (i, {(cs, ct)})
+            nm, cl = "fx%d_%d%d" % (i, cs, ct), {(cs, ct)}
         else:
-            nm = "fx%d" % i
-            used[nm] = (i, dclamps.get(i, set()) if i not in base_clamps else {base_clamps[i]})
+            nm, cl = "fx%d" % i, dclamps.get(i, set()) if i not in base_clamps else {base_clamps[i]}
+        used[nm] = (i, cl)
         return nm
 
     d = os.path.join(out, "data_static", "kh2sora", "fx")
@@ -677,13 +1160,20 @@ def build_drive(src, bake, out, base_clamps, log):
     index["pack_of"] = {}
     err = {"err_pos": 0.0, "err_off": 0.0, "err_uv": 0.0}
     total = 0
+    push = fxpush.pushes(kh2, json_rows(bake), {n: min(src.effects[n][1], cap[n] or 1 << 30) for n in cap}, log=log) if kh2 else {}
     for pk, names in packs.items():
         payloads, nv = [], 0
         for n in names:
-            frames, bound, bone, rec = raw[n]
-            p, st = fxpack.encode_element(pack_frames(frames, bound, tex_name), bound, bone, bool(loops.get(n)), rec, None)
-            if pk == "magic" and not st["verts"]:
-                log("fx: magic %s draws nothing (every triangle alpha 0 / additive black): left out" % n)
+            frames, bound, bone, rec = drive_frames(src, n, cap[n])
+            frames = near(frames, push.get(n), bound, n, log)
+            if n in caps and loops.get(n):
+                frames = two_rounds(frames, caps[n])
+            if pk.startswith(KB_PACK):
+                frames = kb_frames(frames)
+            packed = (boss_frames if pk in bpacks else pack_frames)(frames, bound, tex_name, n, log)
+            p, st = fxpack.encode_element(packed, bound, bone, bool(loops.get(n)), rec, None, up=own_up(frames, bound), half=True)
+            if (pk == "magic" or pk in bpacks) and not st["verts"]:
+                log("fx: %s %s draws nothing (every triangle alpha 0 / additive black): left out" % (pk, n))
                 continue
             payloads.append((n, p))
             nv += st["verts"]
@@ -696,7 +1186,7 @@ def build_drive(src, bake, out, base_clamps, log):
         log("fxpack: %s %d elements, %d vertices, %d bytes -> %s" % (pk, len(payloads), nv, size, pack_path(out, pk)))
     log("fxpack: %d bytes in all; max err pos %.4f cm, off %.4f cm, uv %.6f" % (total, err["err_pos"], err["err_off"], err["err_uv"]))
     if recipe is not None:
-        tr = recipe_triggers(recipe, SORA_ACTOR_ID, set(index["pack_of"]), log)
+        tr = recipe_triggers(recipe, SORA_ACTOR_ID, set(index["pack_of"]), log, set(ELEMENTS.values()) & set(src.effects))
         if tr:
             index["triggers"] = tr
     fdesc = {}
@@ -730,6 +1220,24 @@ def build_drive(src, bake, out, base_clamps, log):
         log("kh2sora: FX magic %s, %d bytes" % (" ".join("%s:%d" % (sp, sum(len(t["elements"]) + len(set(t.get("glow", {}).values()))
                                                                           for t in index["magic"].get(sp, {}).values()))
                                                          for sp in MAGIC_SPELLS), index["packs"]["magic"]["bytes"]))
+    if bosses:
+        index["boss"] = {b: boss_index(d, btables[b], index["pack_of"]) for b, d in bosses.items()}
+        for b, d in bosses.items():
+            ribbons = boss_ribbons(src, kh2, b, d, tex_name, log)
+            hands = lambda f: {h: t for h in d["kb"] for t in [f(h)] if t}   # noqa: E731
+            screen = boss_screen(kh2, b, d, index["pack_of"])
+            for k, v in (("ribbon", ribbons), ("screen", screen), ("layer", boss_layers(kh2, b, d)),
+                         ("hit", boss_hits(kh2, b, d)), ("hit_off", boss_hits(kh2, b, d, 4)),
+                         ("kbribbon", hands(lambda h: boss_ribbons(src, kh2, b, d, tex_name, log, h))),
+                         ("kbhit", hands(lambda h: boss_hits(kh2, b, d, 1, h)))):
+                if v:
+                    index["boss"][b][k] = v
+        for pk in sorted(bpacks):
+            log("kh2sora: FX pack %s elements=%d bytes=%d" % (pk, index["packs"][pk]["elements"], index["packs"][pk]["bytes"]))
+    if kbs:
+        index["kb"] = kb_index(src, kh2, kbs, index["pack_of"], tex_name, log)
+        log("kh2sora: FX keyblades=%d elements=%d bytes=%d" % (len(kbs), sum(len(r["el"]) for r in index["kb"].values()),
+                                                                 sum(index["packs"][KB_PACK + st]["bytes"] for st in kbs)))
     index["frameHz"] = FRAME_HZ
     return index, used
 
@@ -773,6 +1281,7 @@ def build(bake, out, work, kh2=None, vtex=None, log=print):
         return f"fx{i}"
 
     elements, all_frames = {}, []
+    push = fxpush.pushes(kh2, json_rows(bake), {n: src.effects[n][1] for n in present.values()}, log=log) if kh2 else {}
     for k, n in present.items():
         if k == KISEKI:
             t = kiseki_table(src, n, tex_name, pax, log)
@@ -783,7 +1292,7 @@ def build(bake, out, work, kh2=None, vtex=None, log=print):
         _off, _nf, _bone, pf = src.effects[n]
         frames = src.frames(n)
         all_frames.append(frames)
-        elements[k] = element_table(frames, bool(pf & 1) and not pf & 4, tex_name)
+        elements[k] = element_table(near(frames, push.get(n), bool(pf & 1) and not pf & 4, n, log), bool(pf & 1) and not pf & 4, tex_name)
         if pf & 1 and not pf & 4:
             elements[k]["bound"] = True
     if not elements:
@@ -793,7 +1302,7 @@ def build(bake, out, work, kh2=None, vtex=None, log=print):
     for i in used:
         clamps.setdefault(i, set())
     base_clamps = {i: (any(c[0] for c in clamps[i]), any(c[1] for c in clamps[i])) for i in used}
-    index, dtex = build_drive(src, bake, out, base_clamps, log)
+    index, dtex = build_drive(src, bake, out, base_clamps, log, kh2)
     extra = {nm: v for nm, v in dtex.items() if not (nm == "fx%d" % v[0] and v[0] in used)}
     vtfs = write_textures(src, used, clamps, work, log, extra)
     gen = os.path.join(out, "lua", "kh2sora", "gen")
@@ -811,6 +1320,8 @@ def build(bake, out, work, kh2=None, vtex=None, log=print):
         log("kh2sora: FX drive change=%d revert=%d quickrun=%d packs=%s" % (
             len(index["change"]), len(index["revert"]), len(index["quickrun"]),
             ",".join("%s:%d" % (k, v["elements"]) for k, v in sorted(index["packs"].items()))))
+        from . import fxsmear
+        fxsmear.build(out, kh2, log)
     if vtex is not None and vtfs:
         outdir = os.path.join(out, "materials", "kh2sora", "fx")
         os.makedirs(outdir, exist_ok=True)

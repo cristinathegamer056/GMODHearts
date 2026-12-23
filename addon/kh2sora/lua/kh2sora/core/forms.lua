@@ -28,6 +28,7 @@
 --     final task 3: moveIn = { [mode] = { a, b } } GFR (b excluded) of the take-off / Land in which the stick works (range 41; in such a take-off the
 --     speed is the stick's at once: no range 42), lockTurn = { [mode] = { a, b, deg } } he turns to his target there (range 28)
 --     final task 6: motionHits = { [motion] = true }: his Keyblades hit in these motions too, not only in swings (sv_combat.lua)
+--     finalair: castHits = true: his Keyblades hit while he casts too (sv_combat.lua)
 --     final task 6: powerOnly = true: a window with Power 0 (atkp 162) never hits, kh2sora_feature_abilities_a or not
 --     ownMotions = true: its swings always use its own root tracks, windows, range 41 / 42 and NO_HIT (range 27, where its table has it: Anti), kh2sora_feature_formroot or not (Final, Anti)
 --     wisdom task 4: shoots = true: its attacks are bullets (core/shots.lua), no Keyblade window is ever swept; prty may hold
@@ -186,6 +187,7 @@ Forms.DEFS = {
 		kbCvar = "kh2sora_master_keyblade",
 		kbDefault = "10",
 		feature = "kh2sora_feature_master",
+		castHits = true,
 		hands = 2,
 		noMagic = false,
 		square = nil,
@@ -201,6 +203,7 @@ Forms.DEFS = {
 			growthAbility = "PUBLIC khwiki Growth_Ability: Master Form grants Aerial Dodge",
 			kbDefault = "GUESS (Kairi sora_kb.h:200-202: Oathkeeper)",
 			noMagic = "DATA 03system cmd DisableForm: no magic row bars Master",
+			castHits = "DATA W_EX010_TRIF_R / _L.mset: damage windows in slots 224-292 (atkp 1096 / 1097, 1065 / 1066, 1098, 1099, 1078)",
 			square = "DATA 00battle ptya pointer 5: no Id 11, Square does nothing",
 			roll = "DATA P_EX100_TRIF.mset: no slot 838",
 			anti = "EXE via Kairi sora_anti.h (not used yet: the Anti stage)",
@@ -265,6 +268,7 @@ Forms.DEFS = {
 		anti = { sub = 10 },
 		ownMotions = true,
 		powerOnly = true,
+		castHits = true,
 		motionHits = { item = true, climb = true, jump = true, fall = true, land = true, airrecover = true, glide = true, glide_l = true, glide_r = true,
 			blow_f = true, blow_b = true, blow_f_land = true, blow_b_land = true },
 		src = {
@@ -274,6 +278,7 @@ Forms.DEFS = {
 			powerOnly = "DATA 00battle atkp 162: Power 0, Type 2 (no attack)",
 			ownMotions = "DATA P_EX100_ULTF.mset: own root tracks and ranges 41 / 42 / 50",
 			motionHits = "DATA W_EX010_ULTF_R / _L.mset: damage windows in the climb (slot 32: 2..22 atkp 1279 / 1280), E110 (slot 36: 1..38 atkp 1284 / 1285, 38..46 atkp 1449 / 1450), E003 / E004 / E005 / E212 / E170-E172 and the blows with their landings (slots 64-76)",
+			castHits = "DATA W_EX010_ULTF_R / _L.mset: damage windows in slots 224-292 (atkp 1428 / 1429; the two finishers 1607 / 1608, then 30 / 31)",
 			lockTurn = "DATA P_EX100_ULTF.mset E003 / E005 / E212 range 28 (0..18 / 0..12 / 0..8, 22 deg)",
 			plyr = "DATA 03system pref plyr, Final's record via PHYS_REF 28.3; AutoLockonTime / AutoLockonMaxHeight read again 2026-12-15 (autoDown: not used yet)",
 			items = "DATA 00battle plrp Character 0x85: no Combo Plus items (combo limits 3 / 3 / 1)",

@@ -33,3 +33,15 @@ check.run("crown_off_and_on_again", function()
 	local n = p.calls; think(); check.eq(p.calls, n, "once")
 	p.off = true; think(); p.sora, p.mdl, body = false, "gman", nil; think(); check.eq(p.subs[1], nil, "no hole in the next model")
 end)
+
+check.run("dead and floating (D-BOSS-89): off on that body too", function()
+	local p, fl = ent("sora"), ent("sora")
+	p.sora, p.off, body, players = true, true, nil, { p }
+	function p:GetNW2Bool() return self.off end
+	function p:Alive() return false end
+	function p:GetRagdollEntity() return nil end
+	KH2Sora.FloatOf = function(q) return q == p and { body = fl } or nil end
+	think(); check.eq(fl.subs[1], "!kh2sora_nocrown")
+	p.off = false; think(); check.eq(fl.subs[1], nil)
+	KH2Sora.FloatOf = nil
+end)

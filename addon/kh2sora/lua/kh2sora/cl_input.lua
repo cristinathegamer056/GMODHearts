@@ -46,6 +46,7 @@
 --   feature 0 nothing here runs.
 -- KH2Sora.InputDevice = "pad" | "keyboard" | "live": the last device that did something (the HUD's button glyphs).
 KH2Sora = KH2Sora or {}
+local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local M = include("kh2sora/core/movemath.lua")
 assert(M, "kh2sora: core/movemath.lua did not load")
 local Stick = include("kh2sora/core/stick.lua")
@@ -188,7 +189,28 @@ local function reactInput(cmd, ply, lp)
 	if not run then reactL.left = 0 end -- the press ends with the Limit
 	local key = cmd:CommandNumber() ~= 0 and Limit.react_send(reactL, press, cmd:CommandNumber()) or 0
 	if key ~= 0 then cmd:SetButtons(bor(cmd:GetButtons(), key == 1 and IN_GRENADE1 or IN_GRENADE2)) end
-	if press and KH2Sora.LimitPrompt and KH2Sora.LimitPrompt() and KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed() end -- KH2's slot flashes
+	if press and KH2Sora.LimitPrompt and KH2Sora.LimitPrompt() and KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed(); KH2Sora.LimitPressed() end -- KH2's slot flashes, its row stays lit
+end
+
+-- D-BOSS-32: any action button ends the boss fight's intro camera (cl_boss.lua); read before anything takes it, changed by nobody
+local BossIntro = include("kh2sora/core/bossintro.lua")
+assert(BossIntro, "kh2sora: core/bossintro.lua did not load")
+local INTRO_KEYS = bor(IN_ATTACK, IN_ATTACK2, IN_JUMP, IN_SPEED, IN_USE, IN_RELOAD)
+local introTap = {}
+local function introInput(cmd, ply, lp)
+	if not (KH2Sora.BossIntroOn and KH2Sora.BossIntroOn(ply)) then
+		introTap.keys = nil -- the next intro starts fresh: a button held then is not new (BossIntro.tap)
+		return
+	end
+	if cmd:CommandNumber() == 0 then return end
+	local live, held = KH2Sora.GetLiveInput and KH2Sora.GetLiveInput(), 0
+	if live then
+		held = live.buttons or 0
+	elseif not cvNoPad:GetBool() and KH2Sora.Pad then
+		local pad = KH2Sora.Pad.Read()
+		held = pad and pad.buttons or 0
+	end
+	if BossIntro.tap(introTap, cmd:GetButtons(), held, lp, INTRO_KEYS) then KH2Sora.BossIntroPress() end
 end
 
 local lastSrc = nil
@@ -218,7 +240,7 @@ local function duelSend(op, ent, key)
 	net.Start("kh2sora_duel")
 	net.WriteUInt(DUEL_OP[op], 3)
 	if op == "req" then net.WriteEntity(ent) end
-	net.SendToServer()
+	NetEnd.server()
 	if op ~= "decline" and KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed() end -- HUD H2: KH2's slot flashes
 	KH2Sora.Log("duel: send %s%s (%s)", op, (op == "req" and IsValid(ent)) and (" " .. ent:Nick()) or "", key)
 end
@@ -246,7 +268,9 @@ local function duelInput(cmd, ply, lp)
 	local downUp = (down and not duelLast.down) or band(lp, DUEL_DOWN) ~= 0
 	duelLast.e, duelLast.r, duelLast.tri, duelLast.down = kE, kR, tri, down
 	if not e then return end
-	if e.action and (triUp or (eUp and keys.use)) then
+	if e.action == "boss" and (triUp or (eUp and keys.use)) then -- plan 3 Task 5: a boss's reaction command (cl_bosshud.lua)
+		if KH2Sora.BossCmdPress then KH2Sora.BossCmdPress(e.cmd, e.slot or 0, triUp and "triangle" or "E") end
+	elseif e.action and (triUp or (eUp and keys.use)) then
 		duelSend(e.action, e.ent, triUp and "triangle" or "E")
 	elseif e.id == "duel_invite" and (downUp or (rUp and keys.reload)) then
 		duelSend("decline", nil, downUp and "down" or "R")
@@ -399,6 +423,7 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 	-- live presses: taken once, into a real command (CreateMove also runs every frame with a scratch command 0)
 	local lp = 0
 	if cmd:CommandNumber() ~= 0 and KH2Sora.TakeLivePress then lp = KH2Sora.TakeLivePress() end
+	introInput(cmd, ply, lp)
 	if KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then -- HUD H4: the ability screen is open: an idle command
 		castIdle(); Limit.react_off(reactL)
 		cmd:ClearMovement()

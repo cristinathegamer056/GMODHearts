@@ -42,6 +42,7 @@
 --           closer), mouse_dx (rad of turn, + = yaw up), mouse_dy (rad, + = farther), face_yaw, moved, lx, ly, reset,
 --           auto_on, stick_ok, run, collide, p }
 --     The first call starts the camera behind face_yaw at the default distance.
+--   FieldCam.behind(cam, feet, face_yaw, p[, dist])   the same start by itself (after an event's camera: EXE)
 --   FieldCam.run(cam, n, s) -> last, prev   n KH2 frames with the SAME input s (the host samples its input once per
 --     rendered frame; every substep sees the same moved / sticks), mouse and reset only on the first. prev = the result before
 --     last (the last of the previous call when n == 1 is the caller's to keep). n == 0 -> nil.
@@ -157,7 +158,7 @@ end
 
 function FieldCam.new()
 	return {
-		active = false, yaw = 0, yawT = 0, dist = 0, fov = 0, fovT = 0, prevFovT = 0,
+		active = false, yaw = 0, yawT = 0, dist = 0, roll = 0, fov = 0, fovT = 0, prevFovT = 0,
 		lookT = V(), eyeT = V(), prevLookT = V(), prevEyeT = V(), look = V(), eye = V(), eyeFree = V(), frames = 0,
 	}
 end
@@ -172,6 +173,7 @@ function FieldCam.start(c, curEye, curLook, curFovH, startDist, p)
 	c.eye, c.eyeT, c.prevEyeT = copy(curEye), copy(curEye), copy(curEye)
 	c.look, c.lookT, c.prevLookT = copy(curLook), copy(curLook), copy(curLook)
 	c.fov = curFovH
+	c.roll = 0
 	c.fovT = p.fovH > 0 and p.fovH or curFovH
 	c.prevFovT = c.fovT
 end
@@ -185,6 +187,13 @@ local function opt(v, def)
 	if v == nil then return def end
 	return v
 end
+
+-- the width of the view and the roll (rad; KH2 has both in one vector, EXE) toward theirs; the roll's is 0
+function FieldCam.lens(c, k, p)
+	local l = spring(V(c.fov, c.roll), V(c.fovT), V(c.prevFovT), k, p.fovRest)
+	c.fov, c.roll = l.x, l.y
+end
+function FieldCam.follow_k(run, p) return (p.k0 + ((run or p.runRef) - p.runRef) * p.kRun) * p.kHalf end
 
 function FieldCam.frame(c, inp, p, collide)
 	local o = { reset = false, snapped = false, autoTurn = false, autoStep = 0, eyeTHit = false, eyeHit = false }
@@ -247,12 +256,22 @@ function FieldCam.frame(c, inp, p, collide)
 	local k = (p.k0 + (run - p.runRef) * p.kRun) * p.kHalf
 	c.look = spring(c.look, c.lookT, c.prevLookT, k + p.lookExtra, p.springRest)
 	c.eye = spring(c.eye, c.eyeT, c.prevEyeT, k, p.springRest)
-	c.fov = spring(V(c.fov), V(c.fovT), V(c.prevFovT), k, p.fovRest).x
+	FieldCam.lens(c, k, p)
 	if collide then -- EXE case 0
 		local hit, to = collide(c.look, c.eye, 2)
 		if hit then c.eye = to; c.eyeT = copy(to); o.eyeHit = true end
 	end
 	return o
+end
+
+-- starts c behind him, there at once (EXE); dist nil = the default, as KH2 (EXE)
+function FieldCam.behind(c, feet, face, p, dist)
+	dist = clamp(dist or p.distDef, p.distMin, p.distMax)
+	local look = V(feet.x, feet.y + p.lookUp, feet.z)
+	local b = face + PI
+	local dd = dist - p.distMin
+	local eye = V(look.x + sin(b) * dist, look.y - p.eyeDrop + dd * dd * p.heightK, look.z + cos(b) * dist)
+	FieldCam.start(c, eye, look, p.fovH, dist, p)
 end
 
 function FieldCam.step(c, s)
@@ -261,11 +280,7 @@ function FieldCam.step(c, s)
 	local feet = s.target or V()
 	local face = s.face_yaw or 0
 	if not c.active then
-		local look = V(feet.x, feet.y + p.lookUp, feet.z)
-		local b = face + PI
-		local dd = p.distDef - p.distMin
-		local eye = V(look.x + sin(b) * p.distDef, look.y - p.eyeDrop + dd * dd * p.heightK, look.z + cos(b) * p.distDef)
-		FieldCam.start(c, eye, look, p.fovH, p.distDef, p)
+		FieldCam.behind(c, feet, face, p)
 	end
 	-- KH2 turns by the right stick's MAGNITUDE in the x direction and zooms by it in the y direction (Dusklight glue
 	-- src/kh2fieldcam.cpp 264-266; zoom: stick up = closer is GUESS)
@@ -290,7 +305,7 @@ function FieldCam.step(c, s)
 	local out = FieldCam.frame(c, inp, p, s.collide)
 	local d = sub(c.look, c.eye)
 	return {
-		pos = copy(c.eye), look = copy(c.look), fov = c.fov, out = out,
+		pos = copy(c.eye), look = copy(c.look), fov = c.fov, roll = c.roll, out = out,
 		ang = { pitch = math.atan2(-d.y, sqrt(d.x * d.x + d.z * d.z)), yaw = math.atan2(d.x, d.z) },
 	}
 end

@@ -33,6 +33,7 @@ local FX = need("kh2sora/core/fxplay.lua")
 local FxPack = need("kh2sora/core/fxpack.lua")
 local FxDrive = need("kh2sora/core/fxdrive.lua")
 local FxBind = need("kh2sora/core/fxbind.lua")
+local Ready = need("kh2sora/core/fxready.lua")
 local M = need("kh2sora/core/movemath.lua")
 local Units = need("kh2sora/core/units.lua")
 local Params = need("kh2sora/core/params.lua")
@@ -108,6 +109,7 @@ end
 
 local pending = 0
 function KH2Sora.MagicCast(id, src)
+	if KH2Sora.BossIntroPress then KH2Sora.BossIntroPress() end -- D-BOSS-32: also the keyboard's shortcuts
 	local ply = LocalPlayer()
 	if not usable(ply) then return false, "off" end
 	local spell = Magic.cast_slot(shortcuts(), id, two())
@@ -188,6 +190,7 @@ end)
 -- ---------------------------------------------------------------- the recorded elements of this PC's build
 local BUDGET_MS = 2.2 -- decode time per frame at most; shared with cl_fx.lua's own decoders (KH2Sora.FX.budget)
 local MAXWAIT = 2 -- s: an element not decoded by then is not played
+local AHEAD_S = 1 -- s: in a boss fight, how often it is asked what this player can cast (cl_fxready.lua)
 local GRACE = 60 -- s without a spell before the decoded ones go (~88 bytes a vertex; ours)
 local CAP = 32 -- elements of one Sora at once (ours: 4 spells x 4, twice)
 local fxp = FX.new(nil)
@@ -225,7 +228,9 @@ local function loadElem(name, pause) -- pause: the sliced decode (core/fxpack.lu
 		end
 	end
 	if not pack then return nil, "no pack" end
-	return FxPack.element(pack.read, name, util.Decompress, packIdx, pause)
+	local E, err = FxPack.element(pack.read, name, util.Decompress, packIdx, pause)
+	if E then E.store = name end
+	return E, err
 end
 local function drop()
 	if not held then return end
@@ -259,10 +264,11 @@ local function placeAt(ply, d, o, now)
 	return gm(d.pos or o.pos)
 end
 -- a form's shards and bolts: this client's own object up to GFR n, the ends the server saw (o.stops), homing on the same target
+local Actor = include("kh2sora/core/actor.lua")
 local function simTo(o, sim, n, ctx)
 	local e, vols = o.target and ents.GetByIndex(o.target) or nil, {}
 	if IsValid(e) then
-		local c = e:WorldSpaceCenter()
+		local c = Actor.point_drawn(e)
 		ctx.target = M.from_gmod(c.x, c.y, c.z)
 	end
 	for _ = sim.gfr + 1, n do
@@ -351,7 +357,7 @@ local function begin(ply, o, now)
 			end
 		end
 		if o.kind == "reflect" then names = SpellDraw.names(o.kind, o.lv, ix, nil, o.form) end -- (its flash and bursts too)
-		FxDrive.want(cache, names)
+		FxDrive.want(cache, names, true)
 		held = true
 	else -- the plain look: this client's own copy of the object, stepped to the same GFR
 		sp.plain = o.sim or Spells.spawn(o.kind, o.lv, o.fin, { pos = o.pos, yaw = o.yaw, air = o.air })
@@ -395,7 +401,7 @@ local function watchCast(ply, st, now)
 	st.live[#st.live + 1] = sp
 	local ix = fxOn() and pack ~= false and index()
 	if ix then
-		FxDrive.want(cache, SpellDraw.names(kind, lv, ix, pick.base, form))
+		FxDrive.want(cache, SpellDraw.names(kind, lv, ix, pick.base, form), true)
 		held = true
 	end
 end
@@ -468,6 +474,27 @@ local function step(ply, st, now)
 	st.live = keep
 end
 
+-- a boss fight of this player's (cl_fxready.lua): what he can cast is decoded before he does, base Sora's and each form's
+local aheadAt = 0
+local function ahead(now)
+	if now < aheadAt and now > aheadAt - AHEAD_S - 1 then return end
+	local ix = fxOn() and pack ~= false and index()
+	if not ix then return end
+	aheadAt = now + AHEAD_S
+	local lv, on = level(), cvForm ~= nil and cvForm:GetBool()
+	for _, kind in ipairs(Ready.spells(function(s) return Magic.known(s, two()) end, shortcuts(), KH2Sora.FxReady.lean)) do
+		FxDrive.want(cache, SpellDraw.names(kind, lv, ix))
+		for _, form in ipairs(KH2Sora.FxReady.forms()) do
+			if Magic.casts(form, on) then FxDrive.want(cache, SpellDraw.names(kind, lv, ix, nil, form)) end
+		end
+	end
+	held = held or FxDrive.busy(cache)
+end
+function KH2Sora.MagicDecoded() -- -> { busy, rough = not all smoothed, n, mb } | nil: the magic is off (cl_fxready.lua)
+	if not (KH2Sora.MagicOn() and fxOn()) or pack == false or idx == false then return nil end
+	return { busy = FxDrive.busy(cache), rough = KH2Sora.FX.unsmoothed ~= nil and KH2Sora.FX.unsmoothed(cache.elems), n = FxDrive.count(cache), mb = FxDrive.bytes(cache) / 1048576 }
+end
+
 local was = false
 hook.Add("Think", "kh2sora_magic", function()
 	if not KH2Sora.MagicOn() then
@@ -495,9 +522,14 @@ hook.Add("Think", "kh2sora_magic", function()
 			per[ply] = nil
 		end
 	end
+	local hold = KH2Sora.FxReady ~= nil and KH2Sora.FxReady.held()
+	if hold then ahead(now) end
 	if not held then return end
 	local FXP = KH2Sora.FX
-	local left = FxDrive.busy(cache) and FXP and FXP.budget and FXP.budget(BUDGET_MS) or 0
+	local left = 0
+	if FxDrive.busy(cache) and FXP and FXP.budget then
+		if hold and #wait == 0 and not FxDrive.hurried(cache) and FXP.small then left = FXP.small() else left = FXP.budget(BUDGET_MS) end
+	end
 	if left > 0 then
 		local t0 = SysTime()
 		local n = FxDrive.pump(cache, loadElem, function() return SysTime() * 1000 end, left)
@@ -509,7 +541,7 @@ hook.Add("Think", "kh2sora_magic", function()
 	end
 	for _, p in ipairs(FxDrive.flush(wait, cache, now, MAXWAIT)) do start(p, now) end
 	if not fxOn() then fxp.live = {} end
-	if FxDrive.idle_step(idle, busy or #wait > 0 or #fxp.live > 0, now, GRACE) then drop() end
+	if FxDrive.idle_step(idle, busy or hold or #wait > 0 or #fxp.live > 0, now, GRACE) then drop() end
 end)
 
 -- ---------------------------------------------------------------- drawing
@@ -561,8 +593,10 @@ local function plainDraw(ply, sp, now)
 end
 
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_magic", function(depth, sky, sky3d)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
 	if depth or sky or sky3d or not was then return end
 	local now = UnPredictedCurTime()
+	if KH2Sora.BossDry and KH2Sora.BossDry("magic", fxp.live) then return end -- (the water's pictures in a boss fight: cl_bossfx.lua)
 	if #fxp.live > 0 and fxOn() then
 		local keep = {}
 		for _, inst in ipairs(fxp.live) do
@@ -580,7 +614,7 @@ hook.Add("PostDrawTranslucentRenderables", "kh2sora_magic", function(depth, sky,
 			if ok then keep[#keep + 1] = inst end
 		end
 		fxp.live = keep
-		KH2Sora.FX.draw(FX.frames(fxp, now))
+		KH2Sora.FX.draw(FX.frames(fxp, now), true)
 	end
 	for ply, st in pairs(per) do
 		if IsValid(ply) and not ply:IsDormant() then

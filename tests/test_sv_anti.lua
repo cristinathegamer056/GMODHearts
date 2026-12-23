@@ -329,3 +329,14 @@ check.run("sv_anti_no_client_roll", function()
 		check.eq(s:find("core/anti", 1, true), nil, f)
 	end
 end)
+
+check.run("D-BOSS-71: Anti ends in a beaten boss's end scene, where no weapon changes hands: his comes back after it", function()
+	local p = start(newPly(71, { KB, "weapon_x" }))
+	enterAnti(p); check.eq(p.active, p.weps[KB])
+	local on, real = true, hooks["PlayerSwitchWeapon/kh2sora_anti"]
+	KH2Sora.BossScene = function() return on and 200 or nil end
+	hooks["PlayerSwitchWeapon/kh2sora_anti"] = function(...) return on or real(...) end
+	revert(p); tick(); tick(); check.eq(p.active, p.weps[KB])
+	on = false; tick(); check.eq(p.active, p.weps.weapon_x)
+	hooks["PlayerSwitchWeapon/kh2sora_anti"], KH2Sora.BossScene = real, nil
+end)

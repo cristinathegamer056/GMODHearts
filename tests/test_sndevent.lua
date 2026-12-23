@@ -68,7 +68,7 @@ check.run("message kinds and widths: hit 1, KO 2, hit without spark 4 fit UInt(k
 	check.eq(SndEvent.valid_kind(0), false)
 	check.eq(SndEvent.valid_kind(3), true, "voice_kind: a spell's voice (magic task 8)")
 	check.eq(SndEvent.KIND_VOICE, 3)
-	check.eq(SndEvent.valid_kind(4), true); check.eq(SndEvent.valid_kind(5), false)
+	check.eq(SndEvent.valid_kind(4), true); check.eq(SndEvent.KIND_HIT_BOSS, 5); check.eq(SndEvent.valid_kind(5), true); check.eq(SndEvent.valid_kind(6), false)
 	for k, v in pairs(SndEvent) do
 		if k:find("^KIND_") and k ~= "KIND_BITS" then check.eq(v < 2 ^ SndEvent.KIND_BITS, true, k .. " fits") end
 	end
@@ -108,6 +108,23 @@ check.run("hit_send: a GMod melee weapon sends nothing (its own hit sound; the s
 	local n, why = SndEvent.hit_send({ sound = 500003 }, false, true, true)
 	check.eq(n, nil)
 	check.eq(why, "weapon")
+end)
+
+-- finalair: the server says whose spark a hit makes and which; 0 = not said (a server of an older version)
+check.run("a hit's spark: kind, owner, form in one word", function()
+	check.eq(SndEvent.spark_in(0), nil); check.eq(SndEvent.spark_in(nil), nil)
+	check.eq(SndEvent.spark_out(nil, true, 5), 0, "no row: nothing is said")
+	for eoh = 0, 7 do
+		for _, body in ipairs({ false, true }) do
+			for form = 0, 6 do
+				local v = SndEvent.spark_out(eoh, body, form)
+				check.eq(v > 0 and v < 2 ^ SndEvent.SPARK_BITS, true)
+				local e, b, f = SndEvent.spark_in(v)
+				check.eq(e, eoh); check.eq(b, body); check.eq(f, form)
+			end
+		end
+	end
+	check.eq(SndEvent.spark_out(9, false, 0), 0, "a number that does not fit"); check.eq(select(3, SndEvent.spark_in(SndEvent.spark_out(1, false, nil))), 0)
 end)
 
 check.run("a hit's spark turn: 9 bits, 0 = none (finalfx)", function()

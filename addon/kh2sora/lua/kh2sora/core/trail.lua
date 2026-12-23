@@ -9,6 +9,7 @@
 --   Trail.samples(ribbon) -> { {inner, outer}, ... }   the live samples, newest first (after the first-fill trim).
 --   Trail.strip(ribbon, segs) -> { {inner, outer, alpha, u}, ... }   segs + 1 points on a natural cubic spline through
 --       the samples, newest first; {} with fewer than 2 samples (nothing to draw). Geometry only: no colour, no drawing.
+--       strip(ribbon, segs, into): the points are written into that table (filled again by the next call: a draw makes no garbage)
 --   ribbon.commits = samples committed since the trail started (read by the tests).
 -- KH2 (EXE init, EXE draw, EXE spline, EXE 30 Hz step; DATA element 10 command):
 --   * ring of N = trailSamples (A, B) pairs, pre-filled with the first pose;
@@ -158,38 +159,41 @@ local function same(a, b)
 		and a.outer.x == b.outer.x and a.outer.y == b.outer.y and a.outer.z == b.outer.z
 end
 
-function Trail.samples(r)
-	if not r.active then return {} end
+-- how many of the ring's samples are live
+local function live(r)
+	if not r.active then return 0 end
 	local ring, n = r.ring, #r.ring
 	-- first fill (until the ring has wrapped once): identical samples at the old end are left out
 	if r.commits < #ring then
 		while n > 1 and same(ring[n], ring[n - 1]) do n = n - 1 end
 	end
-	local out = {}
-	for i = 1, n do out[i] = ring[i] end
+	return n
+end
+
+function Trail.samples(r)
+	local out, ring = {}, r.ring
+	for i = 1, live(r) do out[i] = ring[i] end
 	return out
 end
 
--- Natural cubic spline second derivatives for values y[1..n] at uniform knots 0..n-1 (Thomas algorithm).
-local function spline_m(y)
-	local n = #y
-	local m = {}
+-- Natural cubic spline second derivatives m[1..n] for values y[1..n] at uniform knots 0..n-1 (Thomas algorithm).
+local c, d = {}, {} -- (reused, as all the numbers of a strip)
+local function spline_m(y, n, m)
 	for i = 1, n do m[i] = 0 end
 	if n < 3 then return m end
-	local c, d = {}, {}
 	-- rows i = 2..n-1: m[i-1] + 4 m[i] + m[i+1] = 6 (y[i+1] - 2 y[i] + y[i-1]); m[1] = m[n] = 0
+	c[1], d[1] = 0, 0
 	for i = 2, n - 1 do
 		local rhs = 6 * (y[i + 1] - 2 * y[i] + y[i - 1])
-		local den = 4 - (c[i - 1] or 0)
+		local den = 4 - c[i - 1]
 		c[i] = 1 / den
-		d[i] = (rhs - (d[i - 1] or 0)) / den
+		d[i] = (rhs - d[i - 1]) / den
 	end
 	for i = n - 1, 2, -1 do m[i] = d[i] - c[i] * m[i + 1] end
 	return m
 end
 
-local function spline_at(y, m, t)
-	local n = #y
+local function spline_at(y, m, n, t)
 	local j = floor(t)
 	if j >= n - 1 then j = n - 2 end
 	if j < 0 then j = 0 end
@@ -200,31 +204,32 @@ local function spline_at(y, m, t)
 end
 
 local COORDS = { { "inner", "x" }, { "inner", "y" }, { "inner", "z" }, { "outer", "x" }, { "outer", "y" }, { "outer", "z" } }
+local YS, MS, NOTHING = { {}, {}, {}, {}, {}, {} }, { {}, {}, {}, {}, {}, {} }, {}
 
-function Trail.strip(r, segs)
+function Trail.strip(r, segs, into)
 	segs = segs or 64 -- GUESS: KH2's ribbon mesh (DPX shape 4) segment count M was not decoded; the fxbake comment says 64
-	local s = Trail.samples(r)
-	local n = #s
-	if n < 2 or segs < 1 then return {} end
-	local ys, ms = {}, {}
-	for ci, c in ipairs(COORDS) do
-		local y = {}
-		for i = 1, n do y[i] = s[i][c[1]][c[2]] end
-		ys[ci], ms[ci] = y, spline_m(y)
+	local s, n = r.ring, live(r)
+	if n < 2 or segs < 1 then return into and NOTHING or {} end
+	for ci, k in ipairs(COORDS) do
+		local y = YS[ci]
+		for i = 1, n do y[i] = s[i][k[1]][k[2]] end
+		spline_m(y, n, MS[ci])
 	end
-	local out = {}
+	local out = into or {}
 	for i = 0, segs do
 		local f = i / segs
 		local t = f * (n - 1)
-		local val = {}
-		for ci = 1, 6 do val[ci] = spline_at(ys[ci], ms[ci], t) end
-		out[i + 1] = {
-			inner = { x = val[1], y = val[2], z = val[3] },
-			outer = { x = val[4], y = val[5], z = val[6] },
-			alpha = 1 - f,
-			u = f,
-		}
+		local p = out[i + 1]
+		if not p then
+			p = { inner = {}, outer = {} }
+			out[i + 1] = p
+		end
+		local a, b = p.inner, p.outer
+		a.x, a.y, a.z = spline_at(YS[1], MS[1], n, t), spline_at(YS[2], MS[2], n, t), spline_at(YS[3], MS[3], n, t)
+		b.x, b.y, b.z = spline_at(YS[4], MS[4], n, t), spline_at(YS[5], MS[5], n, t), spline_at(YS[6], MS[6], n, t)
+		p.alpha, p.u = 1 - f, f
 	end
+	for i = #out, segs + 2, -1 do out[i] = nil end
 	return out
 end
 

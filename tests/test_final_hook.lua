@@ -249,6 +249,26 @@ check.run("jump_and_fall_hit_base_does_not", function()
 	end
 end)
 
+-- finalair: every such hit goes out with its row, its hand and his form, so each client can draw its spark (sv_sound.lua, core/sndevent.lua)
+check.run("jump_hits_say_their_spark", function()
+	local W = world(true, { kh2sora_final_level = 1, kh2sora_debug_combat = 1 }, OPTS)
+	local p = W.player({ id = 1 })
+	drive(W, p)
+	local seen, bad = {}, 0
+	KH2Sora.SoundSrv = { hit = function(_, row, _, _, atkp, _, _, _, _, _, left, body, form)
+		seen[atkp .. (left and " l" or " r")] = true
+		if type(row) ~= "table" or body or form ~= 5 then bad = bad + 1 end
+	end }
+	local e = W.box({ pos = V(p.pos.x + 30, p.pos.y, p.pos.z) })
+	for i = 1, 200 do
+		e.pos = V(p.pos.x + 30, p.pos.y, p.pos.z)
+		W.tick({ [p] = { down = { [IN_JUMP] = i < 60 or nil } } })
+	end
+	KH2Sora.SoundSrv = nil
+	for _, k in ipairs({ "1273 r", "1274 l", "1286 r", "1275 r", "1277 r" }) do check.eq(seen[k], true, k) end
+	check.eq(bad, 0)
+end)
+
 -- E110, Final's item motion (DATA W_EX010_ULTF slot 36): his Keyblades hit in it too, each item used = a new attack
 check.run("item_hits_base_does_not", function()
 	for _, form in ipairs({ 5, 0 }) do

@@ -195,7 +195,7 @@ function SpellDraw.sounds(kind, lv, air, sim)
 end
 
 function SpellDraw.life(kind, row)
-	if kind == "fire" then return row[3] end
+	if kind == "fire" then local f = Params.fireTime.value return row[3] == f[1] and f[2] or row[3] end
 	if kind == "blizzard" then return row[5] end
 	if kind == "thunder" then return row[13] + row[14] end
 	if kind == "magnet" then return pullEnd(row) + row[19] end

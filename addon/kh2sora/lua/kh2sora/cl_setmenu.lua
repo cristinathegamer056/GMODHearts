@@ -91,6 +91,8 @@ local function refresh()
 	local there = IsValid(me)
 	env.may_switch = game.SinglePlayer() or there and me:IsSuperAdmin()
 	env.may_set = game.SinglePlayer() or there and me:IsAdmin()
+	local tools = GetConVar("kh2sora_debug_tools")
+	env.dev = tools ~= nil and tools:GetBool()
 	env.sora = there and KH2Sora.IsSora(me) or false
 	env.kb_on = KH2Sora.KbOn ~= nil and KH2Sora.KbOn()
 	env.held = env.kb_on and env.sora and KH2Sora.HeldKeyblade and KH2Sora.HeldKeyblade(me) or nil

@@ -56,7 +56,8 @@ local function widget(kind, label, form)
 end
 local function form(page)
 	local f = { page = page, InvalidateLayout = function() laid = laid + 1 end, AddItem = function() end, GetParent = function() return nil end }
-	function f:SetName(n) self.name = n; all[#all + 1] = { kind = "group", label = n, text = n } end
+	function f:SetName(n) self.name = n; all[#all + 1] = { kind = "group", label = n, text = n, form = self } end
+	function f:SetVisible(v) self.vis = v end
 	function f:Help(t) return widget("help", t, self) end
 	function f:Button(t) return widget("button", t, self) end
 	function f:NumSlider(t) return widget("slider", t, self) end
@@ -107,7 +108,7 @@ check.run("the short page: the everyday options and the big button", function()
 	set(ALL_ON); open()
 	local names = {}
 	for _, w in ipairs(all) do if w.kind ~= "help" and not w.label:find("%(name%)") then names[#names + 1] = w.label end end
-	check.eq(table.concat(names, " | "), "Sora | Become Sora | Open GMODHearts settings | Keyblade | Choose your abilities | Choose your items | KH2 music | Music volume | Fill the Drive gauge")
+	check.eq(table.concat(names, " | "), "Sora | Become Sora | Open GMODHearts settings | Keyblade | Choose your abilities | Choose your items | KH2 music | Music volume | Fill the Drive gauge | Bosses")
 	for _, w in ipairs(all) do check.eq(w.text:find("kh2sora_") or w.text:find("HUD") or w.text:find("ConVar"), nil, w.text) end
 	for label, want in pairs({ ["Open GMODHearts settings"] = "kh2sora_settings menu", ["Choose your abilities"] = "kh2sora_abilities menu", ["Choose your items"] = "kh2sora_items_menu",
 		["Fill the Drive gauge"] = "kh2sora_fill_drive" }) do get(label).DoClick(); check.eq(ran[#ran], want) end
@@ -165,4 +166,43 @@ check.run("the menu commands (the settings screen and the live files use them) t
 	cmds.kh2sora_menu_form_level(nil, nil, { "valor", "3" }); check.eq(ran[#ran], "kh2sora_set_form_level valor 3")
 	local n = #ran; cmds.kh2sora_menu_stance_range(nil, nil, { "99" }); cmds.kh2sora_menu_form_level(nil, nil, { "valor", "8" }); check.eq(#ran, n, "out of range: nothing")
 	check.eq(HostSet.get("aerialdodge").help:find("page Drive Forms", 1, true) ~= nil, true)
+end)
+
+-- plan 2 Task 7 (spec decision 9): the spawn menu's boss list, one entry per boss the server's build has, Story / Data
+local g2 = {}
+_G.GetGlobal2String = function(k, d) return g2[k] or d end
+check.run("Bosses: hidden with kh2sora_feature_bosses 0; with 1 one Data entry per boss; the Story ones only for a developer", function()
+	g2.kh2sora_boss_list = "test=Test boss;roxas=Roxas"
+	set(); open()
+	local grp = get("Bosses")
+	check.eq(grp.form.vis, false, "hidden at 0")
+	cv.kh2sora_feature_bosses = "1"; page:Think()
+	check.eq(grp.form.vis, true, "shown at 1")
+	local _, i = get("Bosses")
+	local names = {}
+	for j = i + 1, #all do if all[j].kind == "button" then names[#names + 1] = all[j].label end end
+	check.eq(table.concat(names, " | "), "Data Test boss | Data Roxas")
+	get("Data Roxas").DoClick(); check.eq(ran[#ran], "kh2sora_boss_spawn roxas data"); check.eq(logs[#logs], "MENU boss spawn roxas data")
+	cv.kh2sora_debug_tools = "1"; all = {}; page:Think()
+	get("Story Roxas").DoClick(); check.eq(ran[#ran], "kh2sora_boss_spawn roxas story"); check.eq(get("Data Roxas").kind, "button")
+	cv.kh2sora_debug_tools = "0"; all = {}; page:Think(); check.eq((pcall(get, "Story Roxas")), false, "gone again"); grp = get("Bosses")
+	-- who may call him (sv_boss.lua says it: Global2 "kh2sora_boss_who")
+	local btn, WHY = get("Data Roxas"), "Only admins can call a boss on this server."
+	local function reason() for _, w in ipairs(all) do if w.kind == "help" and w.text == WHY then return true end end return false end
+	check.eq(WHY, require("kh2sora.core.bossspawn").refuse_line("admins"), "the same words as the refusal in the chat")
+	check.eq(btn.on ~= false, true); check.eq(reason(), false)
+	g2.kh2sora_boss_who = "admins"; page:Think(); check.eq(btn.on ~= false, true, "an admin"); check.eq(reason(), false)
+	me.admin, me.super = false, false; page:Think(); check.eq(btn.on, false, "grey"); check.eq(reason(), true)
+	g2.kh2sora_boss_who = "all"; page:Think(); check.eq(btn.on, true); check.eq(reason(), false)
+	me.admin, me.super, g2.kh2sora_boss_who = true, true, nil
+	cv.kh2sora_feature_bosses = "0"; page:Think(); check.eq(grp.form.vis, false, "hidden again")
+end)
+check.run("Bosses: none in the server's build = one plain line, no buttons; a new list rebuilds the page", function()
+	g2.kh2sora_boss_list = nil
+	set({ kh2sora_feature_bosses = "1" }); open()
+	local _, i = get("Bosses")
+	check.eq(all[i + 1].kind, "help"); check.eq(all[i + 1].text, "No boss is in the server's build yet.")
+	g2.kh2sora_boss_list = "test=Test boss"
+	all = {}; page:Think()
+	check.eq(get("Data Test boss").kind, "button", "rebuilt with the new list")
 end)
