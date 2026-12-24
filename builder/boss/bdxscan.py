@@ -179,10 +179,12 @@ class Code(dict):
 
 
 def reach(prog, calls, extra=()):
-    """every instruction reached from the triggers, `extra` and the code entries passed to ENTRY_ARGS calls"""
+    """every instruction reached from the triggers, `extra` and the code entries passed to ENTRY_ARGS calls. A script's code starts at its lowest
+    trigger entry: a value below it is a number, not code (DATA B_EX110_LV99: motion 26, read as an entry, lies in the trigger table)"""
     code = Code()
     entries = set()
     starts = set(prog.triggers.values()) | set(extra)
+    first = max(1, min(prog.triggers.values(), default=1))
     while True:
         _walk(prog, starts, code)
         code.targets = _targets(code)
@@ -190,7 +192,7 @@ def reach(prog, calls, extra=()):
         for (s, i), idxs in ENTRY_ARGS.items():
             for idx in idxs:
                 for _, v in call_args(prog, code, calls, s, i, idx):
-                    if v and 0 < v < prog.words and v not in code and prog.decode(v):
+                    if v and first <= v < prog.words and v not in code and prog.decode(v):
                         new.add(v)
         # a code address handed on through the script's own helpers (`push L139; ...; jal32` -> a helper that calls
         # obj_hook / thread_start with it): a plain `push v` whose v starts a function. Every function the script's
@@ -199,7 +201,7 @@ def reach(prog, calls, extra=()):
         covered = {e + k for e, ins in code.items() for k in range(ins[2])}   # never the inside of a reached instruction
         for ins in list(code.values()):
             v = ins[3][0] if ins[1] == "push" else None
-            if v and 0 < v < prog.words and v not in covered:
+            if v and first <= v < prog.words and v not in covered:
                 d = prog.decode(v)
                 if d and d[1] == "pop.sp" and d[3][0] == 0:
                     new.add(v)

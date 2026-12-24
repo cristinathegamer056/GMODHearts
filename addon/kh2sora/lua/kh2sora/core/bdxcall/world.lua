@@ -1,4 +1,4 @@
--- Engine calls of the groups bghit / bg / effect / screen / camera / status / area / event / tutorial / command /
+-- Engine calls of the groups bghit / bg / effect / screen / camera / light / status / area / event / tutorial / command /
 -- player / magic / thread: the boss's room (here: the ring, core/ring.lua), effects and screen requests for the
 -- clients, threads. Read from the Steam PC exe (set tables EXE set 0, EXE set 1, EXE
 -- set 2, EXE set 6); each call's own function is its tag. Meanings and units:
@@ -13,6 +13,8 @@
 --   { "fx_set_pos" | "fx_set_scale", h, x, y, z }  { "fx_set_rot", h, rx, ry, rz }  { "fx_loop_end", h }
 --   { "fx_loop_end_kill", h }  { "fx_kill", h }  { "fx_fade", h, frames, free }  (the start events: core/bdxcall/obj.lua)
 --   (all of them, and the starts, also have .handle and .id = the element: core/bossfx.lua)
+--   { "light", r, g, b, frames, n = }  { "light", "fade", frames, n = }  the map's colour, 128 = as it is; n = which light (1, 2, ..)
+--   { "camera_watch", handle }  { "camera_reset" }  (whose screen: core/bossrun.lua holds .watch, cam_resets)
 --   { "screen", "whiteout" | "whitein", frames }  { "camera_cancel", flag }  { "cmd_top", id1, id2, id3, id4, handle }
 local BdxVM, BdxMath, BossObj, BossFight, BossFx
 if include then
@@ -36,6 +38,7 @@ local M = {}
 
 local PI = 3.1415927410125732 -- EXE
 local QUARTER = 0.7853981852531433 -- pi / 4 (EXE)
+local LIGHT0 = BdxVM.SCRATCH + 0x600000 -- the lights we hand out (KH2: a pointer to one of 0x28 bytes)
 local TH0 = BdxVM.SCRATCH + 0x500000 -- thread handles we hand out (KH2: a pointer to the thread record)
 -- the world id trap_area_world answers: 0x12 = The World That Never Was, where eh21 (Roxas' stained glass platform)
 -- is (PUBLIC: OpenKH's world list). Data Roxas: DATA ard/us/eh21.ard program 0x63 (b_80) spawns him in eh21 too (the
@@ -143,7 +146,9 @@ local function tag_of(vm, kind, entry) -- a serial per start, as BdxVM.spawn's o
 	return kind .. entry .. "#" .. vm.bdx_thtag
 end
 -- a thread of the one that leads his weapons (core/bossally.lua) is one of theirs too
-local function kin(ctx, th, new, entry)
+-- ctx.started: a thread for "the player" runs for every fighter, and what a fighter's thread starts is his (core/bossparty.lua); arg = its record
+local function kin(ctx, th, new, entry, arg)
+	if ctx and ctx.started then ctx.started(new, entry, arg, th) end
 	local fight = ctx and ctx.fight
 	if fight and fight.ally_entry and (entry == fight.ally_entry or th and th.ally) then new.ally = true end
 	return new
@@ -290,6 +295,35 @@ local DEFS = {
 	{ 1, 223, "EXE", function(vm, a, ctx)
 		ev(ctx, { "camera_cancel", b(a[1] ~= 0) })
 	end },
+	-- camera_watch(obj): the player's camera goes to mode 3 and looks at obj (EXE; core/lockcam.lua LockCam.params, watch) until that is gone or he
+	-- moves by himself again (EXE). camera_reset(): the camera behind Sora, as R3 (EXE). KH2 has one player: ours, the one he holds
+	{ 1, 207, "EXE", function(vm, a, ctx) ev(ctx, { "camera_watch", peek(vm, a[1] + 4) }) end },
+	{ 1, 295, "EXE", function(vm, a, ctx) ev(ctx, { "camera_reset" }) end },
+	------------------------------------------------------------------ the map's light (set 1; EXE, the frame EXE)
+	-- light_create(kind) -> light (kind 0 only: the map's colour). Shown only with flag 1; the colour comes in over `frames` (EXE: from 0 to
+	-- the whole of it, EXE) and goes from where it is (EXE); at 0 the light is gone
+	{ 1, 181, "EXE", function(vm, a, ctx)
+		vm.bdx_lights = vm.bdx_lights or { n = 0 }
+		local l = vm.bdx_lights
+		l.n = l.n + 1
+		local h = LIGHT0 + 16 * l.n
+		l[h] = { n = l.n, on = false }
+		return { h }
+	end },
+	{ 1, 182, "EXE", function(vm, a) -- light_set_flag(light, n)
+		local l = vm.bdx_lights and vm.bdx_lights[a[1]]
+		if l and a[2] == 1 then l.on = true end
+	end },
+	{ 1, 183, "EXE", function(vm, a, ctx) -- light_set_color(light, r, g, b, frames)
+		local l = vm.bdx_lights and vm.bdx_lights[a[1]]
+		if l and l.on then ev(ctx, { "light", a[2], a[3], a[4], b2f(a[5]), n = l.n }) end
+	end },
+	{ 1, 184, "EXE", function(vm, a, ctx) -- light_fadeout(light, frames)
+		local l = vm.bdx_lights and vm.bdx_lights[a[1]]
+		if not l then return end
+		vm.bdx_lights[a[1]] = nil
+		if l.on then ev(ctx, { "light", "fade", b2f(a[2]), n = l.n }) end
+	end },
 	------------------------------------------------------------------ status (set 1)
 	-- the game's status word (EXE): no_leave = bit 2 (set by the area's spawn data: EXE command
 	-- 0x14, EXE area flag 0x20), force_leave = bit 7 (no setter found). Roxas: force_leave -> act
@@ -338,7 +372,7 @@ local DEFS = {
 	{ 2, 20, "EXE", function(vm, a, ctx, by)
 		local th = BdxVM.spawn(vm, a[1], { a[2] }, tag_of(vm, "magic", a[1]))
 		if not th then return { 0 } end -- over the VM's context cap (ours; it logged)
-		kin(ctx, by, th, a[1])
+		kin(ctx, by, th, a[1], a[2])
 		return { new_handle(vm, th) }
 	end },
 	-- thread_start(tag, entry, x, arg) -> handle: tag != 0 first ends every thread whose tag & t == t; the new thread
@@ -353,7 +387,7 @@ local DEFS = {
 		end
 		local th = BdxVM.spawn(vm, a[2], a[4] ~= 0 and { a[4] } or {}, tag_of(vm, "thread", a[2]))
 		if not th then return { 0 } end -- over the VM's context cap (ours; it logged)
-		kin(ctx, by, th, a[2])
+		kin(ctx, by, th, a[2], a[4])
 		th.kh2_tag, th.kh2_x = t, a[3]
 		return { new_handle(vm, th) }
 	end },
@@ -362,7 +396,8 @@ local DEFS = {
 local GROUP = {
 	["6,51"] = "bghit", ["6,52"] = "bghit", ["6,53"] = "bghit", ["6,54"] = "bghit", ["6,55"] = "bghit",
 	["1,141"] = "bg", ["1,247"] = "bg",
-	["0,31"] = "screen", ["0,32"] = "screen", ["1,223"] = "camera", ["1,171"] = "status", ["1,206"] = "status",
+	["0,31"] = "screen", ["0,32"] = "screen", ["1,223"] = "camera", ["1,207"] = "camera", ["1,295"] = "camera",
+	["1,181"] = "light", ["1,182"] = "light", ["1,183"] = "light", ["1,184"] = "light", ["1,171"] = "status", ["1,206"] = "status",
 	["1,23"] = "area", ["1,34"] = "event", ["1,301"] = "tutorial", ["1,237"] = "command", ["6,2"] = "player",
 	["2,20"] = "magic", ["0,9"] = "thread",
 }

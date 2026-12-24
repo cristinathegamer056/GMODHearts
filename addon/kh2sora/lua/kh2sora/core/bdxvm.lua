@@ -267,13 +267,14 @@ BdxVM.poke = poke
 --     unknown one once); vm.calln["set,id"] counts every call. vm.call_log_all = true logs every one (the dry run).
 BdxVM.MAX_CTX = 64
 
-function BdxVM.new(prog, calls, log)
+-- max_ctx: this VM's own cap (nil: MAX_CTX)
+function BdxVM.new(prog, calls, log, max_ctx)
 	return {
 		prog = prog, calls = calls or {}, log = log or function() end,
 		mem = {}, threads = {}, steps = 0, unknown = {},
 		free = {}, nctx = 0, entries = {}, cov = {}, nexec = 0, opn = {}, tagn = {},
 		count_coverage = true, -- set false to skip the per-step coverage counting (the live entity does)
-		max_ctx = BdxVM.MAX_CTX, refused = 0, budget = nil, budget_out = 0, calln = {}, call_log_all = false,
+		max_ctx = max_ctx or BdxVM.MAX_CTX, refused = 0, budget = nil, budget_out = 0, calln = {}, call_log_all = false,
 	}
 end
 

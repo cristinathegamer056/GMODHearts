@@ -26,6 +26,14 @@
 --   Rehit.key(uid, serial, wi) -> key         "<attacker UserID>:<swing serial>:<window index>" (sv_combat.lua; the
 --                                              serial never restarts: Review Focus 4; UserID, not EntIndex, so a player
 --                                              reconnecting on the same slot is not blocked by an old record: task 4 review)
+--   Rehit.twins(wins) -> { [i] = true }       the windows that KH2 makes two attacks of, the second a frame after the first: so they land twice
+--                                              (Burst Frontier's last blow, Explosion, Aerial Finish: seen in KH2). wins = { start, stop, atkp,
+--                                              group } or the same by name; stop -1 = to the end. EXE: an object keeps one attack for each part;
+--                                              another attack row on that part ends the old one and puts the new one in its place (EXE),
+--                                              but the old one, when it is freed at the end of the frame, empties that place (EXE); the
+--                                              next frame finds nothing there and makes the attack again. Both live while the part hits. So: the
+--                                              row changes from one frame to the next on the same part
+--   Rehit.copies(win, g) -> 1 | 2             how many attacks a window with .start, .twin is at its motion's GFR g
 local Params
 if include then
 	Params = include("kh2sora/core/params.lua")
@@ -45,6 +53,23 @@ end
 
 function Rehit.key(uid, serial, wi)
 	return uid .. ":" .. serial .. ":" .. wi
+end
+
+function Rehit.twins(wins)
+	local out = {}
+	for i, w in ipairs(wins) do
+		local start, stop, atkp, group = w.start or w[1], w.stop or w[2], w.atkp or w[3], w.group or w[4]
+		if stop < 0 or stop - start > 1 then
+			for _, o in ipairs(wins) do
+				if (o.stop or o[2]) == start and (o.group or o[4]) == group and (o.atkp or o[3]) ~= atkp then out[i] = true end
+			end
+		end
+	end
+	return out
+end
+
+function Rehit.copies(win, g)
+	return win.twin and g > win.start and 2 or 1
 end
 
 function Rehit.meet(st, group, now, is_player)

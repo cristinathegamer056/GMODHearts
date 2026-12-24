@@ -23,9 +23,11 @@ import os
 
 import numpy as np
 
+from boss import roster   # (builder/ is on sys.path: this package is found there)
+
 from . import forms, skrp
 
-BOSSES = ("roxas",)   # as compile.BOSSES (plan 3: the bosses a bake can carry)
+BOSSES = roster.BOSSES   # the bosses a bake can carry
 POSE = "capture_pose.bin"
 
 

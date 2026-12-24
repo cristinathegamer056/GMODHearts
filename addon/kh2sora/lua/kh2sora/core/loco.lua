@@ -2412,6 +2412,7 @@ local function in_air(s)
 	-- (formroot: GUESS, high up in Valor's A303 a hit is an air flinch too: a ground one would be cut by the fall at once)
 	return airborne(s) or s.mode == "blow" or s.roll_air or lifted(s)
 end
+Loco.in_air = in_air -- (sh_move.lua KH2Sora.InAir)
 
 -- every reaction state takes new hits from its first frame (Ref 8.9); only iframes (roll) and the 80 KH frames after a
 -- block (guard_inv, +0xD70: EXE refuse) ignore one.

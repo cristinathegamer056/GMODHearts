@@ -241,6 +241,14 @@ local function handWi(s)
 	return Blade.hand_wi(s.win.index, s.hand and HAND_OF[s.hand] or nil)
 end
 
+-- how many attacks a sphere's window is for this target (Rehit.twins), and the key of each. A hit player is safe from another attack for 30 GFR
+-- (EXE), so for him it is one; so it is for GMod's own things, a loose prop and a swung GMod weapon
+local ONCE = { player = true, sora = true, prop = true }
+local function copies(s, kind, wsw)
+	return (ONCE[kind] or wsw.melee) and 1 or Rehit.copies(s.win, s.f or s.g)
+end
+local function copyKey(wi, c) return c == 2 and wi .. "+2" or wi end
+
 local cvCombat = GetConVar("kh2sora_feature_combat")
 local cvPvp = GetConVar("kh2sora_pvp")
 local cvAirFinish = GetConVar("kh2sora_feature_airfinish") -- aircombo2 task 4: KH2 repeat hits, group 6
@@ -601,7 +609,7 @@ local function applyHit(ply, h)
 		-- bossboost work: KH2 runs the same damage function for a boss (EXE), so his Berserk Charge (mrow.str_add) and
 		-- the steps after the boss's resistance (element Boost, then Combo Boost: Strike.boosts) are this attacker's, on this hit
 		local bits = row.boost
-		immune = KH2Sora.BossTakeHit(ent, ply, mrow, attack, kh2, function(k) return Strike.boosts(k, bits, sup, elem) end, h.ball)
+		immune = KH2Sora.BossTakeHit(ent, ply, mrow, attack, kh2, function(k) return Strike.boosts(k, bits, sup, elem) end, h.ball, h.win.atkp)
 	else
 		ent:TakeDamageInfo(dmg)
 	end
@@ -678,7 +686,7 @@ local function motionSweep(ply, r, af, sweeps, wsw)
 		for _, hd in ipairs(hands) do
 			for _, s in ipairs(Blade.step(a.motion, run[1], run[2], kp, a.yaw, 1, af, hd, true)) do
 				local q = toGmod(s)
-				q.g = s.g + run[3]
+				q.f, q.g = s.g, s.g + run[3]
 				gs[#gs + 1] = q
 			end
 		end
@@ -914,15 +922,17 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 					local landed = {} -- window index -> landed this step
 					for _, s in ipairs(sw.spheres) do
 						local wi = handWi(s) -- drive task 7 (R11): the left blade's own windows; base = the index
-						local ball = not landed[wi] and met(s.c, s.r, s.h, mn, mx, balls)
-						if ball then
+						local many = copies(s, kind, sw.wsw)
+						local ball = not landed[copyKey(wi, many)] and met(s.c, s.r, s.h, mn, mx, balls)
+						for c = 1, ball and many or 0 do
+							local wi = copyKey(wi, c)
 							local book = ent.kh2sora_rehit
 							if not book then
 								book = Rehit.new()
 								ent.kh2sora_rehit = book
 							end
 							local key = Rehit.key(ply:UserID(), serial, wi)
-							local n = Rehit.can(book, key, s.g)
+							local n = not landed[wi] and Rehit.can(book, key, s.g)
 							if n then
 								landed[wi] = true
 								local atk = atkRow(s.win, sw.form)
@@ -943,16 +953,18 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 					local tried = {} -- window index -> asked h:first already (the first touching sphere of a window decides)
 					for _, s in ipairs(sw.spheres) do
 						local wi = handWi(s) -- drive task 7 (R11)
-						local ball = not tried[wi] and met(s.c, s.r, s.h, mn, mx, balls)
-						if ball then
-							tried[wi] = true
-							if hs:first(ent:EntIndex(), sw.key or sw.swing, wi) then
+						local many = copies(s, kind, sw.wsw)
+						local ball = not tried[copyKey(wi, many)] and met(s.c, s.r, s.h, mn, mx, balls)
+						for c = 1, ball and many or 0 do
+							local wi = copyKey(wi, c)
+							if not tried[wi] and hs:first(ent:EntIndex(), sw.key or sw.swing, wi) then
 								-- at: the spark's contact point comes from mn, mx after the sweep (contact above)
 								hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
 									pos = s.c, at = s.c, mn = mn, mx = mx, balls = balls, ball = ball, sw = sw.wsw, form = sw.form, hand = s.hand,
 									atk = sw.atk, d74 = sw.d74, kb = sw.kb,
 									motion = sw.motion }
 							end
+							tried[wi] = true
 						end
 					end
 				end
@@ -960,9 +972,9 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 					local mn, mx, balls = seenBox(ply, ent)
 					for _, s in ipairs(body) do
 						local ball = balls and met(s.c, s.r, s.kind == "ellipsoid" and s.h or nil, mn, mx, balls) or not balls and BodyVol.touch(s, mn, mx) and 0
-						if ball then
+						for c = 1, ball and copies(s, kind, sw.wsw) or 0 do
 							ent.kh2sora_rehit = ent.kh2sora_rehit or Rehit.new()
-							local row, n, sub = BodyVol.land(ent.kh2sora_rehit, Rehit.key(ply:UserID(), serial, s.wi), s.g,
+							local row, n, sub = BodyVol.land(ent.kh2sora_rehit, Rehit.key(ply:UserID(), serial, copyKey(s.wi, c)), s.g,
 								atkRow(s.win, sw.form), clockG)
 							if row then
 								hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,

@@ -39,7 +39,7 @@
 --     bars behind the running one, a burst at the orb on entering and on the plate on leaving; no glow, bar-up or sound. KH2
 --     keeps a rise of the digit for the Revert: then the bar-up burst and its sound (core/drivegauge.lua track).
 --     A bake without them: one log line and the Drive plate stands in, as before.
---   GMod HUD hide: HUDShouldDraw false for core/hudhide.lua's five names while HudOn.
+--   GMod HUD hide: HUDShouldDraw false for core/hudhide.lua's six names while HudOn.
 --   All ids / offsets come from the bake's pieces (builder/hud/pieces.py, each with its src tag) and core/params.lua.
 -- No per-frame garbage (review I1): the bake rows and quads are memoised (core/huddata.lua, core/hudseq.lua), each
 --   quad's polygon / colour once (quadInfo), the face once per bake, the back / cap / ghost / fill paths and
@@ -47,7 +47,7 @@
 --   into its memo's reused list and HudClip pool (the Drive fill is cut every frame, into a pool too), the layout per
 --   screen size, and the gauge state tables reused (HpGauge.layout / DriveGauge.view / track out tables).
 -- Logs (kh2sora_debug_hud 1, on a change only; nothing per frame otherwise):
---   "HUD on hide=CHudHealth,CHudBattery,CHudAmmo,CHudSecondaryAmmo,CHudCrosshair" / "HUD off"
+--   "HUD on hide=CHudHealth,CHudBattery,CHudAmmo,CHudSecondaryAmmo,CHudCrosshair,CHUDQuickInfo" / "HUD off"
 --   "HUD hp=%d/%d kh2=%g back=%.1f/%.1f fill=%.1f/%.1f"   (degrees of ring / units of bar: max HP, HP)
 --   "HUD low on hp=%d" / "HUD low off"
 --   "HUD drive pts=%d bars=%d form=%d fill=%.0f ev=%s"   (ev = DriveGauge.evstr: intro, mode, digit, barup, full_on ...)
@@ -599,7 +599,7 @@ local function partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha, clip)
 	local quads, anchor = HudSeq.quads(d, seq, ag, f)
 	if not mat then return anchor end
 	sx, dx = sx or 1, dx or 0
-	alphaT[4] = alpha or 1
+	alphaT[1], alphaT[2], alphaT[3], alphaT[4] = HudDraw.shade or 1, HudDraw.shade or 1, HudDraw.shade or 1, alpha or 1
 	if clip then
 		cutPool = cutPool or HudClip.pool()
 		HudClip.reset(cutPool)
@@ -678,7 +678,7 @@ local function partEdge(d, mat, seq, ag, f, ox, oy, unit, clip, whole)
 	local sheet, ux0 = HudData.sheet(d, seq), HudDraw.ux
 	cutPool = cutPool or HudClip.pool()
 	HudClip.reset(cutPool)
-	alphaT[4] = 1
+	alphaT[1], alphaT[2], alphaT[3], alphaT[4] = 1, 1, 1, 1
 	HudDraw.ux = nil
 	HudMesh.begin()
 	for only = 1, 2 do -- (as partPolys: all first passes, then all added ones)
@@ -705,7 +705,7 @@ end
 -- and every band left of it too: then only the bands at the cut are sent anew (partEdge)
 function HudDraw.part(seq, ag, f, ox, oy, unit, sx, dx, alpha, clip, o, a, whole)
 	local d, mat = KH2Sora.HudBake(seq)
-	if building or not mat or not HudMesh.ready() then
+	if building or not mat or HudDraw.shade or not HudMesh.ready() then
 		return partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha, clip)
 	end
 	local ux = HudDraw.ux or unit
@@ -743,6 +743,7 @@ local frameSt = HudSeq.new(AG.frame)
 local FACE_AG = Params.hudFaceAg.value[1]
 local faceSt = HudSeq.new(FACE_AG.normal)
 local lastHp, lastMax, lowOn = nil, nil, false
+local lastBurnt = 0 -- (floorTook)
 local gauge = {} -- HpGauge.layout out table
 local mFace, mBack, mBackBar, mCap = {}, {}, {}, {} -- display-list memos (the back's ring and bar have their own colours)
 local mGhost, mGhostBar, mFill = {}, {}, {}
@@ -882,13 +883,21 @@ local function drawUnder(ox, oy, unit) -- (HudDraw.keep's fn)
 	drawFrame(Hud.data, HudData.piece(Hud.data, "hp"), ox, oy, unit)
 	drawBack(ox, oy, unit)
 end
+-- the health a boss's burning floor has taken since the last picture (NetworkVar Burnt, core/netvars.lua): no hit in KH2, so no hurt face (FOOTAGE)
+local function floorTook(me)
+	local x = me.GetBurnt and me:GetBurnt().x or 0
+	local n = (x - lastBurnt) % 4096
+	lastBurnt = x
+	return n
+end
 local function drawHp(me, ox, oy, unit, dt)
 	local d = Hud.data
 	local ko = KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0
 	local hp, max = ko and 0 or me:Health(), me:GetMaxHealth() -- (beaten by a boss: KH2's 0)
 	local g = HpGauge.layout(hp, max, cvHpScale and cvHpScale:GetFloat() or 5, gauge)
 	local gl, gf = HpGauge.ghost_step(ghost, g.fill, g.back, dt * 60)
-	local hit = lastHp ~= nil and hp < lastHp
+	local took = floorTook(me)
+	local hit = lastHp ~= nil and lastHp - hp > took
 	if hp ~= lastHp or max ~= lastMax then
 		lastHp, lastMax = hp, max
 		dbg("HUD hp=%d/%d kh2=%g back=%.1f/%.1f fill=%.1f/%.1f", hp, max, g.kh2max, math.deg(HpGauge.span(g.back)),
@@ -1183,6 +1192,7 @@ hook.Add("ShutDown", "kh2sora_hud", HudMesh.drop)
 
 local layoutW, layoutH, layout = nil, nil, nil -- HudLayout.frame per screen size
 hook.Add("HUDPaint", "kh2sora_hud", function()
+	HudDraw.shade = nil -- (left over if the reaction slot's drawing broke)
 	if not KH2Sora.HudOn() or KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then return end -- HUD H4: the page replaces it
 	local me = LocalPlayer()
 	local w, h = ScrW(), ScrH()

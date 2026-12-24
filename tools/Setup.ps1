@@ -274,9 +274,10 @@ function Get-Drive([string]$P) {   # name, GB free
     $r = [IO.Path]::GetPathRoot($P)
     try { return @($r.ToUpperInvariant(), ((New-Object IO.DriveInfo($r)).AvailableFreeSpace / 1GB)) } catch { return @($r, [double]::MaxValue) }   # (a network path)
 }
-# GB (1024^3) at the fullest moment, with the music, measured 2026-12-23 for 1.2.0, + 10 to 13 %: <Work> 11.4 from the PC game (while the effects are recorded;
-# 8.2 stay), at most 3.9 from a disc (3.5 stay; with the portraits from the PC game); the addon 0.49 / 0.38, beside the installed one until it is swapped in.
-# What an earlier Setup left in these folders is replaced or used again before that moment: it counts for the player (1.1.1's 3.7 there: 7.2 more were used)
+# GB (1024^3) at the fullest moment, with the music, + 12 to 16 %. Measured with real Setups for Data Axel (2026-12-24): <Work> 11.4 from the PC game, while
+# the effects are recorded (9.1 stay); 3.8 from a disc (all of it stays), with the portraits from the PC game. The addon is 0.53 / 0.41, beside the installed one
+# until it is swapped in. What an earlier Setup left in these folders is replaced or used again before that moment: it counts for the player (over 1.2.0's
+# folder the drive lost 4.1 more; asked for are 6.4)
 function Get-FolderGB([string]$P) {
     $n = 0.0
     try { if ([IO.Directory]::Exists($P)) { foreach ($f in (New-Object IO.DirectoryInfo($P)).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) { $n += $f.Length } } } catch {}
@@ -284,7 +285,7 @@ function Get-FolderGB([string]$P) {
 }
 $old = 0.0
 foreach ($p in $bake, "$bake.tmp", "$bake.old", "$bake.work") { $old += Get-FolderGB $p }
-$needs = @(@($Work, [Math]::Max(0.7, $(if ($PS2Iso) { 4.4 } else { 12.6 }) - $old)), @($GMod, $(if ($PS2Iso) { 0.5 } else { 0.6 })))
+$needs = @(@($Work, [Math]::Max(0.7, $(if ($PS2Iso) { 4.4 } else { 12.8 }) - $old)), @($GMod, $(if ($PS2Iso) { 0.5 } else { 0.6 })))
 $sum = @{}; $has = @{}
 foreach ($n in $needs) { $d = Get-Drive $n[0]; $sum[$d[0]] += $n[1]; $has[$d[0]] = $d[1] }
 foreach ($d in $sum.Keys) {
@@ -342,35 +343,44 @@ try {
 # runs one of our scripts; its full output goes to setup.log, the screen gets one line per finished part
 function Invoke-Step([string]$Script, [string[]]$StepArgs) {
     $script:last = @(); $script:fxDone = 0; $script:fxAll = ''
-    # a step can be silent for minutes: after a quiet minute a second thread says that it still runs, again every minute
-    $beat = [hashtable]::Synchronized(@{ Stop = $false; At = [DateTime]::UtcNow; Every = $(if ($env:GMODHEARTS_BEAT) { [double]$env:GMODHEARTS_BEAT } else { 60 }); Text = 'still working' })
+    # a step can be silent for minutes: after a quiet minute a second thread says what it is at, again every minute (At: the last line on the screen,
+    # From: when the part began that its minutes count)
+    $beat = [hashtable]::Synchronized(@{ Stop = $false; At = [DateTime]::UtcNow; From = [DateTime]::UtcNow; Every = $(if ($env:GMODHEARTS_BEAT) { [double]$env:GMODHEARTS_BEAT } else { 60 }); Text = 'still working' })
     $thread = [PowerShell]::Create().AddScript({
         param($b)
-        $from = $b.At; $said = $b.At
+        $at = $b.At; $said = $at
         while (-not $b.Stop) {
             Start-Sleep -Milliseconds 200
-            if ($b.At -ne $from) { $from = $b.At; $said = $from }
+            if ($b.At -ne $at) { $at = $b.At; $said = $at }
             $now = [DateTime]::UtcNow
             if (-not $b.Stop -and ($now - $said).TotalSeconds -ge $b.Every) {
                 $said = $now
-                [Console]::WriteLine("   $($b.Text) ($([Math]::Round(($now - $from).TotalMinutes)) min so far)")
+                [Console]::WriteLine("   $($b.Text) ($([Math]::Round(($now - $b.From).TotalMinutes)) min so far)")
             }
         }
     }).AddArgument($beat)
     $running = $thread.BeginInvoke()
+    # what is being made when nothing else is said: a line of the build's log that shows it has begun -> (the line for the player, what "still working" says).
+    # Minutes measured 2026-12-24 on our PC, with other programs running. Each once, in this order
+    $parts = @(
+        @('^Build-KH2: making the music from the disc', 'making the music from the disc (about 5 minutes)', 'still working: the music (about 5 minutes)'),
+        @('^convert: root motion', 'animations ready, now the light effects (about 10 minutes)', 'still working: the light effects (about 10 minutes)'),
+        @('^convert: (?:fx: (?:ok|no fx)$|WARNING fx: )', 'now the faces, motions and sounds (about 5 minutes)', 'still working: faces, motions and sounds (about 5 minutes)'),
+        @('^convert: run .*\\studiomdl\.exe', 'now the models (1 to 2 minutes)', 'still working: the models (1 to 2 minutes)'))
+    $next = 0
+    function Set-Beat([switch]$Part) { $beat.At = [DateTime]::UtcNow; if ($Part) { $beat.From = $beat.At } }
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
         & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $Script) @StepArgs 2>&1 | ForEach-Object {
             $l = "$_"
             Log $l
-            if ($l -match '^\[progress\] (\d+)/(\d+)') { Write-Host "   part $($Matches[1]) of $($Matches[2]) done"; $beat.At = [DateTime]::UtcNow }
-            elseif ($l -match '^recordall: (\d+) files\b') { $script:fxAll = " of $($Matches[1])" }
-            elseif ($l -match '^FILE \S+\s+\S+\s+ok\b') { $script:fxDone++; Write-Host "   effects: $($script:fxDone)$($script:fxAll) ready"; $beat.At = [DateTime]::UtcNow }
-            elseif ($l -match '^(?:convert: )?(glass platform: .*)') { Write-Host "   $($Matches[1])"; $beat.At = [DateTime]::UtcNow }   # builder\arena\glassbake.py TELL: written for the player
-            elseif ($l -match '^convert: root motion') {
-                Write-Host '   animations ready, now compiling the models (about 5 minutes)'
-                $beat.Text = 'still working: compiling the models takes about 5 minutes'; $beat.At = [DateTime]::UtcNow
+            for ($i = $next; $i -lt $parts.Count; $i++) {
+                if ($l -match $parts[$i][0]) { $next = $i + 1; Write-Host "   $($parts[$i][1])"; $beat.Text = $parts[$i][2]; Set-Beat -Part; break }
             }
+            if ($l -match '^\[progress\] (\d+)/(\d+)') { Write-Host "   part $($Matches[1]) of $($Matches[2]) done"; Set-Beat -Part }
+            elseif ($l -match '^recordall: (\d+) files\b') { $script:fxAll = " of $($Matches[1])" }
+            elseif ($l -match '^FILE \S+\s+\S+\s+ok\b') { $script:fxDone++; Write-Host "   effects: $($script:fxDone)$($script:fxAll) ready"; Set-Beat -Part }
+            elseif ($l -match '^(?:convert: )?((?:glass platform|wall of fire): .*)') { Write-Host "   $($Matches[1])"; Set-Beat }   # (the part goes on: its minutes too) builder\arena\glassbake.py, wallfx.py TELL: written for the player
             elseif ($l -match '\S') { $script:last = @($script:last + $l | Select-Object -Last 6) }
         }
         return $LASTEXITCODE
@@ -396,7 +406,7 @@ function Stop-Failed([string]$What) {
 Say
 if ($built) { Say "Step 1 of 3: Sora's data is already built, nothing to do." }
 else {
-    Say 'Step 1 of 3: building Sora''s data from your game. This takes a few minutes, please leave this window open.'
+    Say 'Step 1 of 3: building Sora''s data from your game. This takes about 10 minutes, from a PS2 disc up to 20. Please leave this window open.'
     # a new GMODHearts version: every step again (sorabuild only knows that a step ran, not with which code)
     $done = "$bake.work\done"
     if (-not (Test-Path -LiteralPath $keyFile) -or [IO.File]::ReadAllText($keyFile).Trim() -ne "work $key") {
@@ -412,7 +422,7 @@ else {
 
 # ---------------------------------------------------------------- 4. Garry's Mod models, textures, sounds, effects
 # into a folder of ours, not into the addon: the converter empties its output folders, and the addon may hold the player's files
-Say "Step 2 of 3: making the Garry's Mod models, textures, sounds and effects. This takes several minutes."
+Say "Step 2 of 3: making the Garry's Mod models, textures, sounds and effects. This takes 20 to 30 minutes."
 $stage = Join-Path $gmWork 'addon'
 try { Remove-Tree $stage }   # (Get-FolderRefusal: $gmWork is ours)
 catch { $script:last = @($_.Exception.GetBaseException().Message); Log "error: $(Get-ErrorText $_)"; Stop-Failed "Emptying $stage" }
@@ -545,16 +555,45 @@ if (Test-Path -LiteralPath $padSrc) {
 
 Say
 Say "Setup done: GMODHearts built into $addon"
-if (-not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\fx.lua")) {
-    Say "(The Keyblade light effects could not be made; Sora plays without them. Details: $LogFile)"
-}
+$gen = "$addon\lua\kh2sora\gen"
+$noFx = -not (Test-Path -LiteralPath "$gen\fx.lua")
+if ($noFx) { Say "(The Keyblade light effects could not be made; Sora plays without them. Details: $LogFile)" }
 # forms whose failure does not stop the build (Build-KH2.ps1 $OptForms): say which one this build lacks
 $opt = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\Build-KH2.ps1"), '(?m)^\$OptForms = @\(([^)]*)\)').Groups[1].Value
 $lack = @([regex]::Matches($opt, "'(\w+)'") | ForEach-Object { $_.Groups[1].Value } | Where-Object { -not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\$(if ($_ -eq 'roxas') { $_ } else { "${_}_combat" }).lua") } |
     ForEach-Object { if ($_ -eq 'roxas') { 'the Roxas skin'; return }; $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) + ' Form' })
-if ($lack) { Say "($($lack -join ', ') could not be made; everything else works. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
-if (-not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\arena.lua")) {
-    Say "(KH2's glass platform for the fight against Roxas could not be made; that fight takes place on the normal map, everything else works. Another program may have held one of its files, or the game's files are changed or incomplete. To try again, delete the folder $Work and start Setup again. Details: $LogFile)"
+# the bosses, by the builder's own list (builder\boss\roster.py, asked with the kit's python): who is not there, who has no model, whose own weapons have none, and who
+# lacks light effects, his own or his weapons' (gen\fxdrive.lua names each one as "<prefix>.<number>"). No prefix = his effects are not recorded in this version: no word
+$noBoss = @(); $noLook = @(); $noArm = @(); $noLight = @(); $asked = $true
+try {
+    $query = 'import sys; sys.path.insert(0, sys.argv[1]); from boss import roster; [print(''boss'', n, '',''.join(b.hands) or ''-'', *((b.fx, *b.fx_hands.values()) if b.keep else ())) for n, b in roster.BOSSES.items()]'
+    $rows = @(& (Join-Path $Kit 'python\python.exe') -I -B -c $query (Join-Path $Repo 'builder') 2>$null | Where-Object { $_ -match '^boss \w' })
+    if (-not $rows.Count) { throw 'no answer' }
+    $lights = if (Test-Path -LiteralPath "$gen\fxdrive.lua") { [IO.File]::ReadAllText("$gen\fxdrive.lua") } else { '' }
+    foreach ($row in $rows) {
+        $null, $b, $hands, $files = $row.Trim() -split ' '
+        $name = $b.Substring(0, 1).ToUpperInvariant() + $b.Substring(1)
+        if (-not (Test-Path -LiteralPath "$gen\boss_$b.lua")) { $noBoss += $name; continue }
+        if (-not (Test-Path -LiteralPath "$addon\models\kh2sora\boss\$b.mdl")) { $noLook += $name }   # (compile.py: a model that fails costs the look alone)
+        $noArm += @($hands -split ',' | Where-Object { $_ -ne '-' -and -not (Test-Path -LiteralPath "$addon\models\kh2sora\boss\${b}_$_.mdl") } | ForEach-Object { "${b}_$_" })
+        if (@($files | Where-Object { $_ -and -not $lights.Contains("`"$_.") }).Count) { $noLight += $name }
+    }
+} catch { $asked = $false; Log "the list of bosses could not be read: $($_.Exception.GetBaseException().Message)" }
+# the bosses' arenas: one file, an entry for each that could be made (builder\gmod\arenadata.py)
+$arenas = if (Test-Path -LiteralPath "$gen\arena.lua") { [IO.File]::ReadAllText("$gen\arena.lua") } else { '' }
+$noArena = @(@('roxas', 'glass platform', 'Roxas'), @('axel', 'room', 'Axel') | Where-Object { $arenas -notmatch "[{,]$($_[0])=\{" })
+# "everything else works" only when one part alone is missing: each line below is one, so are the light effects above, KH2's screen and a list of bosses nobody could read
+$gone = @($noFx, $lack, $noBoss, $noLook, $noArm, $noLight, (-not (Test-Path -LiteralPath "$gen\hud.lua")), (-not $asked) | Where-Object { $_ }).Count + $noArena.Count
+$rest = if ($gone -le 1) { 'everything else works' } else { '' }
+$also = if ($rest) { "; $rest" } else { '' }
+if ($lack) { Say "($($lack -join ', ') could not be made$also. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+if ($noBoss) { Say "(The boss fight against $($noBoss -join ', ') could not be made$also. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+if ($noLook) { Say "(The look of the boss $($noLook -join ', ') could not be made: in that fight you see a stand-in figure. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+if ($noArm) { Say "(The look of the boss's own weapons $($noArm -join ', ') could not be made: when they fight for you, you do not see them. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+$works = if ($rest) { 'the fight and everything else work' } else { 'the fight works without them' }
+if ($noLight) { Say "(Light effects of the boss $($noLight -join ', ') are missing; $works. To try again, start Setup again. If they are still missing then, delete the folder $Work first. Details: $LogFile)" }
+foreach ($a in $noArena) {
+    Say "(KH2's $($a[1]) for the fight against $($a[2]) could not be made; that fight takes place on the normal map$(if ($rest) { ", $rest" }). Another program may have held one of its files, or the game's files are changed or incomplete. To try again, delete the folder $Work and start Setup again. Details: $LogFile)"
 }
 Say "Now start Garry's Mod, start a game, hold Q and choose Utilities > GMODHearts > Become Sora."
 # parts that this version leaves off: read from the addon itself, so the list follows its defaults

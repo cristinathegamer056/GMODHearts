@@ -69,6 +69,10 @@ local function start(say)
 	words = {}
 	have, boxes, todo, nTodo, good, bad, keep, tell = {}, {}, OwnFace.NAMES, 0, 0, 0, {}, say
 end
+local function say(line)
+	chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
+	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end -- (cl_ownlines.lua)
+end
 local function finish()
 	todo = nil
 	local n = good
@@ -80,10 +84,10 @@ local function finish()
 	for _, w in ipairs(words) do KH2Sora.Log("%s: %s", w[1], w[2]) end
 	if n > 0 or bad > 0 then KH2Sora.Log("PORTRAIT own pictures: %d used, %d not", n, bad) end
 	if tell then
-		chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, n == 0 and bad == 0 and #words == 0 and "No own portraits found. Put them into garrysmod/data/" .. OwnFace.DIR .. "."
+		say(n == 0 and bad == 0 and #words == 0 and "No own portraits found. Put them into garrysmod/data/" .. OwnFace.DIR .. "."
 			or ("%d own portrait%s loaded%s."):format(n, n == 1 and "" or "s", bad > 0 and (", %d cannot be used (see the console)"):format(bad) or ""))
-		for i = 1, math.min(#words, SAY) do chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, words[i][2]) end
-		if #words > SAY then chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, ("%d more are in the console."):format(#words - SAY)) end
+		for i = 1, math.min(#words, SAY) do say(words[i][2]) end
+		if #words > SAY then say(("%d more are in the console."):format(#words - SAY)) end
 	end
 end
 hook.Add("Think", "kh2sora_ownface", function()
@@ -124,5 +128,5 @@ concommand.Add("kh2sora_portraits_reload", function()
 end, nil, "Reads your own portraits in data/kh2sora/portrait again")
 concommand.Add("kh2sora_portraits_folder", function()
 	pcall(FOLDER[1])
-	chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, "Your portraits: " .. OwnFace.WHERE)
+	say("Your portraits: " .. OwnFace.WHERE)
 end, nil, "Says where the folder for your own portraits is")

@@ -802,7 +802,7 @@ local function fighter(i, b)
 	function p:IsPlayer() return true end
 	function p:Alive() return self.alive end
 	function p:IsDormant() return self.dorm == true end
-	function p:GetPos() return Vector(self.i, self.y or 0, 0) end
+	function p:GetPos() return Vector(self.x or self.i, self.y or 0, 0) end
 	function p:GetAngles() return Angle(0, 0, 0) end
 	for _, n in ipairs({ "Int", "Float", "Entity", "String", "Vector" }) do p["GetNW2" .. n] = function(s, k, d) local v = s.nw2[k] if v == nil then return d end return v end end
 	ents_[i] = p
@@ -1477,4 +1477,194 @@ check.run("both files are sent to the clients and loaded after cl_boss and cl_fx
 	end
 	local at = init:find('include("kh2sora/cl_bossfx.lua")', 1, true)
 	check.eq(at > init:find('include("kh2sora/cl_fx.lua")', 1, true) and at > init:find('include("kh2sora/cl_boss.lua")', 1, true), true)
+end)
+
+-- Data Axel plan Task 10: his burning floor for who did not see it begin. NetworkVar FloorT0 on him = since when (server time), 0 = no fire
+local function axel(o) -- -> him; o.without = an element this build lacks
+	local el = { [11] = row(true, 120, 90, false, 0, 0), [12] = row(true, 40, 30, false, 0, 0), [14] = row(true, 120, nil, false, 0, 0) }
+	for id, r in pairs(o and o.more or {}) do el[id] = r end
+	load({ before = function()
+		local names = {}
+		for id, r in pairs(el) do if id ~= (o and o.without) then names[id] = "bex110." .. id; element(names[id], 2 * r.total) end end
+		IDX.packs.bex110, IDX.boss.axel = { file = "bex110.dat" }, { pack = "bex110", el = names }
+		GENS.axel = { motions = { [0] = { len = 100, loop_top = 0 } }, fx = { el = el }, scaleparts = { models = { "boss/axel" }, groups = {}, events = {}, soft = {} } }
+		present["bex110.dat"], present["models/kh2sora/boss/axel.mdl"] = true, true
+	end })
+	local e = boss(1, "axel")
+	e.nw.FloorT0 = 0
+	function e:GetFloorT0() return self.nw.FloorT0 end
+	return e
+end
+local FIRE = "bex110.11 bex110.12"
+local function shows(n, a, b, what) check.eq(names(), n, what); if a then check.eq(drawn[1].frame, a, what); check.eq(drawn[2].frame, b, what) end end
+
+check.run("a client that comes late: the fire is 20 s old, no start came: its two loops are drawn, in the ring's middle, at the frame everybody sees", function()
+	local e = axel()
+	e.nw.FloorT0 = 80
+	frame(100); frame(100); shows(FIRE, 120, 40, "1200 GFR old: the steady round's first frame")
+	check.near(drawn[1].pos.x, 1000, 1e-6)
+	frame(100 + 10 / 60); shows(FIRE, 130, 50); check.eq(count("FX boss spawn"), 2, "started once")
+	e.dorm = true; frame(101); e.dorm = nil; frame(102); shows(FIRE, 120, 40, "out of sight and back")
+	-- one who did see it start is at the same frame
+	local f = axel(); frame(79)
+	KH2Sora.BossFxEvents(f, { rec("start", 5, 80, { id = 11 }), rec("start", 6, 80, { id = 12 }) }); f.nw.FloorT0 = 80
+	frame(80); frame(100 + 10 / 60); shows(FIRE, 130, 50); check.eq(count("FX boss spawn"), 2, "his two, no more")
+end)
+
+check.run("the start comes too, before or after FloorT0: each loop is drawn once in every frame", function()
+	for _, first in ipairs({ "var", "event" }) do
+		for _, gap in ipairs({ 0, 1, 30 }) do -- frames between the two
+			local e = axel(); frame(79)
+			local function var() e.nw.FloorT0 = 80 end
+			local function event() KH2Sora.BossFxEvents(e, { rec("start", 5, 80, { id = 11 }), rec("start", 6, 80, { id = 12 }) }) end
+			local a, b = var, event
+			if first == "event" then a, b = event, var end
+			a()
+			for i = 0, 60 do
+				if i == gap then b() end
+				frame(80 + i / 60); shows(FIRE, i, i % 80, first .. " first, " .. gap .. " between, frame " .. i)
+			end
+			-- put out by its own events, FloorT0 a little after them: it does not come back
+			KH2Sora.BossFxEvents(e, { rec("fade", 5, 82, { n = 1, free = false }), rec("loop_end", 6, 82) })
+			for i = 0, 40 do if i == 3 then e.nw.FloorT0 = 0 end frame(82 + i / 60); check.eq(names(), i < 1 and FIRE or i < 30 and "bex110.12" or "", first .. " " .. gap .. ": out " .. i) end
+			frame(90); check.eq(#drawn, 0)
+		end
+	end
+end)
+
+check.run("FloorT0 0: the disc fades over 1 GFR, element 12 plays its end (30 GFR), as his script puts them out; lit again: from its first frame", function()
+	local e = axel()
+	e.nw.FloorT0 = 80; frame(100); frame(100); check.eq(#drawn, 2)
+	e.nw.FloorT0 = 0; frame(101); check.eq(names(), FIRE, "drawn a little behind the server")
+	frame(101 + 3 / 60); check.eq(names(), "bex110.12"); frame(101 + 35 / 60); check.eq(#drawn, 0)
+	frame(110); check.eq(#drawn, 0)
+	e.nw.FloorT0 = 112; frame(111.5); check.eq(#drawn, 0, "not before the drawn time is there")
+	frame(112); frame(112 + 7 / 60); shows(FIRE, 7, 7)
+	e.nw.FloorT0 = 0; frame(113); e.nw.FloorT0 = 113.1; frame(113.1); frame(113.1 + 5 / 60); shows(FIRE, 5, 5, "lit again at once: only the new one")
+end)
+
+check.run("the fight is lost: FloorT0 0 puts out the fire of those who saw it begin too; he goes: at once", function()
+	local e = axel(); frame(79)
+	KH2Sora.BossFxEvents(e, { rec("start", 5, 80, { id = 11 }), rec("start", 6, 80, { id = 12 }), rec("start", 7, 80, { id = 14 }) }); e.nw.FloorT0 = 80
+	frame(85); check.eq(#drawn, 3)
+	e.nw.FloorT0 = 0; frame(86); frame(86 + 40 / 60); check.eq(names(), "bex110.14", "nothing else of his")
+	for _, late in ipairs({ true, false }) do
+		e = axel(); e.nw.FloorT0 = late and 80 or 0; frame(79)
+		if not late then KH2Sora.BossFxEvents(e, { rec("start", 5, 80, { id = 11 }) }); e.nw.FloorT0 = 80 end
+		frame(85); check.eq(#drawn, 2); e.removed = true; frame(85.1); check.eq(#drawn, 0)
+	end
+end)
+
+check.run("no floor: an entity without FloorT0, Roxas, a build without one of the two pictures (element 12 only bends the picture): no error, nothing made up", function()
+	local e = axel(); e.GetFloorT0 = nil; frame(100); frame(100); check.eq(#drawn, 0)
+	e = axel({ without = 12 }); e.nw.FloorT0 = 80; frame(100); frame(100); frame(101); check.eq(names(), "bex110.11"); check.eq(count("FX boss no element"), 1)
+	load(); e = boss(1, "roxas"); function e:GetFloorT0() return 80 end; frame(100); frame(100); check.eq(#drawn, 0); check.eq(count("FX boss spawn"), 0)
+end)
+
+-- (he cannot be beaten on fire in KH2; here another addon, or a host's command, can end him so)
+check.run("beaten while it burns: his end scene stands still for 104 GFR, the fire does not stand in it: gone with its first picture, whoever saw it begin", function()
+	for _, late in ipairs({ true, false }) do
+		for _, var in ipairs({ 0, 5, 200 }) do -- frames from the blow to FloorT0 0
+			local e = axel(); GENS.axel.fx.el[0] = row(true, 240, 180, false, 0, 0); frame(79)
+			if not late then KH2Sora.BossFxEvents(e, { rec("start", 5, 80, { id = 11 }), rec("start", 6, 80, { id = 12 }) }) end
+			KH2Sora.BossFxEvents(e, { rec("start", 7, 80, { id = 14 }) }); e.nw.FloorT0 = 80
+			frame(84); frame(84.9); check.eq(names(), FIRE .. " bex110.14")
+			KH2Sora.BossFxEvents(e, { rec("death", 9, 85, { id = 0 }) })
+			for g = 0, 300 do
+				if g == var then e.nw.FloorT0 = 0 end
+				frame(85 + g / 60)
+				check.eq(names(), "bex110.14", (late and "late" or "seen") .. ", var " .. var .. ", frame " .. g)
+			end
+		end
+	end
+end)
+
+-- Data Axel plan Task 15
+local MORE = { [47] = row(false, 140, nil, false, 0, 0), [5] = row(false, 90, nil, false, 0, 0), [6] = row(false, 100, nil, true, 0x4001, 0x241), [17] = row(false, 184, nil, true, 0x4000, 0x243) }
+local function columns(h, t, n, id) -- n columns round the ring, 670 cm out, the first towards GMod +x
+	local l = {}
+	for i = 0, n - 1 do
+		local a = 2 * math.pi * i / n
+		l[#l + 1] = rec("start", h + i, t, { id = id or 47 }); l[#l + 1] = rec("set_pos", h + i, t, { x = -670 * math.sin(a), y = 0, z = 670 * math.cos(a) })
+	end
+	return l
+end
+check.run("columns for 8 fighters: each viewer sees the three next to himself, not to his camera; in Think and in the picture the same", function()
+	for i = 0, 7 do
+		local e = axel({ more = MORE }); me = fighter(11, e)
+		local a = 2 * math.pi * i / 8
+		me.x, me.y = 1000 + 600 / K * math.cos(a), 600 / K * math.sin(a)
+		eye = { 1000 - 900 * math.cos(a), -900 * math.sin(a), 50, 0 }
+		frame(79); KH2Sora.BossFxEvents(e, columns(1, 80, 8)); frame(80.1)
+		check.eq(#drawn, 3)
+		for _, d in ipairs(drawn) do local c = ((d.pos.x - 1000) * math.cos(a) + d.pos.y * math.sin(a)) * K / 670; check.eq(c > 0.7, true, i .. ": " .. c) end
+		me.x = 1000 - 600 / K * math.cos(a); me.y = -600 / K * math.sin(a)
+		local was = drawn[1].pos.x; frame(81); check.eq(#drawn, 3, "he goes to the other side: they stay"); check.eq(drawn[1].pos.x, was)
+		check.eq(count("full"), 0)
+	end
+	local e = axel({ more = MORE }); me = nil; frame(79); KH2Sora.BossFxEvents(e, columns(1, 80, 8)); frame(80.1); check.eq(#drawn, 3, "no player yet: no error")
+end)
+
+check.run("8 fighters at the wall, columns every half second and hits all over: the floor and the dive are never dropped", function()
+	local e = axel({ more = MORE }); me = fighter(11, e); IDX.boss.axel.hit = { [2] = 5 }; frame(79)
+	e.nw.FloorT0 = 80
+	KH2Sora.BossFxEvents(e, { rec("start", 501, 80, { id = 11 }), rec("start", 502, 80, { id = 12 }) })
+	for k = 0, 9 do
+		local t, l = 80.5 + k / 2, columns(k * 8 + 1, 80.5 + k / 2, 8)
+		if k == 4 then l[#l + 1] = rec("motion", 600, t, { id = 17 }) end
+		for i = 1, 24 do l[#l + 1] = rec("hit", 0, t + i / 100, { id = 2, ent = 11, x = i, y = 0, z = 40, yaw = 0 }) end
+		KH2Sora.BossFxEvents(e, l); frame(t + 0.3)
+		check.eq(names():find(FIRE, 1, true) ~= nil, true, "the floor, round " .. k); check.eq(#drawn <= 64, true)
+		if k >= 4 and k < 9 then check.eq(names():find("bex110.17", 1, true) ~= nil, true, "the dive, round " .. k) end
+	end
+	check.eq(count("id=11 why=full"), 0); check.eq(count("id=17 why=full"), 0); check.eq(count("id=5 why=full") > 0, true, "the test does fill it")
+end)
+
+check.run("his floor lies on the ground with all its flat pictures, every element of his; Roxas' do not ask for it", function()
+	local e = axel({ more = MORE }); e.nw.FloorT0 = 80; frame(100); frame(100)
+	check.eq(elems["bex110.11"].lie, true); check.eq(elems["bex110.12"].lie, true)
+	load(); e = boss(1, "roxas"); frame(10); KH2Sora.BossFxEvents(e, { rec("bind", 5, 11, { id = 1 }) }); frame(11.1); check.eq(#drawn, 1); check.eq(elems["bex390.1"].lie, nil)
+end)
+
+-- EXE; gen/fxdrive.lua boss.<name>.hit_body = { [EffectOnHit] = element }
+check.run("a fighter his fire hits burns: on his middle, he takes it along, one a fighter, for every client; a refused hit too; without the key nothing", function()
+	local UP = 85 / K
+	local e = axel({ more = MORE }); IDX.boss.axel.hit, IDX.boss.axel.hit_body = { [2] = 5 }, { [2] = 6, [3] = 6, [4] = 6 }
+	local a, b = fighter(11, e), fighter(12, e); me = b
+	frame(10)
+	local function hit(id, ent, t, off) return rec("hit", 0, t, { id = id, ent = ent, x = 3, y = 0, z = 40, yaw = 0, off = off }) end
+	KH2Sora.BossFxEvents(e, { hit(2, 11, 11), hit(4, 12, 11), hit(1, 12, 11) })
+	frame(11 + 2 / 60); check.eq(names(), "bex110.5 bex110.6 bex110.6")
+	local function fires() local t = {}; for _, d in ipairs(drawn) do if d.elem == "bex110.6" then t[#t + 1] = d end end table.sort(t, function(x, y) return x.pos.x < y.pos.x end) return t end
+	local f = fires(); check.near(f[1].pos.x, 11, 1e-6); check.near(f[1].pos.z, UP, 1e-6); check.near(f[2].pos.x, 12, 1e-6)
+	a.y = 200; frame(11.2); f = fires(); check.near(f[1].pos.y, 200, 1e-6, "with him")
+	KH2Sora.BossFxEvents(e, { hit(3, 11, 11.5, true) }); frame(11.5 + 3 / 60); f = fires(); check.eq(#f, 2, "still one each"); check.eq(f[1].frame, 3, "begun anew"); check.eq(f[2].frame, 33)
+	a.dorm = true; frame(11.6); check.eq(#fires(), 1); a.dorm = false; frame(11.7); check.eq(#fires(), 2, "back in sight")
+	-- the blow that ends the fight
+	KH2Sora.BossDrawGone(e); e.removed = true; frame(11.8); check.eq(#fires(), 2, "he goes, they burn on"); a.removed = true; frame(11.9); check.eq(#fires(), 1); frame(14); check.eq(#drawn, 0)
+	e = axel({ more = MORE }); fighter(11, e); frame(10); KH2Sora.BossFxEvents(e, { hit(2, 11, 11) }); frame(11.1); check.eq(#drawn, 0, "a build from before")
+end)
+
+check.run("the heat over the burning floor (element 12, no picture of its own) is before this player's camera, while he is in the ring and it burns", function()
+	local e = axel({ more = { [12] = row(true, 40, 30, false, 0, 0x20000) } }); e.nw.FloorT0 = 80; me = fighter(11, e)
+	local asked = {}
+	KH2Sora.Smear = function(name, t0, where, on) asked[#asked + 1] = { name = name, where = where, on = on } end
+	eye = { 1000 + 100, 20, 50, 90 }
+	frame(100)
+	local s; for _, a in ipairs(asked) do if a.name == "bex110.12" then s = a else check.eq(a.on, nil, "the others are over by themselves") end end
+	local pos, axes = s.where(); check.eq(pos.x, 1100); check.eq(pos.z, 50)
+	-- a free element's recording: +x = to the left, +y up, +z ahead
+	check.near(axes.z.y, 1, 1e-6); check.near(axes.y.z, 1, 1e-6); check.near(axes.x.x, -1, 1e-6); check.eq(s.on(), true)
+	eye[1] = 1000 + 700; check.eq((s.where()), nil, "from outside of the ring: not"); eye[1] = 1100
+	frame(100.5); e.nw.FloorT0 = 0; frame(101); frame(101 + 40 / 60); check.eq(s.on(), false, "the fire is out")
+end)
+
+check.run("Task 15, fix round 1: the wall's near side is asked for after all his effects, once a picture, also when he has none; not in the sky and depth passes", function()
+	local e = axel({ more = MORE }); local order = {}
+	KH2Sora.BossWallNear = function() order[#order + 1] = "near" end
+	local draw = KH2Sora.FX.draw; KH2Sora.FX.draw = function(l) order[#order + 1] = "his"; draw(l) end
+	frame(79); check.eq(table.concat(order, " "), "near"); order = {}
+	e.nw.FloorT0 = 80; frame(100); order = {}; frame(100); check.eq(table.concat(order, " "), "his near"); order = {}
+	local hook_ = hooks["PostDrawTranslucentRenderables/kh2sora_bossfx"]
+	hook_(true, false, false); hook_(false, true, false); hook_(false, false, true); check.eq(#order, 0)
 end)

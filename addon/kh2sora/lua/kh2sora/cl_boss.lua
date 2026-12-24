@@ -62,7 +62,7 @@
 --   KH2Sora.BossCut(ent) -> the time of the newest warp / facing snap the drawn time has reached, 0 = none; KH2Sora.BossFxTable(name) -> gen/boss_<name>.lua's fx, { motions =, motion_sets = } | nil.
 --   KH2Sora.BossHpDrawn(ent) -> his HP at the drawn time
 --   KH2Sora.BossHold(ply) -> hold | nil[, waits]   the capture motion ply is drawn in now: { slot, seq, len, t0 (its frame 0's time), at (where
---   he stands), boss }. waits = one has begun on the server, but the boss is not drawn there yet: ply stays as he was drawn last (sh_anim.lua)
+--   he stands), yaw (the facing told for the hold, not his live one: the root is turned by it), boss, root (where the motion itself takes him from there: gen captures[slot].root | nil; sh_anim.lua draws it) }. waits = one has begun on the server, but the boss is not drawn there yet: ply stays as he was drawn last (sh_anim.lua)
 --   KH2Sora.BossList([allies]) -> { ent, .. }   the bosses (or their weapons: entities/kh2sora_bossally.lua) this client has (his entity's Initialize adds itself: KH2Sora.BossAdd), so that nobody
 --   searches all entities every frame. One that is gone falls out here, not in OnRemove: that also runs in a full update, after
 --   which the same entity can go on (one made anew adds itself again).
@@ -173,6 +173,7 @@ end
 -- where he is drawn at time t -> pos, yaw (deg); nothing sent yet: the engine's. The same Vector as long as it is the same place (asked many times a
 -- frame): not to be changed by who gets it
 local placed = setmetatable({}, { __mode = "k" })
+local late = {} -- { alpha, model, its second part } to be drawn after the wall of fire (BossFaded)
 local function placeAt(ent, t)
 	local x, y, z, yaw, e, pitch = BossClock.at(history(ent), t)
 	if not x then return ent:GetPos(), ent:GetAngles().y, 0 end
@@ -189,6 +190,21 @@ local function placeAt(ent, t)
 		placed[ent] = v
 	end
 	return v, yaw, pitch or 0
+end
+
+-- how much of him is seen now, 0 .. 1 (core/bossdraw.lua BossDraw.alpha): body, chakrams, face and shadow; his effects and marks stay
+function KH2Sora.BossAlpha(ent)
+	if not ent.GetFade then return 1 end
+	local st, h = stateOf(ent), history(ent)
+	st.fades = BossDraw.fades(st.fades or {}, ent:GetFadeT(), ent:GetFade(), function(t) return BossClock.snap(h, t) end)
+	return BossDraw.alpha(st.fades, drawnTime())
+end
+-- GMod's own shadow on the normal map knows only there or not there
+local function engineShadow(ent)
+	local st, on = stateOf(ent), KH2Sora.BossAlpha(ent) >= 0.5
+	if (st.noShadow or false) == not on then return end
+	st.noShadow = not on
+	ent:DrawShadow(on)
 end
 
 -- the entity itself stands there for the frame's drawing (header); before the next frame's interpolation the engine has its own again. One
@@ -211,8 +227,12 @@ local function stand(ent)
 end
 hook.Add("PreRender", "kh2sora_boss_place", function()
 	for _, ent in ipairs(KH2Sora.BossList()) do
-		if not (ent.IsDormant and ent:IsDormant()) then stand(ent) end
+		if not (ent.IsDormant and ent:IsDormant()) then
+			stand(ent)
+			engineShadow(ent)
+		end
 	end
+	for i = #late, 1, -1 do late[i] = nil end
 	for _, ent in ipairs(KH2Sora.BossList(true)) do
 		if not (ent.IsDormant and ent:IsDormant()) and ent:GetMHide() ~= 1 then stand(ent) end
 	end
@@ -250,7 +270,7 @@ function genOf(name)
 				for id in pairs(r.el or {}) do all[#all + 1] = id end
 				g = { motions = r.motions, motion_sets = {}, fx = { el = r.el or {}, script = all }, scaleparts = { models = { "boss/" .. name }, groups = {}, events = {} } }
 			elseif type(t) == "table" and type(t.motions) == "table" then
-				g = { motions = t.motions, motion_sets = t.motion_sets or {}, scaleparts = t.scaleparts, fx = t.fx, captures = t.captures, cams = t.cams, ally = t.ally, finish = t.finish, gameover = t.gameover }
+				g = { motions = t.motions, motion_sets = t.motion_sets or {}, scaleparts = t.scaleparts, fx = t.fx, captures = t.captures, cmd = t.cmd, cams = t.cams, ally = t.ally, finish = t.finish, gameover = t.gameover, start = t.start }
 			end
 		end
 		gens[name] = g
@@ -320,8 +340,45 @@ local function blendSeqOf(ent, r, key)
 	return seqOf(ent, plain), plain
 end
 
+-- ------------------------------------------------------------------ see-through
+-- KH2 multiplies the fade into the alpha of all he is drawn with, and into his shadow's (EXE: obj+0x8B3, obj+0x8E8). His nearest side alone first
+-- (depth), then that with its alpha: nothing inside him shows through. a >= 1: as ever; 0: nothing. open = what comes after him goes over him, wherever it
+-- is (no depth of his is left; what is inside him may show)
+local function shape(a, one, two, open)
+	if a <= 0 then return end
+	if a < 1 then
+		if open then render.OverrideDepthEnable(true, false) else
+			render.OverrideColorWriteEnable(true, false)
+			one:DrawModel()
+			if two then two:DrawModel() end
+			render.OverrideColorWriteEnable(false, false)
+		end
+		render.SetBlend(a)
+	end
+	one:DrawModel()
+	if two then two:DrawModel() end
+	if a < 1 then
+		render.SetBlend(1)
+		if open then render.OverrideDepthEnable(false, false) end
+	end
+end
+-- half seen in front of the wall of fire he comes after it, or his depth would cut the flames behind him out: cl_bosswall.lua asks once the walls are drawn
+function KH2Sora.BossFaded()
+	for i = #late, 1, -1 do
+		local l = late[i]
+		late[i] = nil
+		if IsValid(l[2]) and (not l[3] or IsValid(l[3])) then shape(l[1], l[2], l[3]) end
+	end
+end
+local function shapeAt(ent, whole, one, two)
+	local a = whole and 1 or KH2Sora.BossAlpha(ent)
+	local wall = a > 0 and a < 1 and KH2Sora.BossWallBehind and KH2Sora.BossWallBehind(ent, (KH2Sora.BossPlace(ent)))
+	if wall then late[#late + 1] = { a, one, two or nil }
+	else shape(a, one, two, wall == false) end -- (past it: its outer flames stand behind him, seen live: his depth cut them out)
+end
+
 -- ------------------------------------------------------------------ stand-in
-local function drawStandIn(ent, st, what)
+local function drawStandIn(ent, st, what, whole)
 	local stock = StandIn.pick(cvStand and cvStand:GetString() or "", have)
 	local name = ent:GetBossName() or "?"
 	if not said[name] then
@@ -359,7 +416,7 @@ local function drawStandIn(ent, st, what)
 	c:SetPos(pos)
 	c:SetAngles(Angle(0, yaw, 0))
 	c:SetupBones()
-	c:DrawModel()
+	shapeAt(ent, whole, c)
 end
 
 -- ------------------------------------------------------------------ his own model
@@ -440,7 +497,7 @@ local function pose(ent, st, g)
 	return r, frame, m
 end
 
-local function drawModel(ent, st, g)
+local function drawModel(ent, st, g, whole)
 	local sp = g.scaleparts
 	if not st.bounded then
 		st.bounded = true
@@ -507,12 +564,9 @@ local function drawModel(ent, st, g)
 	end
 	-- the bones may be set up already (a shadow, another view) with the last frame's pose: again, both parts
 	ent:InvalidateBoneCache()
-	ent:SetupBones()
-	ent:DrawModel()
-	if c then
-		c:InvalidateBoneCache()
-		c:DrawModel()
-	end
+	ent:SetupBones() -- (unseen too: his effects hang on them)
+	if c then c:InvalidateBoneCache() end
+	shapeAt(ent, whole, ent, c)
 	st.drawnAt = FrameNumber and FrameNumber() or nil -- plan 5 Task 5: BossBlade
 	st.drawnPlace = KH2Sora.BossPlace(ent) -- where these bones stand (BossContact)
 	local bl = cvBones:GetString()
@@ -549,17 +603,28 @@ local function look(ent)
 	return "own", g
 end
 
-function KH2Sora.BossDraw(ent)
+-- the kill feed writes "#" and the attacker's class: that word is his name while he is here (one fight per server); the names are the server's list
+local fed, fedBare
+local function feedName(name)
+	if fed == name or name == "" or not language then return end
+	local label = (";" .. GetGlobal2String("kh2sora_boss_list", "")):match(";" .. name .. "=([^;]*)")
+	if label then fed = name elseif fedBare == name then return end -- (the server's list is not here yet: his bare name once, and asked again)
+	fedBare = name
+	language.Add("kh2sora_boss", label or name)
+end
+
+function KH2Sora.BossDraw(ent, whole) -- whole: his full shape whatever his fade (cl_arena.lua: for his shadow)
 	local st = stateOf(ent)
 	st.seen = true
+	if not ent.kh2sora_ally then feedName(ent:GetBossName()) end
 	local as, x = look(ent)
 	if as == "stock" then
 		stand(ent)
-		return ent:DrawModel()
+		return shapeAt(ent, whole, ent)
 	end
 	if ent.kh2sora_ally and as ~= "own" then return end -- a build without them: nothing there
-	if as == "standin" then return drawStandIn(ent, st, x) end
-	return drawModel(ent, st, x)
+	if as == "standin" then return drawStandIn(ent, st, x, whole) end
+	return drawModel(ent, st, x, whole)
 end
 
 -- plan 5 Task 5 (header)
@@ -624,6 +689,10 @@ function KH2Sora.BossTarget(t, kh)
 	return t
 end
 
+function KH2Sora.BossCmdRow(ent, cmd) -- his command's row in this PC's build (gen cmd: DATA 03system) | nil
+	local g = ent and ent.GetBossName and genOf(ent:GetBossName())
+	return g and g.cmd and g.cmd[cmd] or nil
+end
 function KH2Sora.BossGameover(name) -- cl_soradown.lua: the camera of a beaten Sora in this PC's build | nil
 	local g = genOf(name)
 	return g and g.gameover and g.gameover.shots and g.gameover or nil
@@ -679,11 +748,15 @@ end
 -- ------------------------------------------------------------------ the fighter he holds, on his clock
 -- sv_boss.lua puts the fighter in his place in the tick of the capture's KH2 frame, but the boss is drawn there a little later (the drawn
 -- time). So every client shows the hold from that frame's drawn time on, and its end the same way (header, BossHold)
-local held = setmetatable({}, { __mode = "k" }) -- player -> { { on, key, slot, seq, len, t0, boss, at, atv } | { on, key = "" } .. } oldest first
+local held = setmetatable({}, { __mode = "k" }) -- player -> { { on, key, slot, seq, len, t0, boss, root, at, yaw, atv, yawv, watch } | { on, key = "" } .. } oldest first
 local function newestOf(b)
 	local h = IsValid(b) and history(b)
 	return h and h[1] and h[#h].t or now()
 end
+-- u/s, s (ours). A held one's fastest way: Axel's script asks for 12 cm a GFR, Roxas' Reversal for 41.5 in its first (50 x 0.83), so 60 is no way any more. The 75 cm by which
+-- Reversal begins (KH2's push of two bodies on one spot) are one 60 Hz picture in KH2, in the very frame its hold begins: a cut here too, as between any two holds. A tick is
+-- one or a few KH2 frames
+local HOLD_SPEED, HOLD_GAP = Units.khcm_to_u(60) * 60, 5 / 60
 function KH2Sora.BossHold(ply)
 	local slot, q = ply:GetNW2Int("kh2sora_cap", 0), held[ply]
 	if not q and slot <= 0 then return nil end
@@ -697,17 +770,26 @@ function KH2Sora.BossHold(ply)
 		-- (the server sets the values one after the other: a new one only when they fit together)
 		if (not last or last.key ~= key) and t0 > 0 and len > 0 and seq:match("_cap(%d+)$") == tostring(slot) then
 			local b = ply:GetNW2Entity("kh2sora_boss")
-			b = IsValid(b) and b or nil
-			last = { on = b and BossClock.snap(history(b), on) or on, key = key, slot = slot, seq = seq, len = len, t0 = t0, boss = b }
+			last = { on = IsValid(b) and BossClock.snap(history(b), on) or on, key = key, slot = slot, seq = seq, len = len, t0 = t0 }
 			q[#q + 1] = last
 		end
-		local at = ply:GetNW2Vector("kh2sora_capat", nil)
-		if at and at.z < -5e5 then at = nil end -- (cleared at the end of a hold: the new one's is not here yet)
-		if last and last.key == key and at and last.atv ~= at then -- moved while held: from the newest frame on
-			last.moves = last.moves or {}
-			last.moves[#last.moves + 1] = { t = last.atv and newestOf(last.boss) or last.on, at = at }
-			last.atv = at
+		if last and last.key == key and not last.boss then -- (also later: the boss himself may come after the hold's values)
+			local b = ply:GetNW2Entity("kh2sora_boss")
+			b = IsValid(b) and b or nil
+			local g = b and b.GetBossName and genOf(b:GetBossName())
+			local cap = g and g.captures and g.captures[slot]
+			last.boss, last.root = b, cap and cap.root or nil
 		end
+		local at, yaw = ply:GetNW2Vector("kh2sora_capat", nil), ply:GetNW2Float("kh2sora_capyaw", nil)
+		if at and at.z < -5e5 then at = nil end -- (cleared at the end of a hold: the new one's is not here yet)
+		if last and last.key == key and at and (last.atv ~= at or last.yawv ~= yaw) then -- moved or turned while held: from the newest frame on
+			last.moves = last.moves or {}
+			last.moves[#last.moves + 1] = { t = last.atv and newestOf(last.boss) or last.on, at = at, yaw = yaw }
+			last.atv, last.yawv = at, yaw
+		end
+		-- his script's camera_watch belongs to the hold (BossWatch): kept with it, as the server takes the value back before the end is drawn
+		local w = ply:GetNW2Float("kh2sora_watch", 0)
+		if last and last.key == key and w > 0 and w >= on then last.watch = w end -- (older: the last hold's)
 	elseif last and last.key ~= "" then
 		q[#q + 1] = { on = on, key = "" }
 	end
@@ -716,7 +798,17 @@ function KH2Sora.BossHold(ply)
 	if not h then return nil end
 	if h.key == "" then held[ply] = nil; return nil end
 	if h.on > t and h.on < t + 1 then return nil, true end -- (a time far ahead is no time of his)
-	while h.moves and h.moves[1] and h.moves[1].t <= t do h.at = table.remove(h.moves, 1).at end
+	while h.moves and h.moves[1] and h.moves[1].t <= t do local m = table.remove(h.moves, 1); h.at, h.stood, h.stoodt, h.yaw, h.faced = m.at, m.at, m.t, m.yaw, m.yaw end
+	-- the script makes him go (Data Axel plan Task 7b): the way between two ticks' places; only when the server says that he walks, and not farther than a held one goes in that time: else he was put there, a cut
+	local a, m = h.stood, h.moves and h.moves[1]
+	if a and m and ply:GetNW2Int("kh2sora_capwalk", 0) == 1 then
+		local dt = m.t - h.stoodt
+		if dt > 0 and dt < HOLD_GAP and a:DistToSqr(m.at) <= (HOLD_SPEED * dt) ^ 2 then
+			local k = (t - h.stoodt) / dt
+			h.at = a + (m.at - a) * k
+			if h.faced and m.yaw then h.yaw = h.faced + BossDraw.yaw_delta(h.faced, m.yaw) * k end
+		end
+	end
 	return h
 end
 
@@ -837,6 +929,23 @@ end
 -- from his chest there. No room (his chest is in something): the KH2 camera. "BOSS camera <name> play|end|cancel".
 local EvCam = include("kh2sora/core/evcam.lua")
 assert(EvCam, "kh2sora: core/evcam.lua did not load")
+-- D-BOSS-111: a scene's own camera is held by the wall for the camera in his room too, on the way from what it looks at (EXE), when
+-- its file has record 0x46 (EXE, read before the scene's first frame: EXE). DATA: both files of his defeat, the fight's start, a
+-- beaten Sora. KH2Sora.BossRoomEye(boss, look, eye) -> eye    boss = his entity | his name (the one here); a room without such a wall: eye
+local Ring = include("kh2sora/core/ring.lua")
+function KH2Sora.BossRoomEye(boss, look, eye)
+	if type(boss) == "string" then
+		local name = boss
+		boss = nil
+		for _, e in ipairs(KH2Sora.BossList()) do if e:GetBossName() == name then boss = e end end
+	end
+	local cm = IsValid(boss) and boss.GetBossName and BossGen.CAMERA[boss:GetBossName() or ""]
+	if not cm then return eye end
+	local x, y = Ring.of(boss)
+	if not x then return eye end
+	local ex, ey, ez = Ring.eye({ x = x, y = y }, Units.khcm_to_u(cm), look.x, look.y, look.z, eye.x, eye.y, eye.z)
+	return ex and Vector(ex, ey, ez) or eye
+end
 local CHEST = Units.khcm_to_u(85) -- up (EXE case 0x4001: a player's middle, DATA P_EX100 row 1)
 local WALL_GAP = 4 -- u (ours)
 local ec = { t0 = 0 } -- { t0, name, def, at, yaw, held, last, done }
@@ -877,7 +986,7 @@ local function camView()
 		end
 		return nil
 	end
-	local v = EvCam.view(ec.def, g, ec.at, ec.yaw)
+	local v = EvCam.view(ec.def, g, ec.at, ec.yaw, true)
 	local eye, look = Vector(v.eye.x, v.eye.y, v.eye.z), Vector(v.look.x, v.look.y, v.look.z)
 	local ang = (look - eye):Angle()
 	local from = Vector(ec.at.x, ec.at.y, ec.at.z + CHEST)
@@ -895,7 +1004,7 @@ function KH2Sora.BossCamLast()
 end
 -- D-BOSS-70, the cameras of his defeat on this fighter's screen (gen finish = KH2's two events, core/bossfinish.lua cam / on): each shot goes with
 -- the player (his feet; EXE kind 3) or with the boss (his death burst: bone 120, kind 4), turned as that one was turned when the
--- shot began. KH2's event cameras ask no wall; ours: in front of it, along the line from the player's chest / the burst, decided when a shot
+-- shot began. KH2 holds them in his room (BossRoomEye). The map's walls are ours: in front of one, along the line from the player's chest / the burst, decided when a shot
 -- begins: less than SHOT_MIN of room or that point in something = the KH2 camera for the whole shot. First person: none.
 local SHOT_MIN = 40 -- u (ours)
 local SHOT_HULL = Vector(4, 4, 4)
@@ -938,9 +1047,32 @@ local function finView()
 	end
 	if fin.none or not open then return nil end
 	if tr.Hit then eye = tr.HitPos end
+	eye = KH2Sora.BossRoomEye(fin.ent, look, eye)
 	local ang = (look - eye):Angle()
 	ang.r = v.roll
 	return { origin = eye, angles = ang, fov = v.fov, drawviewer = true }
+end
+-- Data Axel plan Task 7: his script's camera_watch (EXE) and camera_reset (EXE) for this player (sv_boss.lua
+-- NW2Float kh2sora_watch, kh2sora_camreset: server times). They have no picture of their own, the KH2 camera does them (cl_camera.lua).
+-- KH2Sora.BossWatch() -> where it looks: his lock-on part as he is drawn (EXE), from the watch's drawn moment to the hold's or a later reset's | nil
+function KH2Sora.BossWatch()
+	local me = LocalPlayer()
+	local h = IsValid(me) and KH2Sora.BossHold(me) or nil
+	if not (h and h.watch and IsValid(h.boss)) then return nil end
+	local t, reset = drawnTime(), me:GetNW2Float("kh2sora_camreset", 0)
+	if t < h.watch or reset > h.watch and t >= reset then return nil end
+	return Actor.point_drawn(h.boss)
+end
+-- KH2Sora.BossCamReset() -> true once for each. Asked only while the KH2 camera has the screen; it starts behind Sora anyway after any other
+-- view, so one older than RESET_LATE is dropped
+local RESET_LATE = 1 -- s (ours)
+local resetDone = 0
+function KH2Sora.BossCamReset()
+	local me = LocalPlayer()
+	local t = IsValid(me) and me:GetNW2Float("kh2sora_camreset", 0) or 0
+	if t <= 0 or t == resetDone or drawnTime() < t then return false end
+	resetDone = t
+	return drawnTime() - t < RESET_LATE
 end
 local holdLogged = 0
 local function heldBoss()
@@ -955,6 +1087,8 @@ local function heldView(fov)
 	if v then return v end
 	local me, b, h = heldBoss()
 	if not me then return nil end
+	-- a hold with a watch in it is the KH2 camera's to its end, after a camera_reset too: the side view for a moment would make it start anew
+	if h.watch and KH2Sora.CameraOn and KH2Sora.CameraOn(me) then return nil end
 	local cams, c = camOf()
 	if cams and c and cams[c.name] then return nil end -- his own camera is over (or has no room): the KH2 camera
 	local mp, bp = h.at or me:GetPos(), KH2Sora.BossPlace(b)
@@ -974,7 +1108,9 @@ end
 -- hold, The End's whitein comes ~20 frames after the release; the server clears an open one: out, the fight's end, or
 -- WHITE_OPEN_MAX s after it once free)
 local whiteSeen = {}
+KH2Sora.BossWhite = 0 -- how white it is now, 0 .. 1 (cl_ownlines.lua)
 hook.Add("HUDPaint", "kh2sora_boss_hold_white", function()
+	KH2Sora.BossWhite = 0
 	local me = LocalPlayer()
 	if not IsValid(me) or not me.GetNW2Float then return end
 	local wo, wi = me:GetNW2Float("kh2sora_capwo", 0), me:GetNW2Float("kh2sora_capwi", 0)
@@ -982,26 +1118,38 @@ hook.Add("HUDPaint", "kh2sora_boss_hold_white", function()
 	local t = drawnTime()
 	wo, wi = BossCmd.white_seen(whiteSeen, t, wo, wi)
 	local a = BossCmd.hold_white(t, wo, me:GetNW2Int("kh2sora_capwon", 0), wi, me:GetNW2Int("kh2sora_capwin", 0))
+	KH2Sora.BossWhite = a
 	if a > 0 then
 		surface.SetDrawColor(255, 255, 255, math.floor(a * 255 + 0.5))
 		surface.DrawRect(0, 0, ScrW(), ScrH())
 	end
 end)
--- the fight's intro camera (D-BOSS-32, core/bossintro.lua): on a fighter's own screen while the boss waits at the start.
+-- the fight's start (D-BOSS-32, core/bossintro.lua): on a fighter's own screen while the boss waits at the start.
 -- cl_camera.lua's CalcView hands its own finished view to KH2Sora.BossIntroView and shows what comes back, so the KH2 camera
--- keeps running underneath and there is no second camera hook. The shot is ours, not KH2's (only the length is).
+-- keeps running underneath and there is no second camera hook. KH2's own start scene (gen `start`, core/evcam.lua) when this client's build has it and
+-- the server has put him on KH2's place for it (NW2String "kh2sora_intro"); else one shot of ours.
 -- Start = NW2Float "kh2sora_introt" (sv_boss.lua: fighters only, one server time). kh2sora_boss_intro 0 = never.
--- One line per run: "kh2sora: BOSS intro on|end|noroom".
+-- One line per run: "kh2sora: BOSS intro on[ kh2]|end|noroom"; per shot of KH2's that has none: "kh2sora: BOSS intro shot <key>: no room (<part> of its way)".
 local BossIntro = include("kh2sora/core/bossintro.lua")
 assert(BossIntro, "kh2sora: core/bossintro.lua did not load")
 local SCam = include("kh2sora/core/shouldercam.lua") -- its mix: the short way round
 local cvIntro = CreateClientConVar("kh2sora_boss_intro", "1", true, false,
-	"1 = a short camera shot of the boss at the start of a fight, 0 = your own camera all the time", 0, 1)
+	"1 = KH2's camera shots at the start of a boss fight, 0 = your own camera all the time", 0, 1)
+-- start, g: KH2's scene that has the screen now and the KH2 frame it is in (nil: none); part, none: its shot, and that it has no room; trail: when it began and its `start`
 local IN = { st = BossIntro.new(), w = 0, seen = -1, form = 0, cut = false, tap = false }
 -- an action the camera's own look at IN_ATTACK / IN_JUMP cannot see (the command menu keeps its presses, a spell, a roll,
 -- the lock ..): cl_input.lua, cl_cmenu.lua and cl_magic.lua say so. Only the shot ends, the action is theirs
 function KH2Sora.BossIntroPress() IN.tap = true end
 local function introTime(ply) return ply:GetNW2Float("kh2sora_introt", 0) or 0 end
+-- KH2Sora.BossIntroHolds() -> bool   KH2's scene has this player's screen and he has not skipped it: he has no control, as KH2's Sora (cl_input.lua sends empty
+-- commands, cl_camera.lua takes no mouse or stick). Decided on his own client, so he is free with the very command that skips. Asked again each time: free at
+-- once when he skips, dies, is out, the fight goes, a menu or the chat opens, the KH2 camera goes. One that was open as the scene began: held, before a black
+-- screen, until it closes. Never with our own shot, or with kh2sora_boss_intro 0
+function KH2Sora.BossIntroHolds()
+	if not IN.start or not IN.st.dark and (IN.st.state ~= "run" or IN.st.skip or IN.tap) or CurTime() - IN.seen >= 0.25 then return false end
+	local me = LocalPlayer()
+	return IsValid(me) and me:Alive() and introTime(me) > 0
+end
 -- also true once more after the start time went (the fight's end, out) while the shot ran: that step ends and logs it
 function KH2Sora.BossIntroOn(ply) return introTime(ply) > 0 or IN.st.state == "run" end
 local INTRO_HULL = Vector(4, 4, 4)
@@ -1010,29 +1158,98 @@ local function introStep(ply, now)
 	local there = IsValid(b)
 	local form = ply.GetKS_form and ply:GetKS_form() or 0
 	if IN.st.state ~= "run" then IN.form, IN.cut = form, false end
-	local was = IN.st.state
+	local was, t0 = IN.st.state, introTime(ply)
+	local s = BossIntro.read(ply:GetNW2String("kh2sora_intro", ""), t0)
+	local name = there and b.GetBossName and b:GetBossName() or ""
+	-- his entity can be here a picture before its functions and its name: which scene it is is not known yet, so black
+	local early = s.at ~= nil and there and name == ""
+	local g = s.at and name ~= "" and genOf(name) or nil
+	IN.scene, IN.start, IN.early = s, g and g.start or nil, early
 	local w = BossIntro.step(IN.st, {
-		now = now, t0 = introTime(ply), want = cvIntro:GetBool(), ok = ply:Alive(), boss = there,
-		busy = form ~= IN.form or ply:GetNW2Int("kh2sora_cap", 0) > 0 or vgui.CursorVisible() or gui.IsGameUIVisible()
+		now = now, t0 = t0, len = s.len, cut = early or IN.start ~= nil, want = cvIntro:GetBool(), ok = ply:Alive(), boss = there,
+		loads = KH2Sora.ArenaLoads ~= nil and KH2Sora.ArenaLoads() or KH2Sora.BossWallLoads ~= nil and KH2Sora.BossWallLoads(),
+		busy = early or form ~= IN.form or ply:GetNW2Int("kh2sora_cap", 0) > 0 or vgui.CursorVisible() or gui.IsGameUIVisible()
 			or (KH2Sora.AbilMenuOpen ~= nil and KH2Sora.AbilMenuOpen()),
 		press = ply:KeyDown(IN_ATTACK) or ply:KeyDown(IN_JUMP) or ply:KeyDown(IN_BULLRUSH), -- IN_BULLRUSH: a combo weapon's attack
 		tap = IN.tap, frame = FrameNumber(),
 		hp = ply:Health(), bosshp = there and b.GetBossHp and b:GetBossHp() or 0,
 	})
-	IN.tap = false
+	IN.tap, IN.st.now = false, now
 	if IN.st.state ~= was and (was == "run" or IN.st.state == "run") then
-		KH2Sora.Log("BOSS intro %s", IN.st.state == "run" and "on" or "end")
+		KH2Sora.Log("BOSS intro %s", IN.st.state == "run" and (IN.start and "on kh2" or "on") or "end")
+		IN.part = nil
+		IN.trail = IN.st.state == "run" and IN.start and { t0, IN.start } or IN.trail
+		if IN.st.state ~= "run" and now < t0 + s.len - 0.02 then IN.trail = nil end -- (broken off)
 	end
 	return w, b
 end
+-- KH2's picture of that moment. KH2 holds its camera in his room (BossRoomEye). The map's walls are ours: up to one, on the line from what the shot looks at, judged when a shot begins: with
+-- less than ROOM of its way the KH2 camera's own view is shown for that one shot. At the end eye, look point, roll and angle go over to that view
+-- one by one (EXE; its look point: as far ahead as KH2's field camera has it, DATA the event's last keys)
+local ROOM = 0.5 -- (ours)
+local AHEAD = Units.khcm_to_u(math.sqrt((251.2 - 170) ^ 2 + 420 ^ 2))
+local function startView(b, base, g)
+	local start, s = IN.start, IN.scene
+	local clock = BossIntro.clock(start, g)
+	local v = EvCam.view(start, clock, { x = s.at[1], y = s.at[2], z = s.at[3] }, s.yaw)
+	local ev, lv = Vector(v.eye.x, v.eye.y, v.eye.z), Vector(v.look.x, v.look.y, v.look.z)
+	local tr = util.TraceHull({ start = lv, endpos = ev, mins = INTRO_HULL * -1, maxs = INTRO_HULL, mask = MASK_SOLID, filter = function(e) return e ~= b and not Actor.is(e) end })
+	local part, room = BossIntro.part(start, clock), tr.StartSolid and 0 or tr.Hit and tr.Fraction or 1
+	if part ~= IN.part then
+		IN.part, IN.none = part, room < ROOM
+		if IN.none then KH2Sora.Log("BOSS intro shot %d: no room (%.2f of its way)", part, room) end
+	end
+	if IN.none or tr.StartSolid then return base end
+	if tr.Hit then ev = tr.HitPos end
+	ev = KH2Sora.BossRoomEye(b, lv, ev)
+	local roll, fov, k = v.roll, v.fov, BossIntro.home(start, g)
+	if k > 0 then
+		local own = Vector(base.pos[1], base.pos[2], base.pos[3])
+		local ahead = own + Angle(base.ang[1], base.ang[2], base.ang[3]):Forward() * AHEAD
+		ev, lv, roll, fov = ev + (own - ev) * k, lv + (ahead - lv) * k, roll + (base.ang[3] - roll) * k, fov + (base.fov - fov) * k
+	end
+	local a = (lv - ev):Angle()
+	return { pos = { ev.x, ev.y, ev.z }, ang = { a.p, a.y, roll }, fov = fov }
+end
+-- KH2's fades of the scene over the whole screen (EXE) -> how strong, black (else white) | nil
+function KH2Sora.BossIntroFade()
+	if not (IN.start or IN.early) or CurTime() - IN.seen >= 0.25 then return nil end
+	local me = LocalPlayer()
+	if not (IsValid(me) and me:Alive() and introTime(me) > 0) then return nil end
+	local a, dark = BossIntro.black(IN.st, IN.st.now or 0), true
+	if IN.g and IN.st.state == "run" and not IN.st.skip then
+		local b, d = BossIntro.fade(IN.start, IN.g)
+		if b > a then a, dark = b, d end
+	end
+	if a <= 0 then return nil end
+	return a, dark
+end
+if KH2Sora.WhiteAdd then KH2Sora.WhiteAdd("bossintro", KH2Sora.BossIntroFade) end
+-- its trail (an effect of the mission's own file: DATA `miss` 0; ours is GMod's motion blur, from the footage: D-BOSS-162), for who has the smeared picture on
+hook.Add("RenderScreenspaceEffects", "kh2sora_bossintro", function()
+	local r = IN.trail
+	if not r then return end
+	local g = (drawnTime() - r[1]) * 60
+	local a = IN.st.skip and 0 or BossIntro.trail(r[2], g)
+	if a <= 0 then
+		if g > r[2].len then IN.trail = nil end
+		return
+	end
+	local on = GetConVar("kh2sora_screen_smear")
+	if DrawMotionBlur and not (on and not on:GetBool()) then DrawMotionBlur(1 - BossIntro.STAYS ^ (FrameTime() * 60), a, 0) end
+end)
 -- base = the KH2 camera's view { pos = {3}, ang = {p, y, r}, fov } -> the view to show, its weight (base itself at 0)
 function KH2Sora.BossIntroView(ply, base)
 	local t = drawnTime() -- (the shot ends when his first act is drawn)
 	local w, b = introStep(ply, t)
-	IN.w, IN.seen = w, CurTime()
+	IN.w, IN.seen, IN.g = w, CurTime(), nil
 	if w <= 0 then return base, 0 end
+	if IN.start then
+		IN.g = (t - IN.st.t0) * 60
+		return SCam.mix(base, startView(b, base, IN.g), w), w
+	end
 	local bp, yaw = KH2Sora.BossPlace(b)
-	local eye, look = BossIntro.shot((t - IN.st.t0) / BossIntro.LEN, { x = bp.x, y = bp.y, z = bp.z, yaw = yaw })
+	local eye, look = BossIntro.shot((t - IN.st.t0) / IN.scene.len, { x = bp.x, y = bp.y, z = bp.z, yaw = yaw })
 	local ev, lv = Vector(eye.x, eye.y, eye.z), Vector(look.x, look.y, look.z)
 	local function solid(e) return e ~= b and not Actor.is(e) end -- as cl_camera.lua's
 	local tr = util.TraceHull({ start = lv, endpos = ev, mins = INTRO_HULL * -1, maxs = INTRO_HULL, mask = MASK_SOLID, filter = solid })

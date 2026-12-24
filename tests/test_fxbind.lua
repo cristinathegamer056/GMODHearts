@@ -59,3 +59,36 @@ check.run("fxbind_ends_with_the_motion", function()
 	check.eq(table.concat(t, " "), "final.521.00 final.580.50")
 	check.eq(#FX.frames(p, 0.1 + 5 / 60), 1)
 end)
+
+check.run("fxbind_what_stays_with_the_body: only the loops of a form's start, with a way round behind the flash", function()
+	local n = 0
+	for _, e in ipairs({ "valor.1", "valor.5", "valor.6", "wisdom.11", "wisdom.12", "wisdom.100", "master.5", "master.6", "master.100", "master.101",
+		"final.1", "final.3", "final.12", "final.100", "anti.1", "anti.5", "anti.6" }) do
+		local p = B.turn(e)
+		check.eq(p ~= nil and p % 2 == 0 and p >= 20 and p <= 102, true, e)
+		n = n + 1
+	end
+	for _, e in ipairs({ "valor.2", "limit.1", "limit.35", "sora.2", "final.2", "final.101", "wisdom.20" }) do check.eq(B.turn(e), nil, e) end
+	check.eq(B.ends("sora.2"), 0, "the drive-in's go with the old body, at once"); check.eq(B.ends("sora.13"), 0)
+end)
+check.run("fxplay_goes_round: past its last frame in the last `turn` frames, never over; FX.drop takes it away", function()
+	local e = { loop = true, frames = {} }
+	for i = 1, 160 do e.frames[i] = { i } end
+	local p = FX.new({ frameHz = 60, elements = { a = e, b = e } })
+	FX.spawn(p, "a", {}, 0, 0, nil, { owner = "me", turn = 100 }); FX.spawn(p, "b", {}, 0, 0)
+	local function at(f) local r = FX.frames(p, (f + 0.5) / 60) return r[1] and r[1].frame, #r, r[1] and r[1].frame_data[1] end
+	check.eq(select(1, at(159)), 159); check.eq(select(2, at(159)), 2)
+	check.eq(select(1, at(160)), 60); check.eq(select(2, at(160)), 1, "the other one is over"); check.eq(select(3, at(160)), 61)
+	check.eq(select(1, at(259)), 159); check.eq(select(1, at(260)), 60); check.eq(select(1, at(160 + 100 * 1000 + 7)), 67)
+	check.eq(FX.drop(p, function(i) return i.owner ~= "me" end), 0); check.eq(FX.drop(p, function(i) return i.owner == "me" end), 1); check.eq(#p.live, 0)
+	-- the seam of one that never repeats: the last `mix` frames run into what comes after it, both at once, together as bright as one
+	FX.spawn(p, "a", {}, 0, 0, nil, { owner = "me", turn = 100, mix = 10 })
+	local function two(f) local r = FX.frames(p, (f + 0.5) / 60) local t = {} for i, o in ipairs(r) do t[i] = ("%d:%.2f"):format(o.frame, o.alpha) end return table.concat(t, " ") end
+	check.eq(two(149), "149:1.00"); check.eq(two(150), "150:0.95 50:0.05"); check.eq(two(159), "159:0.05 59:0.95"); check.eq(two(160), "60:1.00"); check.eq(two(255), "155:0.45 55:0.55")
+	check.eq(FX.frames(p, 155.5 / 60)[1].inst, FX.frames(p, 155.5 / 60)[2].inst, "one effect"); FX.drop(p, function() return true end)
+	FX.spawn(p, "a", {}, 0, 0, nil, { turn = 60, mix = 12, last = 156 }) -- a better place to go back from than its very end
+	check.eq(two(155):match("^155:"), "155:"); check.eq(two(156), "96:1.00"); check.eq(two(156 + 60 + 3), "99:1.00"); FX.drop(p, function() return true end)
+	local r, m, l = B.turn("final.100"); check.eq(r, 60); check.eq(m, 12); check.eq(l, 156); check.eq(select(3, B.turn("valor.1")), nil)
+	local one = FX.new({ frameHz = 60, elements = { a = { loop = true, frames = { {} } } } })
+	FX.spawn(one, "a", {}, 0, 0, nil, { turn = 100 }); check.eq(FX.frames(one, 9)[1].frame, 0, "a turn longer than the recording")
+end)

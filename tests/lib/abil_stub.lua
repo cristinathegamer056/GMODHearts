@@ -17,6 +17,9 @@ return function(bake, mesh)
 	_G.hook = { Add = function(ev, name, fn) hooks[ev .. "/" .. name] = fn end }
 	_G.concommand = { Add = function(n, fn) S.cmds[n] = fn end }
 	_G.IsValid = function(e) return e ~= nil and e ~= false and not e.removed end
+	S.chat = {}
+	_G.Color, _G.color_white = function() return "c" end, "w"
+	_G.chat = { AddText = function(_, _, _, s) S.chat[#S.chat + 1] = s end }
 	_G.CurTime, _G.RealTime, _G.FrameTime = function() return now end, function() return now end, function() return 1 / 60 end
 	local frameNo = 1
 	_G.FrameNumber = function() frameNo = frameNo + 1; return frameNo end
@@ -90,6 +93,8 @@ return function(bake, mesh)
 			for _, h in ipairs({ "kh2sora_hud_load", "kh2sora_cmenu", "kh2sora_abilmenu" }) do hooks["Think/" .. h]() end
 		end
 	end
+	function S.skip(s) now = now + s end -- his game stands still that long
+	function S.reload() dofile("addon/kh2sora/lua/kh2sora/cl_abilmenu.lua") end -- a new game
 	function S.paint() polys, S.switches = 0, 0; S.panel:Paint(S.panel.w, S.panel.h); return polys, S.switches end
 	function S.mouse(x, y) mx, my = x, y end
 	function S.sound() return S.sounds[#S.sounds] end

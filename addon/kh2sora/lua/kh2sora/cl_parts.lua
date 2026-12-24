@@ -51,11 +51,16 @@
 --   fallback ply=<entindex> why=nomodel|noset", "kh2sora: PARTS form no <file>" (a missing form part, once per file).
 --   Roxas (sh_character.lua): his models (models/kh2sora/roxas/<body>_{body,fingers,own}.mdl) hang on the same body in the places of the fingers, hair
 --   and coat; Sora's body and those three are not drawn. roxas/sora_moves.mdl = the own part again, with KH2's own motion of his hair and clothes: drawn
---   instead of sora_own.mdl (physics) in the moves he has in KH2 (hairPick), the change faded over the move's own KH2 blend. Every other rule above stays. KH2Sora.PartEnt(ply, "skin") = the model with his face.
+--   instead of sora_own.mdl (physics) in the moves he has in KH2 (hairPick), the change faded over the move's own KH2 blend. Hover, glide, Aerial Dodge and
+--   a form's fall: those of his own fall (Character.air), in a form on the form's body. Every other rule above stays. KH2Sora.PartEnt(ply, "skin") = the model with his face.
 KH2Sora = KH2Sora or {}
 
 local WepDraw = include("kh2sora/core/wepdraw.lua") -- weapons task 6 fix 1: the Keyblade part's draw rule
 assert(WepDraw, "kh2sora: wepdraw.lua failed to load")
+local DrawHook = include("kh2sora/core/drawhook.lua") -- its chat lines; cl_drawhook.lua guards the two draw hooks below
+assert(DrawHook, "kh2sora: drawhook.lua failed to load")
+local Hem = include("kh2sora/core/hem.lua")
+assert(Hem, "kh2sora: hem.lua failed to load")
 local Character = include("kh2sora/core/character.lua")
 assert(Character, "kh2sora: character.lua failed to load")
 
@@ -258,21 +263,198 @@ local function lost(k)
 end
 
 -- Roxas' hair and clothes: the model for the move `name`, KH2's own motion or physics -> the one NOT drawn now
-local function hairBlend(h, c) -- BuildBonePositions: from the other model's bones to c's own
-	local from = h.from
-	if not from or h.now ~= c or not IsValid(from) then return end
+-- the hem of his jacket (core/hem.lua): in the moves he lacks and in the forms it hangs on his back and stays out of him; in his own standing moves it is
+-- turned as his own body bends. Not in the hover, the glides, the Aerial Dodge, a form's fall. The front edge of the black shirt under it (Hem.FRONT) hangs
+-- on the low back joint b002 in every move, or the trousers come out through it; the Nobody sign at his zip lies on the shirt (Hem.sign)
+local hemRest, hemBody = nil, Hem.body() -- hem bone -> its place against the chest in his idle | false (a build without the bones)
+local M4, M5 = {}, {}
+local function read(o, m)
+	o[1], o[2], o[3], o[4], o[5], o[6], o[7], o[8], o[9], o[10], o[11], o[12] = m:Unpack()
+	return o
+end
+local function hemIds(c)
+	local ids = { hem = {}, front = {} }
+	for k, n in pairs(Hem.JOINTS) do
+		ids[k] = c:LookupBone(n)
+		if not ids[k] then return false end
+	end
+	for i, b in ipairs(Hem.BONES) do
+		ids.hem[i] = c:LookupBone(b[1])
+		if not ids.hem[i] then return false end
+	end
+	for i, f in ipairs(Hem.FRONT) do ids.front[i] = c:LookupBone(f[1]) or false end
+	ids.sign = c:LookupBone(Hem.SIGN)
+	return ids
+end
+local function hemLoad(path) -- once: a model of its own in frame 0 of his idle, asked and removed
+	hemRest = false
+	local c = ClientsideModel(path, RENDERGROUP_OPAQUE)
+	if not IsValid(c) then return end
+	c:SetNoDraw(true)
+	c:ResetSequence(c:LookupSequence("idle"))
+	c:SetPlaybackRate(0)
+	c:SetCycle(0)
+	c:SetupBones()
+	local ids = hemIds(c)
+	local chest = ids and c:GetBoneMatrix(ids.chest)
+	if chest then
+		local rest, m, inv = {}, read({}, chest), nil
+		inv = { m[1], m[5], m[9], -(m[1] * m[4] + m[5] * m[8] + m[9] * m[12]), m[2], m[6], m[10], -(m[2] * m[4] + m[6] * m[8] + m[10] * m[12]),
+			m[3], m[7], m[11], -(m[3] * m[4] + m[7] * m[8] + m[11] * m[12]) }
+		for i = 1, #Hem.BONES do
+			local b = c:GetBoneMatrix(ids.hem[i])
+			if not b then rest = false break end
+			rest[i] = Hem.mul({}, inv, read({}, b))
+		end
+		hemRest = rest
+	end
+	c:Remove()
+end
+local function hemJoints(ids, c) -- his joints at his own size -> how large he is | nil
+	for k in pairs(Hem.JOINTS) do
+		local m = c:GetBoneMatrix(ids[k])
+		if not m then return nil end
+		read(hemBody[k], m)
+	end
+	local s = Hem.size(hemBody.chest)
+	if s < 0.01 then return nil end -- (somebody hides his bones)
+	if math.abs(s - 1) > 1e-4 then
+		for k in pairs(Hem.JOINTS) do Hem.times(hemBody[k], hemBody[k], 1 / s) end
+	else
+		s = 1
+	end
+	return s
+end
+local function hemPut(c, id, m, s)
+	if s ~= 1 then Hem.times(M4, M4, s) end
+	m:SetUnpacked(M4[1], M4[2], M4[3], M4[4], M4[5], M4[6], M4[7], M4[8], M4[9], M4[10], M4[11], M4[12], 0, 0, 0, 1)
+	c:SetBoneMatrix(id, m)
+end
+local function hemFix(h, c)
+	local ids = h.hemIds[c]
+	local size = ids and hemJoints(ids, c)
+	if not size then return end
+	for i, f in ipairs(Hem.FRONT) do
+		local m = ids.front[i] and c:GetBoneMatrix(ids.front[i])
+		if m then
+			read(M4, m)
+			if size ~= 1 then Hem.times(M4, M4, 1 / size) end
+			Hem.front(M4, hemBody, f, M4)
+			hemPut(c, ids.front[i], m, size)
+		end
+	end
+	local sign = ids.sign and c:GetBoneMatrix(ids.sign)
+	if sign then
+		read(M4, sign)
+		if size ~= 1 then Hem.times(M4, M4, 1 / size) end
+		Hem.sign(M4, hemBody.chest, M4)
+		hemPut(c, ids.sign, sign, size)
+	end
+	if c == h.moves then
+		if h.hemW <= 0 then return end
+		Hem.turn(M5, hemBody, h.hemQ, h.hemW)
+	elseif hemRest then
+		Hem.tick(h.hemS, CurTime())
+		Hem.lean(M5, hemBody, h.hemS)
+	else
+		return
+	end
+	for i = 1, #Hem.BONES do
+		local m = c:GetBoneMatrix(ids.hem[i])
+		if m then
+			read(M4, m)
+			if size ~= 1 then Hem.times(M4, M4, 1 / size) end
+			if c == h.moves then Hem.spin(M4, M5, M4) else Hem.loose(M4, M5, hemBody, hemRest[i], M4) end
+			hemPut(c, ids.hem[i], m, size)
+		end
+	end
+end
+local function hemClear(h, c) -- the physics' hem out of him; after a fade, too: the mix of two moves lies between them, where he may be
+	local ids = h.hemIds[c]
+	if not ids or not hemRest then return end
+	local size = hemJoints(ids, c)
+	if not size then return end
+	Hem.tick(h.hemS, CurTime())
+	for i = 1, #Hem.BONES do
+		local m = c:GetBoneMatrix(ids.hem[i])
+		if m then
+			read(M4, m)
+			if size ~= 1 then Hem.times(M4, M4, 1 / size) end
+			Hem.clear(M4, hemBody, M4, Hem.BONES[i][2], i, h.hemS)
+			hemPut(c, ids.hem[i], m, size)
+		end
+	end
+end
+local function hairSize(h, c) -- the engine's jigglebones know no size: a player made small had hair as large as before
+	local ids = h.hemIds[c]
+	local m = ids and c:GetBoneMatrix(ids.chest)
+	if not m then return end
+	local s = Hem.size(read(M4, m))
+	if s < 0.01 or math.abs(s - 1) <= 1e-4 then return end
+	local v = Vector(s, s, s)
 	for _, b in ipairs(h.bones) do
-		local old, new = from:GetBoneMatrix(b[from]), c:GetBoneMatrix(b[c])
+		m = c:GetBoneMatrix(b[c])
+		if m then
+			m:SetScale(v)
+			c:SetBoneMatrix(b[c], m)
+		end
+	end
+end
+-- h.hemW, h.hemQ: how much of the turn, and his body's bend; from one move of his to the next over 10 frames (the models' own blend is 8 to 16)
+local function hemStep(h, name, t, fresh)
+	local q = not h.form and not h.air and h.has[name] and Hem.own(name) or nil
+	local a = fresh and 1 or math.min(math.max(t - (h.hemT or t), 0) * 6, 1)
+	h.hemT = t
+	if q then
+		local b = h.hemW <= 0 and 1 or a
+		for i = 1, 9 do h.hemQ[i] = h.hemQ[i] + (q[i] - h.hemQ[i]) * b end
+	end
+	h.hemW = fresh and (q and 1 or 0) or q and math.min(h.hemW + a, 1) or math.max(h.hemW - a, 0)
+end
+
+-- which of them are hair: what hangs on the head's top joint (split.py: b141). Asked while its bones are built: a new model knows no parents (all -1)
+local function hairBones(h)
+	local head = h.moves:LookupBone("b141")
+	for _, b in ipairs(h.bones) do
+		local up = b[h.moves]
+		h.known = h.known or h.moves:GetBoneParent(up) >= 0
+		while up and up >= 0 and up ~= head do up = h.moves:GetBoneParent(up) end
+		b.hair = head ~= nil and up == head
+	end
+end
+local function hairBlend(h, c) -- BuildBonePositions: from the other model's bones to c's own
+	if h.hemIds[c] == nil then h.hemIds[c] = hemIds(c) end
+	if c == h.swing then hairSize(h, c) end -- first: what follows counts on it
+	if c == h.now or c == h.from then hemFix(h, c) end
+	if h.now ~= c then
+		if c == h.from and c == h.swing then hemClear(h, c) end
+		return
+	end
+	if not h.known and c == h.moves then hairBones(h) end
+	local from = h.from and IsValid(h.from) and h.from or nil
+	local swings = c == h.moves and h.loose > 0 and IsValid(h.swing) and h.swing or nil -- the hair on its own (hairPick)
+	if not from and not swings then
+		if c == h.swing then hemClear(h, c) end
+		return
+	end
+	for _, b in ipairs(h.bones) do
+		local src, w = from, h.f
+		if swings and b.hair then src, w = swings, 1 - h.loose end
+		if c == h.swing and b.hair then w = 1 - (1 - w) * (1 - (h.left or 0)) end -- it swung before the change already: nothing to fade
+		local old, new = src and src:GetBoneMatrix(b[src]), src and c:GetBoneMatrix(b[c])
 		if old and new then
-			local f, u = LerpVector(h.f, old:GetForward(), new:GetForward()), LerpVector(h.f, old:GetUp(), new:GetUp())
-			new:SetTranslation(LerpVector(h.f, old:GetTranslation(), new:GetTranslation()))
+			local f, u = LerpVector(w, old:GetForward(), new:GetForward()), LerpVector(w, old:GetUp(), new:GetUp())
+			new:SetTranslation(LerpVector(w, old:GetTranslation(), new:GetTranslation()))
 			new:SetAngles(f:AngleEx(u))
 			c:SetBoneMatrix(b[c], new)
 		end
 	end
+	hairSize(h, c) -- (the angles were set anew)
+	if c == h.swing then hemClear(h, c) end
 end
-local function hairMake(swing, moves)
-	local h = { swing = swing, moves = moves, has = {}, bones = {}, f = 1 }
+local function hairMake(swing, moves, form)
+	local h = { swing = swing, moves = moves, form = form, has = {}, still = {}, at = {}, bones = {}, f = 1, loose = 0, hemIds = {}, hemW = 0, hemS = Hem.state(), hemQ = { 1, 0, 0, 0, 1, 0, 0, 0, 1 } }
+	if hemRest == nil and hemIds(swing) then hemLoad(moves:GetModel()) end
 	for i = 0, 127 do
 		local n = string.format("rx%02d", i)
 		local a, b = swing:LookupBone(n), moves:LookupBone(n)
@@ -282,18 +464,67 @@ local function hairMake(swing, moves)
 	return h
 end
 local function hairPick(h, name)
-	if h.has[name] == nil then h.has[name] = (h.moves:LookupSequence(name) or -1) >= 0 end
+	local air = h.has[name]
+	if air == nil then -- false = physics, true = this very move, else the move he takes them from (a form: only those)
+		local hair
+		air, hair, h.at[name] = Character.air(name, h.form)
+		h.still[name] = hair == false
+		air = air or not h.form and name
+		air = air and (h.moves:LookupSequence(air) or -1) >= 0 and ((h.form or air ~= name) and air or true)
+		h.has[name] = air
+	end
+	h.air, h.sway = air and air ~= true and air or nil, h.at[name]
 	local want, t = h.has[name] and h.moves or h.swing, CurTime()
+	-- the jacket of his fall, the hair swinging as before: h.loose = how much, over the glide's own blend (16 frames)
+	local loose, was = h.still[name] and air and 1 or 0, h.loose
+	if h.now ~= h.moves then h.loose = loose end -- it swung until now, or goes to physics whole
+	local step = math.max(t - (h.looseT or t), 0) * 60 / 16
+	h.loose, h.looseT = loose > h.loose and math.min(h.loose + step, 1) or math.max(h.loose - step, loose), t
+	if h.loose > 0 and want == h.moves and IsValid(h.swing) then
+		h.swing:InvalidateBoneCache()
+		h.swing:SetupBones()
+	end
+	hemStep(h, name, t, want == h.moves and h.now ~= want)
 	if h.now ~= want then
+		-- a move of his own in between: the lift starts anew, however short that was (a fade still running keeps it)
+		if want == h.swing and not h.from then h.hemS.t = nil end
 		local gfr = math.max(tonumber(string.match(name, "_b(%d+)$")) or 0, 6) -- at a KH2 cut too (6 = ours): physics is not KH2's pose
 		h.from, h.t0, h.len, h.now = h.now, t, gfr / 60, want
+		h.left = want == h.swing and was or 0 -- how loose the hair was
 		if debugAnim() then KH2Sora.Log("PARTS hair=%s seq=%s fade=%d", want == h.moves and "kh2" or "physics", name, gfr) end
 	end
 	if h.from then
 		h.f = (t - h.t0) / h.len
-		if h.f >= 1 or h.f < 0 or not IsValid(h.from) then h.from = nil else h.from:SetupBones() end
+		if h.f >= 1 or h.f < 0 or not IsValid(h.from) then
+			h.from = nil
+		else
+			h.from:InvalidateBoneCache()
+			h.from:SetupBones()
+		end
 	end
 	return want == h.moves and h.swing or h.moves
+end
+-- the move and cycle his hair and clothes play in the model c: by its own clock, the body's move is another one
+local function hairPlay(h, c, name, cyc)
+	if not h or c ~= h.moves then return name, cyc end
+	local t = CurTime()
+	if not h.air then
+		h.last, h.lastCyc, h.lastT = name, cyc, t
+		return name, cyc
+	end
+	if h.sway then
+		local s = h.sway
+		h.last = nil
+		return h.air, (s.mid + s.sway * math.sin(t * 2 * math.pi / s.every)) / s.last
+	end
+	if h.lenOf ~= h.air then
+		h.lenOf, h.len1 = h.air, math.max(c:SequenceDuration(c:LookupSequence(h.air)) or 0, 0.1)
+	end
+	if h.last then -- out of that very move of his: on from where it was
+		if string.gsub(h.last, "_b%d+$", "") == string.gsub(h.air, "_b%d+$", "") then h.phase = h.lastCyc - h.lastT / h.len1 end
+		h.last = nil
+	end
+	return h.air, (t / h.len1 + (h.phase or 0)) % 1
 end
 
 local function attach(ply)
@@ -433,12 +664,14 @@ end)
 -- KH2 bone scale for this frame (lerp between the two baked frames around p.frame)
 local drawing = false -- a bonemerged part's DrawModel runs the player's draw hooks again: no re-entry
 
--- one model's KH2 bone scale at frame p.frame of motion keys (seq -> bone -> flat x,y,z per frame), targets bone -> {ent, id}
+-- one model's KH2 bone scale at frame p.frame of motion keys (seq -> bone -> flat x,y,z per frame), targets bone -> {ent, id}. His own body's bones may be
+-- set up already in this picture (the arena's shadows ask for his hips, sh_anim.lua puts him where he is drawn): with the last scale. So again, if it changed
 local function applyScale(ply, k, targets, allKeys, p)
 	local seqKeys = allKeys[p.base]
 	local probe = debugAnim()
 	local f0 = math.floor(p.frame)
 	local w = p.frame - f0
+	local anew = false
 	for b, t in pairs(targets) do
 		local a = seqKeys and seqKeys[b]
 		local ent = t[1]
@@ -451,7 +684,9 @@ local function applyScale(ply, k, targets, allKeys, p)
 				local i1 = (3 * (f0 + 1) < #a) and 3 * (f0 + 1) or i0
 				local v = t.scale -- (one Vector a bone, used again: the engine copies it)
 				if not v then v = Vector(1, 1, 1) t.scale = v end
-				v.x, v.y, v.z = Lerp(w, a[i0 + 1], a[i1 + 1]), Lerp(w, a[i0 + 2], a[i1 + 2]), Lerp(w, a[i0 + 3], a[i1 + 3])
+				local x, y, z = Lerp(w, a[i0 + 1], a[i1 + 1]), Lerp(w, a[i0 + 2], a[i1 + 2]), Lerp(w, a[i0 + 3], a[i1 + 3])
+				if ent == ply and (not t.on or v.x ~= x or v.y ~= y or v.z ~= z) then anew = true end
+				v.x, v.y, v.z, t.on = x, y, z, true
 				ent:ManipulateBoneScale(t[2], v)
 				if probe and ply == LocalPlayer() and RealTime() >= (k.probeAt or 0) then
 					-- the bone matrix is from the last bone setup (the previous frame)
@@ -460,10 +695,13 @@ local function applyScale(ply, k, targets, allKeys, p)
 						string.GetFileFromFilename(ent:GetModel()), v.x, v.y, v.z, m and tostring(m:GetScale()) or "?")
 				end
 			else
+				if ent == ply and t.on then anew = true end
+				t.on = false
 				ent:ManipulateBoneScale(t[2], ONE)
 			end
 		end
 	end
+	if anew then ply:InvalidateBoneCache() end
 	if probe and ply == LocalPlayer() and RealTime() >= (k.probeAt or 0) then k.probeAt = RealTime() + 1 end
 end
 
@@ -593,6 +831,7 @@ function KH2Sora.FormNeeds(ply, want)
 	local main = KH2Sora.KbOn and KH2Sora.KbOn() and KH2Sora.HeldKeyblade(ply) or nil
 	local plan, out = Forms.draw_plan(want, true, formKbSet(want), hasModel, main), { bodyPath }
 	for _, p in ipairs(formParts(k.char, key)) do out[#out + 1] = p[1] end
+	out[#out + 1] = Character.models(k.char, key, hasModel) and Character.moves(k.char, hasModel) or nil
 	if not Forms.DEFS[want].noKeyblade then out[#out + 1] = plan.kb_r or "models/kh2sora/kb/00_" .. key .. "_r.mdl" end
 	out[#out + 1] = plan.kb_l
 	return out
@@ -638,6 +877,12 @@ function KH2Sora.FormEnsure(ply, k)
 				f.parts[#f.parts + 1] = c
 			end
 		end
+		local moves = f.skin and Character.moves(k.char, hasModel) -- in the air his hair and clothes are his own fall's (Character.air)
+		moves = moves and #f.parts == 3 and formModel(moves, f.body)
+		if moves then
+			f.list[#f.list + 1] = moves
+			f.hair = hairMake(f.parts[3], moves, true)
+		end
 		-- anti task 6: a form without Keyblades (DEFS noKeyblade) has none here either
 		local noKb = Forms.DEFS[want].noKeyblade
 		f.kb_r = not noKb and formModel(plan.kb_r or "models/kh2sora/kb/00_" .. key .. "_r.mdl", f.body) or nil
@@ -673,6 +918,10 @@ function KH2Sora.FormEnsure(ply, k)
 	if fk and not fallbackSaid[fk] then
 		fallbackSaid[fk] = true
 		KH2Sora.Log("PARTS fallback ply=%d why=%s", ply:EntIndex(), plan.why)
+		if bodyPath and not f.body and KH2Sora.TellOnce then -- the file is there and no model came of it: that is not Setup's
+			local why = hasModel(bodyPath) and "broken" or "nomodel"
+			KH2Sora.TellOnce("form_" .. why, DrawHook.CHAT[why])
+		end
 	end
 end
 
@@ -714,17 +963,33 @@ local function drawForm(ply, k, f, p, flags)
 		k.blade = blade
 		if debugAnim() then KH2Sora.Log("PARTS keyblade drawn=%d ply=%d", blade and 1 or 0, ply:EntIndex()) end
 	end
+	if f.keys then applyScale(ply, k, f.scale, f.keys, p) end
+	local h, other = f.hair, nil
+	if h and IsValid(h.swing) and IsValid(h.moves) then
+		-- his body in this picture's pose first: hairPick asks for bones that hang on it (else his hair stood where his head was a picture ago)
+		formSeq(body, p)
+		body:SetPlaybackRate(0)
+		body:SetCycle(p.cycle)
+		body:InvalidateBoneCache()
+		body:SetupBones()
+		other = hairPick(h, p.seq)
+	end
 	for _, c in ipairs(f.list) do
-		if IsValid(c) then
-			formSeq(c, p)
+		if IsValid(c) and c ~= other then
+			local seq, cyc = hairPlay(h, c, p.seq, p.cycle)
+			if seq == p.seq then
+				formSeq(c, p)
+			elseif c.kh2sora_seqName ~= seq then
+				c.kh2sora_seqName = seq
+				c:ResetSequence(c:LookupSequence(seq))
+			end
 			c:SetPlaybackRate(0)
-			c:SetCycle(p.cycle)
+			c:SetCycle(cyc)
 		end
 	end
-	if f.keys then applyScale(ply, k, f.scale, f.keys, p) end
 	local thrown = KH2Sora.KbThrown ~= nil and KH2Sora.KbThrown(ply) -- limit task 10: Strike Raid's Keyblade is in the air
 	for _, c in ipairs(f.list) do
-		if IsValid(c) and (blade or (c ~= f.kb_r and c ~= f.kb_l)) and not (thrown and c == f.kb_r) then
+		if IsValid(c) and c ~= other and (blade or (c ~= f.kb_r and c ~= f.kb_l)) and not (thrown and c == f.kb_r) then
 			c:InvalidateBoneCache()
 			if f.skin and c == f.body then c:SetupBones() else c:DrawModel(flags) end -- Roxas' parts hang on it
 		end
@@ -753,6 +1018,7 @@ hook.Add("PrePlayerDraw", "kh2sora_parts", function(ply, flags)
 			if not formErr[msg] then
 				formErr[msg] = true
 				ErrorNoHalt("kh2sora: PARTS form draw error: " .. msg .. "\n")
+				if KH2Sora.TellOnce then KH2Sora.TellOnce("form_broken", DrawHook.CHAT.broken) end
 			end
 		end
 	end
@@ -851,6 +1117,7 @@ local function drawParts(ply, k, flags)
 	for i, c in ipairs(k.list) do
 		if i == k.bladeIdx and k.kb and IsValid(k.kb.ent) then c = k.kb.ent end -- keyblades task 8
 		if IsValid(c) and c ~= other and (blade and not thrown or i ~= k.bladeIdx) then
+			local name, cyc = hairPlay(k.hair, c, name, cyc)
 			if c.kh2sora_seqName ~= name then
 				local id = c:LookupSequence(name)
 				if id and id >= 0 then
@@ -867,6 +1134,10 @@ local function drawParts(ply, k, flags)
 			end
 			c:SetPlaybackRate(0)
 			c:SetCycle(cyc)
+			-- the Keyblade's own bones may be set up already in this picture (the arena's shadows ask where it is): with the last cycle, from where he stood
+			-- then. Again, as drawForm does (wish: gone from his hand in Overtaker). Hair and clothes have bones of
+			-- their own too (Roxas'), but nobody asks for those before
+			if i == k.bladeIdx then c:InvalidateBoneCache() end
 			-- P5 (fx plan): in a water pass (the reflection is drawn before the main view) the part's bone
 			-- cache is still last frame's: set the bones up from the cycle just set, after the body's own
 			if rtPass then

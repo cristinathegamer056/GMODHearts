@@ -4,7 +4,7 @@
 --   KH2Sora.FxReady.fight() -> bool   a fight of his runs ; .held() -> bool   that, or he may have one soon ; .lean -> bool ; .forms() -> { form id .. }   the forms in his Drive list (not Anti Form)
 --   KH2Sora.FxReady.all() -> bool   a fight, or he has fought lately ; .boss() -> name | nil   the one he fought last, while none is here: cl_bossfx.lua
 --   KH2Sora.FxReady.waits() -> bool   the spells are not decoded yet: the forms come after them
---   KH2Sora.FxReady.intro() -> bool   his 230 frames of waiting at the start: a larger share (cl_fx.lua small)
+--   KH2Sora.FxReady.intro() -> bool   the scene at his start, while he waits (core/bossintro.lua): a larger share (cl_fx.lua small)
 -- And what the first Drive reads from the disk in one frame (34 ms measured, a third of it more in the next ones): the form's models and its tables (bone scale,
 -- blade, sounds), one piece a frame; the models of who he plays as and of the Keyblades he holds now. kh2sora_debug_fx 1: "FX ready piece <what> ms=%.1f"
 -- One line a fight: "kh2sora: FX ready for the fight after %.1f s: spells n=%d MB=%.1f, forms n=%d MB=%.1f, pieces %d"
@@ -45,7 +45,9 @@ end
 
 function M.intro()
 	local me = LocalPlayer()
-	return R.fight == true and IsValid(me) and Ready.intro(CurTime(), me:GetNW2Float("kh2sora_introt", 0), BossIntro.LEN)
+	if not (R.fight and IsValid(me)) then return false end
+	local t0 = me:GetNW2Float("kh2sora_introt", 0)
+	return Ready.intro(CurTime(), t0, BossIntro.read(me:GetNW2String("kh2sora_intro", ""), t0).len)
 end
 
 local function pieces(me)

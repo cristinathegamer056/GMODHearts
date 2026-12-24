@@ -1,0 +1,192 @@
+-- core/hem.lua: the hem of Roxas' jacket on Sora's body (decided, 2026-12-24: it stands out as he stands, goes through him in Final Form and in the roll)
+local check = require("lib.check")
+local Hem = require("kh2sora.core.hem")
+local function near(a, b, e, l) check.eq(math.abs(a - b) <= (e or 1e-6), true, (l or "") .. " " .. a .. " ~ " .. b) end
+local function mat(p, ax, deg) -- 3 x 4, rows; a turn about x / y / z
+	local a, c, s = nil, math.cos(math.rad(deg or 0)), math.sin(math.rad(deg or 0))
+	if ax == "x" then a = { 1, 0, 0, 0, c, -s, 0, s, c } elseif ax == "y" then a = { c, 0, s, 0, 1, 0, -s, 0, c } else a = { c, -s, 0, s, c, 0, 0, 0, 1 } end
+	return { a[1], a[2], a[3], p[1], a[4], a[5], a[6], p[2], a[7], a[8], a[9], p[3] }
+end
+local function tip(m, l) return m[4] + m[3] * l, m[8] + m[7] * l, m[12] + m[11] * l end
+-- a body that stands: the back joint's axes are side, up, ahead = x, y, z (core/hem.lua says so of b065); chest 5 up; the hips' as DATA has them
+local function body(bend)
+	local b = Hem.body()
+	b.back, b.chest = mat({ 0, 0, 0 }), mat({ 0, 5, 0 }, "x", bend or 0)
+	b.hips = { 1, 0, 0, 0, 0, -1, 0, -5.55, 0, 0, -1, -0.3 }
+	b.hipR, b.kneeR, b.hipL, b.kneeL = mat({ 3, -5.7, 0 }), mat({ 3, -11.7, 0 }), mat({ -3, -5.7, 0 }), mat({ -3, -11.7, 0 })
+	return b
+end
+local EYE = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }
+
+check.run("the turn: what follows the back instead of the chest", function()
+	local d = Hem.turn({}, body(0), EYE, 1); for i = 1, 9 do near(d[i], EYE[i]) end
+	local b = body(20); d = Hem.turn({}, b, EYE, 1) -- the chest 20 degrees on: the hem goes 20 back
+	near(d[5], math.cos(math.rad(20))); near(d[6], math.sin(math.rad(20)), 1e-6, "back")
+	d = Hem.turn({}, b, EYE, 0.5); near(d[6], math.sin(math.rad(10)), 1e-6, "half of it"); d = Hem.turn({}, b, EYE, 0); near(d[6], 0)
+	local q = mat({ 0, 0, 0 }, "x", 20); d = Hem.turn({}, b, { q[1], q[2], q[3], q[5], q[6], q[7], q[9], q[10], q[11] }, 1); near(d[6], 0, 1e-6, "his own body bends so too: nothing to turn")
+end)
+
+-- hem bone 2 = the front, 1 = the back (Hem.BONES): sticks of the test body, z down; x, y so that OUT (the bone's own axes) shows ahead / back
+local function stick(i, p, deg) -- deg = how far it already leans outwards
+	local a = ({ { 0.9258, -0.3782 }, { -0.9998, -0.0215 } })[i == 2 and 1 or 2]
+	local f = i == 2 and 1 or -1 -- the world's outwards: +z / -z
+	local c, s = math.cos(math.rad(deg or 0)), math.sin(math.rad(deg or 0))
+	local z, o = { 0, -c, f * s }, { 0, s, f * c }
+	local q = { z[2] * o[3] - z[3] * o[2], z[3] * o[1] - z[1] * o[3], z[1] * o[2] - z[2] * o[1] } -- z x o
+	local x, y = {}, {}
+	for k = 1, 3 do x[k], y[k] = a[1] * o[k] - a[2] * q[k], a[2] * o[k] + a[1] * q[k] end -- (o = a1 x + a2 y)
+	return { x[1], y[1], z[1], p[1], x[2], y[2], z[2], p[2], x[3], y[3], z[3], p[3] }
+end
+local function turned(a, b) return math.deg(math.acos(math.max(-1, math.min(1, a[3] * b[3] + a[7] * b[7] + a[11] * b[11])))) end
+local function rested(b, m, len, i) -- after a while in the same place
+	local st, o = Hem.state(), {}
+	for f = 0, 60 do Hem.tick(st, f / 60); Hem.clear(o, b, m, len, i, st) end
+	return o, st
+end
+
+check.run("kept out of him: the stick swings outwards, keeps its place and length; outside: untouched", function()
+	local b = body(0)
+	for _, v in ipairs({ { 2, 1 }, { 1, -1 } }) do
+		local m = stick(v[1], { 0, 4, 2.5 * v[2] }); local o = rested(b, m, 5, v[1]); local x, y, z = tip(o, 5)
+		check.eq(z * v[2] > 3.2, true, "out: " .. z); near(o[4], 0); near(o[8], 4); near(o[12], 2.5 * v[2]); near(Hem.size(o), 1, 1e-3)
+		x, y, z = tip(o, 3); check.eq(z * v[2] > 2.7, true, "its middle: " .. z)
+		m = stick(v[1], { 0, 4, 9 * v[2] }); o = rested(b, m, 5, v[1]); for i = 1, 12 do near(o[i], m[i]) end
+	end
+end)
+
+check.run("no corner jumps from one picture to the next (review: 20 degrees and more in 211 of 315 moves)", function()
+	-- a thigh goes up through the hem and down again, fast and slowly; the trunk bends to and fro
+	for _, frames in ipairs({ 12, 40, 150 }) do
+		local b, st, o, was, was2, wasL = body(0), Hem.state(), {}, nil, nil, nil
+		local flick, most = 0, 0
+		for f = -20, frames * 3 do
+			local k = math.max(f, 0) / frames
+			local a = math.rad(55 - 55 * math.cos(k * 2 * math.pi)) -- 0 .. 110 degrees up
+			for _, l in ipairs({ { "kneeR", 3 }, { "kneeL", -3 } }) do b[l[1]][8], b[l[1]][12] = -5.7 - 6 * math.cos(a), 6 * math.sin(a) end
+			Hem.tick(st, f / 60)
+			local m = stick(2, { 0.5, 4, 3 }, 6 * math.sin(k * 9)); Hem.clear(o, b, m, 6.4, 2, st)
+			if was then
+				local d = turned(was, o); most = math.max(most, d)
+				if wasL and d > 3 and wasL > 3 then local two = turned(was2, o); flick = math.max(flick, math.min(d, wasL) - two) end
+				wasL = d
+			end
+			was2, was = was, { unpack(o) }
+		end
+		check.eq(most < 17, true, frames .. " pictures: " .. most .. " degrees in one"); check.eq(flick < 6, true, "to and fro: " .. flick)
+	end
+end)
+
+check.run("thrown up fast, sinking slowly, the same at any frame rate; asked twice in a picture it counts once", function()
+	local b, free, m = body(0), body(0), stick(2, { 0, 4, 2.5 })
+	for k in pairs(Hem.JOINTS) do free[k][8] = free[k][8] - 100 end
+	local function run(fps)
+		local st, o, up, down = Hem.state(), {}, nil, nil
+		for f = 0, fps do Hem.tick(st, f / fps); Hem.clear(o, b, m, 5, 2, st) if f == math.floor(fps / 30) then up = st.lift[2] end end
+		local full = st.lift[2]
+		for f = fps + 1, fps + fps / 30 do Hem.tick(st, f / fps); Hem.clear(o, free, m, 5, 2, st) end
+		return up, full, full - st.lift[2]
+	end
+	local u1, f1, d1 = run(60); local u2, f2, d2 = run(240)
+	near(f1, f2, 1e-6); check.eq(f1 > math.rad(8), true, "lifted"); near(d1, d2, 1e-6, "sinks alike"); near(d1, math.rad(8), 1e-6, "240 degrees a second"); check.eq(u1 <= math.rad(37) and u2 <= math.rad(37), true)
+	local st, o = Hem.state(), {}; Hem.tick(st, 1); Hem.clear(o, free, m, 5, 2, st); Hem.tick(st, 1 + 1 / 60); Hem.clear(o, b, m, 5, 2, st)
+	local l = st.lift[2]; Hem.tick(st, 1 + 1 / 60); Hem.clear(o, b, m, 5, 2, st); near(st.lift[2], l, 1e-9, "the same picture again")
+	Hem.tick(st, 1.2); near(st.was[2], l, 1e-9, "a picture that hung (184 ms): goes on from there")
+	Hem.tick(st, 5); near(st.was[2], 0, 1e-9, "not drawn for a while: from the start")
+end)
+
+check.run("a hem bone of a move he lacks: rest against the back, a little of the swing", function()
+	local b, rest = body(30), mat({ 0, -1, 3.5 }, "x", 80) -- its z (the stick) down and a little ahead, in the chest's frame
+	local st = Hem.state(); Hem.tick(st, 0); local T, T2 = Hem.lean({}, b, st), Hem.turn({}, b, Hem.IDLE, 1); for i = 1, 9 do near(T[i], T2[i], 1e-3, "the turn") end
+	local r = Hem.mul({}, b.chest, rest); local m = Hem.loose({}, T, b, rest, r)
+	near(m[4], r[4]); near(m[8], r[8]); near(m[12], r[12], 1e-6, "it hangs where it hung")
+	near(m[1] * m[1] + m[5] * m[5] + m[9] * m[9], 1, 1e-3, "still a turn"); near(m[1] * m[3] + m[5] * m[7] + m[9] * m[11], 0, 1e-3)
+	local alias = { unpack(r) }; Hem.loose(alias, T, b, rest, alias); for i = 1, 12 do near(alias[i], m[i], 1e-9, "in place") end
+	-- the swing: 28 degrees of the physics become a third
+	local swung = Hem.mul({}, b.chest, Hem.mul({}, rest, mat({ 0, 0, 0 }, "x", 28)))
+	local deg = turned(Hem.loose({}, T, b, rest, swung), m); check.eq(deg > 6 and deg < 13, true, deg .. " degrees")
+end)
+
+check.run("the back whirls: the hem follows at 12 degrees a picture at most and catches up", function()
+	local b, st, T, was = body(0), Hem.state(), {}, nil
+	for f = 0, 12 do
+		b.back = mat({ 0, 0, 0 }, "y", f < 4 and 0 or 60); Hem.tick(st, f / 60); Hem.lean(T, b, st)
+		if was then
+			local c = 0; for i = 1, 9 do c = c + T[i] * was[i] end -- the trace of the turn between them
+			local d = math.deg(math.acos(math.min((c - 1) / 2, 1))); check.eq(d < 12.1, true, "picture " .. f .. ": " .. d)
+		end
+		was = { unpack(T) }
+	end
+	local full = Hem.turn({}, b, Hem.IDLE, 1); for i = 1, 9 do near(T[i], full[i], 2e-3, "there") end
+end)
+
+check.run("a player made small or big (SetModelScale): the bones carry his size", function()
+	near(Hem.size(mat({ 9, 9, 9 }, "x", 33)), 1)
+	local m = Hem.times({}, mat({ 1, 2, 3 }, "y", 40), 2); near(Hem.size(m), 2); near(m[8], 4, 1e-6, "his place too")
+	near(Hem.size(Hem.times({}, m, 1 / Hem.size(m))), 1)
+end)
+
+check.run("which moves of his own are turned: those in which he stands or steps", function()
+	for _, n in ipairs({ "idle", "bidle", "bwalk", "a010_24", "a010_27", "idle_b8" }) do check.eq(#Hem.own(n), 9, n) end
+	for _, n in ipairs({ "run", "fall", "a300", "hover_b16", "roll" }) do check.eq(Hem.own(n), nil, n) end
+end)
+
+check.run("the black shirt's front edge hangs on the hips like its sides and back (user: the trousers go through the bottom of the shirt)", function()
+	local b = body(0); b.low = mat({ 1, 2, 3 }, "z", 25)
+	for _, f in ipairs(Hem.FRONT) do
+		local home = Hem.mul({}, b.low, f[2])
+		for _, bend in ipairs({ 0, 30, -40 }) do -- however the belly bends: without a swing it stays where the low joint has it
+			b.belly = mat({ 1, 5, 2 }, "x", bend)
+			local o = Hem.front({}, b, f, Hem.mul({}, b.belly, f[3])); for i = 1, 12 do near(o[i], home[i], 2e-3, f[1] .. " " .. bend) end
+		end
+		local function swung(sign) -- 28 degrees of the physics towards or away from him, about the axis across the stick and "ahead"
+			local a = f[4]; local l = math.sqrt(a[1] * a[1] + a[2] * a[2]); local s, c = math.sin(math.rad(28)) * sign, math.cos(math.rad(28))
+			local ax, ay = a[1] / l, a[2] / l
+			local now = Hem.mul({}, b.belly, f[3]); local z = { now[1] * ax * s + now[2] * ay * s + now[3] * c, now[5] * ax * s + now[6] * ay * s + now[7] * c, now[9] * ax * s + now[10] * ay * s + now[11] * c }
+			now[3], now[7], now[11] = z[1], z[2], z[3]
+			local o = Hem.front({}, b, f, now)
+			near(o[4], home[4], 1e-6); near(Hem.size(o), 1, 1e-3, "still a turn"); near(o[1] * o[3] + o[5] * o[7] + o[9] * o[11], 0, 1e-3)
+			local w = {}; for i = 0, 2 do w[i] = home[i * 4 + 1] * a[1] + home[i * 4 + 2] * a[2] + home[i * 4 + 3] * a[3] end
+			return (o[3] - home[3]) * w[0] + (o[7] - home[7]) * w[1] + (o[11] - home[11]) * w[2]
+		end
+		check.eq(swung(1) > 0.05, true, f[1] .. " swings out"); check.eq(swung(-1) > -0.02, true, f[1] .. " never in: " .. swung(-1))
+	end
+end)
+
+check.run("the Nobody sign lies on the shirt, whole (user: it goes through his body when he is standing)", function()
+	-- its place on the chest as he stands (DATA, his idle's first frame): 5 mm of a lower tip are in the shirt there
+	local IDLE = { 0.001, -0.999, 0.05, 0, 0.182, -0.049, -0.982, -0.762, 0.983, 0.01, 0.182, 2.768 }
+	local function lean(m, deg) -- towards him (-) or away from him about the chest's side axis
+		local t = mat({ 0, 0, 0 }, "x", -deg); local o = Hem.mul({}, t, { m[1], m[2], m[3], 0, m[5], m[6], m[7], 0, m[9], m[10], m[11], 0 }); o[4], o[8], o[12] = m[4], m[8], m[12]; return o
+	end
+	local function tipz(m) return -0.033 * m[9] + 0.974 * m[10] + 2.769 * m[11] + m[12], -0.033 * m[5] + 0.974 * m[6] + 2.769 * m[7] + m[8] end
+	local eye = mat({ 0, 0, 0 })
+	local o = Hem.sign({}, eye, IDLE); local z, y = tipz(o); check.eq(z > 3.405, true, "the tip is out: " .. z .. " at " .. y); near(o[4], 0); near(o[8], -0.762); near(o[12], 2.768); near(Hem.size(o), 1, 5e-3)
+	local out = lean(IDLE, 20); o = Hem.sign({}, eye, out); for i = 1, 12 do near(o[i], out[i], 1e-9, "outside: KH2's") end
+	local aside = { unpack(IDLE) }; aside[4], aside[12] = 4, 1; o = Hem.sign({}, eye, aside); for i = 1, 12 do near(o[i], aside[i], 1e-9, "round his side there is no shirt to lie on") end
+	-- neighbouring pictures: it swings through him and back; never faster than twice its own way, never to and fro
+	local was, most = nil, 0
+	for f = 0, 240 do
+		o = Hem.sign({}, eye, lean(IDLE, 12 * math.sin(f / 20)))
+		z = tipz(o); check.eq(z > 3.36, true, "picture " .. f .. ": " .. z)
+		if was then most = math.max(most, math.deg(math.acos(math.min(1, was[3] * o[3] + was[7] * o[7] + was[11] * o[11])))) end
+		was = o
+	end
+	check.eq(most < 1.3, true, most .. " degrees in a picture (its own swing: 0.6)")
+	-- any chest, any place
+	local c = Hem.mul({}, mat({ 5, 6, 7 }, "x", 40), mat({ 1, 1, 1 }, "z", 70)); local a, b = Hem.sign({}, c, Hem.mul({}, c, IDLE)), Hem.mul({}, c, Hem.sign({}, eye, IDLE)); for i = 1, 12 do near(a[i], b[i], 1e-6, "with the chest") end
+end)
+
+check.run("no garbage", function()
+	local b, rest, o, d, st, T = body(10), mat({ 0, -1, 3 }, "x", 80), {}, {}, Hem.state(), {}
+	local r = Hem.mul({}, b.chest, rest)
+	local function work(n)
+		for f = 1, n do
+			b.back = f % 2 == 0 and b.hipR or b.hipL -- (a turn past the limit, too)
+			Hem.tick(st, f / 60); Hem.lean(T, b, st); Hem.loose(o, T, b, rest, r); Hem.clear(o, b, o, 6, 2, st); Hem.turn(d, b, EYE, 0.5); Hem.front(d, b, Hem.FRONT[1], r); Hem.sign(d, b.chest, r)
+		end
+	end
+	work(5000) -- (LuaJIT's own traces are made)
+	collectgarbage(); collectgarbage("stop"); local was = collectgarbage("count")
+	work(5000)
+	local kb = collectgarbage("count") - was; collectgarbage("restart"); check.eq(kb < 64, true, kb .. " KB (one table a call would be over 400)")
+end)

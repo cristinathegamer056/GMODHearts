@@ -26,7 +26,7 @@ sys.path.insert(0, BUILDER)
 sys.path.insert(0, os.path.join(BUILDER, "sorabuild"))
 sys.path.insert(0, HERE)
 import test_gmod_ppp as made  # noqa: E402
-from boss import bdxscan, evcam, paxlife, roxas  # noqa: E402
+from boss import bdxscan, evcam, paxlife, roster, roxas  # noqa: E402
 from gmod import bossdata, combatdata, fxdata  # noqa: E402
 
 BAKE = os.environ.get("GMODSORA_BAKE") or ""
@@ -279,8 +279,8 @@ COLS = [(0, 0, 3, 16384, 0, 0, 0, 115, 90, 90), AIM_ROW, HURT_ROW, (4, 6, 3, 2, 
 REACT = (14, 5, 3, 16384, 0, 0, 0, 115, 300, 300, 675)   # plan 3 Task 5: a reaction row (type 5), its command at +2
 
 
-def col_entry(rows):
-    out = struct.pack("<i", len(rows)) + bytes(0x3C)
+def col_entry(rows, on=1):   # on = the groups on by default, a bit each
+    out = struct.pack("<iI", len(rows), on) + bytes(0x38)
     for row in rows:
         g, ty, sh, bone, x, y, z, ph, r, h = row[:10]
         out += struct.pack("<BBhBBhhhhhhh", g, 0, row[10] if len(row) > 10 else 0, ty, sh, bone, x, y, z, ph, r, h)
@@ -380,9 +380,9 @@ class PaxLife(unittest.TestCase):
         self.assertEqual((got[21]["tail"], got[21]["tail_src"]), (ppp_tail + 3, "rec"), "the recording wins")
 
 
-def fake_event(show=True, name="re_x", early=0, tags=()):
+def fake_event(show=True, name="re_x", early=0, tags=(), more=b""):
     """a camera event file as KH2's: name, last frame 50, one camera with 8 channels (look z has a cut), shown 0..50, a fade, the ease.
-    early: every key that many ticks sooner (below 0 too); tags = [(frame, whom the camera follows from there on)]"""
+    early: every key that many ticks sooner (below 0 too); tags = [(frame, whom the camera follows from there on)]; more = records before the end"""
     ch = [[(0, 2, 100.0, 0.0, 5.0), (512, 2, 110.0, -5.0, 0.0)], [(0, 1, 50.0, 0.0, 0.0)], [(0, 1, 0.0, 0.0, 0.0), (1024, 1, -9.0, 0, 0)],
           [(0, 1, 1.0, 0.0, 0.0)], [(0, 1, 2.0, 0.0, 0.0)], [(0, 0, 3.0, 0.0, 0.0), (300, 2, 4.0, 0.0, 0.0)], [(0, 2, 21.0, 0.0, 0.0)],
           [(0, 2, 41.5, 0.0, 0.0)]]
@@ -397,7 +397,11 @@ def fake_event(show=True, name="re_x", early=0, tags=()):
     cam = rec(0x13, struct.pack("<H", 7) + head + b"\0\0" + keys)
     return (rec(0, b"\0" * 4 + b"\2\2" + name.encode() + b"\0") + rec(0x0F, b"") + rec(8, struct.pack("<HH", 50, 18)) + cam
             + (rec(6, struct.pack("<4h", 7, 0, 50, 0)) if show else b"") + rec(0x12, struct.pack("<3h", 1, 4, 5))
-            + b"".join(rec(0x51, struct.pack("<4h", f, 2623, w, 0)) for f, w in tags) + rec(0x31, struct.pack("<2h", 1, 0)) + b"\0\0")
+            + b"".join(rec(0x51, struct.pack("<4h", f, 2623, w, 0)) for f, w in tags) + rec(0x31, struct.pack("<2h", 1, 0)) + more + b"\0\0")
+
+
+# only a start scene has these: from frame 41 on the picture goes over to the player's own camera (0x31 with 1); from 40 on the trail (0x3C)
+START_MORE = struct.pack("<HH2h", 8, 0x31, 41, 1) + struct.pack("<HH3h", 10, 0x3C, 40, 0, 0)
 
 
 def fake_kh2(root, bdx, set2_differs=False):
@@ -435,7 +439,7 @@ def fake_kh2(root, bdx, set2_differs=False):
                                    (22, "0a", fake_event(name="re_deadboss2-0a", early=600, tags=[(0, 1)]))]))
     msn = os.path.join(root, "kh2_fifth", "original", "msn", "us")
     os.makedirs(msn, exist_ok=True)
-    put(msn, "EH21_MS101.bar", bar([(2, "EH21", b"x" * 48), (22, "13a", fake_event(name="re_13-13a")),
+    put(msn, "EH21_MS101.bar", bar([(2, "EH21", b"x" * 48), (22, "13a", fake_event(name="re_13-13a", more=START_MORE)),
                                     (22, "0a", fake_event(name="re_deadboss-0a", tags=[(0, 1), (25, 2)]))]))
 
 
@@ -528,6 +532,24 @@ class Build(unittest.TestCase):
         self.assertEqual([k[0] for k in ch[0]], [-600, -88], "29 bits with a sign (EXE: << 3 >> 3)")
         self.assertEqual([k[0] for k in ch[2]], [-600, 424])
         self.assertEqual(ch[0][1][1:3], [2, 110.0])
+
+    def test_start_scene(self):
+        """Data Axel plan Task 20: the camera event of the fight's start, his mission's re_13; without it, or with one that cannot be read,
+        he has none, and no other event's row gets the start scene's two times"""
+        fake_kh2(self.root, self.bdx)
+        t = roxas.build(self.root, "kh2_fifth")[1]
+        self.assertEqual((t["start"]["len"], t["start"]["fades"], t["start"]["home"], t["start"]["smear"]), (100, [[2, 8, 5]], 82, 80))
+        self.assertEqual(len(t["start"]["shots"]), 1)
+        for c in t["finish"] + [t["gameover"]] + list(t["cams"].values()):
+            self.assertEqual(sorted(c), ["ease", "fades", "len", "on", "shots"])
+        p = os.path.join(self.root, "kh2_fifth", "original", "msn", "us", "EH21_MS101.bar")
+        for entries in ([(22, "13a", struct.pack("<HH", 400, 0) + b"re_13-13a")], [(22, "0a", fake_event(name="re_deadboss-0a"))], None):
+            if entries is None:
+                os.remove(p)
+            else:
+                with open(p, "wb") as f:
+                    f.write(bar(entries))
+            self.assertNotIn("start", roxas.build(self.root, "kh2_fifth")[1])
 
     def test_gameover_camera(self):
         """D-BOSS-80: Sora beaten: 00battle.bin's re_gameover (his mission EH21_MS101 has none of its own); a battle file without one
@@ -702,6 +724,8 @@ class Gen(unittest.TestCase):
         self.assertEqual((sorted(t["cams"]), t["cams"]["10"]["len"]), (["10"], 100), "his camera motions reach the gen")
         self.assertEqual([c["on"] for c in t["finish"]], [[[0, 1], [50, 2]], [[0, 1]]], "D-BOSS-70")
         self.assertEqual((t["gameover"]["len"], len(t["gameover"]["shots"])), (100, 1), "D-BOSS-80")
+        self.assertEqual((t["start"]["len"], t["start"]["home"], t["start"]["smear"]), (100, 82, 80), "the start scene reaches the gen")
+        self.assertIn("start={", src)
         self.assertIn("btl_bits=2", src)
         self.assertIn("patn={{3,{255,", src)
         self.assertFalse([ln for ln in lines if ln.startswith("WARNING")], "a bake with cols: no warning")
@@ -944,7 +968,7 @@ class Gen(unittest.TestCase):
         self.assertEqual((ball["kind"], ball["r"], ball["h"]), (3, 50, 50))
         self.assertEqual(sorted(ball["track"]), list(range(10, 20)))
         self.assertEqual(ball["track"][12], [50.0, 100.0, 2.0], "bone 2 at (60, 100, 2) + its row's x -10")
-        self.assertEqual((ell["kind"], ell["r"], ell["h"], ell["at"]), (0, 300, 40, [0, 100, 20]))
+        self.assertEqual((ell["kind"], ell["r"], ell["h"], ell["at"]), (0, 300, 40, [0, 100, -20]))
         self.assertNotIn("track", ell)
         w4 = t["motions"][4]["hits"][0]
         self.assertEqual((w4["start"], w4["stop"], w4["atkp"], w4["n"]), (5, 9, 1822, -1), "range 10: no n")
@@ -1064,7 +1088,8 @@ class Gen(unittest.TestCase):
             r = gcompile.write_bosses(type("A", (), {"bake": self.bake, "out": self.out})())
         finally:
             gcompile.log = old
-        self.assertEqual(r, {"roxas": "failed"})
+        self.assertEqual(r, {"roxas": "failed", "axel": "none"})   # (no Axel in this made-up bake)
+        lines = [ln for ln in lines if "BOSS axel none" not in ln]
         self.assertEqual([ln for ln in lines if "WARNING" in ln], lines)
         self.assertEqual(len(lines), 1)
         self.assertRegex(lines[0], r"^WARNING boss roxas: ")
@@ -1075,14 +1100,12 @@ class Gen(unittest.TestCase):
 class Step(unittest.TestCase):
     def test_step(self):
         import sorabuild
-        from steps import bakes
         st = sorabuild.load_steps({})["boss_roxas"]
         self.assertEqual(set(st.deps), {"cs_build"})
         self.assertEqual(st.outputs, ["boss/roxas/" + f for f in ("roxas.json", "ai.bdx", "model.bin", "skel.txt", "motion.bin",
                                                                   "pose.bin", "motion_2.bin", "pose_2.bin")])
         # fix round 1 (M2): the capture file is not one of the step's outputs: losing it must not lose the boss
-        self.assertEqual(bakes.BOSS_EXTRA, ["capture_pose.bin"] + ["ally_%s_%s" % (h, f) for h in ("light", "dark") for f in ("model.bin", "pose.bin", "skel.txt")])
-        self.assertEqual(bakes.BOSS_PKG, {"B_EX390": "kh2_fifth"})
+        self.assertEqual(roster.extras("roxas"), ["capture_pose.bin"] + ["ally_%s_%s" % (h, f) for h in ("light", "dark") for f in ("model.bin", "pose.bin", "skel.txt")])
 
     def _run_step(self, fail=None):
         """the step with a fake ctx; fail = 'flatten' | 'pose': that call breaks (SystemExit, as ctx.run's). -> runs, pys, logs, dir"""
@@ -1106,7 +1129,7 @@ class Step(unittest.TestCase):
                     raise SystemExit("[sorabuild] boss_roxas: command failed (1): conposes")
                 if os.path.basename(script) == "flatten_summon_mset.py" and fail == "flatten":
                     raise SystemExit("[sorabuild] boss_roxas: command failed (1): flatten")
-                if os.path.basename(script) == "roxas.py":
+                if os.path.basename(script) == "bossbake.py":
                     js = a[a.index("--json") + 1]
                     with open(js, "w", encoding="utf-8") as f:
                         json.dump({"motions": {"0": {}}, "motion_sets": {"161": {}},
@@ -1219,7 +1242,7 @@ class Step(unittest.TestCase):
             @staticmethod
             def py(script, *a, env=None):
                 pys.append((os.path.basename(script),) + a)
-                if os.path.basename(script) == "roxas.py":
+                if os.path.basename(script) == "bossbake.py":
                     js = a[a.index("--json") + 1]
                     with open(js, "w", encoding="utf-8") as f:
                         json.dump({"motions": {"0": {}}, "motion_sets": {"161": {}},
@@ -1246,13 +1269,13 @@ class Step(unittest.TestCase):
         with open(os.path.join(REPO, "tools", "Build-KH2.ps1"), encoding="utf-8") as f:
             src = f.read()
         lst = lambda n: re.findall(r"'([^']+)'", re.search(r"^\$" + n + r"\s*=\s*@\(([^)]*)\)", src, re.M).group(1))   # noqa: E731
-        self.assertEqual(lst("Bosses"), ["roxas"])
+        self.assertEqual(lst("Bosses"), ["roxas", "axel"])
         self.assertNotIn("boss_roxas", lst("Steps"))
         self.assertIn("WARNING boss ${b}:", src)
-        from steps import bakes   # plan 4 Task 7: every file of the step is checked and copied (BossFiles = BOSS_FILES)
-        self.assertEqual([f.replace("NAME", "%s") for f in lst("BossFiles")], bakes.BOSS_FILES)
-        # fix round 1 (M2): his extra files are copied when there, a WARNING of their own when not (the boss is kept)
-        self.assertEqual(lst("BossExtra"), bakes.BOSS_EXTRA)
+        # every file of the step is checked and copied; his extra files are copied when there, a WARNING of their own when not (the boss is kept):
+        # both lists come from builder/boss/roster.py (test_boss_roster.py)
+        self.assertRegex(src, r"Get-BossFiles '--files' \$b")
+        self.assertRegex(src, r"Get-BossFiles '--extras' \$b")
         self.assertIn("WARNING boss ${b}: no $k", src)
 
     def test_file_lists(self):

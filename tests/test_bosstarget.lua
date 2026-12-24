@@ -93,6 +93,10 @@ check.run("the client works with his newest networked place, not the drawn one; 
 	check.near(r.x, k.x, 1e-6); check.near(r.y, k.y, 1e-6); check.near(r.z, k.z, 1e-6)
 	local g = K.BossRing(p)
 	check.eq(g.x, 5); check.eq(g.y, 6); check.eq(g.r, 500)
+	check.near(g.stop, 1156 / 2.54, 1e-6, "Roxas: before his room's wall"); check.eq(g.cam, nil)
+	for _, u in ipairs({ 200, 1000, 3000 }) do b.ringr = u; check.near(K.BossRing(p).stop, u - 114 / 2.54, 1e-6, "a host's ring of " .. u) end
+	b.ringr = 500; b.name = "test"; check.eq(K.BossRing(p).stop, nil, "a boss without a row: the edge")
+	b.name = "axel"; g = K.BossRing(p); check.near(g.stop, 607 / 2.54, 1e-6); check.near(g.cam, 675 / 2.54, 1e-6); check.eq(g.r, 500); check.eq(g.ent, b)
 	check.eq(K.BossRing(player(9, 0, 0)), nil, "a watcher"); b.ringr = 0; check.eq(K.BossRing(p), nil, "not here yet")
 end)
 

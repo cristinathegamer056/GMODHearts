@@ -177,4 +177,22 @@ function BossDraw.yaw_delta(a, b) return (b - a + 180) % 360 - 180 end
 
 function BossDraw.yaw_snap(a, b) return math.abs(BossDraw.yaw_delta(a, b)) > BossDraw.YAW_SNAP end
 
+-- His fade as the server tells it (NetworkVars FadeT = the server time it begins, Fade = GFR x 2, + 1 when he goes; 0 = he is there): the same way as
+-- BossObj.fade, at any time -> 0 .. 1. BossDraw.fades(q, at, code, snap) keeps the ones seen, the newest last; BossDraw.alpha(q, t) asks the one that is on at t
+function BossDraw.fade_code(to, frames) return math.max(1, math.floor(frames + 0.5)) * 2 + (to <= 0 and 1 or 0) end
+function BossDraw.fades(q, at, code, snap)
+	local l = q[#q]
+	if l and l.at == at and l.code == code then return q end
+	q[#q + 1] = { at = at, code = code, t = snap and snap(at) or at }
+	if #q > 4 then table.remove(q, 1) end
+	return q
+end
+function BossDraw.alpha(q, t)
+	while q[2] and q[2].t <= t do table.remove(q, 1) end
+	local f = q[1]
+	if not f or f.code <= 0 then return 1 end
+	local k = math.max(0, math.min(1, (t - f.t) * 60 / math.floor(f.code / 2)))
+	return f.code % 2 == 1 and 1 - k or k
+end
+
 return BossDraw

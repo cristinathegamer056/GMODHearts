@@ -347,6 +347,10 @@ hook.Add("Tick", "kh2sora_magic", function()
 	end
 end)
 
+function KH2Sora.ReflectUp(ply)
+	for _, o in ipairs(live[ply] or {}) do if o.kind == "reflect" and Spells.reflect_up(o) then return true end end
+	return false
+end
 function KH2Sora.ReflectTake(ply, d)
 	for _, o in ipairs(live[ply] or {}) do
 		if o.kind == "reflect" then

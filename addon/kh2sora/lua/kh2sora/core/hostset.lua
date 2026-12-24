@@ -72,7 +72,7 @@ HostSet.ROWS = {
 	{ key = "items", switch = "kh2sora_feature_items", label = "Items", needs = "hud",
 		help = "Potions, Ethers and more, from the command menu. Used slots fill up again when you respawn." },
 	{ key = "music", switch = "kh2sora_feature_music", label = "Kingdom Hearts II's music",
-		help = "Players can hear its field and battle music. Each player also switches it on under Music and sound." },
+		help = "Players can hear its songs: in a boss fight the boss's own, and field and battle music for whoever sets KH2 music to Always under Music and sound." },
 	{ key = "duel", switch = "kh2sora_feature_duel", label = "Duels",
 		help = "Two Soras can agree to fight each other." },
 	{ key = "pvp", switch = "kh2sora_pvp", label = "Soras can always hit other players",
@@ -81,7 +81,9 @@ HostSet.ROWS = {
 		help = "Sora can hold and use them. Still being tested." },
 	-- plan 2 Task 7 (Organization XIII bosses, shared base; spec 2026-12-20-org13-bosses-design.md)
 	{ key = "bosses", switch = "kh2sora_feature_bosses", label = "Organization XIII bosses",
-		help = "Players spawn Data Roxas from the spawn menu and fight him in a ring, alone or with friends. On a dedicated server only admins can call him. The page Gameplay changes that." },
+		help = "Players call a boss on the page Boss battles or in the spawn menu and fight him in a ring, alone or with friends. On a dedicated server only admins can call one. The page Gameplay changes that." },
+	{ key = "axel", switch = "kh2sora_feature_axel", label = "Data Axel", needs = "bosses",
+		help = "Players can call him too: a fight in a room of fire, with bright, flickering light. Off: only Data Roxas." },
 	{ key = "fastcode", switch = "kh2sora_fast_code_server", label = "More room for fast code on the server",
 		help = "Boss fights cost the server less. It counts for all the server's addons. Switch it off if another addon has trouble." },
 }
@@ -120,6 +122,7 @@ HostSet.SETTINGS = {
 	{ cvar = "kh2sora_boss_level", lo = 1, hi = 99 },
 	{ cvar = "kh2sora_sora_level", lo = 1, hi = 99 },
 	{ cvar = "kh2sora_sora_level_data", lo = 1, hi = 99 },
+	{ cvar = "kh2sora_power_boosts", lo = 0, hi = 100 },
 	{ cvar = "kh2sora_boss_ring", lo = 200, hi = 3000 },
 	{ cvar = "kh2sora_boss_max", lo = 1, hi = 8 },
 }

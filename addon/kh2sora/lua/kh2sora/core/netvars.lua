@@ -78,6 +78,9 @@ function NetVars.list()
 	-- slot: only one Int slot is left
 	add("Float", "SparkSeq")
 	add("Vector", "SparkDir")
+	-- Data Axel plan Task 10: x = the health the burning floor has taken from him, 0 .. 4095 and round again (sv_boss.lua burn). It comes with his health, in the same
+	-- snapshot, so his HUD knows what of a loss was no hit (cl_hud.lua). A counter in a Vector slot: Int and Float have one slot left each
+	add("Vector", "Burnt")
 	-- s7 (kh2sora_feature_drawsmooth): the yaw (GMod degrees) before the last Loco step, drawn between it and Yaw
 	add("Float", "YawPrev")
 	-- drive task 7 (sv_drive.lua writes them; not reset with the Loco state): the Drive queue head (DriveSeq bumped per

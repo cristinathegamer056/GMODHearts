@@ -166,10 +166,17 @@ check.run("test_sv_abil_new_row", function() -- full AP, then the host raises Ma
 	check.eq(count("ABIL trim ply=2"), 1, "only it"); check.eq(seen("ABIL trim ply=2 name=aerialdodge why=level") ~= nil, true, "logged")
 	check.eq(select(2, req(B, "aerialdodge", true)), "ap", "no room yet"); req(B, "aircomboplus", false); check.eq(req(B, "aerialdodge", true), true, "he makes room")
 	req(B, "aerialdodge", false); req(B, "aerialdodge", true); logs = {}; tick(); check.eq(count("ABIL trim"), 0, "not new any more")
-	cv.kh2sora_ap_max = cv.kh2sora_ap_max - 1; tick(); check.eq(seen("ABIL trim ply=2 name=aerialdodge why=apmax") ~= nil, true, "less AP: from the end, as before")
+	cv.kh2sora_ap_max = cv.kh2sora_ap_max - 1; tick(); check.eq(seen("ABIL trim ply=2 name=combomaster why=apmax") ~= nil, true, "less AP: from the end")
+	check.eq(K.GrowthOn(B, "aerialdodge"), true, "but what he moves with stays, though it was his last pick")
 	cv.kh2sora_master_level = 1; cv.kh2sora_ap_max = 60; tick(); K.AbilReset(B); cv.kh2sora_master_level = 3; logs = {}; tick()
 	check.eq(K.GrowthOn(B, "aerialdodge"), true, "room: the new row is on"); check.eq(count("ABIL trim"), 0, "nothing comes off")
 	cv.kh2sora_feature_aerialdodge, cv.kh2sora_master_level, cv.kh2sora_ap_max = 0, nil, 40; tick(); K.AbilReset(A); K.AbilReset(B)
+end)
+
+check.run("test_sv_abil_start_fits", function() -- a new player at a full limit keeps his Dodge Roll; said in one line, no trim
+	cv.kh2sora_ability_aircomboplus, cv.kh2sora_ap_max = 3, 10; tick(); logs = {}; K.AbilReset(B)
+	check.eq(K.GrowthOn(B, "dodgeroll"), true); check.eq(seen("ABIL start ply=2 no room=aircomboplus") ~= nil, true, table.concat(logs, " | ")); check.eq(count("ABIL trim"), 0)
+	cv.kh2sora_ability_aircomboplus, cv.kh2sora_ap_max = 3, 40; tick(); K.AbilReset(A); K.AbilReset(B)
 end)
 
 check.run("test_sv_abil_nobake", function() -- a server without the HUD bake

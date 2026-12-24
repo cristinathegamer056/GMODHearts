@@ -4,6 +4,7 @@ Made-up SKRP files and tables (no KH2 data). The bake: boss/<name>/capture_pose.
 B_EX390.mset 252..256 for Roxas) posed on Sora's skeleton (Build-KH2 step boss_<name>)."""
 import json
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -43,9 +44,9 @@ def bake(caps=None, pose=None, n_bones=5):
 
 
 class Sequences(unittest.TestCase):
-    def run_it(self, d, n_bones=5):
+    def run_it(self, d, n_bones=5, bosses=("roxas",)):
         lines = []
-        return bosscap.sequences(d, n_bones, log=lines.append), lines
+        return bosscap.sequences(d, n_bones, log=lines.append, bosses=bosses), lines
 
     def test_every_capture_slot(self):
         d = bake({253: 2, 252: 3}, {252: 4, 253: 3})
@@ -54,6 +55,16 @@ class Sequences(unittest.TestCase):
         self.assertEqual(seqs["roxas_cap252"].shape, (4, 5, 4, 4))
         self.assertEqual(tuple(seqs["roxas_cap253"][2, 4, :3, 3]), (253, 2, 4))
         self.assertEqual([ln for ln in lines if "WARNING" in ln], [])
+
+    def test_every_boss_of_the_roster(self):
+        """Axel's come after Roxas'; a build without him costs only his"""
+        self.assertEqual(tuple(bosscap.BOSSES), ("roxas", "axel"))
+        d = bake({252: 3}, {252: 4})
+        seqs, lines = self.run_it(d, bosses=bosscap.BOSSES)
+        self.assertEqual((list(seqs), len([ln for ln in lines if ln.startswith("WARNING boss axel: ")])), (["roxas_cap252"], 1))
+        shutil.copytree(os.path.join(d, "out", "boss", "roxas"), os.path.join(d, "out", "boss", "axel"))
+        os.rename(os.path.join(d, "out", "boss", "axel", "roxas.json"), os.path.join(d, "out", "boss", "axel", "axel.json"))
+        self.assertEqual(list(self.run_it(d, bosses=bosscap.BOSSES)[0]), ["roxas_cap252", "axel_cap252"])
 
     def test_name_rule(self):   # the server's name for it (core/bosscmd.lua BossCmd.hold_seq)
         self.assertEqual(bosscap.seq_name("roxas", 253), "roxas_cap253")

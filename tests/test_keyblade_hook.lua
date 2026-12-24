@@ -83,7 +83,10 @@ check.run("test_keyblade_hook_pick", function()
 	K.KbApply(p, "become")
 	check.eq(logs[1], "KB pick ply=1 set=00 src=become ok=1 why=default")
 	check.eq(K.KbRequest(p, "M0", "cmd"), true)
-	check.eq(K.HeldKeyblade(p), "m0"); check.eq(K.HeldRow(p).bank, 524)
+	check.eq(K.HeldKeyblade(p), "m0"); check.eq(K.HeldRow(p).bank, 524); check.eq(K.HeldAttack(p), K.HeldRow(p).str)
+	local slot = K.HeldSlot
+	p.GetKS_form = function() return 1 end; K.HeldSlot = function() return "00" end
+	check.eq(K.HeldAttack(p), K.HeldRow(p).str + 3, "Valor: the second one, a Kingdom Key, too"); K.HeldSlot, p.GetKS_form = slot, nil
 	check.eq(logs[2], "KB pick ply=1 set=m0 src=cmd ok=1 why=ok")
 	local ok, why = K.KbRequest(p, "zz")
 	check.eq(ok, false); check.eq(why, "unknown"); check.eq(K.HeldKeyblade(p), "m0")

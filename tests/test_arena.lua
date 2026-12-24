@@ -70,3 +70,76 @@ check.run("clouds drawn near are the same picture", function()
 	local dx, dy, dz = 10 + px - 100, 20 + py - 200, 30 + pz - 300
 	check.near((qx - 100) / dx, s, 1e-9) check.near((qy - 200) / dy, s, 1e-9) check.near((qz - 300) / dz, s, 1e-9)
 end)
+
+-- a room's layers (Data Axel): a square of 8 m in two triangles, and a line over it that ends elsewhere
+local K = 1 / 2.54
+local function tri(up, ...)
+	local t = {}
+	for _, p in ipairs({ ... }) do for _, v in ipairs({ p[1], up, p[2], p[1] / 100, p[2] / 100, 128, 64, 32, 200 }) do t[#t + 1] = v end end
+	return t
+end
+local SQUARE = tri(0, { -400, -400 }, { 400, -400 }, { -400, 400 }, { 400, -400 }, { 400, 400 }, { -400, 400 })
+local LINE = tri(0.2, { -390, 13 }, { 377, 31 }, { 377, 60 })
+local function area(t)
+	local s = 0
+	for i = 1, #t, 3 do local a, b, c = t[i], t[i + 1], t[i + 2] s = s + math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2 end
+	return s
+end
+check.run("a room's layer on flat ground: as it is, KH2's size, its own colours; the ceiling never asks for the ground", function()
+	for _, h in ipairs({ 0, 3 }) do
+		local t = Arena.lay(SQUARE, K, function() return h end)
+		check.eq(#t, 6)
+		check.near(t[1].x, -400 * K, 1e-9) check.near(t[2].y, 400 * K, 1e-9) check.near(t[1].z, h, 1e-9) -- x = forward, y = left
+		check.eq(t[1].u, -4) check.eq(t[1].r, 128) check.eq(t[1].g, 64) check.eq(t[1].b, 32) check.eq(t[1].a, 200)
+	end
+	for _, v in ipairs((Arena.lay(SQUARE, K, function() return nil end))) do check.eq(v.z, 0) end
+	local up = Arena.lay(tri(1000, { 0, 0 }, { 100, 0 }, { 0, 100 }), K, nil)
+	check.eq(#up, 3) check.near(up[1].z, 1000 * K, 1e-9)
+end)
+check.run("a room's floor goes with the ground, 40 cm at most, whole, its picture in place", function()
+	local ground = function(x, y) return 0.03 * x - 0.02 * y end
+	local t = Arena.lay(SQUARE, K, ground)
+	check.near(area(t), (800 * K) ^ 2, 1e-3, "no hole, nothing twice")
+	for _, v in ipairs(t) do check.near(v.z, ground(v.x, v.y), 1e-6) check.near(v.v, v.x / K / 100, 1e-6) check.near(v.u, v.y / K / 100, 1e-6) check.near(v.a, 200, 1e-9) end
+	local far = 0
+	for _, v in ipairs(Arena.lay(SQUARE, K, function(x) return x end)) do far = math.max(far, math.abs(v.z)) end
+	check.near(far * 2.54, 40, 1e-6)
+end)
+check.run("what lies outside the ring does not bend the floor; flat or not is told", function()
+	local R, asked = 100, 0
+	local outside = function(x, y) asked = math.max(asked, math.sqrt(x * x + y * y)) return x * x + y * y > (R + 0.01) ^ 2 and 15 or 0 end
+	local t, flat = Arena.lay(SQUARE, K, outside, nil, R)
+	check.eq(flat, true) check.eq(asked <= R + 0.001, true) check.eq(#t, 6)
+	check.eq(select(2, Arena.lay(SQUARE, K, outside)), false, "(without the ring it would)")
+	check.eq(select(2, Arena.lay(SQUARE, K, nil)), true)
+	check.eq(select(4, Arena.mesh(510, 540, function() return 2 end)), true) check.eq(select(4, Arena.mesh(510, 540, function(x) return x * 0.01 end)), false)
+end)
+check.run("all layers of a room lie on one surface, also on rough ground: no line sinks into the floor", function()
+	local rough = function(x, y) return 6 * math.sin(x / 40) * math.cos(y / 55) end
+	local floor, line = Arena.lay(SQUARE, K, rough), Arena.lay(LINE, K, rough)
+	check.near(area(line), 766.99 * 29 / 2 * K * K, 5)
+	local function under(x, y)
+		for i = 1, #floor, 3 do
+			local a, b, c = floor[i], floor[i + 1], floor[i + 2]
+			local d = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+			if math.abs(d) > 1e-9 then
+				local s, t = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / d, ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / d
+				if s >= -1e-7 and t >= -1e-7 and s + t <= 1 + 1e-7 then return a.z + s * (b.z - a.z) + t * (c.z - a.z) end
+			end
+		end
+	end
+	for i = 1, #line, 3 do
+		local a, b, c = line[i], line[i + 1], line[i + 2]
+		local x, y, z = (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3
+		check.near(z - under(x, y), 0.2 * K, 1e-6)
+	end
+end)
+check.run("a fan: its place turns with the room, itself clockwise seen from below", function()
+	local x, y, z, deg = Arena.fan({ 600, 1039, 0 }, math.pi / 120, K, 0, 60)
+	check.near(x, 0, 1e-9) check.near(y, 600 * K, 1e-9) check.near(z, 1039 * K, 1e-9) check.near(deg, 90, 1e-9)
+	x, y, z, deg = Arena.fan({ 600, 1039, 0 }, math.pi / 120, K, 90, 240) check.near(x, -600 * K, 1e-9) check.near(y, 0, 1e-9) check.near(deg, 90, 1e-9)
+	-- GMod's yaw grows from forward (x) to left (y): seen from above against the clock, so from below with it, as in KH2 (video, 163 s)
+end)
+check.run("how bright a room's picture comes out", function()
+	check.eq(Arena.gain(255 / 128), 255 / 128) check.near(Arena.gain(0.5) ^ 2.2, 0.5, 1e-9) check.eq(Arena.gain(0), 0)
+end)

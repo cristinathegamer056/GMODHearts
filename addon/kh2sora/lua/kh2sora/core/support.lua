@@ -25,13 +25,16 @@
 --   Support.take(c) -> dmg, what, controlled   Damage Control, then the lethal check; c = survive's + max, ddc; controlled =
 --       the damage after Damage Control when it was at work, else nil. GMod rule (decided): one map hit of max or more kills, no
 --       survival (instant-kill areas; compared before Damage Control, whose half would still be deadly)
+--       c.one (Data Axel plan Task 10, D-BOSS-130) = the health that counts as KH2's 1 HP, only in a boss fight with a burning floor, which leaves
+--       him that much; nil anywhere else: the rules above as they are. With it, at that health or less: Second Chance and Damage Control do not help
+--       (KH2: more than 1 HP; half of any damage, rounded up, is still 1), Once More lets nothing through (map damage: as it kills at 1 HP)
 -- Attacker side:
 --   Support.boost(kh2, bits, d74, lim) -> kh2, pct   Combo Boost / Air Combo Boost (EXE, the count EXE ground / EXE air): kh2 +
 --       ceil(kh2 x pct / 100), pct = min(combo limit, d74) x 10 per copy. bits = the atkp row's byte +0x2E (gen/combat.lua
 --       `boost`): 1 = a ground finisher (Combo Boost, ground limit), 2 = an air finisher (Air Combo Boost, air limit).
 --       KH2 asks the row only, not whether Sora is in the air (read again 2026-12-15). DATA: only finishers have a bit (a303 / a304 / a314, a332 / a333 / a343; a form by
 --       its own rows): KH2's text "Increases the damage of the finishing move ... relative to the number of hits in the
---       combo". nil bits (a build made before support_a task 2) = no boost.
+--       combo". 4 = a reaction command's attack (Reaction Boost, +0x222): pct = lim.reactionUp (nil = none), whatever the count. nil bits (a build made before support_a task 2) = no boost.
 --   Support.defender_def(def, hp, max, defUp) -> def   Defender (EXE): the victim's Def + 3 per copy while hp <=
 --       floor(max / 4) (the rounding down of max / 4: GUESS), before the stat clamp. Sora-vs-Sora hits only (the only damage on him that is KH2's formula).
 --   Support.attack_limits(set, form, aircombo) -> Abil.limits table of an attacker: the limits his combo runs with (Loco's
@@ -51,7 +54,7 @@ end
 local Support = {}
 
 local floor, ceil, min = math.floor, math.ceil, math.min
-local BIT_GROUND, BIT_AIR = 1, 2 -- atkp +0x2E
+local BIT_GROUND, BIT_AIR, BIT_REACTION = 1, 2, 4 -- atkp +0x2E
 
 -- Loco's damage modes -> the first KH2 motion id each plays (id = slot // 4; builder/gmod/slots.json flinch_f 42, airflinch_f 58,
 -- blow_f 66, blow_f_land 70). Every other mode plays a motion outside onceMoreLo..Hi, or none of his damage motions.
@@ -70,16 +73,18 @@ end
 
 function Support.survive(c)
 	if c.dmg < c.hp then return c.dmg, nil end
-	if c.second and (c.hp0 or c.hp) > 1 then return math.max(c.hp - 1, 0), "second" end
-	if c.once and c.in_combo and not (c.map and c.hp <= 1) then return math.max(c.hp - 1, 0), "once" end
+	local one = c.one or 1
+	if c.second and (c.hp0 or c.hp) > one then return math.max(c.hp - 1, 0), "second" end
+	if c.once and c.in_combo and not (c.map and c.hp <= one) then return c.hp <= one and 0 or c.hp - 1, "once" end
 	return c.dmg, nil
 end
 
 function Support.take(c)
-	local dc = Support.damage_control(c.dmg, c.hp, c.max, c.ddc)
-	local on = (c.ddc or 0) > 0 and c.hp <= floor(c.max * c.ddc)
+	local ddc = not (c.one and c.hp <= c.one) and c.ddc or 0
+	local dc = Support.damage_control(c.dmg, c.hp, c.max, ddc)
+	local on = ddc > 0 and c.hp <= floor(c.max * ddc)
 	if c.map and c.dmg >= c.max then return dc, nil, on and dc or nil end
-	local out, what = Support.survive({ dmg = dc, hp = c.hp, hp0 = c.hp0, second = c.second, once = c.once, in_combo = c.in_combo, map = c.map })
+	local out, what = Support.survive({ dmg = dc, hp = c.hp, hp0 = c.hp0, second = c.second, once = c.once, in_combo = c.in_combo, map = c.map, one = c.one })
 	return out, what, on and dc or nil
 end
 
@@ -94,7 +99,8 @@ function Support.boost(kh2, bits, d74, lim)
 	if bits and lim then
 		-- one Boost at most: the ground one first (the exe's order; no row of the data has both bits)
 		if lim.comboUp > 0 and bit.band(bits, BIT_GROUND) ~= 0 then pct = min(lim.comboGround, d74 or 0) * lim.comboUp
-		elseif lim.airComboUp > 0 and bit.band(bits, BIT_AIR) ~= 0 then pct = min(lim.comboAir, d74 or 0) * lim.airComboUp end
+		elseif lim.airComboUp > 0 and bit.band(bits, BIT_AIR) ~= 0 then pct = min(lim.comboAir, d74 or 0) * lim.airComboUp
+		elseif (lim.reactionUp or 0) > 0 and bit.band(bits, BIT_REACTION) ~= 0 then pct = lim.reactionUp end
 	end
 	if pct <= 0 or kh2 <= 0 then return kh2, 0 end
 	return kh2 + ceil(kh2 * pct / 100), pct

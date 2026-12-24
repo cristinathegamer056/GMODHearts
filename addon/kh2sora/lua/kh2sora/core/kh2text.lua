@@ -8,6 +8,7 @@
 --     PS2 px of the font. A character KH2's font lacks = missing (text = its UTF-8 bytes: draw it with another font) and
 --     takes MISSING x the cell width. Stops before max_w, then clipped = true.
 --   KH2Text.fit(font, text, max_w, min_sx) -> layout, sx: squeezed to sx (>= min_sx) to fit max_w, clipped past that
+--   KH2Text.codes(s) -> { code .. }   a UTF-8 string as KH2 codes, "\n" = KH2's own line break; what the font lacks = "?"
 local KH2Text = {}
 
 KH2Text.SPACE = 6 -- GUESS: hudbake SORA_CMD_SPACE (Dusklight / Kairi): code 0x01 has no cell and no advance in fontinfo
@@ -45,6 +46,16 @@ local function utf8at(s, i)
 		cp = cp * 64 + c - 0x80
 	end
 	return cp, n
+end
+
+function KH2Text.codes(s)
+	local out, i = {}, 1
+	while i <= #s do
+		local cp, step = utf8at(s, i)
+		out[#out + 1] = cp and MAP[cp] or 0x49
+		i = i + step
+	end
+	return out
 end
 
 function KH2Text.layout(font, text, max_w)

@@ -13,18 +13,21 @@
 --   BossSnd.track() -> st       one per boss / held fighter: nothing seen yet
 --   BossSnd.motion(st, boss, rec, t, M) -> { event, .. }   rec = the motion record of now {slot, set, start, f0, speed, blend} (NetworkVars;
 --       it can be ahead of t: it applies from its start), called every frame. An event is a trigger row {f, kind, id}, or
---       BossSnd.CUT: a motion begins, what the last one's sound triggers still play ends (EXE)
+--       BossSnd.CUT: a motion begins, what the last one's sound triggers still play ends (EXE).
+--       The list's `at`[i] = when event i was due (server s), a CUT's = its motion's beginning
 --   BossSnd.held(st, name, frame, t0, now, M) -> { event, .. }   the same for a held fighter: name = his capture's (nil: not held),
 --       t0 = its start (another t0 = another hold)
 --   BossSnd.away(st)            not seen now (dormant): what passes meanwhile is not played later. A hold is remembered: CUT when it is
 --       another one, or none, afterwards
---   BossSnd.voice(v, now, prio, dur[, inst, f]) -> bool   may it speak? (then it does: v keeps it) EXE: nobody speaks, or the one who
+--   BossSnd.voice(v, now, prio, dur[, inst, f, at, begun]) -> bool   may it speak? (then it does: v keeps it) EXE: nobody speaks, or the one who
 --       does has the same or a lower priority. dur 0 = a cue with no audio: it still ends the other one (EXE).
 --       inst, f = which start of his motion and the trigger's GFR in it (nil: the script's own line). A second line of the SAME motion with
 --       the same priority is lost while the first one's clip runs, and VOICE_GAP after it. FOOTAGE (his long combo, 40 times in five KH2
 --       fights: 17, 11, 14, 16 are heard, 10 and 12 are not; his stagger's 0 does cut 16). The EXE's own test lets an equal one in, so
 --       the line is lost further down; where was not found (GUESS: each start of an enemy's line drops his voice file and enters it again,
---       EXE). Told by the motion's frames, so a slow PC says the same lines
+--       EXE). Told by the motion's frames, so a slow PC says the same lines.
+--       at = when the line was due, begun = when his motion began (server s): a line of the script said since then counts as one of that motion's.
+--       FOOTAGE (Data Axel's storm, 7 of 7 in three fights): his script's 23 runs while 205 says its first 17, and that one is lost, the next is heard
 --   BossSnd.heard(list, id, pos, t) -> bool   that sound began at that place within SAME s already
 --
 -- A start with a blend (> 2) holds its start frame (a record of speed 0): its first sounds come when the blend is over (EXE
@@ -56,6 +59,7 @@ local START = SndTrig.RESUME_START -- GFR: a start is seen this late at most whe
 local RECS = 8 -- as cl_boss.lua
 local NONE = {}
 local EPS = 1e-3 -- GFR
+local JOIN = 1 / 60 -- s (ours): said in the KH2 frame that started the motion = said in it
 
 local EFFECT = 1 -- frame trigger 1 [element] (EXE)
 function BossSnd.motions(sec, boss, captures)
@@ -114,6 +118,11 @@ local function ago(e, r, m, t, now)
 	return math.max(0, g) / (60 * r.speed) + now - t
 end
 
+local function put(out, e, at)
+	out[#out + 1] = e
+	out.at[#out] = at
+end
+
 local function run(st, boss, r, t, now, M, out)
 	local name = name_of(boss, r)
 	local m = M[name]
@@ -122,7 +131,7 @@ local function run(st, boss, r, t, now, M, out)
 		new = starts(st.cur, r, m)
 		st.cur = r
 		if new then
-			out[#out + 1] = BossSnd.CUT
+			put(out, BossSnd.CUT, r.start)
 			st.blending = r.speed == 0 and (r.blend or 0) > BossDraw.BLEND_MIN
 		elseif st.blending and r.speed ~= 0 then -- the blend is over: the motion's own start
 			st.blending, new = false, true
@@ -144,7 +153,8 @@ local function run(st, boss, r, t, now, M, out)
 		for _, e in ipairs(m.trig) do if e.f <= g then fired[#fired + 1] = e end end
 	end
 	for _, e in ipairs(fired) do
-		if ago(e, r, m, t, now) <= BossSnd.LATE and (not new or r.f0 <= START or e.f >= math.floor(r.f0)) then out[#out + 1] = e end
+		local late = ago(e, r, m, t, now)
+		if late <= BossSnd.LATE and (not new or r.f0 <= START or e.f >= math.floor(r.f0)) then put(out, e, now - late) end
 	end
 end
 
@@ -158,7 +168,7 @@ function BossSnd.motion(st, boss, rec, t, M)
 		if #q > RECS then table.remove(q, 1) end
 	end
 	if q[1].start > t then return NONE end
-	local out = {}
+	local out = { at = {} }
 	while q[2] and q[2].start <= t do -- each one up to the start of the next
 		run(st, boss, q[1], q[2].start, t, M, out)
 		table.remove(q, 1)
@@ -187,11 +197,12 @@ function BossSnd.held(st, name, frame, t0, now, M)
 	return out
 end
 
-function BossSnd.voice(v, now, prio, dur, inst, f)
+function BossSnd.voice(v, now, prio, dur, inst, f, at, begun)
+	if inst and v.said and v.prio == prio and v.said >= begun - JOIN and at < v.said + v.dur + BossSnd.VOICE_GAP / 60 then return false end
 	if inst and v.inst == inst and v.prio == prio and f >= v.f and f < v.f + v.dur * 60 + BossSnd.VOICE_GAP then return false end
 	if v.ends and now < v.ends and v.prio > prio then return false end
 	v.ends, v.prio = now + (dur or 0), prio
-	v.inst, v.f, v.dur = inst, f, dur or 0
+	v.inst, v.f, v.dur, v.said = inst, f, dur or 0, not inst and at or nil
 	return true
 end
 

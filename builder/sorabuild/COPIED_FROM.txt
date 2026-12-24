@@ -14,7 +14,7 @@ Copied byte-identical (only what the steps above need):
                                                 task 4: yaw-only root block), so our kit's sorabake is rebuilt from it.
   kit/kh2_files.json                            kh2pick's list (KH2 file names + sha256, no KH2 bytes). The kit's licence
                                                 texts are in release/kit (LICENSES.md + licenses/) since release task 5
-  bakes/{barls,chestmset,flatten_summon_mset,flatten_summon_mset2,genie_alt,merge_hits,mergebake,mkmset}.py
+  bakes/{barls,chestmset,flatten_summon_mset2,genie_alt,merge_hits,mergebake,mkmset}.py
   steps/sounds.py sounds/build_sounds.py sounds/mine/{kh2bin,kh2snd,mine_actors,mine_effects,mine_misc,mine_recipe,mine_sounds}.py
   fx/{mkextra,sndsrc,fxbake,sfxpack,sfxadd_s98,sfxadd_s107,sfxroxas,sfxmickey,chickfx,stitchfx,sumsfx,sumcommon,kh2bar,ksse,
       dfse,sfxparty2,kbhitse,kbswingse}.py   the sfx tools the sound miner (sounds_mine) traces on silent wavs to pick the
@@ -22,6 +22,7 @@ Copied byte-identical (only what the steps above need):
   fxrec/files82.txt                         the effect file list mine_effects reads (names only)
 
 Changed here:
+  bakes/flatten_summon_mset.py   Data Axel plan task 4 (2026-12-23): --into <other.mset>. Without it the output is as before.
   sb.py setupguard.py   messages name GMODHearts; src_hash reads kit/public_src.json when a public tree has one (release
                    task 10: stripped C# comments, same prebuilt tools).
   steps/bakes.py   CS_TOOLS without gobake; steps dusk_kh2mot and gameover dropped (no skkm / game-over pose in GMod).

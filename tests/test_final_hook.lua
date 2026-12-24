@@ -269,7 +269,7 @@ check.run("jump_hits_say_their_spark", function()
 	check.eq(bad, 0)
 end)
 
--- E110, Final's item motion (DATA W_EX010_ULTF slot 36): his Keyblades hit in it too, each item used = a new attack
+-- E110, Final's item motion (DATA W_EX010_ULTF slot 36): his Keyblades hit in it too, each item used = a new attack; the last window touches the first, so it lands twice (core/rehit.lua twins)
 check.run("item_hits_base_does_not", function()
 	for _, form in ipairs({ 5, 0 }) do
 		local W = world(true, { kh2sora_final_level = 1, kh2sora_debug_combat = 1, kh2sora_feature_combat = 1 }, OPTS)
@@ -284,7 +284,7 @@ check.run("item_hits_base_does_not", function()
 			check.eq(Pack.mode_name(p:GetMode()), "item")
 			for _ = 1, 90 do W.tick({ [p] = {} }) end
 			for _, id in ipairs({ 1284, 1285, 1449, 1450 }) do
-				check.eq(W.count("HIT .* atkp=" .. id .. " .* src=motion m=item"), form == 5 and n or 0, "form " .. form .. " item " .. n .. " row " .. id)
+				check.eq(W.count("HIT .* atkp=" .. id .. " .* src=motion m=item"), form == 5 and n * (id >= 1449 and 2 or 1) or 0, "form " .. form .. " item " .. n .. " row " .. id)
 			end
 		end
 		KH2Sora.ItemInput = nil

@@ -63,13 +63,13 @@
 --   the drawn form (DATA recipe effect_caster rows): base Sora's drive-in A120 ("drivein", slot 210 GFR 0: sora.1 sphere +
 --   sora.2..13 limb glows), a form's entry A121 ("entry", slot 215 GFR 0: <form>.1..12 + .100..102), Valor's swings (a303 /
 --   a304 / a332 / a333) and its Aerial Recovery ("airrecover" GFR 0: valor.0, in place of base Sora's gen/fx.lua aerialrec).
---   Revert (KS_form back to 0, no motion): sora.15..27 (Kairi FX_REVERT set, GUESS-light). Placement (FxDrive.bone_name):
+--   Revert (KS_form back to 0, no motion): sora.15..27 (EXE). Placement (FxDrive.bone_name):
 --   bone 16384 = his origin; 16387 = the drawn Keyblade's tip (Pub.tip; not drawn: the hand), 16393 = Params.soraMiddleUp above his
 --   origin (both GUESS, fx hookup task 1); 16389 / 16390 = the right / left Keyblade's own bone (EXE; not drawn: the hand); else body bone b%03d of the drawn
 --   body (the form's body while cl_parts.lua draws a form, else the player); placed and turned by that bone's
 --   whole matrix (finalfx, EXE: the element's own offset goes along the bone's axes). A bound element follows the bone
---   every drawn frame (core/fxbind.lua: some take his place but not his turn, some only their start); an unbound one stays where it started. A LOOP element (sora.2..13, valor.1 / .5 / .6) ends when the
---   motion that started it ends (pick.base / mseq change), fading DRIVE_FADE s (GUESS: Kairi fm_fx_end(FXS_ENTER, 15)).
+--   every drawn frame (core/fxbind.lua: some take his place but not his turn, some only their start); an unbound one stays where it started. The drive-in's loops
+--   (sora.2..13) go at once with the old body, the loops of a form's start (valor.1 / .5 / .6 ..: FxBind.turn) stay until he reverts (EXE, core/fxbind.lua).
 --   Decode: lazy per element, in slices, DRIVE_BUDGET_MS per frame (master review I5; an LZMA block of at most 512 KB raw is the longest uncut call); base Sora's drive set (change + revert) and the forms' elements
 --   are queued when a drive-in (or a Sora already in a form) is first seen; a trigger that fires before its element is
 --   decoded plays from its trigger time once decoded (DRIVE_MAXWAIT s at most; a late loop whose motion has ended is not
@@ -246,6 +246,7 @@ local J = FxJit.new({ FX.chunk, Lean.chunk, debug.getinfo(1, "f").func })
 J.lua = { FX.chunk, Lean.chunk } -- (FxJit.keep)
 Pub.loops = J -- (tests, probes: J.kinds.build / .hand .last, .best = s a corner)
 local function looked(kind, seconds, n)
+	if KH2Sora.FastRoom and KH2Sora.FastRoom.state == "off" then return end -- (no compiler now, core/fastroom.lua: nothing to start anew)
 	local now = SysTime()
 	local what, ns, best = FxJit.note(J, now, kind, seconds, n)
 	J.lines = J.lines or 0
@@ -460,6 +461,14 @@ local function minus(fn, ...)
 	render.OverrideBlend(false)
 	if not ok then error(err, 0) end
 end
+local function depthOnly(fn, ...) -- (FX.mask)
+	render.OverrideColorWriteEnable(true, false)
+	render.OverrideDepthEnable(true, true)
+	local ok, err = pcall(fn, ...)
+	render.OverrideDepthEnable(false)
+	render.OverrideColorWriteEnable(false)
+	if not ok then error(err, 0) end
+end
 local ORIGIN = { x = 0, y = 0, z = 0 }
 -- Sora's effects KH2 draws with its depth test off (OVER; the boss's: cl_bossfx.lua inSight): over the floor and him, but not through a wall
 -- of the map between the camera and the effect (ours: KH2 has none there)
@@ -513,19 +522,19 @@ local function probe(x, y, z)
 	local tr = util.TraceLine(GROUND)
 	return tr.Hit and not tr.StartSolid and tr.HitPos.z or nil
 end
-local function groundOf(f)
+local function groundOf(f, b)
 	local inst, p = f.inst, f.pos
-	local g = inst.stands
-	if g then
+	local g, rim = inst.stands, inst.e.lie and b.lies and b.reach * (f.scale or 1) or 0 -- (a disc of 7 m asks further out than a ring round his feet)
+	if g and rim <= g.rim * 1.25 + 1 then
 		local dx, dy, dz = p.x - g.x, p.y - g.y, p.z - g.z
 		if dx * dx + dy * dy + dz * dz < 1 or C.now - g.at < 0.05 and C.now >= g.at then return end
 		if dx * dx + dy * dy < 64 and math.abs(dz) < 1 then return end
 	else
-		g = {}
+		g = { rim = math.max(rim, g and g.rim or 0) }
 		inst.stands = g
 	end
 	g.x, g.y, g.z, g.at = p.x, p.y, p.z, C.now
-	inst.ground = FX.ground(p, probe)
+	inst.ground = FX.ground(p, probe, g.rim)
 end
 
 -- draws FX.frames' list (also cl_magic.lua's, magic task 9)
@@ -540,13 +549,14 @@ local function drawOne(f)
 		if e.packed and e.packed.flow then fd = e.packed.frames[f.frame + 1] end
 	end
 	if f.inst and f.inst.e and f.inst.e.aged then FX.trace(f) end
-	local rec = C.meshes and f.inst and f.inst.e
+	local rec, lie = C.meshes and f.inst and f.inst.e, f.inst and f.inst.e and f.inst.e.lie
 	local all = rec and (fd == rec.frames[f.frame + 1] and rec.frames or rec.packed and rec.packed.frames)
 	for bi, b in ipairs(fd.batches) do
-		if math.floor((b.flags or 0) / MORE) % 2 == 0 then
+		local mask = lie and FX.mask(fd.batches, bi)
+		if math.floor((b.flags or 0) / MORE) % 2 == 0 and mask ~= "nothing" then
 			local mat = matFor(b.tex, b.blend, over and math.floor((b.flags or 0) / OVER) % 2 == 1, half and b.tex ~= nil, f.inst and f.inst.scene) -- (no picture: 255 = full, D-FX-25)
 			local front = math.floor((b.flags or 0) / FRONT) % 2 == 1
-			if f.inst and f.inst.e and FX.grounded(f.inst.e, b) then groundOf(f) end
+			if f.inst and f.inst.e and FX.grounded(f.inst.e, b) then groundOf(f, b) end
 			if b.push and behind == nil then behind = hidden(f) end
 			local k, m, n = all and not front and Lean.steady(all, f.frame, bi, b), nil, nil
 			if k then
@@ -582,10 +592,10 @@ local function drawOne(f)
 				end
 			end
 			if m then
-				if b.blend == 2 then minus(drawKept, mat, m) else drawKept(mat, m) end
+				if mask then depthOnly(drawKept, mat, m) elseif b.blend == 2 then minus(drawKept, mat, m) else drawKept(mat, m) end
 			else
 				local t0 = SysTime()
-				if b.blend == 2 then minus(draw, mat, vbuf, n, view) else draw(mat, vbuf, n, view) end
+				if mask then depthOnly(draw, mat, vbuf, n, view) elseif b.blend == 2 then minus(draw, mat, vbuf, n, view) else draw(mat, vbuf, n, view) end
 				C.gave, C.given = C.gave + SysTime() - t0, C.given + n
 			end
 		end
@@ -885,12 +895,46 @@ end
 -- translucent pass below, after every opaque draw, so the Keyblade's bones are this frame's
 hook.Add("PostPlayerDraw", "kh2sora_fx", function(ply)
 	if not on() or state ~= "on" then return end
-	stOf(ply).drawn = FrameNumber()
+	Pub.stamp(ply)
 end)
 -- drive task 9: cl_parts.lua's form draw stops PostPlayerDraw (its PrePlayerDraw returns true): it stamps here instead
 function Pub.stamp(ply)
 	if not on() or state ~= "on" then return end
-	stOf(ply).drawn = FrameNumber()
+	local s, fn = stOf(ply), FrameNumber()
+	s.drawn = fn
+	if render and render.GetRenderTarget and render.GetRenderTarget() then s.mirror = fn else s.shown = fn end -- (no `render` in some tests)
+end
+-- a form's lasting light (in a table: this file is at Lua's 200 locals). cap: slots of its own per Sora (Final has the most: 12), so that no swing
+-- takes one away; ahead: s, ours: how far into it a Sora is who is seen in his form already: past the flash of the change
+Pub.light = { tag = "light", cap = 16, ahead = 1 }
+-- review (KH2's PAX bit 0x800, EXE: a form's light is as visible as its owner): is the Sora of a lasting light in the picture that is being made?
+-- Not drawn (off screen, hidden, first person) his bones stand still, and the light would hang there. A picture of the water is made before the main
+-- one: there the last main picture counts too
+function Pub.light.seen(ply)
+	local s, fn = per[ply], FrameNumber()
+	if not s then return false end
+	if render.GetRenderTarget() then return s.mirror == fn or (s.shown or -9) >= fn - 1 end
+	return s.shown == fn
+end
+-- takes the others' rows out of FX.frames' list, before anything is worked out for them
+function Pub.light.show(live)
+	local kept, all = 0, #live
+	for i = 1, all do
+		local f = live[i]
+		local inst, there = f.inst, true
+		if inst and inst.turn then
+			there = Pub.light.seen(inst.owner)
+			-- (gone from the picture: his way until he is back is not drawn as one long streak)
+			if not there and not render.GetRenderTarget() then inst.trace = nil end
+			-- the light on a Keyblade that is not drawn (Master's): as visible as the weapon
+			if there and (inst.bone == "@right" or inst.bone == "@left") and not Pub.light.grip(inst.owner, inst.bone == "@left") then there = false end
+		end
+		if there then
+			kept = kept + 1
+			live[kept] = f
+		end
+	end
+	for i = all, kept + 1, -1 do live[i] = nil end
 end
 
 -- Guard / deflect spark: BlockSeq / SparkSeq went up on a Sora this client sees
@@ -1035,6 +1079,7 @@ function Pub.small()
 	return math.max(0, math.min(credit, S.top - spentMs))
 end
 end
+function Pub.live() return fxp and fxp.live or {} end -- (tests)
 function Pub.holds() return KH2Sora.FxReady ~= nil and KH2Sora.FxReady.held() end
 -- a boss's effects while one of them is due or what they keep at rest is not loaded yet (cl_bossfx.lua): a share for the time that passes, not for the frame, so that a slow
 -- PC decodes as much a second: 2.2 ms x (frame time x 60), 1 to 3 times. The shorter of two frames counts: one hitch gives nothing
@@ -1046,7 +1091,7 @@ function Pub.boss_budget()
 	local share = DRIVE_BUDGET_MS * math.max(1, math.min(BOSS_MOST, math.min(frameT, lastT) * 60))
 	return math.max(share - math.max(spentMs, lastMs), share / 2)
 end
-local DRIVE_FADE = 0.25     -- s, a loop's fade at its motion's end (GUESS: Kairi sora_form.h fm_fx_end(FXS_ENTER, 15) at 60 Hz)
+local DRIVE_FADE = 0.25     -- s, the fade of what our code started and ends (Limit's: Pub.code_end), and of a loop with no end of its own (GUESS)
 local DRIVE_MAXWAIT = 2     -- s, a fired element not decoded by then is not played
 local DRIVE_CAP = 48        -- live Drive effects per Sora, his own pool (ours; one Drive holds ~28: review I1)
 -- Enough for Final (counted from the recordings, visible elements live at once in one motion): entry 15 (Valor 12, Master 15),
@@ -1227,6 +1272,7 @@ local function boneAt(ply, name)
 	return m and m:GetTranslation() or nil
 end
 Pub.bone_at = boneAt -- (cl_bossfx.lua)
+Pub.light.grip = gripAt
 local function bonePos(ply, name)
 	local order = FxDrive.place_order(name)
 	for i, n in ipairs(order) do
@@ -1268,10 +1314,14 @@ local function drivePlace(ply, name, e, t0, tag, at)
 	follows = follows and not at
 	-- finalfx: KH2 turns a tied one by its bone, or (bit 2) not at all: drawPass stands it, one tied at its start only the first time it is drawn
 	local tied = not at and (follows or FxBind.mode(name) ~= nil)
+	local lit = tag == Pub.light.tag
+	local turn, mix, last
+	if lit then turn, mix, last = Pub.light.turn(name) end
 	FX.spawn(fxp, name, pos, not at and FxBind.world(name, e.bound) and FxBind.WORLD_YAW or type(at) == "table" and at.yaw or yawOf(ply), t0, follows and ply or nil,
 		{ e = e, owner = ply, tag = tag, bone = tied and bone or nil, noturn = not turns,
 			-- review minor: his hit sparks have slots of their own (as many as the shared ones), so they never recycle his aura
-			cap = tag == "hit" and Params.fxSlots.value or DRIVE_CAP, pool = tag == "hit" and "hit" or nil })
+			cap = tag == "hit" and Params.fxSlots.value or lit and Pub.light.cap or DRIVE_CAP, pool = tag == "hit" and "hit" or lit and "light" or nil,
+			turn = turn, mix = mix, last = last })
 	if type(at) == "function" then fxp.live[#fxp.live].at = at end -- drawPass asks it every drawn frame
 	dbg("FX drive spawn ply=%d elem=%s bone=%s bound=%d loop=%d tag=%s", ply:EntIndex(), name, at and "point" or e.boneName or "origin",
 		follows and 1 or 0, e.loop and 1 or 0, tostring(tag))
@@ -1442,6 +1492,57 @@ local function abilityWant(s, idx, motion)
 	dHeld = true
 end
 
+-- the light a form keeps on (core/fxbind.lua turn): s.light = the form whose loops he has. It is on from his entry's trigger, or from the moment
+-- this player sees him in the form; Pub.light.gone takes away, once a Think, what nobody wears any more
+function Pub.light.off(ply, s)
+	if s.light then dbg("FX form light ply=%d form=%s off", ply:EntIndex(), s.light) end
+	s.light = nil
+end
+-- how it goes round: a build that has made a round without a seam says so in its index (builder/gmod/fxround.py); else core/fxbind.lua's
+function Pub.light.turn(name)
+	local fd = dIdx and dIdx.forms and dIdx.forms[FxDrive.form_of(name) or ""]
+	local n = fd and fd.round and fd.round[name]
+	if n then return n end
+	return FxBind.turn(name)
+end
+-- a new one: whatever is left of an older one goes first
+function Pub.light.start(ply, s, fkey, how, of) -- of = the motion instance whose trigger it is
+	FX.drop(fxp, function(inst) return inst.turn ~= nil and inst.owner == ply end)
+	for i = #dPend, 1, -1 do
+		if dPend[i].ply == ply and dPend[i].tag == Pub.light.tag then table.remove(dPend, i) end
+	end
+	s.light, s.lightOf = fkey, of
+	dbg("FX form light ply=%d form=%s on%s", ply:EntIndex(), fkey, how)
+end
+-- a waiting one that will not come any more (decoded too late): the whole light starts anew once it is there (watch)
+function Pub.light.late(now)
+	for _, p in ipairs(dPend) do
+		local s = per[p.ply]
+		if p.tag == Pub.light.tag and s and now - p.t0 > DRIVE_MAXWAIT and FxDrive.get(dCache, p.name) == nil then s.light = nil end
+	end
+end
+function Pub.light.watch(ply, s, idx, fkey, base, now)
+	if s.light and s.light ~= fkey then Pub.light.off(ply, s) end
+	if s.light or not fkey or base == "entry" or base == "drivein" then return end
+	local names, all = idx.forms and idx.forms[fkey] and idx.forms[fkey].entry or {}, true
+	for _, n in ipairs(names) do
+		if FxBind.turn(n) and FxDrive.get(dCache, n) == nil then
+			FxDrive.want(dCache, { n }) -- (want_key has queued his form's: then this adds nothing)
+			all, dHeld = false, true
+		end
+	end
+	if not all then return end
+	Pub.light.start(ply, s, fkey, " seen")
+	for _, n in ipairs(names) do
+		if FxBind.turn(n) then driveSpawn(ply, n, now - Pub.light.ahead, Pub.light.tag) end
+	end
+end
+function Pub.light.gone(inst)
+	if not inst.turn then return false end
+	local s = IsValid(inst.owner) and per[inst.owner]
+	return not s or s.light == nil or s.light ~= FxDrive.form_of(inst.elem)
+end
+
 local dNoForm = {} -- form key -> logged
 -- drive = kh2sora_feature_drive; without it only an ability move is watched (abilityNow)
 local function driveWatch(ply, s, dorm, now, drive)
@@ -1465,6 +1566,7 @@ local function driveWatch(ply, s, dorm, now, drive)
 	if not pick or not pick.base then
 		SndTrig.pause(s.dtrig)
 		driveCut(ply, s, now)
+		Pub.light.off(ply, s)
 		s.dtb = nil
 		return
 	end
@@ -1502,12 +1604,15 @@ local function driveWatch(ply, s, dorm, now, drive)
 	local fired = SndTrig.advance(s.dtrig, pick.base, seq, pick.frame or 0, FxDrive.motion_tables(idx, fkey)[pick.base], now)
 	for _, t in ipairs(fired) do
 		dbg("FX drive fire ply=%d motion=%s f=%.1f elem=%s", ply:EntIndex(), pick.base, pick.frame or 0, t.elem)
-		driveSpawn(ply, t.elem, now, tag)
+		local lit = fkey and FxBind.turn(t.elem) ~= nil
+		if lit and (s.light ~= fkey or s.lightOf ~= tag) then Pub.light.start(ply, s, fkey, "", tag) end -- (his entry can begin again in the same form)
+		driveSpawn(ply, t.elem, now, lit and Pub.light.tag or tag)
 	end
+	Pub.light.watch(ply, s, idx, fkey, pick.base, now)
 end
 
 local function driveForget(s)
-	s.fseq, s.dtrig, s.dtag, s.dwant, s.dtb, s.awant, s.dnear = nil, nil, nil, nil, nil, nil, nil
+	s.fseq, s.dtrig, s.dtag, s.dwant, s.dtb, s.awant, s.dnear, s.light = nil, nil, nil, nil, nil, nil, nil, nil
 end
 
 -- fx hookup task 3: the windows a hit of this Sora can come from: the hands of the form he wears (its own rows), else base Sora's
@@ -1667,11 +1772,12 @@ local function driveTick(now, anyForm, worn, soon)
 		end
 	end
 	if #dPend > 0 then
+		Pub.light.late(now)
 		local ready = FxDrive.flush(dPend, dCache, now, DRIVE_MAXWAIT)
 		for _, p in ipairs(ready) do
 			local st = per[p.ply]
 			-- review Minor 5: a late LOOP element whose motion already ended (its tag was cut) is not started
-			if IsValid(p.ply) and not (p.e.loop and p.tag ~= "revert" and p.at == nil and not (st and st.dtag == p.tag)) then
+			if IsValid(p.ply) and not (p.e.loop and p.tag ~= "revert" and p.at == nil and not (st and (st.dtag == p.tag or p.tag == Pub.light.tag and st.light == FxDrive.form_of(p.name)))) then
 				drivePlace(p.ply, p.name, p.e, p.t0, p.tag, p.at)
 				dbg("FX drive late elem=%s wait=%.2f", p.name, now - p.t0)
 			end
@@ -1708,6 +1814,7 @@ end
 hook.Add("Think", "kh2sora_fx", function()
 	if not on() then
 		if fxp and #fxp.live > 0 then fxp.live = {} end -- off: no spark left to finish later
+		for _, s in pairs(per) do s.light = nil end -- (on again in the same form: his light starts anew)
 		driveReset("off") -- review I3: fx 0 keeps no Drive effect data
 		sweepKept(0, true)
 		return
@@ -1790,6 +1897,7 @@ hook.Add("Think", "kh2sora_fx", function()
 		driveReset("off", FxDrive.kept(worn, FxDrive.ABILITY_PACK))
 	end
 	dWas = drive
+	FX.drop(fxp, Pub.light.gone)
 	local used = driveTick(now, anyForm or FxDrive.others(worn), worn, anyForm)
 	if cvSmooth:GetBool() then
 		if flowAll ~= dCache.elems or flowSeen ~= dBytes then -- what is decoded, once it changed (a flow changes the size too)
@@ -1872,6 +1980,7 @@ local function drawPass()
 		end
 	end
 	local live = FX.frames(fxp, now)
+	Pub.light.show(live)
 	local smooth = cvSmooth:GetBool()
 	for _, f in ipairs(live) do
 		-- fxhook: a bound Drive element follows its bone as drawn this frame

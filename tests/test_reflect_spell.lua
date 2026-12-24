@@ -171,3 +171,12 @@ run("pack: the longest possible slot stays far under NW2String's 511 characters"
 	o.kind, o.count, o.burst = "blizzard", nil, nil
 	check.eq(#Spells.pack(o, 1e8) <= 128, true)
 end)
+
+run("reflect_up: his barrier is there from the spell to its 55th GFR, not cut, not spent (a boss's script asks: obj_is_star)", function()
+	local o = new()
+	check.eq(Spells.reflect_up(o), true)
+	o.gfr = Params.reflectLife.value - 1; check.eq(Spells.reflect_up(o), true); check.eq(hit(o, 1, 1), "block", "as a hit finds it")
+	o.gfr = Params.reflectLife.value; check.eq(Spells.reflect_up(o), false); check.eq(hit(o, 1, 2), "pass")
+	o = new(); o.barrier = false; check.eq(Spells.reflect_up(o), false)
+	o = new(); o.done = true; check.eq(Spells.reflect_up(o), false)
+end)

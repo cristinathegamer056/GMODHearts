@@ -28,6 +28,7 @@ local function boot(opts)
 	_G.IsValid = function(e) return type(e) == "table" and not e.gone end
 	_G.LocalPlayer = function() return me end
 	_G.SysTime = function() return now end
+	_G.file = { Read = function() end, CreateDir = function() end, Write = function() end }
 	_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
 	_G.sound = { PlayFile = function(path, flags, cb)
 		files[#files + 1] = path .. " " .. flags
@@ -185,6 +186,7 @@ check.run("the server's mode is not known yet: waits without a line", function()
 	boot({ pending = true })
 	frames(10)
 	check.eq(#logs + #files, 0)
+	cvars.kh2sora_music = "-1"; check.eq(KH2Sora.MusicStatus(), "Plays in boss fights", "no word about the build before it is read"); cvars.kh2sora_music = 1
 	pending(gen, "own")
 	frames(2)
 	check.eq(#files, 4)
@@ -338,6 +340,7 @@ local function bossBoot()
 	boot()
 	gen.tracks["066"] = { intro = "sound/kh2sora_music/066_i.ogg", loop = "sound/kh2sora_music/066_l.ogg", rate = 48000, loop_start = 480000, loop_len = 2880000 }
 	me.GetNW2Entity = function(s, k) check.eq(k, "kh2sora_boss"); return s.boss end
+	me.GetNW2Float = function(_, _, d) return d end
 	KH2Sora.BossFinishSong = nil
 end
 local ROXAS = { GetBossName = function() return "roxas" end }
@@ -373,6 +376,152 @@ check.run("Task 6: song back to field music after the fight", function()
 	frames(70)
 	check.eq(chan("066_i"), nil, "his song gone after its 1 s")
 	check.eq(said("^MUSIC boss 066$"), 1); check.eq(said("^MUSIC boss end$"), 1)
+end)
+
+local AXEL = { GetBossName = function() return "axel" end }
+local function with(n) gen.tracks[n] = { intro = "sound/kh2sora_music/" .. n .. "_i.ogg", loop = "sound/kh2sora_music/" .. n .. "_l.ogg", rate = 48000, loop_start = 480000, loop_len = 2880000 } end
+
+-- kh2sora_init.lua's own lines about the music, with what a player's game has saved (cfg/client.vdf keeps every archived ConVar, also one at its default) in place
+-- of the ConVars -> what cl_music.lua reads. 1.2.0 made kh2sora_music with "0", 0 .. 1
+local function settings(saved)
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"):gsub("\r", ""); f:close()
+	local n = 0
+	for line in init:gmatch("[^\n]*CreateClientConVar%(\"kh2sora_music[^\n]*") do
+		n = n + 1
+		local env = { CreateClientConVar = function(name, default, keep, _, _, lo, hi)
+			local v = keep and saved[name] or default
+			if lo and tonumber(v) then v = tostring(math.max(lo, math.min(hi, tonumber(v)))) end
+			cvars[name] = v
+		end }
+		setfenv(assert(loadstring(line)), env)()
+	end
+	check.eq(n, 6)
+end
+
+check.run("a new player: his song in a boss fight without a setting touched, Roxas and Axel; no world or battle music, before, after, or in any other fight", function()
+	for _, b in ipairs({ { ROXAS, "066" }, { AXEL, "151" } }) do
+		bossBoot(); with("151"); settings({})
+		frames(60); me.bmode = 1; frames(60); me.bmode = 0
+		check.eq(#files, 0, "nothing is loaded for the world"); check.eq(KH2Sora.MusicStatus(), "Plays in boss fights")
+		me.boss = b[1]; frames(1)
+		check.eq(#files, 2, "at once, his song only"); check.eq(files[1]:match("(%d+_%a)"), b[2] .. "_i"); loaded(); frames(2)
+		check.eq(chan(b[2] .. "_i").st, 1); check.near(chan(b[2] .. "_i").vol, 0.75, 1e-6, "KH2's level")
+		me.bmode = 1; frames(600); check.eq(chan(b[2] .. "_i").st, 1); me.bmode = 0
+		me.boss = nil; local held = true
+		KH2Sora.BossFinishSong = function() return held and b[2] or nil end
+		frames(30); check.near(chan(b[2] .. "_i").vol, 0.75, 1e-6, "through the finish scene"); held = false
+		frames(70); check.eq(alive(), 0, "out in 1 s"); frames(300)
+		check.eq(#files, 2, "and then nothing"); check.eq(KH2Sora.MusicStatus(), "Plays in boss fights"); check.eq(said("ERROR"), 0)
+		me.boss = b[1]; frames(1); loaded(); frames(2); check.near(chan(b[2] .. "_i").pos, 2 / 60, 0.05, "the next fight: from its start")
+	end
+end)
+
+check.run("the update keeps what 1.2.0 saved: off stays off in a boss fight too, on stays on everywhere", function()
+	bossBoot(); settings({ kh2sora_music = "0", kh2sora_music_volume = "1" })
+	me.boss = ROXAS; frames(120); check.eq(#files + #logs, 0); check.eq(KH2Sora.MusicStatus(), "Off")
+	for _, v in ipairs({ "1", "1.000000" }) do
+		bossBoot(); settings({ kh2sora_music = v, kh2sora_music_battle = "152" })
+		frames(2); loaded(); frames(2); check.eq(files[1]:match("(%d+_%a)") .. files[3]:match("(%d+_%a)"), "052_i152_i", v)
+		me.boss = ROXAS; frames(1); loaded(); frames(70); check.eq(KH2Sora.MusicStatus(), "Playing: The Other Promise")
+	end
+end)
+
+check.run("switched by hand, in and out of a fight: off = silent at once; only boss fights = the world's music stops, his goes on", function()
+	bossBoot(); settings({}); me.boss = ROXAS; frames(1); loaded(); frames(5)
+	cvars.kh2sora_music = "0"; frames(1); check.eq(alive(), 0); frames(100); check.eq(#files, 2)
+	cvars.kh2sora_music = "-1"; frames(1); loaded(); frames(5); check.eq(alive(), 2)
+	cvars.kh2sora_music = "1"; frames(5); check.eq(#files, 4, "his song: nothing to change"); me.boss = nil; frames(1); loaded(); frames(70)
+	check.eq(chan("052_i").st, 1); check.eq(alive(), 4)
+	cvars.kh2sora_music = "-1"; frames(1); check.eq(alive(), 0, "the world's"); frames(60); check.eq(alive(), 0)
+	cvars.kh2sora_music = "1"; frames(1); cvars.kh2sora_music = "-1"; frames(1); loaded(); frames(2); check.eq(alive(), 0, "also while it still loads")
+end)
+
+-- the line for those whose saved 0 may be no choice (decided, 2026-12-23)
+local TOLD = "kh2sora/boss_song_told.txt"
+local function tellBoot(disk, value)
+	_G.Color, _G.color_white = function(...) return { ... } end, {}
+	local said_ = {}
+	_G.chat = { AddText = function(...) local a = { ... }; said_[#said_ + 1] = a[2] .. a[4] end }
+	bossBoot(); with("151"); settings({ kh2sora_music = value or "0" })
+	_G.file = { Read = function(p, where) check.eq(p .. where, TOLD .. "DATA"); return disk[p] end, CreateDir = function(d) check.eq(d, "kh2sora") end, Write = function(p, t) if not disk.full then disk[p] = t end end }
+	_G.CurTime = function() return now end
+	me.GetNW2Float = function(s, k) check.eq(k, "kh2sora_introt"); return s.boss and s.introt or 0 end
+	me.GetNW2String = function(s, k, d) check.eq(k, "kh2sora_intro"); return s.intro or d end
+	now = 100
+	function me.fightNow(b) me.boss, me.introt = b, now end
+	return said_
+end
+
+check.run("music saved as off: one line in the first boss fight, after the start scene, and never again; the setting stays", function()
+	for _, b in ipairs({ ROXAS, AXEL }) do
+		local disk = {}
+		local lines = tellBoot(disk)
+		me.bmode = 1; frames(600); check.eq(#lines, 0, "no boss, no line"); me.bmode = 0
+		me.fightNow(b); frames(230); check.eq(#lines, 0, "not in the start scene (230 GFR)")
+		frames(70); check.eq(#lines, 1); frames(600); check.eq(#lines, 1)
+		for _, w in ipairs({ "song", "Utilities", "GMODHearts", "KH2 music", "Only in boss fights" }) do check.eq(lines[1]:find(w, 1, true) ~= nil, true, w) end
+		check.eq(lines[1]:find("kh2sora_", 1, true), nil, "plain words")
+		check.eq(cvars.kh2sora_music, "0"); check.eq(#files, 0, "still silent")
+		me.boss = nil; frames(60); me.fightNow(b); frames(400); check.eq(#lines, 1, "the next fight")
+		lines = tellBoot(disk); me.fightNow(b == ROXAS and AXEL or ROXAS); frames(400); check.eq(#lines, 0, "the next game, another server, the other boss")
+	end
+end)
+
+check.run("that line comes after KH2's own start scene too (300 GFR; Data Axel plan Task 20)", function()
+	local lines = tellBoot({})
+	me.intro = require("kh2sora.core.bossintro").text(now, 5)
+	me.fightNow(AXEL); frames(320); check.eq(#lines, 0); frames(20); check.eq(#lines, 1); me.intro = nil
+end)
+
+check.run("that line: not for -1 or 1, a watcher, a build without the song or without music, the host's music off; they can still get it later", function()
+	for _, v in ipairs({ "-1", "1" }) do
+		local disk = {}; local lines = tellBoot(disk, v); me.fightNow(ROXAS); frames(400); check.eq(#lines, 0, v); check.eq(disk[TOLD], nil)
+	end
+	local disk = {}
+	local lines = tellBoot(disk); frames(400); check.eq(#lines, 0, "a watcher")
+	lines = tellBoot(disk); gen.tracks["151"] = nil; me.fightNow(AXEL); frames(400); check.eq(#lines, 0, "no 151 here")
+	me.fightNow(ROXAS); frames(400); check.eq(#lines, 1, "but his is"); disk[TOLD] = nil
+	lines = tellBoot(disk); gen = nil; me.fightNow(ROXAS); frames(400); check.eq(#lines, 0, "no music in the build")
+	lines = tellBoot(disk); cvars.kh2sora_feature_music = 0; me.fightNow(ROXAS); frames(400); check.eq(#lines, 0, "the host's switch")
+	lines = tellBoot(disk); me.fightNow(ROXAS); frames(200); me.boss = nil; frames(400); check.eq(#lines, 0, "out before the scene was over")
+	check.eq(disk[TOLD], nil, "nothing is remembered without a line")
+end)
+
+check.run("that line: never for who switched the music off himself in this version, in a fight or not, in the pause menu too; a new game with the saved 0 included", function()
+	for _, v in ipairs({ "-1", "1" }) do
+		for _, how in ipairs({ "outside", "in a fight", "paused" }) do
+			local disk = {}
+			local lines = tellBoot(disk, v); frames(5)
+			if how == "in a fight" then me.fightNow(ROXAS); frames(400) end
+			cvars.kh2sora_music = "0"; frames(1, how == "paused"); check.eq(disk[TOLD] ~= nil, true, v .. " " .. how)
+			frames(5); me.fightNow(AXEL); frames(400); check.eq(#lines, 0, v .. " " .. how)
+			lines = tellBoot(disk); me.fightNow(ROXAS); frames(400); check.eq(#lines, 0, "the next game")
+		end
+	end
+	local disk = {}; local lines = tellBoot(disk); frames(5); cvars.kh2sora_music = "-1"; frames(5); check.eq(disk[TOLD], nil, "switched on: nothing to remember yet")
+	cvars.kh2sora_music = "0"; frames(1); check.eq(disk[TOLD] ~= nil, true); me.fightNow(ROXAS); frames(400); check.eq(#lines, 0)
+end)
+
+check.run("that line: it waits while the boss holds him; a disk that cannot be written gives it once a game, not every frame", function()
+	local lines = tellBoot({ full = true }); local held = true
+	KH2Sora.BossHold = function(p) check.eq(p, me); return held and {} or nil end
+	me.fightNow(ROXAS); frames(500); check.eq(#lines, 0); held = false; frames(2); check.eq(#lines, 1); frames(600); check.eq(#lines, 1)
+end)
+
+check.run("only boss fights: the fight ends while his song loads, a build without it, a file that fails, a watcher, not Sora", function()
+	bossBoot(); settings({}); me.boss = ROXAS; frames(1); me.boss = nil; frames(5); loaded(); frames(70); check.eq(alive(), 0)
+	bossBoot(); settings({}); gen.tracks["066"] = nil; me.boss = ROXAS; frames(60)
+	check.eq(#files, 0); check.eq(said("^MUSIC boss song 066 is not in this build: no music$"), 1)
+	check.eq(KH2Sora.MusicStatus(), "This boss's song is not in your build"); me.boss = nil; frames(2); check.eq(KH2Sora.MusicStatus(), "No boss's song is in your build")
+	with("151"); check.eq(KH2Sora.MusicStatus(), "Plays in boss fights", "one of them is"); me.boss = ROXAS; frames(2); check.eq(KH2Sora.MusicStatus(), "This boss's song is not in your build")
+	me.boss = AXEL; frames(1); loaded(); frames(2); check.eq(KH2Sora.MusicStatus(), "Playing: The 13th Struggle"); cvars.kh2sora_music = "0"; frames(1); check.eq(KH2Sora.MusicStatus(), "Off")
+	boot({ nogen = true }); settings({}); me.GetNW2Entity = function(s) return s.boss end
+	frames(60); check.eq(#logs, 0, "no line before a fight"); me.boss = ROXAS; frames(60); check.eq(said("^MUSIC none"), 1); check.eq(said("not in this build:"), 0)
+	boot({ fail = "066_l" }); with("066"); settings({}); me.GetNW2Entity = function(s) return s.boss end
+	me.boss = ROXAS; frames(1); loaded(); frames(60); check.eq(said("ERROR"), 1); check.eq(#files, 2)
+	me.boss = nil; frames(5); me.boss = ROXAS; frames(1); check.eq(#files, 4, "the next fight tries again")
+	bossBoot(); settings({}); frames(60); check.eq(#files, 0, "a watcher")
+	me.sora, me.boss = false, ROXAS; frames(60); check.eq(#files, 0)
 end)
 
 check.run("Task 6: not a fighter (a watcher), or his song not in this build: the world's music, one line", function()

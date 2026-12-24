@@ -45,8 +45,8 @@ def model(rows):
     return bytes(0x90) + struct.pack("<5I2H2I", 2, 0, 0, 0, len(rows), 0, 0, 0, 0) + table + data
 
 
-def tim(images, scrolls=()):
-    """[(128, 128, 3) uint8 with at most 256 colours] -> a texture part, 8 bit"""
+def tim(images, scrolls=(), clamps=None, junk=b""):
+    """[(128, 128, 3 or 4) uint8 with at most 256 colours] -> a texture part, 8 bit. clamps: {picture: its CLAMP_1 register}; junk: more bytes at the end"""
     from hud import disc
     n = len(images)
     order = np.asarray(disc._swizzle8(SIZE, SIZE))
@@ -55,9 +55,12 @@ def tim(images, scrolls=()):
     rows = (n + 7) // 8 * 32
     clut, bodies, base = np.zeros((rows, 64, 4), np.uint8), b"", 0x2C00
     for k, im in enumerate(images):
-        cols, px = np.unique(im.reshape(-1, 3), axis=0, return_inverse=True)
+        cols, px = np.unique(im.reshape(-1, im.shape[2]), axis=0, return_inverse=True)
         pal = np.zeros((256, 4), np.uint8)
-        pal[:len(cols), :3], pal[:, 3] = cols, 128
+        pal[:, 3] = 128
+        pal[:len(cols), :3] = cols[:, :3]
+        if im.shape[2] == 4:
+            pal[:len(cols), 3] = (cols[:, 3].astype(int) * 128 + 127) // 255
         grid = np.zeros((256, 4), np.uint8)
         grid[csm] = pal
         grid = grid.reshape(16, 16, 4)
@@ -84,7 +87,8 @@ def tim(images, scrolls=()):
 
     def reg(k):
         side = SIZE.bit_length() - 1
-        return (struct.pack("<2Q", 0, 0) * 2 + struct.pack("<2Q", 0x13 << 20 | side << 26 | side << 30 | (base + 4 * k) << 37, 6)).ljust(0xA0, b"\0")
+        return (struct.pack("<2Q", 0, 0) * 2 + struct.pack("<2Q", 0x13 << 20 | side << 26 | side << 30 | (base + 4 * k) << 37, 6)
+                + (struct.pack("<2Q", clamps[k], 8) if clamps and k in clamps else b"")).ljust(0xA0, b"\0")
 
     out = struct.pack("<9I", 0, clut.size // 4, n, n, o_index, o_send, o_reg, o_pix, o_col) + bytes(range(n))
     out = out.ljust(o_send, b"\0") + send(base, 64, rows, o_col)
@@ -92,7 +96,7 @@ def tim(images, scrolls=()):
     out += b"".join(reg(k) for k in range(n)) + bodies + clut.tobytes()[:-64]   # KH2's last page is short too
     if scrolls:
         out += b"_DMY\0\0\0\0" + b"".join(struct.pack("<4sIIff", b"UVSC", 12, i, u * 2 ** 28, v * 2 ** 28) for i, (u, v) in enumerate(scrolls))
-    return out + b"_KN5"
+    return out + b"_KN5" + junk
 
 
 def bar(rows):

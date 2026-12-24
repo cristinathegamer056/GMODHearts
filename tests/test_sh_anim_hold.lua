@@ -33,13 +33,17 @@ local Pack = require("kh2sora.core.loco_pack")
 
 local function player(mode)
 	local p = { pos = Vector(400, 0, 0), yaw = 30, mode = mode, gfr = 10, nw2 = {} }
-	local get = { Model = function() return "models/kh2sora/sora_body.mdl" end, Pos = function(s) return s.pos end, Mode = function(s) return s.mode end,
+	local get = { Model = function(s) return s.mdl or "models/kh2sora/sora_body.mdl" end, Pos = function(s) return s.pos end, Mode = function(s) return s.mode end,
 		ModeGFR = function(s) return s.gfr end, ClockFrac = function() return 0 end, DrawPos = function(s) return s.pos end, Yaw = function(s) return s.yaw end,
 		KS_mseq = function() return 1 end, KS_hfront = function() return false end, KS_hlow = function() return false end,
 		Sequence = function() return 1 end, Cycle = function() return 0 end }
 	for k, f in pairs(get) do p["Get" .. k] = f end
 	function p:SetPos(v) self.pos = v end
 	function p:SetupBones() end
+	p.rb = { Vector(-20, -20, 0), Vector(20, 20, 73) }
+	function p:GetRenderBounds() return self.rb[1], self.rb[2] end
+	function p:SetRenderBounds(a, b) self.rb = { a, b } end
+	function p:GetModelRenderBounds() return Vector(-30, -30, 0), Vector(30, 30, 90) end
 	function p:Alive() return true end
 	function p:EntIndex() return 1 end
 	function p:LookupSequence() return 3 end
@@ -103,6 +107,77 @@ check.run("held: as he was drawn until the boss is drawn there, then the hold at
 		a = frame(p)
 		check.eq(a.mode ~= "held", true); check.eq((a.draw_org or p.pos).x, 0)
 	end
+end)
+
+-- Data Axel plan Task 9: his pose has the motion's root taken out (gen captures[slot].root: x left, y up, z ahead, yaw to the left; DATA mset 254)
+check.run("a capture motion with a root: he is drawn where it takes him, turned with it, on his own screen and a friend's; without one at its place", function()
+	local u = require("kh2sora.core.units").khcm_to_u
+	local root = { x = { [0] = 0, 100, 200 }, y = { [0] = 0, 50, 300 }, z = { [0] = 0, 10, 40 }, yaw = { [0] = 0, -math.pi / 2, -math.pi } }
+	for _, own in ipairs({ true, false }) do
+		hold, waits = nil, nil
+		local p = player(0)
+		me = own and p or player(0)
+		p.yaw = 90
+		frame(p)
+		KH2Sora.BossDrawnTime = function() return now end
+		local function at(g)
+			hold = { slot = 254, seq = "axel_cap254", len = 2, t0 = now + 1 / 144 - g / 60, at = Vector(5, 6, 7), root = root }
+			local a = frame(p)
+			return a.draw_org, a.draw_yaw, KH2Sora.DrawOrigin(p)
+		end
+		local o, y = at(0)
+		check.near(o.x, 5, 1e-6); check.near(o.y, 6, 1e-6); check.near(o.z, 7, 1e-6); check.near(y, 90, 1e-6)
+		local eng
+		o, y, eng = at(1.5) -- facing +y: his left is -x
+		check.near(o.x, 5 - u(150), 1e-4); check.near(o.y, 6 + u(25), 1e-4); check.near(o.z, 7 + u(175), 1e-4); check.near(y, 90 - 135, 1e-4)
+		check.near(eng.z, 7 + u(175), 1e-4, "the KH2 camera's feet too")
+		-- the motion takes his bones metres away from him: the engine must not cull him by his standing size (live: gone from the picture 4.7 m off)
+		check.eq(p.rb[2].x > u(700), true); check.eq(p.rb[1].x < -u(700), true)
+		o = at(9)
+		check.near(o.z, 7 + u(300), 1e-4, "held on its last frame")
+		hold.at = nil
+		check.near(frame(p).draw_org.z, u(300), 1e-4, "his place is not here yet: from where the engine has him")
+		hold = nil
+		check.eq((frame(p).draw_org or p.pos).z, 0)
+		check.eq(p.rb[1].x, -20, "his own size again"); check.eq(p.rb[2].z, 73)
+		hold = { slot = 252, seq = "axel_cap252", len = 2, t0 = now, at = Vector(5, 6, 7) }; frame(p); check.eq(p.rb[2].x > 100, true)
+		cv.kh2sora_feature_anim = 0; frame(p); check.eq(p.rb[2].z, 73, "switched off in the middle of it"); cv.kh2sora_feature_anim = 1
+	end
+end)
+
+-- review of Task 9b: sv_boss.lua's release turns him (NetworkVar Yaw) at once, the clients draw the hold 1 to 3 pictures longer: Overtaker run out jumped 6.7 m
+check.run("the hold's own facing turns the root, whatever way he looks by then", function()
+	local u = require("kh2sora.core.units").khcm_to_u
+	local root = { x = { [0] = 0, 350 }, y = { [0] = 0, 200 }, z = { [0] = 0, 100 }, yaw = { [0] = 0, -math.rad(135) } }
+	for _, own in ipairs({ true, false }) do
+		waits = nil
+		local p = player(0)
+		me = own and p or player(0)
+		KH2Sora.BossDrawnTime = function() return now end
+		hold = { slot = 254, seq = "axel_cap254", len = 1, t0 = now - 1, at = Vector(5, 6, 7), root = root, yaw = 90 }
+		p.yaw = 90
+		local a = frame(p).draw_org
+		for _, y in ipairs({ -45, 180, 10 }) do
+			p.yaw = y
+			local b = frame(p)
+			check.near(b.draw_org.x, 5 - u(350), 1e-4, "yaw " .. y); check.near(b.draw_org.y, 6 + u(100), 1e-4); check.near(b.draw_yaw, -45, 1e-4)
+			check.near(b.draw_org.x, a.x, 1e-9)
+		end
+		hold = nil
+	end
+end)
+
+check.run("another model while the hold has him wide (a Drive ends): that one's own size after it", function()
+	waits = nil
+	local p = player(0)
+	me = p
+	KH2Sora.BossDrawnTime = function() return now end
+	hold = { slot = 252, seq = "axel_cap252", len = 2, t0 = now, at = Vector(5, 6, 7) }
+	frame(p); check.eq(p.rb[2].x > 100, true)
+	p.mdl = "models/kh2sora/SORA_BODY.mdl"; p.rb = { Vector(-30, -30, 0), Vector(30, 30, 90) } -- (the engine gives a new model its own)
+	frame(p); check.eq(p.rb[2].x > 100, true, "wide again")
+	hold = nil
+	frame(p); check.eq(p.rb[2].z, 90); check.eq(p.rb[1].x, -30)
 end)
 
 check.run("held from the first frame he is seen: no picture of before, so the hold's own", function()

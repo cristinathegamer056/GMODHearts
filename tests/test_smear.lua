@@ -19,13 +19,13 @@ check.run("a disc: its middle at full strength, its rim at none, the same shift 
 	local buf = {}
 	local R, U = { x = 0, y = -1, z = 0 }, { x = 0, y = 0, z = 1 }
 	local n = S.disc(buf, { x = 100, y = 0, z = 50 }, R, U, 10, -4, 20, 0.5)
-	check.eq(n, 24, "eight triangles")
+	check.eq(n, 9, "its middle and eight points on the rim"); check.eq(#S.QUADS, 16); check.eq(S.POINTS, 9)
 	for i = 0, n - 1 do
 		local o = i * 7
 		local x, y, z, sx, sy, sz, a = buf[o + 1], buf[o + 2], buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7]
 		check.eq(x, 100); check.near(sx - x, 0, 1e-9); check.near(sy - y, -10, 1e-9); check.near(sz - z, -4, 1e-9)
 		local r = math.sqrt(y * y + (z - 50) ^ 2)
-		if i % 3 == 0 then check.near(r, 0, 1e-9); check.eq(a, 0.5) else check.near(r, 20, 1e-9); check.eq(a, 0) end
+		if i == 0 then check.near(r, 0, 1e-9); check.eq(a, 0.5) else check.near(r, 20, 1e-9); check.eq(a, 0) end
 	end
 end)
 

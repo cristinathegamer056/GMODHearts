@@ -15,8 +15,8 @@ kit's prebuilt tools/fxrec_boot/fxrec_boot.exe over ONLY these files and a keep 
   20..32, 100..102; P_EX100_KH1F.a.us (Limit, prefix limit) 0..12, 20..58, 100..102; P_EX100_HTLF.a.us (Anti) 0..27, 100..102
   (formfx3) P_EX100.a.us + 14, 33..52 (the other ground / air abilities and Sora's own hit sparks) = its whole PAX table now
   magic/<SPELL>_<n>.mag (prefix <spell>_<n>)    every PAX element (magic task 3), cast-glow tails (MAG_TAILS)
-  B_EX390.a.us        (plan 5 Task 3: Roxas the boss, prefix bex390) ROXAS_KEEP, a loop-end tail of each loop (ROXAS_TAIL_AT);
-  W_EX010_ROXAS_LIGHT / _DARK.a.us (his Keyblades, prefixes rxkbl / rxkbd) their whole PAX tables
+  <obj>.a.us          (plan 5 Task 3: a boss, builder/boss/roster.py; Roxas = B_EX390, prefix bex390) his row's keep, a loop-end tail of each of
+                      its loops (BOSS_TAIL_AT); his weapons' files (W_EX010_ROXAS_LIGHT / _DARK, prefixes rxkbl / rxkbd): HAND_KEEP
 
 Needs the PC KH2 exe (Steam or Epic; fxrec loads it headless). Without one the step returns SKIPPED ("skipped: no KH2 PC exe") and
 writes nothing. The KH2 install is only read. A PS2-disc build (--ps2) has none and does not need one: builder/gmod/ppprec.py plays
@@ -25,7 +25,8 @@ Output: <out>/kh2_fx.bin + <out>/kh2_fx.json (PHF2 as fxrec/phf2write.py writes 
 work files are in <out>/rec (finished files are kept, a rerun with the same code / exe / keep list skips them).
 Run: python -I steps/fxrec.py --kit <kit> --kh2 <extract> --exe <KH2 exe> --out <dir> [--bash <bash.exe>]
 Exit 0 always (done, skipped or failed: effects are optional, a failed recording is one WARNING line that names the cause). An
-earlier kh2_fx.bin + .json is replaced only by a finished recording: a failed one keeps the effects that worked.
+earlier kh2_fx.bin + .json is replaced only by a finished recording: a failed one keeps the effects that worked. A recording in which only optional
+files failed (keep_json: the Keyblades, the bosses) is a finished one: it replaces the earlier one, and their effects are gone until they can be recorded.
 """
 import argparse
 import collections
@@ -33,17 +34,22 @@ import hashlib
 import json
 import locale
 import os
+import re
 import shutil
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FXREC = os.path.normpath(os.path.join(HERE, "..", "fxrec"))
+sys.path.append(os.path.normpath(os.path.join(HERE, "..", "..")))   # builder/
+from boss import roster  # noqa: E402
+
 SKIPPED = "skipped: no KH2 PC exe"
 SKIPPED_EXE = "skipped: unsupported KH2 exe"
 SKIPPED_BOOT = "skipped: no fxrec_boot.exe in the kit"
 FAILED = "failed"
 NOT_EXTRACTED = ("HD asset missing", "NOT IN KH2 EXTRACT", "not found under")   # phf2write.py / recordall.py: a file the extract lacks
+LEFT_OUT = r"recordall: WARNING (\S+) \(\S+\) could not be recorded: left out"   # recordall.py
 # the KH2 FM exes fxrec has an address table for (same pins as fxrec/recordall.py EXE_SHA1 and tools/Build-KH2.ps1): Steam, Epic
 EXE_SHA1 = ("2548F1191FE6587A34947952763CE6BB4F3B5C1A", "F9758C7782C4DD03C5BF8A4BCCE9D897CB21CD62")
 BOOT_REL = os.path.join("tools", "fxrec_boot", "fxrec_boot.exe")
@@ -95,25 +101,30 @@ LIMIT_KEEP = [0] + FORM_ENTRY + list(range(20, 59))
 ANTI_KEEP = [0] + FORM_ENTRY + list(range(13, 28))
 #   .0 = F212 slot 160 @0; .17 F310, .18..20 F333, .21 F332, .22 F331, .23 F304, .24..26 F303, .27 F311 = slots 644 / 736 / 732 / 724 /
 #   616 / 620 / 692 (DATA recipe actor 15); .13..16 = Anti's own hit sparks (PAX key words, DATA; picked by EXE)
-# plan 5 Task 3: Roxas the boss (research 2026-12-22 sections 1.3 / 2)
-ROXAS_GEN = [1, 3, 4, 14, 15, 16] + list(range(19, 37)) + [39, 43] + list(range(53, 64)) + [67, 68, 70, 71] + list(range(77, 83)) + [84]
-#   = roxas.json fx.ids: what his motions' frame trigger 1 (DATA B_EX390.mset) and his script's literal starts (DATA his BDX) name
-ROXAS_DEATH = [0]                        # the boss class's death burst (EXE)
-ROXAS_SCRIPT = list(range(1, 14)) + [17, 19, 20, 37, 38] + list(range(44, 53))   # ids his script computes (L1761 batches, DATA BDX)
-ROXAS_CAPTURE = [66, 69, 72, 73, 74, 75, 76]   # frame trigger 1 of his capture motions 252..256 (DATA roxas.json captures)
-ROXAS_HIT = [18, 40, 41, 42, 64, 65, 83]
-#   what the struck one shows (EXE): the first element whose PAX key has bit (atkp EffectOnHit - 1) in
-#   the high word and 1 in the low one (4: the struck one takes no hurt): 18 / 40 / 64 / 65 / 83 = EffectOnHit 1 to 5; 41 and 42 have the 4 and
-#   another bit (DATA)
-ROXAS_KEEP = sorted(set(ROXAS_HIT + ROXAS_GEN + ROXAS_DEATH + ROXAS_SCRIPT + ROXAS_CAPTURE))
-ROXAS_LOOPS = list(range(0, 18)) + [19, 20, 21, 37, 38, 39] + list(range(44, 53)) + [62, 63, 77, 78]   # DATA his PAX's DPD flags bit 0
-ROXAS_TAIL_AT = 60   # ours: the GFR loop_end is sent at (as builder/boss/paxlife.py LOOP_END_AT)
-ROXAS_TAIL_LATE = {21: 400}   # = builder/boss/roxas.py FX_TAIL_AT (why: there)
-ROXAS_KB_LIGHT = list(range(3, 8)) + list(range(10, 18))   # DATA PAX W_EX010_ROXAS_LIGHT.a.us
-ROXAS_KB_DARK = list(range(3, 8)) + list(range(10, 15))    # DATA PAX W_EX010_ROXAS_DARK.a.us
+# plan 5 Task 3: the bosses: their own files' elements are in their rows (roster.py keep, loops, tail_late), their weapons' files' here, by prefix
+BOSS_TAIL_AT = 60   # ours: the GFR loop_end is sent at (as builder/boss/paxlife.py LOOP_END_AT)
+HAND_KEEP = {"rxkbl": list(range(3, 8)) + list(range(10, 18)),    # DATA PAX W_EX010_ROXAS_LIGHT.a.us
+             "rxkbd": list(range(3, 8)) + list(range(10, 15))}    # DATA PAX W_EX010_ROXAS_DARK.a.us
 # D-BOSS-55: his script ends these loops of theirs itself: 11 / 12 on a flight of 20 GFR (L39097), 13 / 14 on a throw of up to 40 (L38087)
 #   5 = the glitter: their own scripts end it when they hide (DATA W_EX010_ROXAS_*.mdlx), at any time; one round is 40
-ROXAS_KB_TAILS = {5: 40, 11: 20, 12: 20, 13: 40, 14: 40}
+HAND_TAILS = dict.fromkeys(("rxkbl", "rxkbd"), {5: 40, 11: 20, 12: 20, 13: 40, 14: 40})
+BOSS_FILES = {}   # KEEP key -> (name with its package, prefix, element ids): each boss's file, then his weapons', in the roster's order
+BOSS_TAILS = {}   # "<prefix>.<id>" -> [GFR loop_end is sent at]
+GAPS = []         # what a row needs and nobody wrote down here: one WARNING line each (log_gaps)
+for _n, _b in roster.BOSSES.items():
+    if not _b.keep:
+        continue   # nothing of him is recorded: his weapons' effects alone would be of no use (gmod/fxdata.py boss_sets)
+    BOSS_FILES[_b.obj + ".a.us"] = ("%s/original/obj/%s.a.us" % (_b.pkg, _b.obj), _b.fx, list(_b.keep))
+    BOSS_TAILS.update({"%s.%d" % (_b.fx, _i): [_b.tail_late.get(_i, BOSS_TAIL_AT)] for _i in _b.loops})
+    for _h, _m in _b.hands.items():
+        _p = _b.fx_hands.get(_h)
+        if not HAND_KEEP.get(_p):
+            GAPS.append("boss %s: the effects of his %s weapon (%s) are not recorded: no HAND_KEEP[%r] in steps/fxrec.py" % (_n, _h, _m, _p))
+            continue
+        BOSS_FILES[_m + ".a.us"] = ("%s/original/obj/%s.a.us" % (roster.HANDS_PKG, _m), _p, HAND_KEEP[_p])
+        if _p not in HAND_TAILS:
+            GAPS.append("boss %s: the loops of his %s weapon (%s) are recorded without an end: no HAND_TAILS[%r] in steps/fxrec.py" % (_n, _h, _m, _p))
+        BOSS_TAILS.update({"%s.%d" % (_p, _i): [_at] for _i, _at in HAND_TAILS.get(_p, {}).items()})
 # kbhit: Sora's Keyblades (= gmod/forms.py KEYBLADES, as the files write them). Each file has the same five elements: 0 appears, 1 hit, 2 finisher,
 # 3 wall, 10 trail (DATA their PAX tables)
 KB_SETS = ("30", "10", "20", "40", "50", "60", "70", "80", "90", "A0", "B0", "C0", "D0", "E0", "F0", "G0", "H0", "J0", "K0", "M0", "N0", "P0", "R0")
@@ -122,8 +133,8 @@ KEEP = {"W_EX010.a.us": KB_KEEP, "00effect.bar:system": [0, 1, 2, 3, 4, 11, 12, 
         "P_EX100.a.us": sorted(SORA_AERIALREC + SORA_DRIVE_CHANGE + SORA_DRIVE_REVERT + SORA_GROUND + SORA_GROUND2 + SORA_AIR
                                + SORA_BODYHIT + SORA_QUICKRUN),
         "P_EX100_BTLF.a.us": sorted(VALOR_KEEP), "P_EX100_MAGF.a.us": sorted(WISDOM_KEEP), "P_EX100_ULTF.a.us": sorted(FINAL_KEEP),
-        "P_EX100_TRIF.a.us": sorted(MASTER_KEEP), "P_EX100_KH1F.a.us": sorted(LIMIT_KEEP), "P_EX100_HTLF.a.us": sorted(ANTI_KEEP),
-        "B_EX390.a.us": ROXAS_KEEP, "W_EX010_ROXAS_LIGHT.a.us": ROXAS_KB_LIGHT, "W_EX010_ROXAS_DARK.a.us": ROXAS_KB_DARK}
+        "P_EX100_TRIF.a.us": sorted(MASTER_KEEP), "P_EX100_KH1F.a.us": sorted(LIMIT_KEEP), "P_EX100_HTLF.a.us": sorted(ANTI_KEEP)}
+KEEP.update({k: ids for k, (_name, _pre, ids) in BOSS_FILES.items()})
 KEEP.update({"W_EX010_%s.a.us" % s: KB_KEEP for s in KB_SETS})
 # magic task 3 (magic research M5): the 18 spell effect files magic/<SPELL>_<tier>.mag (Lv1 / 2 / 3 = Fire / Fira / Firaga ...;
 # the tiers differ in PAX only). EVERY element of each file's PAX element table is recorded (one heavy run; Magnet / Reflect too,
@@ -153,14 +164,12 @@ FILES = {"W_EX010.a.us": ("obj/W_EX010.a.us", "w_ex010"), "00effect.bar:system":
          "P_EX100_TRIF.a.us": ("obj/P_EX100_TRIF.a.us", "master"), "P_EX100_KH1F.a.us": ("obj/P_EX100_KH1F.a.us", "limit"),
          "P_EX100_HTLF.a.us": ("obj/P_EX100_HTLF.a.us", "anti")}
 FILES.update({"%s_%d.mag" % (sp, lv): ("magic/%s_%d.mag" % (sp, lv), "%s_%d" % (sp.lower(), lv)) for sp in MAG_SPELLS for lv in (1, 2, 3)})
-FILES.update({"B_EX390.a.us": ("kh2_fifth/original/obj/B_EX390.a.us", "bex390"),
-              "W_EX010_ROXAS_LIGHT.a.us": ("kh2_sixth/original/obj/W_EX010_ROXAS_LIGHT.a.us", "rxkbl"),
-              "W_EX010_ROXAS_DARK.a.us": ("kh2_sixth/original/obj/W_EX010_ROXAS_DARK.a.us", "rxkbd")})
+FILES.update({k: (name, pre) for k, (name, pre, _ids) in BOSS_FILES.items()})
 FILES.update({"W_EX010_%s.a.us" % s: ("obj/W_EX010_%s.a.us" % s, "w_ex010_" + s.lower()) for s in KB_SETS})
 IN_PKG = "/original/"
 ONLY = (r"^(obj/W_EX010(_(" + "|".join(KB_SETS) + r"))?\.a\.us|obj/P_EX100(_BTLF|_MAGF|_ULTF|_TRIF|_KH1F|_HTLF)?\.a\.us|00effect\.bar"
-        r"|obj/B_EX390\.a\.us|obj/W_EX010_ROXAS_(LIGHT|DARK)\.a\.us"
-        r"|magic/(FIRE|BLIZZARD|THUNDER|CURE|MAGNET|REFLECT)_[123]\.mag)$")
+        + "".join("|obj/" + re.escape(k) for k in BOSS_FILES)
+        + r"|magic/(FIRE|BLIZZARD|THUNDER|CURE|MAGNET|REFLECT)_[123]\.mag)$")
 
 def keep_list():
     """the recordings Setup keeps: {file: [element ids]} (a copy)"""
@@ -169,13 +178,17 @@ def keep_list():
 
 def keep_json():
     """the keep list in the shape recordall.py --keep reads (recording prefix -> ids; tails "<prefix>.<id>" -> [frames]: the
-    spells' cast-glow loop-end tails, MAG_TAILS, and those of Roxas' loops). optional = files that may fail alone: the Keyblades but the
-    Kingdom Key, whose sparks the addon then shows"""
+    spells' cast-glow loop-end tails, MAG_TAILS, and those of the bosses' loops). optional = files that may fail alone (recordall.py
+    sort_out, gmod/ppprec.py record): the Keyblades but the Kingdom Key, whose sparks the addon then shows, and the bosses' (no effects of his then)"""
     tails = {"%s_%d.0" % (sp, lv): list(ats) for sp, ats in MAG_TAILS.items() for lv in (1, 2, 3)}
-    tails.update({"bex390.%d" % i: [ROXAS_TAIL_LATE.get(i, ROXAS_TAIL_AT)] for i in ROXAS_LOOPS})
-    tails.update({"%s.%d" % (p, i): [at] for p in ("rxkbl", "rxkbd") for i, at in ROXAS_KB_TAILS.items()})
+    tails.update({k: list(ats) for k, ats in BOSS_TAILS.items()})
     return {"elements": {FILES[k][1]: list(v) for k, v in KEEP.items()}, "tails": tails,
-            "optional": ["w_ex010_" + s.lower() for s in KB_SETS]}
+            "optional": ["w_ex010_" + s.lower() for s in KB_SETS] + [pre for _name, pre, _ids in BOSS_FILES.values()]}
+
+
+def log_gaps(log):
+    for g in GAPS:
+        log("WARNING kh2sora build: fx: " + g)
 
 
 def extract_files():
@@ -239,9 +252,11 @@ def run_tail(cmd, keep=60):
 
 def failed_because(r):
     """one line: why the recorder stopped, from its output (phf2write.py "HD asset missing: <file>/<page>", recordall.py "FILE ...
-    NOT IN KH2 EXTRACT"), with what to do about a file the KH2 extract lacks; else its last line, else the exit code"""
+    NOT IN KH2 EXTRACT"), with what to do about a file the KH2 extract lacks; else its last line, else the exit code. An optional file that was
+    left out is not why it stopped: no word of it"""
     tail = list(getattr(r, "tail", ()))
-    lost = [" ".join(ln.split()) for ln in tail if any(m in ln for m in NOT_EXTRACTED)]
+    out = [m.group(1) for m in (re.match(LEFT_OUT, ln) for ln in tail) if m]
+    lost = [" ".join(ln.split()) for ln in tail if any(m in ln for m in NOT_EXTRACTED) and not any(re.search(r"\s%s(/|\s)" % re.escape(f), ln) for f in out)]
     if lost:
         return "%s: the KH2 extract lacks it, run Build-KH2 to extract KH2's files again" % "; ".join(lost)
     return "%s (exit %d)" % (tail[-1], r.returncode) if tail else "exit %d" % r.returncode
@@ -307,6 +322,7 @@ def run_ps2(kh2, out, log=say, record=None):
         sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..")))
         from gmod import ppprec   # (needs numpy, which a PC recording does not)
         record = ppprec.record
+    log_gaps(log)
     os.makedirs(out, exist_ok=True)
     return swap_or_warn(out, log, lambda new: record(kh2, *new, extract_files(), keep_json(), log=log), "")
 
@@ -324,6 +340,7 @@ def run(kit, kh2, exe, out, py=None, bash=None, runner=run_tail, log=say, sha1=e
     if not os.path.isfile(os.path.join(kit, BOOT_REL)):
         log("kh2sora build: fx skipped (the kit has no %s)" % BOOT_REL)
         return SKIPPED_BOOT
+    log_gaps(log)
     py = py or os.path.join(kit, "python", "python.exe")
     os.makedirs(out, exist_ok=True)
     keepf = os.path.join(out, "keep.json")

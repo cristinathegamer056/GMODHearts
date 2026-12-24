@@ -1,11 +1,16 @@
 # (s134) Summon mset slots 252/253 (Sora's call/finish motion) are entry type 20 = a BAR of 12 BARs (only one non-empty).
 # Writes a copy of the mset with those entries replaced by the inner motion BAR (type 17), so UNCHANGED sorabake can bake them.
-# usage: python -I flatten_summon_mset.py in.mset out.mset [slot ...]   (default 252 253)
+# usage: python -I flatten_summon_mset.py in.mset out.mset [--into other.mset] [slot[:idx] ...]   (default 252 253)
+# (Data Axel) --into <other.mset>: the slots go into a copy of that file instead (a boss's blade halves into the Keyblade's own motions)
 import struct, sys
 src, dst = sys.argv[1], sys.argv[2]
 # (s137) an argument may be "slot" (the single non-empty inner motion) or "slot:idx" (inner entry idx of the 12-entry BAR)
 fix = {}
-for a in (sys.argv[3:] or ['252', '253']):
+args = sys.argv[3:]
+into = None
+if '--into' in args:
+    i = args.index('--into'); into = args[i + 1]; del args[i:i + 2]
+for a in (args or ['252', '253']):
     sl, _, ix = a.partition(':')
     fix[int(sl)] = int(ix) if ix else None
 d = open(src, 'rb').read()
@@ -24,6 +29,13 @@ for i in range(cnt):
         assert len(inner) == 1, (i, len(inner))
         blob, t = inner[0], 17
     ents.append((t, dup, nm, blob))
+if into:
+    d = open(into, 'rb').read()
+    cnt = struct.unpack_from('<i', d, 4)[0]
+    new = {i: ents[i] for i in fix}
+    assert all(e[0] == 17 for e in new.values()) and max(new) < cnt, (sorted(new), cnt)
+    rows = [struct.unpack_from('<HH4sII', d, 16 + 16 * i) for i in range(cnt)]
+    ents = [new.get(i, (t, dup, nm, d[off:off + sz])) for i, (t, dup, nm, off, sz) in enumerate(rows)]
 pos = 16 + 16 * cnt
 body = bytearray(); hdr = bytearray()
 for t, dup, nm, blob in ents:

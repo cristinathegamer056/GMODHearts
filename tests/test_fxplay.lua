@@ -576,6 +576,32 @@ check.run("fxplay_left_behind: an old point hangs where its owner stood then", f
 	end
 end)
 
+-- the light a form keeps on: KH2 notes 30 places a second and lays a curve through them (EXE; the numbers here: builder/gmod/ppp.py spline / at)
+check.run("fxplay_left_behind: a lasting light bends where he darts round a corner, no hard edge; every other ribbon as it was", function()
+	local ages, R, out = { 0, 1, 3, 4, 4.5, 5, 7, 9, 10 }, { x = 0, y = -1, z = 0 }, {}
+	local line = {}
+	for i in ipairs(ages) do line[i] = { 0, 0, 0 } end
+	for n, turn in ipairs({ 100, false, 100 }) do -- (3: with "Smoother KH2 effects", a step with no partner)
+		local inst, buf = { turn = turn or nil }, {}
+		for i = 0, 10 do -- 300 u down, then 200 u to the side, 50 u a 60th of a second
+			local x, y = math.max(0, math.min(200, (10 - i) * 50)), math.max(0, (6 - i) * 50)
+			local f = { pos = { x = 0, y = x, z = y }, yaw = 0, alpha = 1, inst = inst, t = i / 60, u = 0, hz = 60 }
+			FX.trace(f)
+			local b = ribbonOf(line, 0, ages)
+			if n == 3 then b.tk = 0 end
+			FX.draw_batch(buf, b, f, R, UP, n == 3)
+		end
+		local t = {}
+		for j = 0, 7 do t[j + 1] = { buf[j * 12 * 9 + 2], buf[j * 12 * 9 + 3] } end
+		t[9] = { buf[(7 * 12 + 1) * 9 + 2], buf[(7 * 12 + 1) * 9 + 3] }
+		out[n] = t
+	end
+	for j, w in ipairs({ { 0, 0 }, { 47.309, 2.691 }, { 158.074, -8.074 }, { 200, 0 }, { 207.626, 17.374 }, { 207.895, 42.105 }, { 197.847, 152.153 }, { 200.718, 249.282 }, { 200, 300 } }) do
+		for _, n in ipairs({ 1, 3 }) do check.near(out[n][j][1], w[1], 0.02, n .. ": line " .. j); check.near(out[n][j][2], w[2], 0.02, n .. ": line " .. j) end
+	end
+	check.near(out[2][2][1], 50, 1e-3, "not a lasting light"); check.near(out[2][5][2], 25, 1e-3); check.near(out[2][5][1], 200, 1e-3)
+end)
+
 check.run("fxplay_left_behind: a particle, the owner turned meanwhile, and no longer way back than there is", function()
 	local p = (s16(100) .. s16(0) .. s16(0) .. s16(5) .. s16(-3)):rep(3)
 	local b = { tex = "t", blend = 0, flags = 129, n = 3, p = p, c = (s16(0) .. s16(0) .. "\255\255\255\255"):rep(3), a = string.char(0, 24, 240), q = ONE }
@@ -742,4 +768,61 @@ check.run("the loop that works the smoothed corners out has no loop in it (LuaJI
 	local n = 0
 	for _ in body:gmatch("\n%s*for ") do n = n + 1 end
 	check.eq(n, 1)
+end)
+
+-- Data Axel plan Task 15: his burning floor is one flat picture of 7 m, and his packs keep a sprite's zero offsets in flat ones too (e.lie)
+local function wide(cm, flags) local b = discOf(false, 1, 0); local p = {}
+	for _, c in ipairs({ { -cm, -cm }, { cm, -cm }, { cm, cm } }) do p[#p + 1] = s16(c[1]) .. s16(1) .. s16(c[2]) .. s16(0) .. s16(0) end
+	b.p = table.concat(p); b.tp, b.flags = b.p, flags or 1; return b end
+check.run("fxplay_lie: a flat picture with a sprite's flag but no offset is flat only for an element that says so; a real sprite never", function()
+	check.eq(FX.flat(wide(200)), false, "as it was"); check.eq(FX.flat(wide(200), true), true); check.eq(FX.flat(discOf(false, 1, 200), true), false)
+	check.eq(FX.grounded({}, wide(200)), false); check.eq(FX.grounded({ lie = true }, wide(200)), true)
+	local b = wide(200); FX.flat(b, true); check.near(b.reach, 200 * math.sqrt(2) / K, 1e-3, "how far it goes, units")
+	local plain = { flags = 1, verts = { -100, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 100, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1, 30, 0, 0, 0, 0, 1, 1, 1, 1 } }
+	check.eq(FX.flat(plain, true), true); plain.lies = nil; plain.verts[4] = 3; check.eq(FX.flat(plain, true), false)
+end)
+check.run("fxplay_wide: a disc as wide as his ring lies over the whole floor: a slope of 40 cm, a hump, a dip, a kerb: 4 u at most over the ground's plane", function()
+	local P, R = { x = 0, y = 0, z = 0 }, 740 / K
+	local function over(floor, most)
+		local g = FX.ground(P, floor, R)
+		local b, buf, r, u = wide(500), {}, lookDown(20, 30)
+		FX.flat(b, true)
+		FX.draw_batch(buf, b, rowOf({ lie = true }, { ground = g }), r, u)
+		for v = 0, 2 do
+			local x, y, z = at(buf, v); x, y, z = x / K, y / K, z / K
+			check.eq(z - floor(x, y) > 0.3, true, "over the ground: " .. z - floor(x, y)); check.eq(z - floor(x, y) < most, true, "not far: " .. z - floor(x, y))
+		end
+		return g
+	end
+	local g = over(function() return 0 end, 0.5); check.eq(g.z, 1); check.eq(g.lift, 0)
+	g = over(function(x) return x * 15 / R end, 0.8); check.eq(g.x < 0, true)
+	g = over(function(x, y) return x * x + y * y > 100 ^ 2 and 2.5 or 0 end, 3.5); check.near(g.lift, 2.5, 1e-6, "in a dip only near the middle: over its rim")
+	g = FX.ground(P, function(x, y) return x * x + y * y > 100 ^ 2 and 12 or 0 end, R); check.eq(g.lift, FX.LIFT, "never more than 4 u")
+	g = FX.ground(P, function(x) return x > 100 and 200 or 0 end, R); check.eq(g.z, 1); check.eq(g.lift, 0, "a wall in it is no floor")
+	g = FX.ground(P, function(x) if x > 100 then return nil end return 0 end, R); check.eq(g.z, 1); check.eq(g.lift, 0, "a hole neither")
+	for _, at_ in ipairs({ 0.3, 0.6, 0.8 }) do -- a hump between the middle and the rim, 60 u wide (seen on gm_construct: grass in the middle of the lava)
+		local hx = at_ * R
+		g = FX.ground(P, function(x, y) return (x - hx) ^ 2 + (y - 20) ^ 2 < 45 ^ 2 and 3 or 0 end, R); check.eq(g.lift > 1.5, true, "hump at " .. at_ .. ": " .. g.lift)
+	end
+	check.eq(FX.ground({ x = 0, y = 0, z = 40 }, function() return 0 end, R), nil, "in the air")
+	-- a slope with a hole on one side of it, or a wall: the plane of what is there, exactly
+	for _, k in ipairs({ { 0.04, 0 }, { 0.03, -0.02 } }) do
+		local function hill(x, y) return x * k[1] + y * k[2] end
+		for w, gap in pairs({ hole = function(x) return x > 90 end, corner = function(x, y) return x > 0 and y > 0 end, wall = function(_, y) return y < -60 end }) do
+			g = FX.ground(P, function(x, y) if gap(x, y) then if w == "wall" then return 90 end return nil end return hill(x, y) end, R)
+			check.near(-g.x / g.z, k[1], 1e-9, w); check.near(-g.y / g.z, k[2], 1e-9, w); check.near(g.lift, 0, 1e-9, w)
+		end
+	end
+	g = FX.ground(P, function(x, y) return x == 0 and y == 0 and 0 or nil end, R); check.eq(g.z, 1); check.eq(g.lift, 0, "only the middle")
+	g = FX.ground(P, slope(0.5), 20); check.near(g.x / g.z, -0.5, 1e-9, "a small one: as ever")
+end)
+
+-- Data Axel plan Task 15: his burning disc grows because KH2 lays a ring with depth only over what it has not reached yet
+check.run("fxplay_mask: a plain opaque ring (black over it, then its colour, no picture) is a mask: both its draws are known, nothing else is", function()
+	local function plain(blend, c, p) return { blend = blend, flags = 1, n = 3, p = p or ("\1\0\2\0\3\0\0\0\0\0"):rep(3), c = ("\0\0\0\0" .. c):rep(3) } end
+	local BLACK, GREY = "\0\0\0\255", "\128\128\128\255"
+	local bs = { plain(1, BLACK), plain(0, GREY), { tex = "t", blend = 1, flags = 1, n = 3, p = "", c = "" } }
+	check.eq(FX.mask(bs, 1), "depth"); check.eq(FX.mask(bs, 2), "nothing"); check.eq(FX.mask(bs, 3), nil); check.eq(FX.mask(bs, 1), "depth", "asked again")
+	check.eq(FX.mask({ plain(1, BLACK) }, 1), nil, "a shadow alone"); check.eq(FX.mask({ plain(1, GREY), plain(0, GREY) }, 1), nil)
+	check.eq(FX.mask({ plain(1, BLACK), plain(0, GREY, ("\9\0\2\0\3\0\0\0\0\0"):rep(3)) }, 1), nil, "another shape"); check.eq(FX.mask({ plain(0, GREY) }, 1), nil)
 end)

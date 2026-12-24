@@ -466,10 +466,19 @@ local function magicTake(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 	return nil
 end
 
+-- KH2's "nothing can hurt him now" (EXE) for a boss's script (obj_is_star, sv_boss.lua): a roll and the like, the 80 GFR
+-- after a block, Reflect's barrier, Leaf Bracer (DATA magic/CURE_n.mag: obj_star 60, the same counter). Held by a boss: core/bossrun.lua knows it
+function KH2Sora.HurtStar(ent)
+	if not ent.GetKS_iframes then return false end
+	return ent:GetKS_iframes() > 0 and not (KH2Sora.LimitStale and KH2Sora.LimitStale(ent)) or guardInv(ent) > 0 or queuedInv(ent) > 0
+		or KH2Sora.ReflectUp ~= nil and KH2Sora.ReflectUp(ent) or KH2Sora.LeafOn ~= nil and KH2Sora.LeafOn(ent) or false
+end
+
 -- The whole damage -> KH2 hit path as one function (side job c: sv_spikestun.lua hands Spike's club stun to it with a
 -- DamageInfo of its own, DMG_CLUB, 0 damage). true = taken away (blocked / iframes / ...); nil = not.
 function KH2Sora.HurtTake(ent, dmg)
 	if not KH2Sora.IsSora(ent) then return end
+	if KH2Sora.BossOpening and KH2Sora.BossOpening(ent) then return true end -- KH2's start scene of his boss fight (sv_boss.lua)
 	if KH2Sora.MagnetSpares and KH2Sora.MagnetSpares(ent, dmg) then return true end -- magic 2: a prop Magnet pulls (sv_magnet.lua)
 	local att, inf = dmg:GetAttacker(), dmg:GetInflictor()
 	-- a trigger_hurt (as attacker or inflictor, any damage type) and the world are not real attackers
@@ -606,7 +615,7 @@ function KH2Sora.SupportTake(ent, dmg, inCombo)
 	local map = fromMap(att, inf)
 	local hp0 = not map and blastHp(ent, att, inf, hp) or nil
 	local out, what, dc = Support.take({ dmg = n, hp = hp, hp0 = hp0, max = ent:GetMaxHealth(), ddc = ddc, second = second, once = once,
-		in_combo = inCombo, map = map })
+		in_combo = inCombo, map = map, one = KH2Sora.BossOneHp and KH2Sora.BossOneHp(ent) or nil })
 	dmg:SetDamage(out)
 	cvDebugC = cvDebugC or GetConVar("kh2sora_debug_combat")
 	if cvDebugC and cvDebugC:GetBool() then

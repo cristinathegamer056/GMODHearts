@@ -202,6 +202,40 @@ check.run("a second line of the same motion is lost while the first one sounds, 
 	check.eq(say(20, 0, 1, 9, 50), true); check.eq(say(20.1, 0, 1, 9, 5), true, "the motion went round")
 end)
 
+-- Data Axel's storm (FOOTAGE, 7 of 7 storms in three fights: 17 at 126 and 163 GFR after 23 and nothing else before 22): his script says 23 (1.843 s, priority 0) in
+-- the frame 205 begins, and 205's own lines are due 110, 126, 147, 163 and 182 GFR later (its GFR 105, 121, 142, 158, 177). The slice: 27 (0.533 s,
+-- priority 1), then 10 at 23 (lost) and 12 at 48 GFR (heard, 5 of 5)
+check.run("the script's own line holds its motion's lines back as one of the motion's does", function()
+	local v, said = {}, {}
+	check.eq(BossSnd.voice(v, 100, 0, 1.843, nil, nil, 100), true, "23")
+	for _, l in ipairs({ { 110, 105, 0.45 }, { 126, 121, 0.45 }, { 147, 142, 0.45 }, { 163, 158, 0.45 }, { 182, 177, 0.6 } }) do
+		local at = 100 + l[1] / 60
+		if BossSnd.voice(v, at + 0.04, 0, l[3], 8, l[2], at, 100) then said[#said + 1] = l[2] end -- (a slow PC: 0.04 s late)
+	end
+	check.eq(table.concat(said, " "), "121 158")
+	v = {}
+	check.eq(BossSnd.voice(v, 100, 0, 1, nil, nil, 100), true)
+	check.eq(BossSnd.voice(v, 100.5, 0, 1, 9, 0, 100.5, 100.5), true, "a motion that begins later cuts it, as before")
+	v = {}
+	check.eq(BossSnd.voice(v, 100, 0, 1, nil, nil, 100), true)
+	check.eq(BossSnd.voice(v, 100.5, 5, 1, 8, 30, 100.5, 100), true, "a higher priority always does")
+	v = {}
+	check.eq(BossSnd.voice(v, 100, 1, 0.533, nil, nil, 100), true, "27")
+	check.eq(BossSnd.voice(v, 100 + 23 / 60, 0, 0.355, 8, 18, 100 + 23 / 60, 100), false, "10")
+	check.eq(BossSnd.voice(v, 100 + 48 / 60, 0, 0.6, 8, 43, 100 + 48 / 60, 100), true, "12")
+end)
+
+check.run("each event says when it was due, a motion's beginning too, whatever the frame rate", function()
+	for _, fps in ipairs({ 15, 60 }) do
+		local st, got = BossSnd.track(), {}
+		for i = 0, 3 * fps do
+			local evs = BossSnd.motion(st, "roxas", rec(201, 1), 0.9 + i / fps, M)
+			for k, e in ipairs(evs) do got[#got + 1] = ("%s %.3f"):format(e == BossSnd.CUT and "cut" or e.id, evs.at[k]) end
+		end
+		check.eq(table.concat(got, " | "), "cut 1.000 | 393019 1.167 | 393020 2.100", fps)
+	end
+end)
+
 check.run("the same sound at the same place and time plays once", function()
 	local l = {}
 	local p = { x = 0, y = 0, z = 0 }

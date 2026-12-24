@@ -61,7 +61,7 @@ local function form(page)
 	function f:Help(t) return widget("help", t, self) end
 	function f:Button(t) return widget("button", t, self) end
 	function f:NumSlider(t) return widget("slider", t, self) end
-	function f:ComboBox(t) return widget("combo", t, self), widget("name", t .. " (name)", self) end
+	function f:ComboBox(t, cvar) local w, n = widget("combo", t, self), widget("name", t .. " (name)", self); w.cvar = cvar; return w, n end
 	function f:CheckBox(t)
 		local w = widget("check", t, self)
 		w.Button, w.Label = { SetEnabled = function(_, v) w.on = v end }, { SetEnabled = function(_, v) w.words = v end, SetMouseInputEnabled = function(_, v) w.clickwords = v end }
@@ -127,6 +127,14 @@ check.run("off: grey with the reason, for a guest and for the host; on: usable, 
 		check.eq(reason(u[1]), '"' .. HostSet.get(u[2]).label .. '" is off (Features on / off).')
 	end
 end)
+check.run("KH2 music is a list, not a box: GMod's box writes 1 over any value but 0 as soon as the page opens (vgui/dcheckbox.lua SetValue)", function()
+	set(ALL_ON); open()
+	local w = get("KH2 music")
+	check.eq(w.kind, "combo"); check.eq(w.cvar, "kh2sora_music"); check.eq(table.concat(w.data, " "), "-1 1 0"); check.eq(#ran, 0)
+	local help = false
+	for _, x in ipairs(all) do help = help or x.kind == "help" and x.text:find("claimed", 1, true) ~= nil end
+	check.eq(help, true)
+end)
 check.run("a guest: only the host's button is grey", function()
 	me.admin, me.super = false, false; set(ALL_ON); open()
 	check.eq(get("Fill the Drive gauge").on, false); check.eq(reason("Fill the Drive gauge"), "Only the host or an admin can change this.")
@@ -182,7 +190,10 @@ check.run("Bosses: hidden with kh2sora_feature_bosses 0; with 1 one Data entry p
 	local names = {}
 	for j = i + 1, #all do if all[j].kind == "button" then names[#names + 1] = all[j].label end end
 	check.eq(table.concat(names, " | "), "Data Test boss | Data Roxas")
-	get("Data Roxas").DoClick(); check.eq(ran[#ran], "kh2sora_boss_spawn roxas data"); check.eq(logs[#logs], "MENU boss spawn roxas data")
+	local menu = { open = true, hang = true, IsVisible = function() return true end, SetHangOpen = function(s, v) s.hang = v end, Close = function(s) if s.hang then s.hang = false return end s.open = false end }
+	_G.g_SpawnMenu = menu
+	get("Data Roxas").DoClick(); check.eq(menu.open, false, "the Q menu is out of the way of his start scene, also while a text field held it open"); _G.g_SpawnMenu = nil
+	check.eq(ran[#ran], "kh2sora_boss_spawn roxas data"); check.eq(logs[#logs], "MENU boss spawn roxas data")
 	cv.kh2sora_debug_tools = "1"; all = {}; page:Think()
 	get("Story Roxas").DoClick(); check.eq(ran[#ran], "kh2sora_boss_spawn roxas story"); check.eq(get("Data Roxas").kind, "button")
 	cv.kh2sora_debug_tools = "0"; all = {}; page:Think(); check.eq((pcall(get, "Story Roxas")), false, "gone again"); grp = get("Bosses")
@@ -193,9 +204,20 @@ check.run("Bosses: hidden with kh2sora_feature_bosses 0; with 1 one Data entry p
 	check.eq(btn.on ~= false, true); check.eq(reason(), false)
 	g2.kh2sora_boss_who = "admins"; page:Think(); check.eq(btn.on ~= false, true, "an admin"); check.eq(reason(), false)
 	me.admin, me.super = false, false; page:Think(); check.eq(btn.on, false, "grey"); check.eq(reason(), true)
+	me.IsListenServerHost = function() return true end; page:Think(); check.eq(btn.on, true, "the host of this game, as the server has it"); me.IsListenServerHost = nil; page:Think(); check.eq(btn.on, false)
 	g2.kh2sora_boss_who = "all"; page:Think(); check.eq(btn.on, true); check.eq(reason(), false)
 	me.admin, me.super, g2.kh2sora_boss_who = true, true, nil
 	cv.kh2sora_feature_bosses = "0"; page:Think(); check.eq(grp.form.vis, false, "hidden again")
+end)
+check.run("Bosses: two of them = two Data buttons; with the debug tools Roxas has a Story one too, Axel none", function()
+	local function names() local o = {}; for _, w in ipairs(all) do if w.kind == "button" and (w.label:find("^Data ") or w.label:find("^Story ")) then o[#o + 1] = w.label end end return table.concat(o, " | ") end
+	g2.kh2sora_boss_list = "roxas=Roxas;axel=Axel"
+	set({ kh2sora_feature_bosses = "1" }); open()
+	check.eq(names(), "Data Roxas | Data Axel")
+	get("Data Axel").DoClick(); check.eq(ran[#ran], "kh2sora_boss_spawn axel data")
+	set({ kh2sora_feature_bosses = "1", kh2sora_debug_tools = "1" }); open()
+	check.eq(names(), "Data Roxas | Story Roxas | Data Axel")
+	g2.kh2sora_boss_list = "roxas=Roxas"; set({ kh2sora_feature_bosses = "1" }); open(); check.eq(names(), "Data Roxas")
 end)
 check.run("Bosses: none in the server's build = one plain line, no buttons; a new list rebuilds the page", function()
 	g2.kh2sora_boss_list = nil

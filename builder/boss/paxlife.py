@@ -1,6 +1,6 @@
 """The elements of an object's effect file as a table: how long each lives, where it sits, what it sounds (plan 5 Task 1).
 
-builder/boss/roxas.py puts elements() into roxas.json "fx"."el"; builder/gmod/bossdata.py hands it on to gen/boss_<name>.lua.
+builder/boss/bossbake.py puts elements() into <name>.json "fx"."el"; builder/gmod/bossdata.py hands it on to gen/boss_<name>.lua.
 
   elements(aus, late=)        {element id: row} of an .a.us / .a.fm (a BAR with a PAX) or of a bare PAX
   ppp_tails(aus, at)          {element id: GFR | None}: only the tails, loop_end sent at GFR `at`

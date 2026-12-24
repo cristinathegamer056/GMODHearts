@@ -1,7 +1,7 @@
 -- HUD H4 task 16: every Sora player's own ability loadout (server). Rules: core/abilmenu.lua; costs: the HUD bake's
 -- 03system rows (this server's gen/hud.lua; without it "ABIL fallback: nobake" and the ConVars stay the equipped set).
 -- Off (nothing taken, published or logged) unless kh2sora_feature_hud 1. sh_abil.lua reads the result in both realms.
---   loadout: made when a player is first seen as Sora, from the kh2sora_ability_* ConVars (the starting set; growth on), then
+--   loadout: made when a player is first seen as Sora, from the kh2sora_ability_* ConVars (the starting set, what fits: AbilMenu.start; growth on), then
 --     kept for this map (also across become 0 / 1 and feature 0 / 1: GUESS). Published as NW2String "kh2sora_abil"
 --     (AbilMenu.encode). The host's own picks also write the ConVars (spec Q1), nobody else's.
 --   net "kh2sora_abil" client -> server: UInt(2) op 1 = one row: UInt(16) item id, Bool on; op 2 = the player's saved list:
@@ -11,7 +11,8 @@
 --   Every POLL s: kh2sora_ap_max, the growth levels or an ability feature changed -> what no longer fits is taken out,
 --   a row that only now counts (level or feature 0 before) first.
 -- Logs (feature on; ply = EntIndex):
---   kh2sora: ABIL start ply=%d set=%s          kh2sora: ABIL load ply=%d n=%d kept=%d
+--   kh2sora: ABIL start ply=%d set=%s          kh2sora: ABIL start ply=%d no room=%s used=%d max=%d
+--   kh2sora: ABIL load ply=%d n=%d kept=%d
 --   kh2sora: ABIL req ply=%d name=%s on=%d ok=%d why=%s used=%d max=%d src=net|dbg
 --   kh2sora: ABIL trim ply=%d name=%s why=apmax|level    kh2sora: ABIL ap max=%d
 --   kh2sora: ABIL rate ply=%d    kh2sora: ABIL fallback: nobake
@@ -67,10 +68,13 @@ end
 local function loadout(ply)
 	local lo = ply.kh2sora_abil_lo
 	if not lo then
-		lo = AbilMenu.new_loadout(KH2Sora.AbilConvars())
+		local want, c = KH2Sora.AbilConvars(), ctx()
+		lo = AbilMenu.start(want, c)
 		ply.kh2sora_abil_lo = lo
 		KH2Sora.Log("ABIL start ply=%d set=%s", ply:EntIndex(), AbilMenu.names(lo))
-		trim(ply, lo, "apmax")
+		local out = AbilMenu.lost(AbilMenu.new_loadout(want).set, lo.set, KH2Sora.AbilLevel)
+		if #out > 0 then KH2Sora.Log("ABIL start ply=%d no room=%s used=%d max=%d", ply:EntIndex(), table.concat(out, ","), AbilMenu.used(lo, c), c.ap_max) end
+		publish(ply, lo)
 	end
 	return lo
 end

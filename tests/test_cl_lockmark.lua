@@ -36,3 +36,14 @@ check.run("KH2's own marks: half the HUD's size, round", function()
 	check.near(got[4], 720 / 416 / 2, 1e-9); check.near(got[5], got[4], 1e-9); check.eq(k.HudDraw.ux, nil, "nothing left set")
 	HudSeq.frame, HudSeq.quads, k.HudOn, k.Hud, k.HudDraw = f0, q0, nil, nil, nil
 end)
+
+check.run("a boss's mark is on his lock-on part's bone, wherever that is now", function()
+	local b, at = { kh2sora_boss = true }, nil
+	local was = me.GetLockTarget
+	me.GetLockTarget = function() return b end
+	KH2Sora.BossMarkPos = function(e) check.eq(e, b); return { ToScreen = function() at = "bone"; return { x = 10, y = 10, visible = true } end } end
+	KH2Sora.BossCenter = function() error("not the one height") end
+	paint(); check.eq(at, "bone")
+	KH2Sora.BossMarkPos, KH2Sora.BossCenter, me.GetLockTarget = nil, nil, was
+	check.eq(paint() > 0, true, "an NPC as before")
+end)

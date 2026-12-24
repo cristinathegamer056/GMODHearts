@@ -22,6 +22,10 @@ _G.EF_BONEMERGE, _G.RENDERGROUP_OPAQUE = 1, 7
 local V = {}
 V.__index = V
 _G.Vector = function(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, V) end
+V.__add = V.__add or function(a, b) return Vector(a.x + b.x, a.y + b.y, a.z + b.z) end
+V.__sub = V.__sub or function(a, b) return Vector(a.x - b.x, a.y - b.y, a.z - b.z) end
+V.__mul = V.__mul or function(a, k) return Vector(a.x * k, a.y * k, a.z * k) end
+V.DistToSqr = V.DistToSqr or function(a, b) return (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2 end
 _G.Angle = function(p, y, r) return { p = p, y = y, r = r } end
 _G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
 local hooks = {}
@@ -74,7 +78,7 @@ end
 -- the made-up gen table (builder/gmod/bossdata.py's fields cl_boss reads)
 local GEN = {
 	v = 1, name = "roxas", motions = { [0] = { len = 212, loop_top = 0 }, [201] = { len = 266, loop_top = 266 } },
-	motion_sets = { [161] = { [0] = { len = 78, loop_top = 18 } } },
+	motion_sets = { [161] = { [0] = { len = 78, loop_top = 18 } } }, captures = {},
 	scaleparts = {
 		models = { "boss/roxas", "boss/roxas_2" },
 		groups = { [1] = { name = "hide1", model = "boss/roxas", part = 1, bodygroup = 1 } },
@@ -491,6 +495,246 @@ check.run("a hold is shown on the boss's drawn time: before it he waits, after i
 	p.nw2.kh2sora_capat = Vector(3, 3, 3); check.eq(KH2Sora.BossHold(p).at.x, 3)
 end)
 
+-- Data Axel plan Task 9: Overtaker takes Sora up the wall of fire (gen captures[254].root); the others' motions have none in the table
+check.run("a hold brings its motion's root from this PC's table, for sh_anim.lua to draw", function()
+	local b = boss({ BossName = "roxas", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1 })
+	local root, gen = { x = {}, y = {}, z = {}, yaw = {} }, GEN
+	KH2Sora.BossDraw(b)
+	for slot, want in pairs({ [254] = root, [255] = false }) do
+		local p = { nw2 = {} }
+		function p:Alive() return true end
+		for _, n in ipairs({ "Int", "Float", "String", "Vector", "Entity" }) do
+			p["GetNW2" .. n] = function(s, k, d) local v = s.nw2[k]; if v == nil then return d end return v end
+		end
+		gen.captures[slot] = { len = 100, root = want or nil }
+		now = now + 10; b:frame(now - 1, 0); KH2Sora.BossDraw(b)
+		p.nw2 = { kh2sora_cap = slot, kh2sora_capseq = "roxas_cap" .. slot, kh2sora_caplen = 100, kh2sora_capt = now - 1, kh2sora_capon = now - 1, kh2sora_capat = Vector(1, 2, 3), kh2sora_boss = b }
+		check.eq(KH2Sora.BossHold(p).root, want or nil)
+		-- the boss himself is here later than the hold's values
+		p.nw2.kh2sora_capt, p.nw2.kh2sora_capon, p.nw2.kh2sora_boss = now - 0.5, now - 0.5, nil
+		local h = KH2Sora.BossHold(p)
+		check.eq(h.boss, nil); check.eq(h.root, nil)
+		p.nw2.kh2sora_boss = b
+		h = KH2Sora.BossHold(p)
+		check.eq(h.boss, b); check.eq(h.root, want or nil, "filled in then")
+	end
+end)
+
+check.run("a hold keeps the facing the server told for it; one who turns as he goes is turned between two ticks, the short way", function()
+	local b = boss({ BossName = "roxas", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1 })
+	local p = { nw2 = {} }
+	function p:Alive() return true end
+	for _, n in ipairs({ "Int", "Float", "String", "Vector", "Entity" }) do
+		p["GetNW2" .. n] = function(s, k, d) local v = s.nw2[k]; if v == nil then return d end return v end
+	end
+	local T = now + 20
+	now = T; b:frame(T, 0); KH2Sora.BossDraw(b)
+	p.nw2 = { kh2sora_cap = 254, kh2sora_capseq = "roxas_cap254", kh2sora_caplen = 100, kh2sora_capt = T - 1 / 60, kh2sora_capon = T, kh2sora_capat = Vector(1, 2, 3), kh2sora_capyaw = 170, kh2sora_boss = b, kh2sora_capwalk = 1 }
+	KH2Sora.BossHold(p)
+	now = T + 0.015; b:frame(now, 0); KH2Sora.BossDraw(b)
+	p.nw2.kh2sora_capyaw = -170 -- (the same place)
+	KH2Sora.BossHold(p)
+	now = T + LERP + 0.0075
+	local h = KH2Sora.BossHold(p)
+	check.near(h.yaw, 180, 1.5, "half way over the back"); check.eq(h.at.x, 1)
+	now = T + LERP + 0.02; check.eq(KH2Sora.BossHold(p).yaw, -170)
+	p.nw2.kh2sora_cap, p.nw2.kh2sora_capon, p.nw2.kh2sora_capyaw = 0, now, 35
+	check.eq(KH2Sora.BossHold(p).yaw, -170, "let go on the server, still drawn: the hold's")
+end)
+
+-- user, 2026-12-23: Axel was seen in the wall of fire. His script's fade (EXE: into the alpha of all he is drawn with, and his shadow's)
+local function fadeRig(name)
+	local e = boss({ BossName = name or "roxas", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1, FadeT = 0, Fade = 0 })
+	e.GetFadeT, e.GetFade = function(s) return s.nw.FadeT end, function(s) return s.nw.Fade end
+	KH2Sora.BossList = function(ally) return ally and {} or { e } end
+	local R = { e = e, blend = 1, color = true, seen = {}, rt = nil }
+	_G.render = { SetBlend = function(a) R.blend = a end, OverrideColorWriteEnable = function(on) R.color = not on end, OverrideDepthEnable = function(on) R.open = on end, GetRenderTarget = function() return R.rt end }
+	function R.watch(m)
+		m.DrawModel = function() R.seen[#R.seen + 1] = (R.open and "open " or "") .. (R.color and string.format("%.2f", R.blend) or "depth") end
+	end
+	R.watch(e)
+	local make = _G.ClientsideModel
+	_G.ClientsideModel = function(p) local c = make(p); R.watch(c); return c end
+	function R.at(t, whole)
+		now, R.seen = t, {}
+		e:frame(t, 0)
+		hooks["PreRender/kh2sora_boss_place"]()
+		KH2Sora.BossDraw(e, whole)
+		check.eq(R.blend, 1); check.eq(R.color, true); check.eq(R.open or false, false)
+		return table.concat(R.seen, " ")
+	end
+	function R.done() _G.ClientsideModel, _G.render, KH2Sora.BossWallBehind = make, nil, nil end
+	return R
+end
+check.run("he fades as his script says: body and second part, his nearest side first; gone = nothing drawn, his bones still set up; his shadow with him", function()
+	present["models/kh2sora/boss/roxas.mdl"], present["models/kh2sora/boss/roxas_2.mdl"] = true, true
+	local T, list = now + 50, KH2Sora.BossList
+	local R = fadeRig()
+	check.eq(R.at(T), "1.00 1.00", "never faded"); check.eq(R.e.shadow, nil, "the engine's shadow is not touched")
+	R.e.nw.FadeT, R.e.nw.Fade = T + 1, 10 * 2 + 1
+	check.eq(R.at(T + 1), "1.00 1.00", "not on this screen yet")
+	check.eq(R.at(T + 1 + LERP + 4.9 / 60), "depth depth 0.51 0.51"); check.eq(R.e.shadow, nil)
+	check.eq(R.at(T + 1 + LERP + 8 / 60), "depth depth 0.20 0.20"); check.eq(R.e.shadow, false)
+	check.eq(R.at(T + 1 + LERP + 10.01 / 60), ""); check.eq(R.at(T + 3), "", "until he comes back")
+	check.eq((R.e.setup or 0) > 0, true, "his bones: effects hang on them")
+	check.eq(R.at(T + 3, true), "1.00 1.00", "his whole shape when asked (the arena's shadow)")
+	R.rt = {}; check.eq(R.at(T + 3), "", "no mirror shows him either"); R.rt = nil
+	R.e.nw.FadeT, R.e.nw.Fade = T + 4, 10 * 2
+	check.eq(R.at(T + 4), "", "his way back has not begun here"); check.near(KH2Sora.BossAlpha(R.e), 0, 1e-9)
+	check.eq(R.at(T + 4 + LERP + 5.1 / 60), "depth depth 0.51 0.51"); check.eq(R.at(T + 4 + LERP + 10.01 / 60), "1.00 1.00"); check.eq(R.e.shadow, true)
+	R.done()
+	-- who comes later: only the newest one is told
+	for code, want in pairs({ [21] = "", [20] = "1.00 1.00" }) do
+		R = fadeRig()
+		R.e.nw.FadeT, R.e.nw.Fade = T + 9, code
+		check.eq(R.at(now + 5), want, "he joins now")
+		R.done()
+	end
+	KH2Sora.BossList = list
+end)
+check.run("half seen inside the wall of fire he is drawn after it, once, in this picture only; past it before it; the stand-in fades too", function()
+	local T, list = now + 50, KH2Sora.BossList
+	local R, inside = fadeRig(), true
+	KH2Sora.BossWallBehind = function(e, at) check.eq(e, R.e); check.eq(at.x ~= nil, true) return inside end
+	R.e.nw.FadeT, R.e.nw.Fade = T, 21
+	check.eq(R.at(T + LERP + 5.1 / 60), "", "not yet"); KH2Sora.BossFaded(); check.eq(table.concat(R.seen, " "), "depth depth 0.49 0.49")
+	KH2Sora.BossFaded(); check.eq(#R.seen, 4, "once")
+	R.at(T + LERP + 6 / 60); R.at(T + LERP + 7 / 60); KH2Sora.BossFaded(); check.eq(table.concat(R.seen, " "), "depth depth 0.30 0.30")
+	inside = false; check.eq(R.at(T + LERP + 8 / 60), "open 0.20 open 0.20", "past the wall: before it, and nothing of it is cut out")
+	R.done()
+	present["models/kh2sora/boss/roxas.mdl"] = nil
+	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_boss.lua"))()
+	T = now + 50
+	R = fadeRig()
+	R.e.nw.FadeT, R.e.nw.Fade = T, 21
+	check.eq(R.at(T + LERP + 5.1 / 60), "depth 0.49"); check.eq(R.at(T + 1), "")
+	R.done()
+	present["models/kh2sora/boss/roxas.mdl"] = true
+	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_boss.lua"))()
+	KH2Sora.BossList = list
+end)
+
+check.run("the kill feed names him: GMod shows an entity's class there (it said #kh2sora_boss)", function()
+	local got = {}
+	_G.language = { Add = function(k, v) got[#got + 1] = k .. "=" .. v end }
+	_G.GetGlobal2String = function(k, d) return k == "kh2sora_boss_list" and "roxas=Roxas;axel=Axel" or d end
+	local b = boss({ BossName = "axel", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1 })
+	KH2Sora.BossDraw(b); KH2Sora.BossDraw(b)
+	check.eq(table.concat(got, ","), "kh2sora_boss=Axel", "once")
+	KH2Sora.BossDraw(boss({ BossName = "roxas", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1 }))
+	check.eq(got[2], "kh2sora_boss=Roxas")
+	-- the server's list comes after him: his bare name once, then his real one
+	local list = _G.GetGlobal2String
+	_G.GetGlobal2String = function(_, d) return d end
+	KH2Sora.BossDraw(b); KH2Sora.BossDraw(b)
+	check.eq(got[3], "kh2sora_boss=axel"); check.eq(#got, 3)
+	_G.GetGlobal2String = list
+	KH2Sora.BossDraw(b); KH2Sora.BossDraw(b)
+	check.eq(got[4], "kh2sora_boss=Axel"); check.eq(#got, 4)
+	_G.language = nil
+end)
+
+-- Data Axel plan Task 7b: the script makes the held one go, a new place each tick: drawn on the way between two of them; a placing is a cut
+check.run("a held one who goes is drawn between the server's ticks; one who is put somewhere is there at once", function()
+	local b = boss({ BossName = "roxas", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1 })
+	local p = { nw2 = {} }
+	function p:Alive() return true end
+	for _, n in ipairs({ "Int", "Float", "String", "Vector", "Entity" }) do
+		p["GetNW2" .. n] = function(s, k, d) local v = s.nw2[k]; if v == nil then return d end return v end
+	end
+	local T, STEP = 700, 12 / 2.54
+	now = T; b:frame(T, 0); KH2Sora.BossDraw(b)
+	p.nw2 = { kh2sora_cap = 252, kh2sora_capseq = "roxas_cap252", kh2sora_caplen = 74, kh2sora_capt = T - 1 / 60, kh2sora_capon = T, kh2sora_capat = Vector(0, 0, 0), kh2sora_boss = b, kh2sora_capwalk = 1 }
+	local last, lastz, shown = nil, 0, 0
+	for k = 0, 60 do -- five pictures a server tick (0.015 s: engine.TickInterval above)
+		now = T + k * 0.003 + 1e-5
+		local i = k / 5
+		if k > 0 and k % 5 == 0 and i <= 6 then
+			b:frame(T + i * 0.015, 0)
+			p.nw2.kh2sora_capat = Vector(0, -0.9 * STEP * math.min(i, 5), i == 6 and 100 or 0) -- the last: put 1 m up
+		end
+		KH2Sora.BossDraw(b)
+		local h = KH2Sora.BossHold(p)
+		if h then
+			local t = now - LERP - T
+			check.near(h.at.y, -STEP * 60 * math.max(0, math.min(t, 5 * 0.015)), 0.02, "picture " .. k)
+			if last then check.eq(last - h.at.y <= 0.9 * STEP / 5 + 0.02, true, "no jump") end
+			check.eq(h.at.z == 0 or h.at.z == 100, true, "put there: not on a way"); check.eq(h.at.z == 100, t >= 6 * 0.015, "picture " .. k)
+			last, lastz, shown = h.at.y, h.at.z, shown + 1
+		end
+	end
+	check.eq(shown > 40, true, "drawn: " .. shown); check.eq(lastz, 100)
+	-- without the server's word (he is only placed: Roxas) and after a pause every new place is a cut, however near
+	for _, c in ipairs({ { nil, 0.015 }, { 1, 0.15 } }) do
+		T = T + 5
+		now = T; b:frame(T, 0); KH2Sora.BossDraw(b)
+		p.nw2.kh2sora_cap = 0; now = now + 1; KH2Sora.BossHold(p); T = now + 1; now = T; b:frame(T, 0); KH2Sora.BossDraw(b)
+		p.nw2.kh2sora_cap, p.nw2.kh2sora_capt, p.nw2.kh2sora_capon, p.nw2.kh2sora_capat, p.nw2.kh2sora_capwalk = 252, T - 1 / 60, T, Vector(0, 0, 0), c[1]
+		local cuts, mid = 0, 0
+		for k = 0, 80 do
+			now = T + k * 0.003 + 1e-5
+			if k == math.floor(c[2] / 0.003 + 0.5) then b:frame(T + c[2], 0); p.nw2.kh2sora_capat = Vector(0, -2, 0) end
+			KH2Sora.BossDraw(b)
+			local h = KH2Sora.BossHold(p)
+			if h and h.at.y == -2 then cuts = cuts + 1 elseif h and h.at.y ~= 0 then mid = mid + 1 end
+		end
+		check.eq(mid, 0, "never on the way"); check.eq(cuts > 0, true)
+	end
+end)
+
+-- Data Axel plan Task 12b: Roxas' Reversal. The take-back's hold ends where both stand; the next one begins 75 cm beside it (KH2's push, in the very frame the hold begins) and
+-- then he is pulled 41.5 cm in one GFR, x 0.83 in each further one, while he turns
+check.run("Reversal at 144 pictures a second: the push is a cut, from one picture to the next; then every picture is farther on his way, and he turns with it, on servers of 66, 33 and 100 ticks", function()
+	-- how far one picture may go: KH2's fastest GFR in 60 / 144 of it; at 33 ticks two GFR come at once and the hold's first place counts from its beginning: a little more
+	for _, c in ipairs({ { 0.015, 18.2 }, { 0.03, 22 }, { 0.01, 18.2 } }) do
+		local tick, most, interval = c[1], c[2], engine.TickInterval
+		engine.TickInterval = function() return tick end
+		local b = boss({ BossName = "roxas", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1 })
+		local p = { nw2 = {} }
+		function p:Alive() return true end
+		for _, n in ipairs({ "Int", "Float", "String", "Vector", "Entity" }) do
+			p["GetNW2" .. n] = function(s, k, d) local v = s.nw2[k]; if v == nil then return d end return v end
+		end
+		local GFR = 1 / 60
+		local T, U = math.ceil((now + 50) / tick) * tick, 1 / 2.54
+		local way, yaw = { [0] = 75 }, { [0] = 0 } -- cm, degrees by GFR
+		for g = 1, 39 do way[g] = way[g - 1] + (g < 30 and 50 * 0.83 ^ g or 0); yaw[g] = yaw[g - 1] + (g < 30 and 20 * 0.83 ^ g or 0) end
+		now = T; b:frame(T, 0); KH2Sora.BossDraw(b)
+		p.nw2 = { kh2sora_cap = 256, kh2sora_capseq = "roxas_cap256", kh2sora_caplen = 122, kh2sora_capt = T, kh2sora_capon = T, kh2sora_capat = Vector(0, 0, 0), kh2sora_capyaw = 0, kh2sora_boss = b, kh2sora_capwalk = 0 }
+		KH2Sora.BossHold(p)
+		local BEFORE = 90 -- GFR in the first hold: a client learns how often this server sends
+		local t0 = T + BEFORE * GFR -- the frame in which the second hold begins
+		local ran, nextTick, last, lasty, mid, moving, still = 0, T + tick, nil, nil, 0, 0, 0
+		for k = 1, 340 do
+			now = T + k / 144
+			while nextTick <= now do -- the server's tick: every KH2 frame that is due, then the values of the newest one; each stamped a frame ahead (sv_boss.lua think)
+				local g = nil
+				while T + ran * GFR <= nextTick + 1e-6 do ran = ran + 1; b:frame(T + ran * GFR, 0); g = ran - BEFORE end
+				if g and g >= 0 and g <= 39 then
+					if p.nw2.kh2sora_cap == 256 then p.nw2.kh2sora_cap, p.nw2.kh2sora_capseq, p.nw2.kh2sora_caplen, p.nw2.kh2sora_capt, p.nw2.kh2sora_capon, p.nw2.kh2sora_capwalk = 252, "roxas_cap252", 40, t0, t0, 1 end
+					p.nw2.kh2sora_capat, p.nw2.kh2sora_capyaw = Vector(way[g] * U, 0, 0), yaw[g]
+				end
+				nextTick = nextTick + tick
+			end
+			KH2Sora.BossDraw(b)
+			local h = KH2Sora.BossHold(p)
+			if h then
+				local x = h.at.x * 2.54
+				if x > 0.01 and x < 74.99 then mid = mid + 1 end
+				if last and last >= 74.99 then
+					local d, dy = x - last, h.yaw - lasty
+					check.eq(d >= -1e-6 and d <= most, true, ("tick %g, picture %d: a jump of %.1f cm at %.0f"):format(tick, k, d, x))
+					check.eq(dy >= -1e-6 and dy <= most * 0.4, true, "a jerk of " .. dy .. " degrees")
+					if x < 200 then moving = moving + 1; if d < 1 then still = still + 1 end end
+				end
+				last, lasty = x, h.yaw
+			end
+		end
+		engine.TickInterval = interval
+		check.eq(mid, 0, "never on the way of the push"); check.near(last, way[39], 0.1, "to its end"); check.eq(moving >= 8, true, moving); check.eq(still <= 1, true, "tick " .. tick .. ": standing pictures in the fast part: " .. still)
+	end
+end)
+
 -- plan 4 Task 3 (blend-turn.md A / Fix 2): the record's blend (NetworkVar MBlend) picks the model's fade-in variant
 -- (p<slot>_b8 / _b16, builder/gmod/qc.py), on his body and on the second part; the continuation record of the same start
 -- keeps it (the fade is not cut short). Review Focus 4: a client with an old build (no _b8 sequences) still draws him,
@@ -702,4 +946,22 @@ check.run("what his first spawn would read (sh_bosswarm.lua): his table once, th
 	n = genReads; KH2Sora.BossFxTable("roxas"); check.eq(genReads, n, "not read again")
 	present["models/kh2sora/boss/roxas.mdl"], present["models/kh2sora/boss/roxas_2.mdl"] = had[1], had[2]
 	_G.GetGlobal2String, _G.util = old[1], old[2]
+end)
+
+check.run("Axel on a PC without him: the stand-in, one line; a hit's spark and the bullets find no balls of his (no hurt row), no error", function()
+	present["models/player/kleiner.mdl"] = true
+	local FX, FN = KH2Sora.FX, _G.FrameNumber
+	KH2Sora.FX, _G.FrameNumber = { bone_basis = function() error("no bone of his is asked") end }, _G.FrameNumber or function() return 1 end
+	logs = {}
+	local e = boss({ BossName = "axel", MSlot = 0, MSet = 1, MStart = 300, MF0 = 0, MSpeed = 1 })
+	e.path = "models/kh2sora/boss/axel.mdl"
+	now = 301
+	KH2Sora.BossDraw(e); KH2Sora.BossDraw(e)
+	check.eq(e.drawn, 0); check.eq(made[#made].path, "models/player/kleiner.mdl"); check.eq(made[#made].drawn >= 1, true)
+	check.eq(count("^BOSS no model models/kh2sora/boss/axel.mdl"), 1, table.concat(logs, " | "))
+	local t = { ent = e, r = 9 }
+	check.eq(KH2Sora.BossTarget(t, function(v) return v end), t); check.eq(t.balls, nil, "his box")
+	for ball = 0, 5 do check.eq(KH2Sora.BossContact(e, Vector(-40, 0, 40), ball), nil) end
+	KH2Sora.BossDrawGone(e)
+	KH2Sora.FX, _G.FrameNumber = FX, FN
 end)

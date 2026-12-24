@@ -19,17 +19,30 @@ check.run("the curves: hold, line, Hermite (EXE), the last value after the last 
 	check.near(at(3), 40, 1e-9); check.near(at(3.2), 40, 1e-9)
 end)
 
-check.run("two keys one frame of his file apart are a cut: no picture on the way between two shots", function()
-	local c = cam({ ex = { { 0, 2, 0, 0, 0 }, { 494, 2, 10, 0, 0 }, { 511, 2, 900, 0, 0 }, { 1000, 2, 900, 0, 0 } } })
-	for g = 0, 200 do
-		local v = EvCam.at(c, g / 2.4)[1] -- (144 pictures a second)
-		check.eq(v <= 10.0001 or v >= 899.9999, true, v)
+check.run("a hold's camera, two keys one frame of his file apart: KH2's one picture on the way, for 1/60 s, however many pictures a second; an empty `on` in the build or none", function()
+	for _, on in ipairs({ false, {} }) do -- (every build since D-BOSS-70 has on = {})
+		local c = cam({ ex = { { 0, 2, 0, 0, 0 }, { 409, 2, 10, 0, 0 }, { 426, 2, 900, 0, 0 }, { 1000, 2, 900, 0, 0 } } }) -- (GFR 47.93 to 49.92, as his "80")
+		c.on = on or nil
+		local kh2 = EvCam.at(c, 49, true)[1]
+		check.eq(kh2 > 400 and kh2 < 600, true, "KH2's GFR 49: " .. kh2); check.near(kh2, EvCam.at(c, 49)[1], 1e-9)
+		for _, fps in ipairs({ 30, 60, 75, 120, 144, 240, 1000 }) do
+			for _, off in ipairs({ 0, 0.3, 0.7 }) do
+				local n, other = 0, 0
+				for i = 0, fps * 2 do
+					local v = EvCam.at(c, (i + off) * 60 / fps, true)[1]
+					if v > 15 and v < 895 then n = n + 1; if math.abs(v - kh2) > 1e-6 then other = other + 1 end end
+				end
+				check.eq(other, 0, fps .. ": another picture on the way"); check.eq(n / fps <= 1 / 60 + 1 / fps - 1e-9 or n <= 1, true, fps .. " a second: " .. n .. " pictures")
+			end
+		end
+		for g = 0, 100 do check.near(EvCam.at(c, g, true)[1], EvCam.at(c, g)[1], 1e-9, "a whole GFR is KH2's, GFR " .. g) end
+		check.near(EvCam.at(c, 20.5, true)[1], EvCam.at(c, 20.5)[1], 1e-9, "keys farther apart: smooth as before")
 	end
 end)
 
-check.run("the cameras of his defeat say their cuts themselves (curve 0): two close keys are the shake, a line between them as KH2 (D-BOSS-70)", function()
+check.run("the cameras of his defeat say their cuts themselves (curve 0): two close keys are the shake, a line between them as KH2 (D-BOSS-70); so for the start scene", function()
 	local c = cam({ ex = { { 0, 0, 5, 0, 0 }, { 17, 1, 100, 0, 0 }, { 34, 1, 200, 0, 0 } } })
-	check.eq(EvCam.at(c, 25.5 * 60 / 512)[1], 100, "his own cameras: a cut")
+	check.near(EvCam.at(c, 25.5 * 60 / 512)[1], 150, 1e-6, "whatever `on` says")
 	c.on = { { 0, 1 } }
 	check.near(EvCam.at(c, 25.5 * 60 / 512)[1], 150, 1e-6); check.eq(EvCam.at(c, 1.9)[1], 5, "curve 0 holds")
 end)

@@ -4,6 +4,8 @@
 --     the end; of two for the same block the later row), else the block's default: the blink
 --   Face.step(st, block, script, dt, rnd) -> picture from 0 | nil     st = {} per Sora and block, dt = GFR since the last call, rnd(a, b) = a whole
 --     number; nil = the skin as it is. Another script starts at its first row. That a script's frames are GFR is a GUESS (the blink: 8 frames, then 30 .. 240)
+--   Face.turned(eyes) -> the same block with the two looks to the side swapped: Roxas' eyes for Sora's motions. The eye picture lies the other way round
+--     on Sora's face than on Roxas' (DATA: the UVs of both models), so the same number is Sora's one side and Roxas' other
 local Face = {}
 local SHOW, SKIN, JUMP = 0, 1, 2 -- 3 = stop: what is shown stays
 
@@ -41,6 +43,18 @@ function Face.step(st, block, script, dt, rnd)
 		st.left = math.max(st.left, -60) + (r[2] < r[3] and rnd(r[2], r[3]) or r[2])
 	end
 	return st.pic
+end
+
+local SIDES = { [1] = 3, [3] = 1 } -- DATA: both atlases (0 up, 1 a side, 2 down, 3 the other side); all others look ahead
+function Face.turned(eyes)
+	local out = {}
+	for k, v in pairs(eyes) do out[k] = v end
+	out.script = {}
+	for i, s in ipairs(eyes.script) do
+		out.script[i] = {}
+		for j, r in ipairs(s) do out.script[i][j] = r[1] == SHOW and SIDES[r[4]] and { r[1], r[2], r[3], SIDES[r[4]] } or r end
+	end
+	return out
 end
 
 return Face

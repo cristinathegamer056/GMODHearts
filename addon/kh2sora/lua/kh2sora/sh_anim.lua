@@ -50,6 +50,7 @@ assert(Attack, "kh2sora: attack.lua failed to load")
 local DS = include("kh2sora/core/drawsmooth.lua")
 assert(DS, "kh2sora: drawsmooth.lua failed to load")
 local Clock = include("kh2sora/core/clock.lua")
+local Units = include("kh2sora/core/units.lua")
 local DO = include("kh2sora/core/draworigin.lua") -- combofix drawn-origin fix (b) / (c)
 assert(DO, "kh2sora: draworigin.lua failed to load")
 assert(Clock, "kh2sora: clock.lua failed to load")
@@ -114,6 +115,21 @@ local function setDrawOrigin(ply, st, org)
 	elseif st and st.rorg then
 		restoreEngPos(ply, st)
 		st.rorg = nil
+	end
+end
+-- held (heldPick): the capture motion takes his bones metres away from where he stands (Axel's 254: 4.8 m), and the engine culls him by his render bounds
+local WIDE = 600 -- u each way (ours; Axel's 254 with its root: 8 m)
+local function wide(ply, st, on)
+	if not on and not (st and st.bounds) then return end
+	local mdl = ply:GetModel()
+	if st.bounds and st.bounds.of ~= mdl then st.bounds = { of = mdl, ply:GetModelRenderBounds() }; st.wide = nil end -- another model since: its own size, not the old one's
+	if on and not st.wide then
+		st.bounds, st.wide = st.bounds or { of = mdl, ply:GetRenderBounds() }, true
+		ply:SetRenderBounds(Vector(-WIDE, -WIDE, -WIDE), Vector(WIDE, WIDE, WIDE))
+	elseif not on then
+		ply:SetRenderBounds(st.bounds[1], st.bounds[2])
+		st.wide = nil
+		st.bounds = nil
 	end
 end
 local cvAFinM, cvAFinF -- aircombo2 cleanup: looked up once, lazily (load order)
@@ -222,7 +238,7 @@ end
 -- but is not drawn yet he stays as he was drawn last (place, facing, pose), so both, the white and the camera change in one frame.
 local heldMissing = {}
 local function heldPick(ply, st)
-	local seq, len, t0, now, at
+	local seq, len, t0, now, at, root, turned, face
 	if CLIENT then
 		if not KH2Sora.BossHold then return nil end
 		local h, waits = KH2Sora.BossHold(ply)
@@ -236,7 +252,7 @@ local function heldPick(ply, st)
 		end
 		st.wait = nil
 		if not h then return nil end
-		seq, len, t0, now, at = h.seq, h.len, h.t0, KH2Sora.BossDrawnTime(), h.at
+		seq, len, t0, now, at, root, face = h.seq, h.len, h.t0, KH2Sora.BossDrawnTime(), h.at, h.root, h.yaw
 	else
 		if ply:GetNW2Int("kh2sora_cap", 0) <= 0 then return nil end
 		seq, len, t0, now = ply:GetNW2String("kh2sora_capseq", ""), ply:GetNW2Int("kh2sora_caplen", 0), ply:GetNW2Float("kh2sora_capt", 0), CurTime()
@@ -251,6 +267,13 @@ local function heldPick(ply, st)
 		return nil
 	end
 	local f, c = BossCmd.hold_frame(len, t0, now)
+	if root then -- (Axel's 254: up the wall of fire; the real player stays where the script put him)
+		local l, u, a, w = BossCmd.hold_root(root, f)
+		local yaw = face or KH2Sora.DrawYaw(ply) -- (the hold's own: let go, he may look elsewhere while the hold is still drawn)
+		local sn, cs = math.sin(math.rad(yaw)), math.cos(math.rad(yaw))
+		at = (at or ply:GetPos()) + Vector(Units.khcm_to_u(a * cs - l * sn), Units.khcm_to_u(a * sn + l * cs), Units.khcm_to_u(u))
+		turned = yaw + math.deg(w)
+	end
 	if not st.held then -- the motion after it starts fresh (a cut)
 		st.tr, st.ds, st.held = AnimPick.new(), nil, true
 	end
@@ -259,7 +282,7 @@ local function heldPick(ply, st)
 	-- ("PARTS no sequence <seq> on <model>: idle", once per model)
 	local form = cvDrive ~= nil and cvDrive:GetBool() and ply.GetKS_form and ply:GetKS_form() or nil
 	if form == 0 then form = nil end
-	return { seq = seq, base = seq, cycle = c, frame = f, blend_gfr = 0, mode = "held", t = f, raw_t = f, form = form, draw_org = at,
+	return { seq = seq, base = seq, cycle = c, frame = f, blend_gfr = 0, mode = "held", t = f, raw_t = f, form = form, draw_org = at, draw_yaw = turned,
 		src = "plan 4 Task 7: the boss's capture motion (DATA his mset), a cut (GUESS-light)" }
 end
 
@@ -287,6 +310,7 @@ function KH2Sora.Anim(ply)
 		if CLIENT then
 			setDrawOrigin(ply, ply.kh2sora_anim, nil)
 			restoreEngPos(ply, ply.kh2sora_anim) -- review I2: the inactive path puts the engine's origin back too
+			wide(ply, ply.kh2sora_anim, false)
 		end
 		ply.kh2sora_anim = nil
 		return nil
@@ -314,11 +338,13 @@ function KH2Sora.Anim(ply)
 		st.pick = held
 		if CLIENT and not inPred then
 			setDrawOrigin(ply, st, held.draw_org)
-			if not st.wait then st.org, st.orgYaw = held.draw_org or ply:GetPos(), KH2Sora.DrawYaw(ply) end -- (a second hold right after)
+			if held.mode == "held" then wide(ply, st, true) end
+			if not st.wait then st.org, st.orgYaw = held.draw_org or ply:GetPos(), held.draw_yaw or KH2Sora.DrawYaw(ply) end -- (a second hold right after)
 		end
 		return held
 	end
 	st.held = nil
+	if CLIENT then wide(ply, st, false) end
 	local name = AnimPick.mode_name(ply:GetMode())
 	local gfr, frac, anim
 	-- drive task 9: with kh2sora_feature_drive 1 the drawn form (KS_form) picks the form's motion rows; 0 = main exactly

@@ -353,3 +353,291 @@ check.run("R3 just before a lock-on: the turn behind Sora goes on in the lock-on
 	check.near(v.angles.y, 90, 5, "all the way round")
 	me.GetLockTarget, me.GetVelocity, KH2Sora.HasKeyblade, KH2Sora.Pad, cvs.kh2sora_feature_lockon = nil, vel, nil, nil, nil
 end)
+
+-- Data Axel plan Task 7: while KH2Sora.BossWatch gives a place (cl_boss.lua) the camera is KH2's mode 3 (EXE): no picture of another file's
+local function watching(fn)
+	local at
+	KH2Sora.BossWatch = function() return at end
+	KH2Sora.HasKeyblade, KH2Sora.DrawYaw = function() return false end, function() return 0 end
+	_G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
+	V.ToScreen = function() return { x = 0, y = 0 } end
+	me.pos = Vector(0, 0, 0); me.alive = false; view(); me.alive = true
+	for _ = 1, 60 do view() end
+	local ok, err = pcall(fn, function(v) at = v end)
+	KH2Sora.BossWatch, KH2Sora.HasKeyblade, KH2Sora.DrawYaw, KH2Sora.Pad, me.GetLockTarget, cvs.kh2sora_feature_lockon = nil, nil, nil, nil, nil, nil
+	me.alive = false; view(); me.alive = true
+	if not ok then error(err, 0) end
+end
+local function off(v, at) -- degrees between the view and the way to `at`
+	local d = (at - v.origin):Angle()
+	return math.max(math.abs((v.angles.y - d.y + 180) % 360 - 180), math.abs(v.angles.p - d.p))
+end
+
+check.run("watch: the camera swings to him without a jump and stays on him as he flies; then the field camera goes on from there", function()
+	watching(function(set)
+		local before = view()
+		local at = Vector(150, 220, 60)
+		check.eq(off(before, at) > 20, true, "not on him before")
+		set(at)
+		for i = 1, 240 do
+			local v = view()
+			check.eq(v.origin:Distance(before.origin) < 25, true, "frame " .. i .. ": a step of " .. v.origin:Distance(before.origin))
+			check.eq(v.drawviewer, true); before = v
+		end
+		check.eq(off(before, at) < 1, true, "on him: " .. off(before, at))
+		for i = 1, 60 do at = Vector(150, 220 - i, 60 + i); set(at); before = view() end
+		check.eq(off(before, at) < 6, true, "with him: " .. off(before, at))
+		set(nil)
+		for i = 1, 120 do
+			local v = view()
+			check.eq(v.origin:Distance(before.origin) < 25, true, "after it, frame " .. i); before = v
+		end
+		check.near(before.origin:Distance(me.pos) > 100 and 1 or 0, 1, 0, "at its distance from Sora")
+	end)
+end)
+
+check.run("watch with a lock-on: he is looked at himself, not the point between; afterwards the lock-on camera again", function()
+	watching(function(set)
+		local at = Vector(300, 0, 200)
+		local ent = { GetPos = function() return at end, OBBCenter = function() return Vector() end, LocalToWorld = function() return at end }
+		me.GetLockTarget = function() return ent end
+		cvs.kh2sora_feature_lockon = "1"
+		local v
+		for _ = 1, 240 do v = view() end
+		local lock = off(v, at)
+		check.eq(lock > 5, true, "the lock-on looks between them: " .. lock)
+		set(at); for _ = 1, 240 do v = view() end
+		check.eq(off(v, at) < 1, true, "watch: " .. off(v, at))
+		set(nil); for _ = 1, 240 do v = view() end
+		check.near(off(v, at), lock, 0.5, "the lock-on's framing is back")
+	end)
+end)
+
+check.run("camera_reset: once behind Sora at KH2's distance, as R3; one that comes in a watch waits for its end", function()
+	watching(function(set)
+		local due = false
+		KH2Sora.BossCamReset = function() local d = due; due = false; return d end
+		local ry, rx = 0, 1
+		KH2Sora.Pad = { BTN = { R3 = 1 }, Read = function() return { lx = 0, ly = 0, rx = rx, ry = ry, r2 = 0, buttons = 0 } end }
+		for _ = 1, 20 do view() end
+		rx = 0
+		local v
+		for _ = 1, 60 do v = view() end
+		check.eq(math.abs(v.angles.y) > 30, true, "turned away by the stick: " .. v.angles.y)
+		due = true
+		for _ = 1, 120 do v = view() end
+		check.near(v.angles.y, 0, 1, "behind him again")
+		check.near(math.sqrt(v.origin.x ^ 2 + v.origin.y ^ 2) * 2.54, 420, 2)
+		set(Vector(0, 300, 40)); for _ = 1, 120 do view() end
+		due = true
+		for _ = 1, 5 do v = view() end
+		check.eq(math.abs(v.angles.y) > 45, true, "still on him")
+		set(nil); for _ = 1, 120 do v = view() end
+		check.near(v.angles.y, 0, 1, "then behind Sora")
+		KH2Sora.BossCamReset = nil
+	end)
+	KH2Sora.BossCamReset = nil
+end)
+
+check.run("watch with a gun out: the shoulder camera waits, as with a lock-on", function()
+	watching(function(set)
+		KH2Sora.ShoulderCamOn = function() return true end
+		me.SetEyeAngles = function() end
+		KH2Sora.ShoulderEye = function() return Vector(-30, -10, 60), false end
+		KH2Sora.ShoulderAim = function() return Vector(1, 0, 0), Vector(1, 0, 0) end
+		for _ = 1, 60 do view() end
+		check.eq(KH2Sora.ShoulderW(), 1)
+		set(Vector(0, 300, 40))
+		for _ = 1, 60 do view() end
+		check.eq(KH2Sora.ShoulderW(), 0)
+		set(nil); for _ = 1, 60 do view() end
+		check.eq(KH2Sora.ShoulderW(), 1)
+		KH2Sora.ShoulderCamOn = nil
+		for _ = 1, 60 do view() end
+	end)
+	KH2Sora.ShoulderCamOn, KH2Sora.ShoulderEye, KH2Sora.ShoulderAim, me.SetEyeAngles = nil, nil, nil, nil
+end)
+
+-- Data Axel plan Task 16b: his room has a wall for the camera (BossGen.CAMERA)
+local CAM = 675 / 2.54
+local function roomed(fn)
+	local ring
+	KH2Sora.BossRing = function(p) check.eq(p, me) return ring end
+	KH2Sora.DrawYaw = function() return 0 end
+	local boss = {}
+	local function lock(on)
+		cvs.kh2sora_feature_lockon = on and "1" or "0"
+		me.GetLockTarget = function() return boss end
+	end
+	V.ToScreen = function() return { x = 0, y = 0 } end
+	KH2Sora.BossCenter, KH2Sora.HasKeyblade = function() return Vector(0, 0, 40) end, function() return false end
+	_G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
+	me.pos = Vector(0, 0, 0); me.alive = false; view(); me.alive = true
+	local ok, err = pcall(fn, function(r) ring = r end, lock)
+	KH2Sora.BossRing, KH2Sora.DrawYaw, KH2Sora.BossCenter, KH2Sora.HasKeyblade, me.GetLockTarget, cvs.kh2sora_feature_lockon = nil, nil, nil, nil, nil, nil
+	KH2Sora.BossWatch = nil
+	me.pos = Vector(0, 0, 0); me.alive = false; view(); me.alive = true
+	if not ok then error(err, 0) end
+end
+local AXEL = { ent = "axel", x = 0, y = 0, z = 0, r = 275.6, stop = 239, cam = CAM }
+local function far(v) return math.sqrt(v.origin.x ^ 2 + v.origin.y ^ 2) end
+
+check.run("his room's camera wall: locked on and not, all round the rim, the eye stays inside it; Roxas' room has none", function()
+	for _, c in ipairs({ { true, 239 }, { false, 239 }, { true, 500 / 2.54 }, { false, 500 / 2.54 } }) do -- (607 cm, his farthest; and at 500 the lock-on's eye is past the wall as well)
+		local locked, rim = c[1], c[2]
+		roomed(function(put, lock)
+			lock(locked)
+			local function round(ring)
+				put(nil) me.pos = Vector(0, 0, 0) me.alive = false view() me.alive = true
+				put(ring)
+				local most, step, last = 0, 0, nil
+				for i = 1, 900 do
+					local a, d = i / 60, math.min(rim, i * 3)
+					me.pos = Vector(d * math.cos(a), d * math.sin(a), 0)
+					local v = view()
+					if i > 60 then most = math.max(most, far(v)) end
+					if last and i > 100 then step = math.max(step, v.origin:Distance(last)) end -- (before that the lock-on swings round, far from the wall)
+					last = v.origin
+				end
+				return most, step
+			end
+			local free, swing = round(nil) -- (at 500 cm the lock-on changes sides on the way round, 17 u a picture at most: its own swing)
+			local most, step = round(AXEL)
+			check.eq(not locked or free > CAM + 40, true, "without the wall it would be out: " .. free)
+			check.eq(most <= CAM + 0.01, true, "the eye at " .. most); check.eq(step < math.max(12, swing + 1), true, "no jump: " .. step .. ", without the wall " .. swing)
+			if locked then check.near(most, CAM, 0.05, "at the wall") end
+			put({ ent = "roxas", x = 0, y = 0, z = 0, r = 500 })
+			local out = 0
+			for i = 1, 300 do me.pos = Vector(rim * math.cos(i / 60), rim * math.sin(i / 60), 0) out = math.max(out, far(view())) end
+			check.eq(not locked or out > CAM + 60, true, "as before: " .. out)
+		end)
+	end
+end)
+
+check.run("the fight begins, ends and begins with the camera far outside: it goes in and out without a jump", function()
+	for _, locked in ipairs({ true, false }) do
+		roomed(function(put, lock)
+			lock(locked)
+			me.pos = Vector(-235, 0, 0) -- (the field camera stands behind him: he looks along +x)
+			for _ = 1, 200 do view() end
+			local v = view()
+			check.eq(far(v) > CAM + 60, true, "outside: " .. far(v))
+			local last = v.origin
+			local function go(n, why)
+				for i = 1, n do
+					local w = view()
+					check.eq(w.origin:Distance(last) < 12, true, why .. " " .. i .. ": " .. w.origin:Distance(last))
+					last = w.origin
+				end
+				return far({ origin = last })
+			end
+			put(AXEL); check.eq(go(60, "begins") <= CAM + 0.01, true, "inside within a second")
+			put(nil); check.eq(go(200, "ends") > CAM + 60, true, "free again")
+			put(AXEL); go(15, "again"); put(nil); go(10, "broken off"); put(AXEL); check.eq(go(60, "and again") <= CAM + 0.01, true)
+		end)
+	end
+end)
+
+check.run("the watch camera stays inside too, there from the first to the last picture. After a hold's own camera: inside from the first picture on", function()
+	roomed(function(put, lock)
+		lock(true) put(AXEL)
+		me.pos = Vector(-235, 0, 0)
+		for _ = 1, 200 do view() end
+		local last = view().origin
+		for i = 1, 400 do
+			if i == 1 then KH2Sora.BossWatch = function() return Vector(-330, 60, 40) end end -- (he looks at Axel, who is out in his wall of fire, then across the room)
+			if i == 100 then KH2Sora.BossWatch = function() return Vector(100, 0, 40) end end
+			if i == 300 then KH2Sora.BossWatch = nil end
+			local w = view()
+			check.eq(far(w) <= CAM + 0.01, true, i .. ": the eye at " .. far(w)); check.eq(w.origin:Distance(last) < 30, true, i .. ": " .. w.origin:Distance(last)) last = w.origin -- (its own swing when he is suddenly on the other side: 23)
+		end
+		-- the hold's camera covers this one, then it is gone at once
+		KH2Sora.BossViewOn, KH2Sora.BossHoldView = function() return true end, function() return true end
+		for _ = 1, 5 do view() end
+		KH2Sora.BossViewOn, KH2Sora.BossHoldView = nil, nil
+		for i = 1, 30 do check.eq(far(view()) <= CAM + 0.01, true, "picture " .. i) end
+		-- or eased over from its last picture, wherever that was
+		KH2Sora.BossViewOn, KH2Sora.BossHoldView = function() return true end, function() return true end
+		KH2Sora.BossCamLast = function() return { ease = true, eye = Vector(-330, 0, 60), look = Vector(-235, 0, 40), fov = 60, roll = 0 } end
+		for _ = 1, 5 do view() end
+		KH2Sora.BossViewOn, KH2Sora.BossHoldView = nil, nil
+		last = Vector(-330, 0, 60)
+		for i = 1, 60 do local w = view() check.eq(w.origin:Distance(last) < 25, true, "eased " .. i .. ": " .. w.origin:Distance(last)) last = w.origin end
+		KH2Sora.BossCamLast = nil
+		check.eq(far({ origin = last }) <= CAM + 0.01, true)
+	end)
+end)
+
+check.run("a map's wall nearer than the room's still stops it", function()
+	roomed(function(put, lock)
+		lock(true) put(AXEL)
+		local line = _G.util.TraceLine
+		_G.util.TraceLine = boxTrace({ box(-300, -500, -100, -250, 500, 500) })
+		me.pos = Vector(-200, 0, 0)
+		local ok, err = pcall(function() for i = 1, 200 do local v = view() if i > 60 then check.eq(v.origin.x > -250, true, tostring(v.origin.x)) end end end)
+		_G.util.TraceLine = line
+		if not ok then error(err, 0) end
+	end)
+end)
+
+-- the two files together, with exactly what sv_boss.lua sends: a watched hold's end, and a camera_reset in the middle of one. Before the fix of 2026-12-23
+-- the side view of D-BOSS-21 came for a moment and the field camera started anew: a cut
+check.run("the real cl_boss.lua and this camera: a watched hold begins, ends or is reset without a cut", function()
+	local ct, nw2 = 500, {}
+	local keep = { CurTime = _G.CurTime, FrameTime = _G.FrameTime, CreateClientConVar = _G.CreateClientConVar }
+	_G.CurTime = function() return ct end
+	_G.engine, _G.EF_BONEMERGE, _G.RENDERGROUP_OPAQUE, _G.MASK_SOLID_BRUSHONLY = { TickInterval = function() return 0.015 end }, 1, 7, 1
+	_G.CreateClientConVar = function() return { GetBool = function() return false end, GetFloat = function() return 0 end, GetString = function() return "" end } end
+	_G.file, _G.net, _G.ents = { Exists = function() return false end }, { Receive = function() end }, { FindByClass = function() return {} end }
+	V.DistToSqr = function(a, b) return (a - b):LengthSqr() end
+	local boss = { pos = Vector(150, 220, 0), GetPos = function(s) return s.pos end, GetAngles = function() return Angle(0, 0, 0) end, WorldSpaceCenter = function(s) return s.pos + Vector(0, 0, 60) end }
+	local function get(_, k, d) local v = nw2[k] if v == nil then return d end return v end
+	local old = { me.GetNW2Int, me.GetNW2Float }
+	me.GetNW2Int, me.GetNW2Float, me.GetNW2String, me.GetNW2Entity, me.GetNW2Vector, me.GetYaw = get, get, get, get, get, function() return 0 end
+	dofile("addon/kh2sora/lua/kh2sora/cl_boss.lua")
+	KH2Sora.HasKeyblade, KH2Sora.DrawYaw = function() return false end, function() return 0 end
+	_G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
+	V.ToScreen = function() return { x = 0, y = 0 } end
+	local ok, err = pcall(function()
+		for _, how in ipairs({ "end", "reset" }) do
+			nw2 = {}
+			me.pos = Vector(0, 0, 0); me.alive = false; view(); me.alive = true
+			local t0, last, on = ct + 1, nil, 0
+			for i = 1, 420 do
+				ct = ct + 1 / 60
+				if ct >= t0 and not nw2.kh2sora_cap then
+					t0 = ct
+					nw2 = { kh2sora_boss = boss, kh2sora_cap = 252, kh2sora_capseq = "axel_cap252", kh2sora_caplen = 600, kh2sora_capt = ct, kh2sora_capon = ct, kh2sora_capat = me.pos, kh2sora_watch = ct }
+				elseif i == 250 and how == "end" then
+					nw2.kh2sora_cap, nw2.kh2sora_capseq, nw2.kh2sora_caplen, nw2.kh2sora_capt, nw2.kh2sora_capon, nw2.kh2sora_watch, nw2.kh2sora_capat = 0, "", 0, 0, ct, 0, Vector(0, 0, -1e6)
+				elseif i == 250 then nw2.kh2sora_watch, nw2.kh2sora_camreset = 0, ct end
+				local v = view()
+				check.eq(v ~= nil, true, how .. " " .. i .. ": the KH2 camera has the screen all the time")
+				if last then check.eq(v.origin:Distance(last.origin) < 25, true, ("%s, frame %d: a step of %.0f"):format(how, i, v.origin:Distance(last.origin))) end
+				last = v
+				if i == 249 then on = off(v, boss:WorldSpaceCenter()) end
+			end
+			check.eq(on < 1, true, "it was on him: " .. on)
+			if how == "reset" then check.near(last.angles.y, 0, 1, "behind Sora, he is still held") else check.eq(off(last, boss:WorldSpaceCenter()) > 5, true, "off him again") end
+		end
+	end)
+	for k, v in pairs(keep) do _G[k] = v end
+	me.GetNW2Int, me.GetNW2Float = old[1], old[2]
+	if not ok then error(err, 0) end
+end)
+
+check.run("KH2's start scene (Data Axel plan Task 20): the camera under it takes no mouse and no stick from the held player; from his skip on it does", function()
+	local num, pad = GetConVarNumber, KH2Sora.Pad
+	_G.GetConVarNumber = function(n) return n == "sensitivity" and 3 or 0.022 end
+	KH2Sora.Pad = { Read = function() return { buttons = 0, lx = 0, ly = 0, rx = 1, ry = 0, l2 = 0, r2 = 0 } end, BTN = { R3 = 0x80 } }
+	local holds = true
+	KH2Sora.BossIntroHolds = function() return holds end
+	local function turned()
+		for _ = 1, 60 do view() end
+		local y = view().angles.y
+		for _ = 1, 20 do hooks["InputMouseApply/kh2sora_camera"]({ SetViewAngles = function() end }, 200, 0); view() end
+		return math.abs((view().angles.y - y + 180) % 360 - 180)
+	end
+	check.near(turned(), 0, 0.01); holds = false; check.eq(turned() > 5, true)
+	_G.GetConVarNumber, KH2Sora.Pad, KH2Sora.BossIntroHolds = num, pad, nil
+end)

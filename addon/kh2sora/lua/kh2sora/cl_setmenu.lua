@@ -52,6 +52,7 @@ local function cv(name)
 	return c
 end
 local env = {}
+KH2Sora.SetMenuEnv = env -- for the tests
 function env.str(name)
 	local c = cv(name)
 	return c and c:GetString() or ""
@@ -90,13 +91,20 @@ local function refresh()
 	local me = LocalPlayer()
 	local there = IsValid(me)
 	env.may_switch = game.SinglePlayer() or there and me:IsSuperAdmin()
-	env.may_set = game.SinglePlayer() or there and me:IsAdmin()
+	env.may_set = game.SinglePlayer() or there and (me:IsAdmin() or me.IsListenServerHost ~= nil and me:IsListenServerHost()) -- (as the server's commands)
 	local tools = GetConVar("kh2sora_debug_tools")
 	env.dev = tools ~= nil and tools:GetBool()
 	env.sora = there and KH2Sora.IsSora(me) or false
 	env.kb_on = KH2Sora.KbOn ~= nil and KH2Sora.KbOn()
 	env.held = env.kb_on and env.sora and KH2Sora.HeldKeyblade and KH2Sora.HeldKeyblade(me) or nil
 	env.dead = there and not me:Alive()
+	-- the page "Boss battles": what the server says of itself (sv_boss.lua), and me
+	local g2 = GetGlobal2String
+	env.bosses = g2 and g2("kh2sora_boss_list", "") or ""
+	env.boss_who = g2 and g2("kh2sora_boss_who", "") or ""
+	env.boss_fight = g2 ~= nil and g2("kh2sora_boss_on", "") == "1"
+	env.down = env.dead or there and KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0
+	env.duel = there and KH2Sora.DuelOpp ~= nil and KH2Sora.DuelOpp(me) ~= nil
 	env.no_screen = look() == "plain" and not cvPlain:GetBool() and "The ability screen is not in your build. Run Setup again."
 		or there and me:GetNW2String("kh2sora_abil", "") == "" and "The server has not sent your abilities yet." or nil
 	env.look_note = nil
@@ -193,7 +201,11 @@ concommand.Add("kh2sora_settings", function(_, _, args)
 	end
 end, nil, "GMODHearts settings: open / close (bind it to a key)")
 
--- live tests (kh2sora_debug_tools 1): kh2sora_dbg_settings <page 1..7> <row> [search words] | time (twice)
+local function pageOf(s) -- a page's key ("play") or its place
+	for i, c in ipairs(M.CATS) do if c.key == s then return i end end
+	return tonumber(s or "")
+end
+-- live tests (kh2sora_debug_tools 1): kh2sora_dbg_settings <page: sora, bosses, abil, screen, music, play, drive, features> <row> [search words] | time (twice)
 concommand.Add("kh2sora_dbg_settings", function(_, _, args)
 	if env.str("kh2sora_debug_tools") ~= "1" then return KH2Sora.Log("debug: ERROR kh2sora_dbg_settings refused: kh2sora_debug_tools is 0") end
 	if args[1] == "time" then -- first call: starts; second: says
@@ -201,7 +213,7 @@ concommand.Add("kh2sora_dbg_settings", function(_, _, args)
 		ui.clock = not ui.clock and { 0, 0 } or nil
 		return
 	end
-	local c, n, st = tonumber(args[1] or ""), tonumber(args[2] or ""), ui.st
+	local c, n, st = pageOf(args[1]), tonumber(args[2] or ""), ui.st
 	if not panel or not M.CATS[c or 0] or not n then return KH2Sora.Log("debug: ERROR usage, with the screen open: kh2sora_dbg_settings <page> <row> [search words]") end
 	st.cat, st.cur, st.first, st.drop, st.query = c, n, 1, nil, table.concat(args, " ", 3)
 	KH2Sora.Log("debug: settings page %s row %d search \"%s\"", M.CATS[c].key, n, st.query)
@@ -212,7 +224,7 @@ CreateClientConVar("kh2sora_test_settings", "0", false, false, "TEST ONLY (kh2so
 cvars.AddChangeCallback("kh2sora_test_settings", function(_, _, new)
 	if env.str("kh2sora_debug_tools") ~= "1" then return end
 	local a = string.Explode(" ", new)
-	local c, n = tonumber(a[1]), tonumber(a[2] or "")
+	local c, n = pageOf(a[1]), tonumber(a[2] or "")
 	if not M.CATS[c or 0] or not n then return close("test") end
 	if not panel then open("test") end
 	ui.st.cat, ui.st.cur, ui.st.first, ui.st.drop, ui.st.query = c, n, 1, nil, ""
@@ -246,6 +258,10 @@ local function slideTo(d, x) ev.to, ev.to_id = M.along(d.row, (x - d.bar0) / (d.
 
 local function typing() return IsValid(entry) and entry:HasFocus() end
 local function stopTyping() if typing() and IsValid(panel) then panel:RequestFocus() end end
+local function stopByKey() -- that key is no press on the page
+	stopTyping()
+	ui.st.calm = nil
+end
 
 function makePanel()
 	local p = vgui.Create("EditablePanel")
@@ -267,7 +283,7 @@ function makePanel()
 	function p:OnCursorMoved()
 		local h, x = under()
 		if ui.drag then return slideTo(ui.drag, x) end
-		if h and h.row and not ui.st.drop then ev.hover = h.i end
+		if h and h.row and not ui.st.drop then ev.hover, ev.hover_id = h.i, h.row.id end
 		if h and h.drop then ev.drop = h.drop end
 	end
 	function p:OnMousePressed(b)
@@ -280,7 +296,7 @@ function makePanel()
 			if ui.st.drop then
 				if h and h.drop then ev.drop, ev.confirm = h.drop, true else ev.cancel = true end
 			elseif h and h.row then
-				ev.hover = h.i
+				ev.hover, ev.hover_id = h.i, h.row.id
 				if h.row.kind == "slider" then
 					if h.bar0 and x >= h.bar0 - 24 and x <= h.bar1 + 24 and not M.why(h.row, env) then
 						ui.drag = h
@@ -318,10 +334,10 @@ function makePanel()
 		if v == st.query then return end
 		st.query, st.cur, st.first, st.drop, st.armed = string.sub(v, 1, 40), 1, 1, nil, nil
 	end
-	entry.OnEnter = stopTyping
+	entry.OnEnter = stopByKey
 	entry.OnKeyCodeTyped = function(_, k)
 		if k == KEY_TAB or k == KEY_DOWN or k == KEY_ENTER or k == KEY_PAD_ENTER then
-			stopTyping()
+			stopByKey()
 			return true
 		end
 	end
@@ -365,6 +381,8 @@ function KH2Sora.SetMenuThink(held, new, x, y, dev)
 	ev.down, ev.up, ev.right, ev.left = dy > 0, dy < 0, dx > 0, dx < 0
 	ui.heldFor = raw ~= 0 and (ui.heldFor or 0) + dt or 0
 	ev.n = ui.heldFor > 1.5 and 10 or 1 -- held long: ten at once
+	ev.now = RealTime()
+	ev.hold = band(all, R.confirm) ~= 0 or key(KEY_ENTER, KEY_PAD_ENTER, KEY_SPACE)
 
 	refresh()
 	local e, st = ev, ui.st
@@ -623,8 +641,8 @@ local function drawList()
 		say(640, y + 9, banner, { 255, 215, 120 }, 0.66)
 		y, height = y + 60, height - 60
 	end
-	if #list == 0 then say(640, y + 10, "Nothing found. Try another word.", WHITE, 0.7) end
-	st.cur = math.max(1, math.min(st.cur, #list))
+	if #list == 0 then say(640, y + 10, M.empty(st, env), WHITE, 0.7) end
+	M.follow(st, list)
 	local items = M.items(st, list)
 	local first, last = M.window(st, items, height)
 	for k = first, last do
@@ -784,16 +802,16 @@ function paint(w, h)
 	end
 	if tip then say(212, 1048, tip, { 130, 140, 180 }, 0.5) end
 	hot(50, 1004, 480, 40, { ev = "shut" })
-	local help = r and M.say(r.help, env) or "The search looks in the names and in the explanations."
+	local help, reset = M.help(st, r, env), M.can_reset(st, env)
 	local lines = wrap(help, 0.66, 920, 3)
 	for i, t in ipairs(lines) do say(600, 862 + i * 38, t, { 225, 225, 225 }, 0.66) end
 	local why = r and M.why(r, env)
 	if why then
-		say(600, 1026, fit(why, 0.6, 600), { 255, 170, 90 }, 0.6)
+		say(600, 1026, fit(why, 0.6, reset and 600 or 920), { 255, 170, 90 }, 0.6)
 	elseif r and r.cat == "music" and KH2Sora.MusicStatus then
 		say(600, 1026, fit("KH2 music: " .. KH2Sora.MusicStatus(), 0.6, 600), { 130, 165, 215 }, 0.6)
 	end
-	if not M.searching(st) and not M.banner(st.cat, env) then
+	if reset then
 		pill(1226, 1012, 320, 54, st.armed and { 220, 120, 0 } or { 190, 160, 90 })
 		pill(1229, 1015, 314, 48, st.armed and { 130, 50, 0 } or { 70, 48, 0 })
 		say(1386, 1022, (st.armed and "Sure? Press again" or "Reset this page") .. "  " .. resetKey, { 255, 230, 130 }, 0.54, "mid")

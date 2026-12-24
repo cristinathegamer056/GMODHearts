@@ -12,10 +12,12 @@
 --   NoBuild.news(told, state, missing)      new text to remember when this is not told yet, else nil
 --   NoBuild.console(state, missing, dedicated) -> { line, ... }    NoBuild.chat(state, "dedicated"|"host"|"guest") -> line | nil
 --   NoBuild.server_only(is_on)              { file, ... } of the server_only rows whose switch is on
---   NoBuild.server_only_line(file, dedicated) -> line      gen/hud.lua: a build from the PS2 disc never has it, Setup can not help
+--   NoBuild.server_only_line(file, dedicated) -> line      gen/hud.lua: builds from the PC game and from the PS2 disc have it; an older one may not
 --   NoBuild.mine(needs, known, has_model)   a player's own build against the server's: nil = fine (or the server lacks a
 --                                           table and says so itself) | "missing" | "nomodel" | "half" | "differ"; known = GenLoad:known()
 --   NoBuild.mine_chat(mine) -> line
+--   NoBuild.boss_label(list, name)          the boss's name for players, from the server's list ("roxas=Roxas;axel=Axel"); not in it: name
+--   NoBuild.boss_chat(label) -> line        a fighter whose own build lacks this boss (cl_buildtell.lua)
 local NoBuild = {}
 
 NoBuild.MODEL = "models/kh2sora/sora_body.mdl"
@@ -126,7 +128,7 @@ end
 
 function NoBuild.server_only_line(file, dedicated)
 	return "The build on this " .. (dedicated and "server" or "PC") .. " has no " .. file .. ", so KH2's ability screen does not work "
-		.. "here. A build from the PS2 disc never has it; with the PC game, run Setup again. Everything else works."
+		.. "here. The build is from an older version, or was not finished: run Setup again. Everything else works."
 end
 
 function NoBuild.mine(needs, known, has_model)
@@ -151,9 +153,22 @@ local MINE = {
 		.. "again and restart Garry's Mod.",
 	half = "Your GMODHearts build is incomplete, so your swings can show a little late. To fix it, run Setup again and "
 		.. "restart Garry's Mod.",
-	differ = "Your GMODHearts build is not the same as this server's, so your swings show a little late. Everything else "
-		.. "works. To fix it, ask the server's owner which version he uses, then run Setup again with that one.",
+	differ = "Your GMODHearts build is not the same as this server's, so your swings show a little late. "
+		.. "To fix it, ask the server's owner which version he uses, then run Setup again with that one.",
 }
 function NoBuild.mine_chat(mine) return MINE[mine] end
+
+function NoBuild.boss_label(list, name)
+	for n, label in tostring(list or ""):gmatch("([^;=]+)=([^;]*)") do
+		if n == name and label ~= "" then return label end
+	end
+	return name
+end
+
+-- "the newest": the new Lua comes from the host by itself, but an old version's Setup cannot build a boss it does not know
+function NoBuild.boss_chat(label)
+	return "Your GMODHearts build has no " .. label .. ", so you see a stand-in, and you can't see or hear the attacks that hurt you. "
+		.. "To fix it, get the newest GMODHearts, run Setup on your PC and restart Garry's Mod."
+end
 
 return NoBuild

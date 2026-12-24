@@ -54,10 +54,12 @@ local ALL = {
 	{ op = OP.se, handle = 0, t = 124.5, id = 4294967295, x = 10, y = -20.5, z = 30 },
 	{ op = OP.voice, handle = 0, t = 124.5, cue = 65535, prio = 255 },
 	{ op = OP.hit, handle = 0, t = 124.5, id = 5, ent = 7, x = -12.5, y = 3, z = 40, yaw = 255, off = true },
+	{ op = OP.light, handle = 3, t = 125, r = 80, g = 0, b = 255, n = 60, out = false },
+	{ op = OP.face, handle = 0, t = 125.25, id = 65535, on = true },
 }
 
 check.run("every op makes the round trip with its exact values", function()
-	check.eq(#ALL, 18)
+	check.eq(#ALL, 20)
 	for i, r in ipairs(ALL) do check.eq(r.op, i - 1, "op number of row " .. i) end
 	local s = stream()
 	local nxt, bits = N.write(s.w, 1234, ALL)
@@ -164,10 +166,15 @@ check.run("every event of the script's calls becomes its op (core/bdxcall obj / 
 	is({ "fx_unbind", h }, { op = OP.unbind })
 	is({ "se", 700, 1, 2, 3 }, { op = OP.se, handle = 0, id = 700, x = 1, y = 2, z = 3 })
 	is({ "voice", 9, 5 }, { op = OP.voice, handle = 0, cue = 9, prio = 5 })
+	is({ "light", 80, 81, 82, 60, n = 2 }, { op = OP.light, handle = 2, r = 80, g = 81, b = 82, n = 60, out = false }) -- (Data Axel plan Task 7)
+	is({ "light", 300, -1, 82, 60, n = 65537 }, { op = OP.light, handle = 1, r = 44, g = 255, b = 82, n = 60, out = false }) -- KH2 keeps a byte each
+	is({ "light", "fade", 30, n = 2 }, { op = OP.light, handle = 2, r = 128, g = 128, b = 128, n = 30, out = true })
+	is({ "face", 33, true }, { op = OP.face, handle = 0, id = 33, on = true })
+	is({ "face", 33, false }, { op = OP.face, handle = 0, id = 33, on = false })
 end)
 
 check.run("other events are not records; an effect the message cannot name is told apart from them", function()
-	for _, k in ipairs({ "screen", "part", "camera", "camera_cancel", "cmd_top" }) do
+	for _, k in ipairs({ "screen", "part", "camera", "camera_cancel", "camera_watch", "camera_reset", "hp", "cmd_top" }) do
 		local r, bad = rec({ k, 1, 2 })
 		check.eq(r, nil); check.eq(bad, nil, k)
 	end
@@ -211,4 +218,16 @@ check.run("the receiver hands the records over; without BossFxEvents or the enti
 	end)
 	for _, k in ipairs({ "SERVER", "CLIENT", "AddCSLuaFile", "Vector", "ENT", "net", "include", "KH2Sora", "Entity", "IsValid" }) do _G[k] = keep[k] end
 	assert(ok, err)
+end)
+
+check.run("a light's number is no effect's handle: the effects of that number go on, the sounds' queue too", function()
+	local Play = require("kh2sora.core.bossfxplay")
+	local q, el = Play.new(), { [5] = { loop = true, total = 30, tail = 24 } }
+	Play.step(q, { op = OP.start, handle = 3, t = 1, id = 5 }, el)
+	local inst = q.by[3]
+	check.eq(inst ~= nil, true)
+	for _, r in ipairs({ { op = OP.light, handle = 3, t = 2, r = 1, g = 1, b = 1, n = 0, out = true }, { op = OP.face, handle = 3, t = 2, id = 5, on = false } }) do
+		check.eq(Play.step(q, r, el), nil)
+	end
+	check.eq(q.by[3], inst); check.eq(inst.ended, nil)
 end)

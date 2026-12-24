@@ -84,9 +84,18 @@ check.run("a build with his target part's track: the point on its bone, as his m
 	o.motions[3] = { len = 1, loop_top = 1, aim = { [0] = 10, 70, 5, 20, 90, 6 } }
 	o.pos.x, o.pos.y, o.pos.z = 100, 0, 0
 	BossObj.motion_start(o, 3, 0, 0); o.dir = 0
-	local x, y, z = BossObj.aim(o); check.near(x, 110, 1e-9); check.near(y, -70, 1e-9); check.near(z, 5, 1e-9)
+	local x, y, z = BossObj.aim(o); check.near(x, 90, 1e-9); check.near(y, -70, 1e-9); check.near(z, 5, 1e-9)
 	o.motion.t, o.dir = 9, math.pi / 2
-	x, y, z = BossObj.aim(o); check.near(x, 106, 1e-9); check.near(y, -90, 1e-9); check.near(z, -20, 1e-9)
+	x, y, z = BossObj.aim(o); check.near(x, 106, 1e-9); check.near(y, -90, 1e-9); check.near(z, 20, 1e-9)
+	-- the same way round as a hit ball of the same track (left is subtracted: sv_boss.lua ballsKH), whatever way he looks
+	o.motion.t = 1
+	for _, yaw in ipairs({ 0, 0.7, math.pi / 2, -2.4, math.pi }) do
+		BossObj.set_yaw(o, yaw)
+		local i = 3 * math.floor(o.motion.t); local k = o.motion.aim
+		local l, u, a, sn, cs = k[i], k[i + 1], k[i + 2], math.sin(yaw), math.cos(yaw)
+		x, y, z = BossObj.aim(o)
+		check.near(x, o.pos.x + a * sn - l * cs, 1e-9, "yaw " .. yaw); check.near(y, o.pos.y - u, 1e-9); check.near(z, o.pos.z + a * cs + l * sn, 1e-9)
+	end
 	BossObj.motion_start(o, 0, 0, 0); check.eq(select(2, BossObj.aim(o)), -72, "a motion without one")
 end)
 
@@ -180,14 +189,16 @@ if t and t.ally and next(t.ally) then
 			check.eq(real(1000, m, 45), 0, "10 m, motion " .. m)
 		end
 	end)
-	check.run("his real blades: no attack line is longer than a blade; every flight goes through his lock-on part (never low before it)", function()
-		local far, low, passes, last = 0, 0, 0, {}
+	check.run("his real blades: no attack line is longer than a blade; every flight goes through where his lock-on part was when it began (never low before it)", function()
+		local far, low, passes, last, frame, aimed, began = 0, 0, 0, {}, 0, {}, {} -- (the script aims once a flight; the part moves on with his bones meanwhile: 3 cm)
 		local up = def.target_height
 		real(250, 155, 48, function(run)
 			for _, r in ipairs(BossFight.attacks_live(run.fight)) do
 				local a, b = r.shape.pos, r.shape.from
 				if r.owner_fighter and r.shape.line and a and b then far = math.max(far, math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)) end
 			end
+			frame = frame + 1
+			aimed[frame] = { BossObj.aim(run.boss) }
 			for h, e in pairs(run.ally.hands) do
 				local p, l = e.o.pos, last[h]
 				local on = e.o.motion.slot == 165 and not e.o.hidden
@@ -195,11 +206,18 @@ if t and t.ally and next(t.ally) then
 					local dx, dy, dz = p.x - l[1], p.y - l[2], p.z - l[3]
 					local n = dx * dx + dy * dy + dz * dz
 					local k = n > 0 and n < 200 ^ 2 and -(l[1] * dx + (l[2] + up) * dy + l[3] * dz) / n or -1 -- (n: 80 cm a frame; more = the next flight's start)
+					if n >= 200 ^ 2 then began[h] = frame end
 					if k > 0 and k <= 1 then
 						passes = passes + 1
-						check.near(math.sqrt((l[1] + dx * k) ^ 2 + (l[2] + dy * k + up) ^ 2 + (l[3] + dz * k) ^ 2), 0, 1, "through his chest")
+						local best = math.huge
+						for i = began[h] - 1, frame do -- how far the flight's line is from that point
+							local x, y, z = aimed[i][1] - l[1], aimed[i][2] - l[2], aimed[i][3] - l[3]
+							best = math.min(best, math.sqrt(math.max(0, x * x + y * y + z * z - (x * dx + y * dy + z * dz) ^ 2 / n)))
+						end
+						check.near(best, 0, 0.1, "through his chest")
 					elseif k > 1 and p.y > 0 then low = low + 1 end
 				end
+				if on and not l then began[h] = frame end
 				last[h] = on and { p.x, p.y, p.z } or nil
 			end
 		end)

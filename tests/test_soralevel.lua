@@ -135,3 +135,47 @@ check.run("advice(): the level only when a higher one is there and helps, else a
 	check.eq(SoraLevel.advice(SoraLevel.stats(99), 3, 26, 7), nil, "strong enough"); check.eq(SoraLevel.advice(nil, 3, 51, 7), nil)
 	SoraLevel.set(fake())
 end)
+
+-- the boss's own floor and cap (BossFight.bounds) reach both kinds of hits and the advice
+check.run("to_boss: the boss's floor and cap, for Strength and Magic, after Berserk Charge", function()
+	SoraLevel.set(fake())
+	local s = SoraLevel.stats(50) -- str 150, mag 250
+	check.eq(SoraLevel.to_boss(100, s, 3, 150, false, nil, nil, nil, 9, 27), 9)
+	check.eq(SoraLevel.to_boss(100, s, 3, 150, false, nil, nil, 7, 9, 27), 10, "3 + 7")
+	check.eq(SoraLevel.to_boss(100, s, 3, 10, false, nil, nil, nil, 9, 27), 27)
+	check.eq(SoraLevel.to_boss(100, s, 3, 252, true, nil, nil, nil, 9, 27), 9, "a spell too")
+	SoraLevel.set(nil)
+end)
+
+check.run("reaction_up(): 50 % from level 33 on, by when every Sora has it; no level = none", function()
+	SoraLevel.set(fake())
+	check.eq(SoraLevel.reaction_up(SoraLevel.stats(32)), 0); check.eq(SoraLevel.reaction_up(SoraLevel.stats(33)), 50)
+	check.eq(SoraLevel.reaction_up(SoraLevel.stats(99)), 50); check.eq(SoraLevel.reaction_up(nil), 0)
+end)
+
+-- the host's Power Boosts: KH2's item, +1 Strength each (EXE), 100 at the most
+check.run("boosted(): Strength only, whole, 0 to 100; the advice counts them at a higher level too", function()
+	SoraLevel.set(fake())
+	local s = SoraLevel.boosted(SoraLevel.stats(50), 7)
+	check.eq(s.str, 157); check.eq(s.mag, 250); check.eq(s.def, 350); check.eq(SoraLevel.stats(50).str, 150, "the table is left alone")
+	check.eq(SoraLevel.boosted(SoraLevel.stats(50), 200).str, 250); check.eq(SoraLevel.boosted(SoraLevel.stats(50), -3).str, 150)
+	check.eq(SoraLevel.boosted(SoraLevel.stats(50), nil).str, 150); check.eq(SoraLevel.boosted(nil, 7), nil)
+	local lv = {}
+	for l = 1, 99 do lv[l] = { str = l < 99 and 50 or 52, mag = 50, def = 50 } end
+	SoraLevel.set({ v = 2, hp = 20, lv = lv })
+	check.eq(SoraLevel.advice(SoraLevel.stats(50), 3, 51, nil), "level", "2 against 4")
+	check.eq(SoraLevel.advice(SoraLevel.boosted(SoraLevel.stats(50), 5), 3, 51, nil), nil, "7 against 9")
+	SoraLevel.set(fake())
+end)
+
+check.run("advice() with the floor and the cap: only what really makes his hits stronger, and by how much", function()
+	local lv = {}
+	for l = 1, 99 do lv[l] = { str = math.min(52, 4 + math.floor(l / 2)), mag = 50, def = 50 } end
+	SoraLevel.set({ v = 2, hp = 20, lv = lv })
+	local function a(l, att, def, best, lo, hi) return SoraLevel.advice(SoraLevel.stats(l), att, def, best, lo, hi) end
+	check.eq(a(99, 3, 51, 7, 9, 27), nil, "9 with every Keyblade"); check.eq(a(20, 3, 51, 7, 9, 27), nil, "9 at every level")
+	check.eq(a(20, 3, 26, 7, 6, 21), "level", "6 against 21 at the most")
+	local w, k = a(99, 3, 51, 23, 9, 27); check.eq(w, "keyblade"); check.near(k, 24 / 9, 1e-9, "from the floor, not from 4")
+	w, k = a(99, 3, 51, 60, 9, 27); check.near(k, 3, 1e-9, "never over the cap")
+	SoraLevel.set(fake())
+end)

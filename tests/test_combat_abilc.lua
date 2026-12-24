@@ -24,6 +24,8 @@ local GEN = {
 		a346 = { win = { { 64, 70, 1903, 3, 150 }, { 20, 56, 1901, 23, 25 } }, seg = seg },
 		a321 = { win = { { 2, 22, 1582, 2, 100 }, { 36, 50, 1583, 2, 65 } }, seg = seg },
 		a300 = { win = { { 0, 10, 7, 1, 100 } }, seg = seg },
+		a301 = { win = { { 0, 10, 7, 2, 100 }, { 10, 30, 8, 2, 100 } }, seg = seg }, -- two windows that touch, one part
+		a302 = { win = { { 0, 10, 7, 2, 100 }, { 11, 30, 8, 2, 100 } }, seg = seg },
 	},
 	["kh2sora/gen/bodyvol.lua"] = ref.gen,
 	["kh2sora/gen/kbreach.lua"] = { ["00"] = { [1] = { { -50, 10 } }, [2] = { { -50, 60 } }, [3] = { { -100, 140 }, { -240, 140 } } } },
@@ -53,6 +55,7 @@ local on, held, slot, class = true, "00", nil, "weapon_kh2_keyblade"
 local atkp = {}
 for k, v in pairs(ref.atkp) do atkp[k] = v end
 atkp[7] = { power = 100, react = 0, ks1 = 0, ks2 = 0 }
+atkp[8] = { power = 100, react = 0, ks1 = 0, ks2 = 0, revenge = 24 }
 atkp[1582] = { power = 100, react = 4, ks1 = 20, ks2 = 5, interval = 10, subs = { { power = 100, react = 4, ks1 = 20, ks2 = 5, interval = 10 },
 	{ power = 25, react = 4, ks1 = 5, ks2 = 5, interval = 10 } } }
 atkp[1583] = { power = 65, react = 3, ks1 = 125, ks2 = 0 }
@@ -132,6 +135,50 @@ check.run("abilc_retaliating_repeats", function() -- atkp 1582 Interval 10, then
 	play("a321", 72)
 	check.eq(hits(), "1582@2 1582@12 1583@36")
 	check.eq(#near[1].dmg, 3); check.eq(near[1].dmg[1] > near[1].dmg[2], true, "the second uses SubId 1 (25)")
+end)
+-- KH2 makes two attacks of a window that starts where the last one of its part ends (core/rehit.lua twins)
+local function twice()
+	near = { npc(50) }; play("a301", 48)
+	check.eq((hits():gsub("@%d+", "")), "7 8 8", "two windows that touch: the second lands twice"); check.eq(#near[1].dmg, 3)
+	near = { npc(50) }; play("a302", 48); check.eq((hits():gsub("@%d+", "")), "7 8", "a frame between them: once")
+end
+check.run("abilc_twin_window", twice)
+check.run("abilc_twin_window_repeats", function() cv.kh2sora_feature_airfinish = "1"; twice(); cv.kh2sora_feature_airfinish = nil end)
+check.run("abilc_twin_window_player", function() -- a hit player is safe from another attack for 30 GFR (EXE)
+	local p = npc(50); p.IsPlayer = function() return true end; p.UserID = function() return 2 end
+	p.Alive = function() return true end; p.InVehicle = function() return false end
+	local keep = { KH2Sora.CanHitPlayer, KH2Sora.DuelHitBegin, KH2Sora.DuelHitEnd }
+	KH2Sora.CanHitPlayer, KH2Sora.DuelHitBegin, KH2Sora.DuelHitEnd = function() return true end, function() end, function() end
+	KH2Sora.DuelCanHit = function() return true end
+	near = { p }; play("a301", 48); check.eq((hits():gsub("@%d+", "")), "7 8")
+	KH2Sora.CanHitPlayer, KH2Sora.DuelHitBegin, KH2Sora.DuelHitEnd = keep[1], keep[2], keep[3]
+	KH2Sora.DuelCanHit = function() return false end
+end)
+check.run("abilc_twin_window_prop", function() -- GMod's own things: once, with and without the repeat hits
+	for _, af in ipairs({ "0", "1" }) do
+		cv.kh2sora_feature_airfinish = af
+		local p = npc(50)
+		p.IsNPC, p.GetMoveType, p.GetPhysicsObject = function() return false end, function() return MOVETYPE_VPHYSICS end, function() return {} end
+		near = { p }; play("a301", 48); check.eq((hits():gsub("@%d+", "")), "7 8", "a loose prop, " .. af)
+	end
+	cv.kh2sora_feature_airfinish = nil
+end)
+check.run("abilc_twin_window_crowbar", function()
+	class = "weapon_crowbar"
+	for _, af in ipairs({ "0", "1" }) do
+		cv.kh2sora_feature_airfinish = af
+		near = { npc(50) }; play("a301", 48); check.eq((hits():gsub("@%d+", "")), "7 8", af)
+	end
+	class, cv.kh2sora_feature_airfinish = "weapon_kh2_keyblade", nil
+end)
+check.run("abilc_twin_window_boss", function() -- the boss counts damage and karma twice, as KH2 (EXE)
+	local b, got = npc(50), {}
+	b.kh2sora_boss = true
+	KH2Sora.BossCanHit = function() return true end
+	KH2Sora.BossTakeHit = function(_, _, row) got[#got + 1] = (row.power or 0) .. "/" .. (row.revenge or 0) end
+	near = { b }; play("a301", 48)
+	check.eq(table.concat(got, " "), "100/0 100/24 100/24")
+	KH2Sora.BossCanHit, KH2Sora.BossTakeHit = nil, nil
 end)
 check.run("abilc_off", function()
 	cv.kh2sora_feature_abilities_c = "0"

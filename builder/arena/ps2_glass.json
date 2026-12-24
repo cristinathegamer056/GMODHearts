@@ -1,4 +1,5 @@
 {"what": "the same from the PS2 disc: name in the PC layout, name on the disc, size, sha256 of the disc's bytes",
  "files": [
-  ["kh2_fifth/original/map/eh21.map", "000eh/map/jp/eh21.map", 1653484, "50a426809f4f806c1f61ff4dfe0843d7a88bf574def441dc38ce257deef91aed"]
+  ["kh2_fifth/original/map/eh21.map", "000eh/map/jp/eh21.map", 1653484, "50a426809f4f806c1f61ff4dfe0843d7a88bf574def441dc38ce257deef91aed"],
+  ["kh2_fifth/original/map/tt20.map", "000tt/map/jp/tt20.map", 1647244, "63e56413c1d5c8597b9e12e362db03290818b0e568493fe698b4790889b4ab27"]
  ]}

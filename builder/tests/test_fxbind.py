@@ -30,10 +30,11 @@ class FxBind(unittest.TestCase):
         offs = {a: tuple(float(x) for x in b.split(",")) for a, b in re.findall(r'\["(\w+\.\d+)"\] = \{ ([-\d., ]+) \}', src)}
         ends = {k: dict((int(a), int(b or 0)) for a, b in re.findall(r"(\d+):?(\d*)", v))
                 for k, v in re.findall(r'(\w+) = "([\d: ]+)"', re.search(r"local ENDS = \{(.*?)\n\}", src, re.S).group(1))}
+        turn = {k: {int(a) for a in re.findall(r"(\d+):[\d:]+", v)} for k, v in re.findall(r'(\w+) = "([\d: ]+)"', re.search(r"local TURN = \{(.*?)\n\}", src, re.S).group(1))}
         files = [(n, f"kh2_sixth/original/obj/P_EX100{s}.a.us") for n, s in OBJ.items()]
         files += [(n.lower(), f"kh2_fifth/original/magic/{n}_{lv}.mag") for n in ("FIRE", "BLIZZARD", "THUNDER", "CURE", "MAGNET", "REFLECT") for lv in (1, 2, 3)]
         for name, rel in files:
-            flags, want, end = {}, {}, {}
+            flags, want, end, fade = {}, {}, {}, {}
             for _, ident, e in kh2snd.pax_elements(KH2 + rel):
                 f = struct.unpack_from("<I", e, 0x10)[0]
                 if ident not in flags:
@@ -44,6 +45,11 @@ class FxBind(unittest.TestCase):
                     if f & 0xE0 == 0x60:  # ends with the motion that started it, over byte +5 frames
                         end[ident] = e[5]
                 flags.setdefault(ident, f)
+                fade.setdefault(ident, e[5])
+            if name in turn:  # a form's lasting light: of its start (A121: elements 1 to 12, 100 to 102), no end with a motion, gone at once with the body
+                for i in turn[name]:
+                    self.assertTrue(i in range(1, 13) or i in (100, 101, 102), (name, i))
+                    self.assertEqual((flags[i] & 0x2E0, fade[i]), (0x240, 0), (name, i))
             if name in OBJ:  # finalfx: the offsets the bone lays out, and what ends with its motion
                 self.assertEqual({k: v for k, v in offs.items() if k.split(".")[0] == name}, want, rel)
                 self.assertEqual(ends.get(name, {}), end, rel)

@@ -18,19 +18,24 @@
 --   SoraLevel.stats(level[, at]) -> { str, mag, def, hp, level } | nil      level clamped to 1..99, rounded down; nil -> DEFAULT;
 --       hp = KH2 max HP at that level: hpl + ROXAS_HP from level 2 on; at = the battle level of the story fight he is in (STORY_AT): no
 --       more HP than the bonus levels before that fight give, whatever his level (KH2 ties them to fights, not to levels); nil = none
---   SoraLevel.to_boss(power, stats, attack, boss_def[, magic, res_a, res_b, str_add]) -> KH2 damage of a fighter's hit on the boss
+--   SoraLevel.boosted(stats, n) -> stats | nil   the same with the Strength of n Power Boosts, 0..100 (KH2's item, +1 each: EXE)
+--   SoraLevel.reaction_up(stats) -> %   his Reaction Boost (one copy: +50 %, DATA 03system sstm ReactionDamageUp; which rows: Support.boost). Every
+--       Sora learns it: with the sword at level 15, the shield 23, the staff 33 (DATA lvup, ability 392). Ours has no such choice, so from 33 on
+--   SoraLevel.to_boss(power, stats, attack, boss_def[, magic, res_a, res_b, str_add, lo, hi]) -> KH2 damage of a fighter's hit on the boss
 --       res_a / res_b (task 10 fix 3): the boss's element bytes, his sheet +0x1A8 + the row's atkp Element and +0x1AE (DATA
 --       enmp; EXE), nil = 100
 --       Strength = the level's + the Keyblade's Attack (attack nil = the Kingdom Key's); no stats: Damage.sora_str.
 --       magic (atkp stat 1): the level's Magic + the Keyblade's Magic instead (no stats: Damage.sora_mag)
 --       str_add (bossboost work): Berserk Charge's Strength while MP Charge runs (core/mpabil.lua; EXE adds the
 --       attacker's +0x56 before the Defense), Strength rows only; nil = 0
+--       lo / hi: the boss's own floor and cap of Strength - Defense, spells too (BossFight.bounds); nil = 1 / none
 --   SoraLevel.to_sora(power, boss_str, stats) -> KH2 damage of the boss's hit on a fighter (the level's Defense; no
 --       stats: Params.soraDef)
---   SoraLevel.weak(stats, attack, boss_def) -> bool
---   SoraLevel.advice(stats, attack, boss_def, best) -> "level" | "keyblade", k | nil   what a weak fighter can do about it: a higher level, when
---       there is one and it helps; else the strongest Keyblade he may choose (best = its Attack | nil), k times as much. In KH2 a level 99 Sora is
---       weak against Data Roxas with any Keyblade (DATA: Strength 52 + 0 to 7 - Defense 51), so then there is nothing to say
+--   SoraLevel.weak(stats, attack, boss_def[, lo, hi]) -> bool
+--   SoraLevel.advice(stats, attack, boss_def, best[, lo, hi]) -> "level" | "keyblade", k | nil   what a weak fighter can do about it: a higher level, when
+--       there is one and it helps; else the strongest Keyblade he may choose (best = its Attack | nil), k times as much. Both count
+--       what a hit really takes, the boss's floor and cap in it: the Data bosses' floor is 9, and Strength 52 + 0 to 7 - Defense 51 is under
+--       it (DATA), so there every level and every Keyblade hits alike and there is nothing to say
 -- Both: Damage.kh2 (Power x (Str - Def) / 100 rounded up, EXE).
 local Damage, Params
 if include then
@@ -78,7 +83,19 @@ function SoraLevel.stats(level, at)
 	return { str = r.str, mag = r.mag, def = r.def, hp = hp, level = n }
 end
 
-function SoraLevel.to_boss(power, stats, attack, boss_def, magic, res_a, res_b, str_add)
+SoraLevel.REACTION_LEVEL, SoraLevel.REACTION_UP = 33, 50
+function SoraLevel.reaction_up(stats)
+	return stats and stats.level >= SoraLevel.REACTION_LEVEL and SoraLevel.REACTION_UP or 0
+end
+
+function SoraLevel.boosted(stats, n)
+	if not stats then return nil end
+	n = math.max(0, math.min(100, math.floor(tonumber(n) or 0)))
+	stats.str, stats.boosts = stats.str + n, n
+	return stats
+end
+
+function SoraLevel.to_boss(power, stats, attack, boss_def, magic, res_a, res_b, str_add, lo, hi)
 	local str
 	if magic then -- a spell: Magic + the Keyblade's Magic (DATA atkp CriticalAdjust 1, as Strike.damage)
 		if stats and stats.mag then str = stats.mag + (attack or Params.keyMag.value) else str = Damage.sora_mag(attack) end
@@ -86,20 +103,20 @@ function SoraLevel.to_boss(power, stats, attack, boss_def, magic, res_a, res_b, 
 		if stats then str = stats.str + (attack or Params.keyAttack.value) else str = Damage.sora_str(attack) end
 		str = str + (str_add or 0) -- bossboost work: Berserk Charge, a Strength row only (EXE +0x56)
 	end
-	return Damage.kh2(power or 0, str, boss_def or 0, res_a, res_b)
+	return Damage.kh2(power or 0, str, boss_def or 0, res_a, res_b, lo, hi)
 end
 
 -- true when a fighter at these stats barely scratches a boss of that Defense (the Data spawn warning); no stats = false
-function SoraLevel.weak(stats, attack, boss_def)
+function SoraLevel.weak(stats, attack, boss_def, lo, hi)
 	if not stats or not boss_def or boss_def <= 0 then return false end
-	return stats.str + (attack or Params.keyAttack.value) - boss_def < SoraLevel.WEAK_MARGIN
+	return Damage.stat(stats.str + (attack or Params.keyAttack.value), boss_def, lo, hi) < SoraLevel.WEAK_MARGIN
 end
 
-function SoraLevel.advice(stats, attack, boss_def, best)
-	if not SoraLevel.weak(stats, attack, boss_def) then return nil end
+function SoraLevel.advice(stats, attack, boss_def, best, lo, hi)
+	if not SoraLevel.weak(stats, attack, boss_def, lo, hi) then return nil end
 	attack = attack or Params.keyAttack.value
-	local function against(str, key) return math.max(1, str + key - boss_def) end
-	local now, top = against(stats.str, attack), SoraLevel.stats(SoraLevel.HI)
+	local function against(str, key) return Damage.stat(str + key, boss_def, lo, hi) end
+	local now, top = against(stats.str, attack), SoraLevel.boosted(SoraLevel.stats(SoraLevel.HI), stats.boosts)
 	if stats.level < SoraLevel.HI and top and against(top.str, attack) >= now * SoraLevel.HELPS then return "level" end
 	local k = best and against(stats.str, best) / now or 0
 	if k >= SoraLevel.HELPS then return "keyblade", k end

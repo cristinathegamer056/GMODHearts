@@ -28,7 +28,9 @@
 --
 -- API
 --   LockCam.v3(x, y, z), LockCam.FLAG = { TOP, BOTTOM, LEFT, RIGHT, BEHIND }
---   LockCam.params([fieldPreset]) -> p   (plain numbers; fieldPreset = core/fieldcam.lua FieldCam.preset(0) by default)
+--   LockCam.params([fieldPreset[, watch]]) -> p   (plain numbers; fieldPreset = core/fieldcam.lua FieldCam.preset(0) by default)
+--     watch = true: a boss's camera_watch, KH2's camera mode 3 (EXE): the same framing, stick, orbit and follow with the fraction 1, so it
+--     looks at the target itself. Ours: its wall test is this camera's too (KH2's is the field camera's: look point -> eye, EXE case 3)
 --   LockCam.screen_flags(pt, eye, look, fovyDeg, aspect, p) -> flags
 --   LockCam.new() -> cam; LockCam.start(cam, eye, look, feet, p[, yaw, dist, yawT])  (KH2 keeps the field camera's yaw and distance)
 --   LockCam.frame(cam, in, p[, collide]) -> out          one KH2 frame
@@ -86,11 +88,11 @@ function LockCam.spring(cur, tgt, prevTgt, k, p)
 end
 local spring = LockCam.spring
 
-function LockCam.params(fp)
+function LockCam.params(fp, watch)
 	fp = fp or FieldCam.preset(0)
 	local P = function(k) return Params[k].value end
 	return {
-		chestUp = P("lockcamChest"), bodyUp = P("lockcamBody"), frac = P("lockcamFraction"),
+		chestUp = P("lockcamChest"), bodyUp = P("lockcamBody"), frac = P(watch and "watchcamFraction" or "lockcamFraction"),
 		distDef = fp.distLock, distMin = fp.distMin, distMax = fp.distMax, heightK = fp.heightK, eyeDrop = fp.eyeDrop,
 		zoomInStep = P("lockcamDistStep"), distStep = P("lockcamRelaxStep"), zoomRate = fp.zoomRate,
 		farLen = P("lockcamNear"), steepDown = P("lockcamSteepDown"),

@@ -4,13 +4,16 @@ import os
 import struct
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..")))
 import devpaths  # noqa: E402
+from boss import roster  # noqa: E402
 from gmod import face, msetraw  # noqa: E402
 
 BAKE = devpaths.BAKE
@@ -89,6 +92,92 @@ class Synthetic(unittest.TestCase):
             self.assertEqual(face.build(os.path.join(d, "none"), d, {}, log=lambda *_: None), "none")
 
 
+def mdlx(blocks):
+    """a made-up BAR file with one TIM: 1024 colours, the skin's CLUT the first, colour i = (i, i, i)"""
+    cl = np.zeros((64 * 16, 4), np.uint8)
+    cl[(face.CSM1 // 16) * 64 + face.CSM1 % 16, :3] = np.arange(256)[:, None]
+    t = struct.pack("<9I", 0, 1024, 0, 0, 0, 0, 0, 0, 36) + cl.tobytes() + b"".join(blocks) + b"_DMY\0\0\0\0_KN5"
+    return b"BAR\x01" + struct.pack("<3I", 1, 0, 0) + struct.pack("<HH4sII", 7, 0, b"face", 32, len(t)) + t
+
+
+STILL = [(0, 2, 2, 0), (2, 0, 0, -1)]
+SHOWN = [(0, 4, 4, 1), (2, 0, 0, -1)]
+EYES = dict(first=0, slots=[1, 2], scripts=[STILL, SHOWN], n=2, w=8, h=4)
+MOUTH = dict(first=30, slots=[1, 0, 0, 2], scripts=[STILL, SHOWN], n=2, w=4, h=4)
+
+
+class Bosses(unittest.TestCase):
+    """the whole build on made-up files: a boss with picture blocks gets his own key, one without changes nothing"""
+    def make(self, d, bosses, broken=()):
+        """bosses {name: with a face?} -> gen/face.lua's text, the material files, the log"""
+        files = {"obj/P_EX100.mdlx": mdlx([texa(px=[9] * 32 + [40] * 32, v=8, **EYES), texa(px=[7] * 16 + [50] * 16, v=20, **MOUTH)]), "obj/P_EX100.mset": b""}
+        skins = {"sora": 9}
+        for n, has in bosses.items():
+            obj = roster.BOSSES[n].obj
+            # his mouth lies above his eyes on the skin (DATA B_EX110_LV99: v 18 and 68), the other way round than Sora's
+            files[f"obj/{obj}.mdlx"] = mdlx([texa(px=[20] * 32 + [60] * 32, v=20, **EYES), texa(px=[21] * 16 + [70] * 16, v=4, **MOUTH)] if has else [])
+            p = os.path.join(d, "bake", "out", "boss", n)
+            os.makedirs(p, exist_ok=True)
+            for f in roster.outputs(n):
+                open(os.path.join(p, f), "wb").close()
+            rg = [[23, 1, 22, [1]], [23, 1, 22, [33]], [13, 0, -1, []], [23, 5, 9, [1, 2]]]
+            with open(os.path.join(p, n + ".json"), "w", encoding="utf-8") as f:
+                json.dump({"motions": {"10": {"rg": rg}, "0": {"rg": []}}, "captures": {}}, f)
+        os.makedirs(os.path.join(d, "bake.work", "kh2"), exist_ok=True)
+        kh2 = types.SimpleNamespace(find=lambda n: n if n in files else None, read=files.__getitem__)
+        kb = types.SimpleNamespace(Kh2=lambda root: kh2, mset=lambda data: [])
+
+        def model(path):
+            path = path.replace("\\", "/")
+            if any(f"/boss/{n}/" in path for n in broken):
+                raise ValueError("a broken model")
+            skin = np.full((64, 64, 4), 200, np.uint8)
+            if "/boss/" in path:
+                skin[20:24, :8], skin[4:8, :4] = 20, 21
+            else:
+                skin[8:12, :8], skin[20:24, :4] = skins["sora"], 7
+            tx = types.SimpleNamespace(w=64, h=64, bgra=skin.tobytes())
+            return types.SimpleNamespace(textures=[None, tx])
+        out, log = os.path.join(d, "addon"), []
+        with mock.patch.object(face.msetraw, "_kh2bin", lambda: kb), mock.patch.object(face.skrg, "read", model), \
+                mock.patch.object(face.forms, "available", lambda bake: []), mock.patch.object(face.floating, "faces", lambda bake: {}):
+            face.build(os.path.join(d, "bake"), out, {}, log=log.append)
+        def content(*rel):
+            with open(os.path.join(out, *rel), "rb") as f:
+                return f.read()
+        return content(*face.GEN).decode("ascii"), {n: content(*face.MAT, n) for n in sorted(os.listdir(os.path.join(out, *face.MAT)))}, log
+
+    def both(self, bosses, **k):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            return self.make(a, {}), self.make(b, bosses, **k)
+
+    def test_a_boss_without_blocks(self):
+        (text, mats, _), (text2, mats2, _) = self.both({"roxas": False})
+        self.assertIn("sora = {", text)
+        self.assertEqual((text, mats), (text2, mats2))
+
+    def test_a_boss_with_blocks(self):
+        (text, mats, _), (text2, mats2, log) = self.both({"roxas": False, "axel": True})
+        self.assertEqual(sorted(set(mats2) - set(mats)), ["boss_axel.vmt", "boss_axel.vtf"])
+        self.assertIn(b"kh2sora/face/boss_axel", mats2["boss_axel.vmt"])
+        self.assertEqual({k: mats2[k] for k in mats}, mats)
+        self.assertTrue(text2.startswith(text[:-len("}\n")]), "Sora's part is as before, his comes after it")
+        his = text2[len(text) - 2:]
+        eyes, mouth = his.split("mouth = {")
+        self.assertIn("boss_axel = {", eyes)
+        self.assertIn("eyes = { u = 0, v = 20, w = 8, h = 4,", eyes)
+        self.assertIn("slot = { [0] = 0, [1] = 1 }", eyes)
+        self.assertIn(" u = 0, v = 4, w = 4, h = 4,", mouth)
+        self.assertIn("slot = { [30] = 0, [33] = 1 }", mouth)
+        self.assertIn("motion = {\n[10] = { { 1, 22, 1 }, { 1, 22, 33 } },\n}", mouth, "his motions by their slot, only the ranges of a picture script")
+        self.assertTrue(any("boss_axel" in x for x in log), log)
+
+    def test_a_broken_boss_costs_only_his_own_face(self):
+        (text, mats, _), (text2, mats2, log) = self.both({"axel": True}, broken=("axel",))
+        self.assertEqual((text, mats), (text2, mats2))
+        self.assertTrue(any("boss_axel" in x and "a broken model" in x for x in log), log)
+
+
 class Real(unittest.TestCase):
     def test_sora(self):
         root = os.path.join(os.path.normpath(BAKE) + ".work", "kh2")
@@ -101,6 +190,20 @@ class Real(unittest.TestCase):
         self.assertFalse(set(e["slot"]) & set(m["slot"]), "one number never means both")
         mo = face.motions(k.read("obj/P_EX100.mset"), {"guard": 692, "idle": 2}, False)
         self.assertEqual(mo, {"guard": [(0, 37, 28), (37, 50, 24), (50, 60, 21), (0, 8, 76), (8, 35, 78), (35, 60, 76)]})
+
+    def test_axel(self):
+        """KH2SORA_AXEL_FACE = a bake with him (out/boss/axel, .work beside it)"""
+        bake = os.environ.get("KH2SORA_AXEL_FACE")
+        if not bake:
+            self.skipTest("KH2SORA_AXEL_FACE not set")
+        k = msetraw._kh2bin().Kh2(os.path.normpath(bake) + ".work/kh2")
+        e, m = face.pair(face.tim(k.read("obj/B_EX110_LV99.mdlx")))
+        self.assertEqual([e[x] for x in ("u", "v", "w", "h", "n", "dfl")], [0, 68, 96, 32, 12, 8])
+        self.assertEqual([m[x] for x in ("u", "v", "w", "h", "n", "dfl")], [20, 18, 48, 32, 9, 0])
+        rows = face.boss_motions(bake, "axel")
+        self.assertEqual(len(rows), 27)
+        self.assertEqual({r[2] for rs in rows.values() for r in rs}, {10, 11, 32, 33, 35, 65, 66, 86, 95, 96})
+        self.assertTrue(all(s in {**e["slot"], **m["slot"]} for rs in rows.values() for _, _, s in rs))
 
 
 if __name__ == "__main__":

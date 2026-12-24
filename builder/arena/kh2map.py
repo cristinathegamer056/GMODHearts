@@ -3,6 +3,7 @@
   parts(data)                  [(type, name, bytes)] of the BAR
   chunks(model, u)             a background model (BAR type 4, model type 2) -> [Chunk]: tex, flags and triangles
   pictures(tim)                the PS2 pictures of a texture part (BAR type 7) -> [(h, w, 4) uint8 RGBA, alpha 0..255]
+  areas(tim)                   [Area at, size, turn] for each picture: the part of it that is used (0..1 of its sides) and whether it goes round there
   scrolls(tim)                 {number: (u, v)} the picture's own movement, textures per GFR (1/60 s)
 
 Layout: PUBLIC (OpenKH ModelBackground, ModelTexture; the PS2's VIF and GS manuals), checked on map/eh21.map. EXE = the Steam build's KH2 exe.
@@ -13,6 +14,8 @@ Layout: PUBLIC (OpenKH ModelBackground, ModelTexture; the PS2's VIF and GS manua
   points    f32 cm, x LEFT, y UP, z forward (the fight's own space has x right, y down, z the same). Checked: at the fight's start Sora stands at z -180, Roxas
             at 170 (DATA ard/eh21.ard, there with the other sign), and the video shows them so on the picture
   colours   128 = the picture as it is; alpha 128 = full
+  areas     the GS register CLAMP_1 (0x08) of each picture: kind 0 round, 1 stops (both the whole picture), 2 stops at min..max, 3 goes round in
+            mask + 1 pixels from `fix` on; two bits and ten a side. The PC's HD files hold that part only (tt20: a 4 x 4 sheet in several files)
   UVSC      u32 number, f32 u, f32 v: added each GFR, 2^28 = once round (EXE)
 """
 import struct
@@ -22,7 +25,9 @@ import numpy as np
 
 HEAD, CHUNKS = 0x90, 0xB0
 Chunk = namedtuple("Chunk", "tex scroll add sub alpha order pos uv rgba")   # pos (n, 3, 3) f32 cm, uv (n, 3, 2), rgba (n, 3, 4) 0..255 (128 = 1)
+Area = namedtuple("Area", "at size turn")
 MAX_CHUNKS, MAX_PIC = 20000, 1024
+MAX_SCROLL = 31   # five bits name one in a model's piece
 
 
 def parts(data):
@@ -129,7 +134,7 @@ _CSM1 = np.array([i & 0xE7 | (i & 8) << 1 | (i & 16) >> 1 for i in range(256)])
 
 def _regs(t, at, size):
     """the GS registers written in t[at:at + size]: {address: value}"""
-    return {a: v for v, a in (struct.unpack_from("<QQ", t, o) for o in range(at, at + size, 16)) if a in (0x06, 0x50, 0x52)}
+    return {a: v for v, a in (struct.unpack_from("<QQ", t, o) for o in range(at, at + size, 16)) if a in (0x06, 0x08, 0x50, 0x52)}
 
 
 def _colours(clut, block, first, count):
@@ -174,10 +179,30 @@ def pictures(t):
     return out
 
 
+def areas(t):
+    n, o_reg = struct.unpack_from("<I", t, 12)[0], struct.unpack_from("<I", t, 24)[0]
+    if not 0 < n < 256:
+        raise ValueError("a texture part of %d pictures" % n)
+    out = []
+    for k in range(n):
+        r = _regs(t, o_reg + 0xA0 * k, 0xA0)
+        tex0, clamp, got = r[0x06], r.get(0x08, 0), []
+        for i in (0, 1):
+            side = 1 << (tex0 >> 26 + 4 * i & 15)
+            kind, a, b = clamp >> 2 * i & 3, clamp >> 4 + 20 * i & 1023, clamp >> 14 + 20 * i & 1023
+            at, size = {2: (a, b + 1 - a), 3: (b, a + 1)}.get(kind, (0, side))
+            if size <= 0 or at + size > side:
+                raise ValueError("picture %d uses %d from %d on, of %d" % (k, size, at, side))
+            got.append((at / side, size / side, kind in (0, 3)))
+        out.append(Area(*zip(*got)))
+    return out
+
+
 def scrolls(t):
     out, at = {}, t.find(b"UVSC")
     while at >= 0:
         n, u, v = struct.unpack_from("<Iff", t, at + 8)
-        out[n] = (u / 2 ** 28, v / 2 ** 28)
+        if n <= MAX_SCROLL:   # else the four letters are a picture's own bytes (tt20 has them once)
+            out[n] = (u / 2 ** 28, v / 2 ** 28)
         at = t.find(b"UVSC", at + 4)
     return out

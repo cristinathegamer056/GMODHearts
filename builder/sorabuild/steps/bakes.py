@@ -14,6 +14,10 @@ import time
 import sb
 from sb import Step
 
+if os.path.dirname(sb.HERE) not in sys.path:
+    sys.path.append(os.path.dirname(sb.HERE))   # builder/
+from boss import roster  # noqa: E402
+
 CS_TOOLS = ["sorabake", "partybake"]   # (GmodSora) gobake dropped: step floating poses the Game Over motion with sorabake
 BK = os.path.join(sb.HERE, "bakes")
 
@@ -601,27 +605,23 @@ def _final(part):
 
 
 # ---------------------------------------------------------------- GMODHearts plan 3 (Organization XIII bosses): a boss of his own
-# step boss_<name>: his AI bytes + tables (builder/boss/<name>.py -> boss/<name>/<name>.json, ai.bdx; contract builder/gmod/bossdata.py)
-# and his body (sorabake: model, skel, motion + pose of set 1 = <obj>.mset, motion_2 + pose_2 of the hooked set 2 = <set2>.mset:
-# its slots that differ from set 1). Built last by Build-KH2 ($Bosses): a failure is one WARNING line and costs only that boss.
-# Boss objects outside kh2_sixth / kh2_first: sorabake (prebuilt in the kit) searches only those two but takes a full path
-# (the boss spike's ACTOR_PKG); B_EX390 lives in kh2_fifth (DATA kh2pick probe of the Epic install, s16; the PS2 list puts it there too)
-BOSS_PKG = {"B_EX390": "kh2_fifth"}
-BOSSES = {"roxas": {"obj": "B_EX390", "set2": "B_EX390_2", "hook": 161, "script": "roxas.py"}}   # DATA (research 2026-12-20 section 2)
-BOSS_FILES = ["%s.json", "ai.bdx", "model.bin", "skel.txt", "motion.bin", "pose.bin", "motion_2.bin", "pose_2.bin"]
+# who there is: builder/boss/roster.py. Step boss_<name>: his AI bytes + tables (builder/boss/bossbake.py -> boss/<name>/<name>.json, ai.bdx; contract
+# builder/gmod/bossdata.py) and his body (sorabake: model, skel, motion + pose of set 1 = <obj>.mset; motion_2 + pose_2 of the hooked set 2 =
+# <set2>.mset: its slots that differ from set 1; only a boss who has one). Built last by Build-KH2 ($Bosses): a failure is one WARNING line and
+# costs only that boss. Boss objects outside kh2_sixth / kh2_first: sorabake (prebuilt in the kit) searches only those two but takes a full path
+# (the boss spike's ACTOR_PKG): the row's pkg
+BOSSES = roster.BOSSES
 # plan 4 Task 7: capture_pose.bin = his capture entries (the motions his script puts the player into: Roxas DATA B_EX390.mset
 # 252..256 AR10 / AR11 / AR12 / AR22 / AR20, nested BARs) on Sora's own skeleton, for Sora's models (builder/gmod/bosscap.py).
 # Fix round 1 (M2): an extra, not a step output. If it fails, one "WARNING boss <name>: capture motions not baked" line and
 # the boss is kept (Sora's models then get no capture sequence; the held fighter keeps his own motion, sh_anim.lua)
-# D-BOSS-55: ally_<hand>_*.bin = his two Keyblades as models of their own (they fight for Sora after The End), the same kind of extra
-ALLY_FILES = ["model.bin", "pose.bin", "skel.txt"]
-BOSS_EXTRA = ["capture_pose.bin"] + ["ally_%s_%s" % (h, f) for h in ("light", "dark") for f in ALLY_FILES]
+# D-BOSS-55: ally_<hand>_*.bin = the weapons of his own (Roxas: two Keyblades) as models of their own (they fight for Sora after The End), the same kind of extra
 CONPOSES = os.path.join(os.path.dirname(sb.HERE), "gmod", "conposes.py")
 BOSS_PY = os.path.join(os.path.dirname(sb.HERE), "boss")
 
 
 def boss_outputs(name):
-    return ["boss/%s/%s" % (name, f % name if "%s" in f else f) for f in BOSS_FILES]
+    return ["boss/%s/%s" % (name, f) for f in roster.outputs(name)]
 
 
 def _constraints(ctx, who, pose, env):
@@ -664,8 +664,8 @@ def _floating(ctx):
 def _allies(ctx, name, rows, o):
     """the mesh, skeleton and poses of a boss's own weapons (<name>.json "ally": {hand: {model, motions}}), each from its own .mdlx / .mset"""
     for h, r in sorted(rows.items(), reverse=True):   # light, dark
-        base = "%s/kh2_sixth/original/obj/%s" % (ctx.kh2.replace("\\", "/"), r["model"])
-        files = ["ally_%s_%s" % (h, f) for f in ALLY_FILES]
+        base = "%s/%s/original/obj/%s" % (ctx.kh2.replace("\\", "/"), roster.HANDS_PKG, r["model"])
+        files = ["ally_%s_%s" % (h, f) for f in roster.ALLY_FILES]
         for f in files:
             if os.path.exists(o(f)):
                 os.remove(o(f))   # never an older bake's
@@ -689,18 +689,16 @@ def _boss(name):
         import json
         b = BOSSES[name]
         o = lambda k: ctx.outp("boss/%s/%s" % (name, k))   # noqa: E731
-        pkg = BOSS_PKG[b["obj"]]
-        base = "%s/%s/original/obj/" % (ctx.kh2.replace("\\", "/"), pkg)
+        base = "%s/%s/original/obj/" % (ctx.kh2.replace("\\", "/"), b.pkg)
         js, bdx = o(name + ".json"), o("ai.bdx")
         os.makedirs(os.path.dirname(js), exist_ok=True)
-        ctx.py(os.path.join(BOSS_PY, b["script"]), "--kh2", ctx.kh2, "--pkg", pkg, "--json", js + ".tmp", "--bdx", bdx + ".tmp")
+        ctx.py(os.path.join(BOSS_PY, "bossbake.py"), "--boss", name, "--kh2", ctx.kh2, "--pkg", b.pkg, "--json", js + ".tmp", "--bdx", bdx + ".tmp")
         ctx.commit(js + ".tmp", js)
         ctx.commit(bdx + ".tmp", bdx)
         with open(js, encoding="utf-8") as f:
             t = json.load(f)
         slots1 = sorted(int(s) for s in t["motions"])
-        slots2 = sorted(int(s) for s, r in t["motion_sets"][str(b["hook"])].items() if not r.get("same"))
-        env = {"SORABAKE_MODEL": base + b["obj"] + ".mdlx", "SORABAKE_MSET": base + b["obj"] + ".mset",
+        env = {"SORABAKE_MODEL": base + b.obj + ".mdlx", "SORABAKE_MSET": base + b.obj + ".mset",
                "SORABAKE_KB_NOMESH": "1", "SORABAKE_FORM": "boss" + name}
         w = wd(ctx, "boss_" + name)
         run_tool(ctx, "sorabake", "bake", [o("motion.bin"), os.path.join(w, "params.h")], env)
@@ -708,23 +706,35 @@ def _boss(name):
         run_tool(ctx, "sorabake", "pose", [o("pose.bin")], env, extra=[str(s) for s in slots1])
         _constraints(ctx, "boss " + name, o("pose.bin"), env)
         run_tool(ctx, "sorabake", ["skel", env["SORABAKE_MODEL"]], [o("skel.txt")], env)
-        env2 = dict(env, SORABAKE_MSET=base + b["set2"] + ".mset")
-        run_tool(ctx, "sorabake", "bake", [o("motion_2.bin"), os.path.join(w, "params_2.h")], env2)
-        run_tool(ctx, "sorabake", "pose", [o("pose_2.bin")], env2, extra=[str(s) for s in slots2])
-        _constraints(ctx, "boss " + name, o("pose_2.bin"), env2)
+        if b.set2:
+            slots2 = sorted(int(s) for s, r in t["motion_sets"][str(b.hook)].items() if not r.get("same"))
+            env2 = dict(env, SORABAKE_MSET=base + b.set2 + ".mset")
+            run_tool(ctx, "sorabake", "bake", [o("motion_2.bin"), os.path.join(w, "params_2.h")], env2)
+            run_tool(ctx, "sorabake", "pose", [o("pose_2.bin")], env2, extra=[str(s) for s in slots2])
+            _constraints(ctx, "boss " + name, o("pose_2.bin"), env2)
         # plan 4 Task 7: the capture entries, flattened as the summons' call motions (the first non-empty inner motion: "0010",
-        # the one with the triggers; GUESS-light, as builder/boss/roxas.py capture_rows), then posed on Sora's skeleton: no
+        # the one with the triggers; GUESS-light, as builder/boss/bossbake.py capture_rows), then posed on Sora's skeleton: no
         # SORABAKE_MODEL = sorabake's own P_EX100 (as sora_pose.bin); no kh2mot graft (its slots are Sora's own mset's), _constraints instead
         caps = sorted(int(s) for s in t.get("captures", {}))
         flat, cap = os.path.join(w, "capture.mset"), o("capture_pose.bin")
-        if os.path.exists(cap):
-            os.remove(cap)   # never an older bake's next to this one
+        for f in (cap, o("capture_motion.bin")):
+            if os.path.exists(f):
+                os.remove(f)   # never an older bake's next to this one
         try:
             ctx.py(os.path.join(BK, "flatten_summon_mset.py"), env["SORABAKE_MSET"], flat, *[str(s) for s in caps])
             env3 = {"SORABAKE_MSET": flat, "SORABAKE_FORM": "boss" + name + "cap"}
+            if b.blade:   # the Keyblade's own half of them (Axel: Sora throws it), in a copy of its motion file: sorabake needs its idle too
+                kb = os.path.join(w, "capture_blade.mset")
+                ctx.py(os.path.join(BK, "flatten_summon_mset.py"), env["SORABAKE_MSET"], kb, "--into",
+                       "%s/kh2_sixth/original/obj/W_EX010.mset" % ctx.kh2.replace("\\", "/"), *["%d:%d" % x for x in sorted(b.blade.items())])
+                env3["SORABAKE_KB_MSET"] = kb
             run_tool(ctx, "sorabake", "pose", [cap], env3, extra=[str(s) for s in caps])
             _constraints(ctx, "boss " + name, cap, env3)
+            if roster.chain(b):   # where Sora's root goes in them
+                run_tool(ctx, "sorabake", "bake", [o("capture_motion.bin"), os.path.join(w, "params_cap.h")], env3)
         except (Exception, SystemExit) as e:   # M2: costs only the capture motions
+            if roster.chain(b):
+                raise   # nobody could beat him without them: no such boss in this build
             for f in (cap, cap + ".tmp"):
                 if os.path.exists(f):
                     os.remove(f)
@@ -766,7 +776,7 @@ STEPS = [
     Step("form_roxas", _form_roxas, outputs=["forms/roxas_model.bin", "forms/roxas_pose.bin"], deps=["cs_build"]),
     # D-BOSS-89: KH2's Game Over motion (Sora floats where he died)
     Step("floating", _floating, outputs=["floating_pose.bin"], deps=["cs_build"]),
-    # GMODHearts plan 3 Task 1: Roxas the boss (B_EX390: AI bytes, both motion sets, tables, body)
+    # GMODHearts plan 3 Task 1: the bosses (builder/boss/roster.py: AI bytes, motion sets, tables, body)
 ] + [Step("boss_" + n, _boss(n), outputs=boss_outputs(n), deps=["cs_build"]) for n in BOSSES
 ] + [Step("summon_" + n, _summon(n), outputs=summon_outputs(n), deps=["cs_build"]) for n in KEEP_SUMMONS]
 next(st for st in STEPS if st.name == "kh2mot").stale = _kh2mot_stale   # (config pose / kh2mot sources / exe changed: re-run + its dependents)

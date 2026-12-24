@@ -79,9 +79,73 @@ check.run("the clouds go round", function()
 	local du, dv = A.shift({ u = 0.001, v = 0 }, 1500); check.near(du, 0.5, 1e-9); check.eq(dv, 0)
 end)
 
+-- Data Axel's room: layers, no glass (builder/arena/roombake.py)
+local function room()
+	local function tri(up) return { -400, up, -400, 0, 0, 128, 64, 32, 255, 400, up, -400, 1, 0, 144, 144, 144, 255, -400, up, 400, 0, 1, 32, 64, 128, 255 } end
+	return { v = 1, axel = { back = { 17, 27, 54 }, r = 830, source = "pc", layers = { { mat = "floor", solid = true, add = false, u = 0, v = 0.005, tris = tri(0) },
+		{ mat = "top", solid = true, add = false, u = 0, v = 0, tris = tri(1000) }, { mat = "light", solid = false, add = true, u = 0, v = 0, tris = tri(0.2) } } } }
+end
+
+check.run("a room of layers reads without a glass, in its order", function()
+	local e, why = A.entry(room(), "axel")
+	check.eq(why, nil); check.eq(e.glass, nil); check.eq(e.r, 830); check.eq(e.source, "pc"); check.eq(table.concat(e.back, " "), "17 27 54")
+	check.eq(#e.layers, 3); check.eq(e.layers[1].n, 1); check.eq(e.layers[1].v, 0.005); check.eq(e.layers[3].add, true)
+	check.eq(e.layers[1].low, 0); check.eq(e.layers[2].low, 1000)
+	check.eq(table.concat(A.mats(e), " "), "floor top light")
+	local t = ref(); t.axel = room().axel; check.eq(#A.entry(t, "axel").layers, 3); whole(t)
+	check.eq(A.mats(A.entry(ref(), "roxas"))[1], "kh2sora/arena/kh2_roxas_glass"); check.eq(#A.mats(A.entry(ref(), "roxas")), 6)
+end)
+
+check.run("a room is KH2's size, whatever the ring is", function()
+	local e = A.entry(room(), "axel")
+	for _, r in ipairs({ 100, 276, 900 }) do check.near(A.scale(e, r), 1 / 2.54, 1e-12) end
+end)
+
+check.run("one bad number costs the room: nil and one plain line, never an error", function()
+	local function bad(f, m) local t = room(); f(t.axel); local e, why = A.entry(t, "axel"); check.eq(e, nil, m); truthy(why:find("stays on the map", 1, true) and not why:find("\n")) end
+	for _, x in ipairs({ "5", 0 / 0, math.huge, 1e9, false }) do
+		for _, k in ipairs({ 1, 2, 4, 6, 9, 27 }) do bad(function(a) a.layers[2].tris[k] = x end, tostring(x) .. " at " .. k) end
+		bad(function(a) a.back[2] = x end, "back"); bad(function(a) a.r = x end, "r"); bad(function(a) a.layers[1].v = x end, "v")
+	end
+	for _, k in ipairs({ 6, 7, 8, 9 }) do for _, x in ipairs({ -1, 256 }) do bad(function(a) a.layers[1].tris[k] = x end, "colour " .. k) end end
+	bad(function(a) a.layers = {} end); bad(function(a) a.layers = 5 end); bad(function(a) a.back = nil end); bad(function(a) a.layers[1].mat = nil end)
+	bad(function(a) table.remove(a.layers[3].tris) end); bad(function(a) a.layers[2] = 7 end)
+	local t = room(); t.roxas = ref().roxas; t.axel.r = 0; whole(t)
+end)
+
+check.run("the fans of a room: read whole; one bad number costs only them", function()
+	local function with(f)
+		local t = room(); local tris = t.axel.layers[1].tris
+		t.axel.fans = { mat = "fan", tris = tris, at = { { 0, 1039, 1 }, { 600, 1039, 1 } }, turn = 0.026 }
+		if f then f(t.axel.fans) end
+		local e, why = A.entry(t, "axel"); check.eq(why, nil); check.eq(#e.layers, 3)
+		return e
+	end
+	local e = with(); check.eq(#e.fans.at, 2); check.eq(e.fans.at[2][1], 600); check.eq(e.fans.turn, 0.026); check.eq(e.fans.n, 1)
+	check.eq(table.concat(A.mats(e), " "), "floor top light fan")
+	for _, x in ipairs({ "5", 0 / 0, math.huge, false }) do
+		check.eq(with(function(f) f.turn = x end).fans, nil); check.eq(with(function(f) f.at[2][3] = x end).fans, nil)
+		check.eq(with(function(f) local t = { unpack(f.tris) }; t[4] = x; f.tris = t end).fans, nil)
+	end
+	check.eq(with(function(f) f.at = {} end).fans, nil); check.eq(with(function(f) f.at[1] = 7 end).fans, nil); check.eq(with(function(f) f.mat = nil end).fans, nil)
+	check.eq(A.entry(room(), "axel").fans, nil)
+	check.eq(with().fansWhy, nil); check.eq(A.entry(room(), "axel").fansWhy, nil, "a build without them: nothing to say")
+	local why = with(function(f) f.turn = "5" end).fansWhy; truthy(why:find("fans", 1, true) and not why:find("\n"))
+end)
+
 local real = os.getenv("KH2SORA_ARENA_GEN")
 if real and real ~= "" then
 	check.run("a real build's table", function()
 		local e = whole(dofile(real)); check.near(e.r, 1250, 1); check.eq(#e.clouds, 6)
+	end)
+	check.run("a real build's room of Axel", function()
+		local e, why = A.entry(dofile(real), "axel"); check.eq(why, nil); check.eq(e.r, 830)
+		local n, floor, top = { 0, 0 }, 0, 0
+		for i, l in ipairs(e.layers) do if i < #e.layers then
+			if l.low <= 1 then floor, n[1] = floor + 1, n[1] + l.n else top, n[2] = top + 1, n[2] + l.n end
+		end end
+		check.eq(floor, 8); check.eq(n[1], 812); check.eq(top, 4); check.eq(n[2], 276); check.eq(e.layers[#e.layers].add, true)
+		check.eq(#e.fans.at, 3); check.near(e.fans.turn * 120, math.pi, 1e-4)
+		for _, p in ipairs(e.fans.at) do check.near(p[2], 1039.2, 0.1) end
 	end)
 end

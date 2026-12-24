@@ -4,7 +4,8 @@
 -- (our notes: ring instead of a room). Pure: no GMod globals. Under GMod: include("kh2sora/core/ring.lua");
 -- LuaJIT: require("kh2sora.core.ring"). sv_ring.lua fills the GMod side (traces, the ConVar, the chat line).
 --
--- A ring is { x, y, z, r } in GMod units (z up): its centre on the floor and its radius.
+-- A ring is { x, y, z, r[, stop] } in GMod units (z up): its centre on the floor, its radius, and where KH2's room stops a body before that (BossGen.STOP;
+-- Axel's room, map/tt20: a ring of its own size, BossGen.RING). r = who is in the fight, the boss's places; stop = how far a fighter, or the boss himself, walks.
 --   Ring.find(center, probe[, radius[, clear]]) -> ring | nil, why    on spawn. probe(x, y) -> ground_z | nil, blocked:
 --       the floor under (x, y) and whether something (a wall, props) stands between the centre and that spot.
 --       clear(a, b) -> blocked: the same test between two probe spots {x, y, z} (the chords between neighbouring spokes
@@ -14,10 +15,13 @@
 --   Ring.search(center, try, radius, fits, dir) -> ring | nil, why, moved      the place asked for, else the nearest good one: circles of LOOK_DIRS places
 --       round it (LOOK x radius away; the first in direction dir, rad: toward the spawner). try(c) -> ring | nil, why (Ring.find there);
 --       fits(c) -> bool: may the ring lie there (the spawner in it, ..): asked first, not for the place itself. why = the place's own reason
+--   Ring.reach(pos, me, far, at) -> pos            the place asked for, when it is no farther than far from me (seen from above); else at from me on the way to it
 --   Ring.refuse_line(why) -> the one chat line for a refusal
 --   Ring.inside(ring, pos) -> bool                 within the radius seen from above AND within BAND of the ring's floor
 --       height (pos.z; a pos without z: the radius only)
 --   Ring.clamp(ring, from, to) -> pos              the wall for fighters and the boss: a step out ends on the edge
+--   Ring.hold(ring, from, to) -> x, y | nil         .. in a fighter's own mover, once a step of 1/30 s (sh_move.lua): he ends at ring.stop, else on the edge
+--   Ring.eye(ring, r, from x y z, eye x y z) -> x, y, z | nil   the camera's wall
 --   Ring.push_out(ring, pos[, tests[, toward]]) -> pos | nil  everybody else: just outside (PUSH past the edge), straight out;
 --       tests = test(p) -> bool | the place to take, or a list of them, the best first (the glue's: a clear way and a floor; a
 --       floor): the first spot of Ring.push_spots that passes the first test that any passes; nil = none (stay)
@@ -26,7 +30,8 @@
 --   Ring.vars(ent, first), Ring.put(ent, ring), Ring.of(ent) -> x, y, z, r | nil    a boss's (or his weapon's) ring on his entity: NetworkVars RingX, RingY,
 --       RingZ, RingR (Float, from slot first), so they come with him, always. NW2 lost them on a listen host's own client from the second fight on
 --   Ring.to_gmod(ring, x, y, z) / Ring.from_gmod(ring, gx, gy, gz)   boss space <-> GMod
---   Ring.world(ring, trace) -> the world adapter of the boss's engine calls (core/bdxcall/obj.lua, world.lua)
+--   Ring.world(ring, trace) -> the world adapter of the boss's engine calls (core/bdxcall/obj.lua, world.lua); its move holds the boss at ring.stop on
+--       his own steps, but not while his script has set his flag 0
 --
 -- Boss space: KH2's own (cm, y DOWN, yaw = atan2(x, z); core/bossobj.lua), its origin at the ring's centre on the
 -- floor: GMod x = KH2 z, GMod y = -KH2 x, GMod z = -KH2 y (core/movemath.lua's mapping with KH2's y turned down).
@@ -111,6 +116,13 @@ local function flat_dist(ring, p)
 	return math.sqrt(dx * dx + dy * dy), dx, dy
 end
 
+function Ring.reach(pos, me, far, at)
+	local d, dx, dy = flat_dist(me, pos)
+	if d <= far then return pos end
+	local k = at / d
+	return { x = me.x + dx * k, y = me.y + dy * k, z = me.z }
+end
+
 function Ring.inside(ring, pos)
 	if pos.z and math.abs(pos.z - ring.z) > Ring.BAND then return false end
 	return flat_dist(ring, pos) <= ring.r
@@ -129,13 +141,33 @@ end
 -- a mover's step that began inside: where it must end, x, y | nil = where it is (always the same circle, so whoever is pressed
 -- against the edge stands still there). A start up to NEAR outside counts as inside: the mover ignores a SetPos shorter than that, so the
 -- server's pull back onto the edge may not have reached him
+-- ring.stop (u | nil): his fighters stop there already (BossGen.STOP). One who stands between it and the edge (he joined there) comes in by IN a call
 Ring.NEAR = 4 -- u (sh_move.lua's own limit)
+Ring.IN = 4 -- u per 1/30 s, the mover's step, whatever the tick (ours: KH2 would put him there at once)
 function Ring.hold(ring, from, to)
-	if flat_dist(ring, from) > ring.r + Ring.NEAR then return nil end -- he was outside before: sv_boss.lua's to judge
+	local was = flat_dist(ring, from)
+	if was > ring.r + Ring.NEAR then return nil end -- he was outside before: sv_boss.lua's to judge
 	local r = ring.r - Ring.EDGE
+	if ring.stop then r = math.max(math.min(ring.stop, ring.r) - Ring.EDGE, was - Ring.IN) end
 	local d, dx, dy = flat_dist(ring, to)
 	if d <= r then return nil end
 	return ring.x + dx * r / d, ring.y + dy * r / d
+end
+
+-- the camera's wall (BossGen.CAMERA): an upright circle of radius r round the ring's middle. The way from inside to the eye -> where it meets the wall,
+-- x, y, z | nil: it does not. It begins outside already (a boss beaten at the rim): the eye comes straight in to the wall (ours)
+function Ring.eye(ring, r, fx, fy, fz, tx, ty, tz)
+	local ax, ay, bx, by = fx - ring.x, fy - ring.y, tx - ring.x, ty - ring.y
+	local far = bx * bx + by * by
+	if far <= r * r then return nil end
+	if ax * ax + ay * ay >= r * r then
+		local k = r / math.sqrt(far)
+		return ring.x + bx * k, ring.y + by * k, tz
+	end
+	local dx, dy = bx - ax, by - ay
+	local a, b, c = dx * dx + dy * dy, ax * dx + ay * dy, ax * ax + ay * ay - r * r
+	local t = (math.sqrt(b * b - a * c) - b) / a
+	return fx + dx * t, fy + dy * t, fz + (tz - fz) * t
 end
 
 Ring.PUSH_DIRS = 16 -- (ours)
@@ -277,12 +309,25 @@ function Ring.world(ring, trace)
 	-- the boss's step: through the ring's wall (Ring.clamp), then onto the floor unless he is in the air (a jump, or a
 	-- motion whose root track lifts him).
 	-- GUESS (D-BOSS-6): KH2 moves him through its own collision (walls, steps); ours has only the ring and the floor
+	-- ring.leap (BossGen.LEAP): with his flag 0 he may go so far, past the ring's edge. ring.stop (BossGen.STOP): the room's faces hold his body earlier, but not while his flag 0 is set (EXE: no map collision). Farther out than
+	-- that without the flag (his script put him there) he comes in as he walks, not out (ours: KH2 may push him in at once, not traced)
+	local inner = {}
+	local function wall(o, fx, fy)
+		local fl = o.flags and o.flags[0] or 0
+		if fl % 2 == 1 and ring.leap then
+			inner.x, inner.y, inner.r = ring.x, ring.y, math.max(ring.r, ring.leap)
+			return inner
+		end
+		if not ring.stop or ring.stop >= ring.r or fl % 2 == 1 then return ring end
+		inner.x, inner.y, inner.r = ring.x, ring.y, math.min(ring.r, math.max(ring.stop, math.sqrt((fx - ring.x) ^ 2 + (fy - ring.y) ^ 2)))
+		return inner
+	end
 	function w.move(o, dx, dy, dz)
 		local p = o.pos
 		local x, y, z = p.x + dx, p.y + dy, p.z + dz
 		local gx, gy, gz = Ring.to_gmod(ring, x, y, z)
 		local fx, fy, fz = Ring.to_gmod(ring, p.x, p.y, p.z)
-		local c = Ring.clamp(ring, { x = fx, y = fy, z = fz }, { x = gx, y = gy, z = gz })
+		local c = Ring.clamp(wall(o, fx, fy), { x = fx, y = fy, z = fz }, { x = gx, y = gy, z = gz })
 		x, y, z = Ring.from_gmod(ring, c.x, c.y, c.z)
 		-- fix round 1 (I1): what is over him stops him: his head (HEAD) stays under it; and in the air he does not go sideways
 		-- into something solid (KH2's collision EXE pushes his body out of both; ours: lines, GUESS-light)
@@ -297,7 +342,11 @@ function Ring.world(ring, trace)
 		end
 		-- root_air: a lifting root track; float: a range 3 / 24 / 30 holds him; flying: the fly action 5 (flags 0x102: bit 1
 		-- -> EXE skips the floor) (plan 4 Task 4, core/bossobj.lua)
-		if not up then y = w.ground(x, p.y, z) or y
+		if not up then
+			-- his flag 0: no map collision (EXE), so no floor pulls him down: his script puts him 350 cm up behind the wall for the high dive and lets
+			-- him wait there. He does not go under it either (ours: a map's ground is not flat)
+			local g, free = w.ground(x, p.y, z), o.flags and (o.flags[0] or 0) % 2 == 1
+			if g and (not free or y > g) then y = g end
 		elseif o.flying or o.float then
 			-- final fix wave: the fly / a float skips the snap but never sinks under the floor (KH2 y down). GUESS-light
 			-- (D-BOSS-6): KH2's collision (EXE) runs for every action; flags 0x102 only gate takeoff / landing

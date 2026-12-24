@@ -49,6 +49,8 @@ import numpy as np
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import devpaths  # noqa: E402
 
+from arena import wallfx  # noqa: E402
+from boss import roster  # noqa: E402
 from . import actor, arenadata, bosscap, bossdata, combatdata, face, floating, forms, fxdata, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, magicdata, msetraw, musicdata, phys, qc, rootmotion, roxas, scalekeys, skel, skrg, skrp, smd, soralevel, sounddata, soundfiles, split, textures
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -365,7 +367,7 @@ def write_face(args):
 
 
 def write_arena(args):
-    """gen/arena.lua + materials/kh2sora/arena/kh2_* (builder/gmod/arenadata.py): the glass platform under Roxas. Optional, as the HUD"""
+    """gen/arena.lua + materials/kh2sora/arena/kh2_* (builder/gmod/arenadata.py): the bosses' arenas. Optional, as the HUD"""
     try:
         return arenadata.build(args.bake, args.out, log=log)
     except (Exception, SystemExit) as e:
@@ -373,7 +375,7 @@ def write_arena(args):
             arenadata.clear_output(args.out)
         except OSError:   # a locked old file (perhaps the very reason): the rest of the convert stands
             pass
-        log(f"WARNING arena: {e or type(e).__name__}: the fight against Roxas stays on the map")
+        log(f"WARNING arena: {e or type(e).__name__}: the boss fights stay on the map")
         return "failed"
 
 
@@ -388,7 +390,7 @@ def write_soralevel(args):
         return "failed"
 
 
-BOSSES = ("roxas",)   # plan 3: the bosses a bake can carry (Build-KH2 step boss_<name> -> out/boss/<name>)
+BOSSES = roster.BOSSES   # plan 3: the bosses a bake can carry (Build-KH2 step boss_<name> -> out/boss/<name>)
 
 
 def write_bosses(args, scaleparts=None):
@@ -407,7 +409,6 @@ def write_bosses(args, scaleparts=None):
     return out
 
 
-BOSS_ALLIES = {"roxas": ("light", "dark")}   # D-BOSS-55: out/boss/<name>/ally_<hand>_* -> models/kh2sora/boss/<name>_<hand>.mdl
 BOSS_MODELS = "boss"   # models/kh2sora/boss/<name>.mdl, <name>_2.mdl (plan 3 Task 2, builder/gmod/actor.py)
 
 
@@ -444,7 +445,7 @@ def prepare_bosses(args):
             log(f"WARNING boss {name}: model: {e or type(e).__name__}: this convert has no {name} model")
             remove_boss_models(os.path.join(args.out, "models", "kh2sora"), name)
     for name in BOSSES:
-        for hand in BOSS_ALLIES.get(name, ()):
+        for hand in BOSSES[name].hands:   # D-BOSS-55: out/boss/<name>/ally_<hand>_* -> models/kh2sora/boss/<name>_<hand>.mdl
             jobs += prepare_ally(args, name, hand)
     return jobs, sps
 
@@ -452,7 +453,7 @@ def prepare_bosses(args):
 def prepare_ally(args, name, hand):
     """[the job of one of a boss's own weapons], a model of its own (D-BOSS-55); none / failed = [], its old files go"""
     own, src = f"{name}_{hand}", bossdata.bake_dir(args.bake, name)
-    files = [(os.path.join(src, f"ally_{hand}_{f}"), f) for f in ("model.bin", "pose.bin", "skel.txt")]
+    files = [(os.path.join(src, f"ally_{hand}_{f}"), f) for f in roster.ALLY_FILES]
     try:
         if os.path.isfile(files[0][0]):
             d = os.path.join(args.work, "ally", own)
@@ -1440,6 +1441,7 @@ def build(args):
     write_music(args)
     write_face(args)
     write_arena(args)
+    wallfx.write(args.bake, args.out, log=log)   # Data Axel's wall of fire (after write_fx, which empties its folders); a failure is one line
     write_soralevel(args)
     boss_jobs, boss_sp = prepare_bosses(args)   # plan 3 Task 2: models + scaleparts, before the gen table that carries them
     write_bosses(args, boss_sp)

@@ -37,7 +37,7 @@ def bake(root, ps2=False, known=True, expect=None, **kw):
     gf.extract(os.path.join(root, "kh2"), **kw)
     with mock.patch.multiple(glassbake, **dict(MADE_UP, **(expect or {}))), mock.patch.object(glassbake, "changed", lambda *_: [] if known else ["x"]):
         r = glassbake.bake(os.path.join(root, "kh2"), out, ps2=ps2, log=lines.append)
-    return r, out, lines
+    return r, out, [x for x in lines if "Axel" not in x]                # (his room, never there here: test_roombake.py)
 
 
 class Reader(unittest.TestCase):
@@ -145,7 +145,7 @@ class Bake(unittest.TestCase):
         lines, out = [], os.path.join(self.root, "a")
         os.makedirs(out)
         self.assertEqual(glassbake.bake(self.root, out, log=lines.append), "none")
-        self.assertEqual((len(lines), os.path.exists(out)), (1, False))
+        self.assertEqual((["Roxas" in x for x in lines], os.path.exists(out)), ([True, False], False))   # (the other is Axel's)
         for bad in (b"BAR\x01", gf.room()[:5000]):
             r, out, lines = bake(self.root, ps2=True, data=bad)
             self.assertEqual((r, len(lines), os.path.exists(out)), ("failed", 1, False))
@@ -194,7 +194,7 @@ class OtherCopies(unittest.TestCase):
     def test_missing(self):
         lines = []
         self.assertEqual(glassbake.bake(self.root, os.path.join(self.root, "a"), log=lines.append), "none")
-        self.assertEqual(len(lines), 1)
+        self.assertEqual(["Roxas" in x for x in lines], [True, False])
         self.assertTrue(lines[0].startswith(glassbake.TELL) and "normal map" in lines[0])
 
     def test_changed(self):
@@ -312,9 +312,20 @@ class Lists(unittest.TestCase):
             with open(os.path.join(BUILDER, "arena", n), encoding="utf-8") as f:
                 return json.load(f)["files"]
         pc, ps2 = rows("kh2_glass.json"), rows("ps2_glass.json")
-        self.assertEqual([r[0] for r in pc], [glassbake.MAP] + [glassbake.HD % k for k in range(22)])
-        self.assertEqual([(r[0], r[1]) for r in ps2], [(glassbake.MAP, "000eh/map/jp/eh21.map")])
+        rx = lambda rows: [r for r in rows if "/tt20.map" not in r[0]]   # noqa: E731   (Data Axel's room: test_boss_axel.py)
+        self.assertEqual([r[0] for r in rx(pc)], [glassbake.MAP] + [glassbake.HD % k for k in range(22)])
+        self.assertEqual([(r[0], r[1]) for r in rx(ps2)], [(glassbake.MAP, "000eh/map/jp/eh21.map")])
         self.assertTrue(all(len(r[-1]) == 64 and r[-2] > 0 for r in pc + ps2))
+
+
+    def test_another_rooms_file_is_not_the_platforms(self):
+        with tempfile.TemporaryDirectory() as t:
+            for m in (glassbake.MAP, glassbake.MAP.replace("eh21", "tt20")):
+                p = os.path.join(t, *m.split("/"))
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "wb") as f:
+                    f.write(b"changed")
+            self.assertEqual((glassbake.changed(t, False), glassbake.changed(t, True)), ([glassbake.MAP], [glassbake.MAP]))
 
 
 @unittest.skipUnless(REAL and os.path.isfile(os.path.join(REAL, *glassbake.MAP.split("/"))), "GMODSORA_GLASS_KH2 not set")

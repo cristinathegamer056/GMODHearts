@@ -153,13 +153,13 @@ check.run("cl_fxready: held, the forms in the list, one line when all is decoded
 	for i, n in ipairs(names) do old[i] = rawget(_G, n) or false end
 	local cv, now, logs, think = { kh2sora_feature_bosses = 1, kh2sora_feature_fx = 1, kh2sora_feature_master = 1, kh2sora_feature_anti = 1 }, 10, {}, nil
 	local function con(n) return { GetBool = function() return (cv[n] or 0) ~= 0 end } end
-	local introt, warm = 0, {}
+	local introt, warm, scene = 0, {}, ""
 	local boss, mine, spells, forms = nil, nil, { busy = true, n = 0, mb = 0 }, { busy = true, n = 0, mb = 0 }
 	_G.CLIENT, _G.NULL, _G.GetConVar, _G.CreateClientConVar = true, false, con, con
 	_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
 	_G.hook = { Add = function(_, _, fn) think = fn end }
 	_G.IsValid = function(e) return e ~= nil and e ~= false end
-	_G.LocalPlayer = function() return { GetNW2Entity = function(_, _, no) return mine or no end, GetNW2Float = function() return introt end } end
+	_G.LocalPlayer = function() return { GetNW2Entity = function(_, _, no) return mine or no end, GetNW2Float = function() return introt end, GetNW2String = function(_, k) check.eq(k, "kh2sora_intro"); return scene end } end
 	_G.UnPredictedCurTime, _G.CurTime, _G.SysTime = function() return now end, function() return now end, function() return 0 end
 	_G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end, BossList = function() return { boss } end,
 		MagicDecoded = function() return spells end, FX = { decoded = function() return forms end, form_blade = function(k) warm[#warm + 1] = k .. " blade" end },
@@ -175,7 +175,8 @@ check.run("cl_fxready: held, the forms in the list, one line when all is decoded
 		check.eq(#warm, 0); step(0.01); check.eq(#warm, 1, "one piece a frame"); check.eq(warm[1], "m1")
 		for _ = 1, 9 do step(0.01) end
 		check.eq(table.concat(warm, ","), "m1,m2,master scale,master blade,4 sounds")
-		check.eq(F.intro(), false); introt = now - 1; check.eq(F.intro(), true); introt = now - 5; check.eq(F.intro(), false)
+		check.eq(F.intro(), false); introt = now - 1; check.eq(F.intro(), true); introt = now - 4.5; check.eq(F.intro(), false)
+		scene = require("kh2sora.core.bossintro").text(introt, 5); check.eq(F.intro(), true, "KH2's scene: 300 GFR"); introt = now - 5.5; scene = require("kh2sora.core.bossintro").text(introt, 5); check.eq(F.intro(), false)
 		spells = { busy = false, n = 9, mb = 12 }; step(3); check.eq(F.waits(), false); check.eq(#logs, 0, "the forms still wait")
 		spells.rough = true; forms = { busy = false, n = 50, mb = 40 }; step(1); check.eq(#logs, 0, "the spells are not smoothed yet"); spells.rough = false; step(1); step(1)
 		check.eq(#logs, 1); check.eq(logs[1]:find("spells n=9 MB=12.0, forms n=50 MB=40.0, pieces 5", 1, true) ~= nil, true, logs[1])

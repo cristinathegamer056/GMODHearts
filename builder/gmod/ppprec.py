@@ -122,10 +122,22 @@ def frame_bytes(frame, pages, none):
     return b"".join(out)
 
 
-def one(pax, numbers, ident, tail=None, most=MOST):
+def table(chunks):
+    """a recording's body: where each packed frame begins, then the frames"""
+    at = np.cumsum([0] + [len(c) for c in chunks]).tolist()
+    return struct.pack("<%dI" % len(at), *at) + b"".join(chunks)
+
+
+def pack(frames):
+    return table([zlib.compress(b, 6) for b in frames])
+
+
+def one(pax, numbers, ident, tail=None, most=MOST, widths=False):
     """play one element: (body of the recording, its frame count, unpacked size, True when it did not end by itself).
-    tail = the frame its loop is told to end at: the frames before are empty, as loopend.py's recordings have them"""
+    tail = the frame its loop is told to end at: the frames before are empty, as loopend.py's recordings have them.
+    widths: a trail tied to an owner who stands still here keeps its width (ppp.Player.widths); every build's frames are made so"""
     player = ppp.Player(pax.effect(ident), element=pax.element(ident))
+    player.widths = widths
     screen = bool(ppp.SCREEN_COPY & set(player.fx.uses))
     chunks, raw, last = [], 0, None
     while len(chunks) < most:
@@ -140,8 +152,37 @@ def one(pax, numbers, ident, tail=None, most=MOST):
         b = frame_bytes(f, [numbers.get(k) for k in pages], SCREEN_TEX if screen else NO_TEX)
         raw += len(b)
         chunks.append(zlib.compress(b, 6))
-    at = np.cumsum([0] + [len(c) for c in chunks]).tolist()
-    return struct.pack("<%dI" % len(at), *at) + b"".join(chunks), len(chunks), raw, not player.over
+    return table(chunks), len(chunks), raw, not player.over
+
+
+def own(src, name, pax, ident, tail=None, make=None):
+    """the body of a recorded element (fxdata.Phf2 `own`) played anew by our player, on the pictures the recording `src` numbered. The recorder stands still
+    and tells a trail's ages by where its corners go: most come out as 0, "goes with him"; the player knows them, and keeps the
+    width of a trail that has no way yet (ppp.Player.widths). ValueError when the two are not
+    the same element: other frames, corners or pictures. make({page key: the recording's number}) -> another body for it (gmod/fxround.py)"""
+    want, numbers = src.frames(name), {}
+    with np.errstate(over="ignore", invalid="ignore"):
+        player = ppp.Player(pax.effect(ident), element=pax.element(ident))
+        for n, theirs in enumerate(want):
+            if tail == n:
+                player.loop_end()
+            f = player.frame()
+            ours = [(s, len(rows)) for s, rows in (f if f and not (tail is not None and n < tail) else []) if len(rows) and not s[2] & ppp.LEFT_OUT]
+            theirs = [(b[0], len(vs)) for b, vs in theirs if len(vs)]
+            if sum(k for _s, k in ours) != sum(k for _p, k in theirs):
+                raise ValueError("%s: frame %d: the recording has other corners" % (name, n))
+            pages, at = np.repeat([p for p, _k in theirs], [k for _p, k in theirs]), 0   # by corner: the recorder may cut its draws at other places
+            for s, k in ours:
+                for page in set(pages[at:at + k].tolist()) if s[0] is not None else ():
+                    if numbers.setdefault(ppp.tex_key(s[0]), page) != page:
+                        raise ValueError("%s: frame %d: the recording has another picture" % (name, n))
+                at += k
+        if make:
+            return make(numbers)
+        body, frames, _raw, _cut = one(pax, numbers, ident, tail, widths=True)
+    if frames != len(want):
+        raise ValueError("%s: %d frames, the recording has %d" % (name, frames, len(want)))
+    return body
 
 
 W = {}
@@ -158,7 +199,7 @@ def _job(job):
             W["pax"] = {rel: ppp.Pax(read(W["kh2"], rel))}
         pax = W["pax"][rel]
         with np.errstate(over="ignore", invalid="ignore"):      # some sizes run over in KH2 too: its numbers, not our build's worry
-            return one(pax, W["numbers"][rel][pax.rows[pax.elements[ident]][0]], ident, tail)
+            return one(pax, W["numbers"][rel][pax.rows[pax.elements[ident]][0]], ident, tail, widths=True)
     except (ValueError, KeyError, struct.error, IndexError) as e:
         return "%s: %s" % (type(e).__name__, e)
 
@@ -201,17 +242,25 @@ WAIT = 300          # s without an answer from the processes: one was killed
 
 def record(kh2, binp, jsonp, files, keep, jobs=0, log=print):
     """files = {prefix: file below <pkg>/original}, keep = fxrec.keep_json(): {"elements": {prefix: ids}, "tails": {"prefix.id":
-    frames}}. An element that cannot be played is left out with one log line each. Returns the number recorded"""
+    frames}, "optional": prefixes}. An element that cannot be played is left out with one log line each, and so is an optional file that cannot be
+    read (any other one stops it all). Returns the number recorded"""
     pics, numbers, heads, todo = Pictures(ppp.Dpd(read(kh2, COMMON)).textures()), {}, {}, []
     for pre, ids in keep["elements"].items():
         rel = files[pre]
-        pax = ppp.Pax(read(kh2, rel))
-        numbers[rel] = pics.add(rel, pax)
+        try:
+            pax = ppp.Pax(read(kh2, rel))
+            its = {i: pax.element(i) for i in sorted(ids) if i in pax.elements}
+            numbers[rel] = pics.add(rel, pax)
+        except (OSError, ValueError, KeyError, struct.error, IndexError) as e:
+            if pre not in keep.get("optional", ()):
+                raise
+            log("WARNING kh2sora build: fx: %s could not be read: left out: %s: %s" % (rel, type(e).__name__, e))
+            continue
         for i in sorted(ids):
-            if i not in pax.elements:
+            if i not in its:
                 log("WARNING kh2sora build: fx: %s has no element %d: left out" % (rel, i))
                 continue
-            heads[rel, i] = pax.element(i)
+            heads[rel, i] = its[i]
             name = "%s.%d" % (pre, i)
             todo += [("%s~%d" % (name, t), rel, i, t) for t in sorted(keep["tails"].get(name, ()))] + [(name, rel, i, None)]
     if pics.lost:

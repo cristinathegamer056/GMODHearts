@@ -10,8 +10,8 @@
 --       victim's Defense (+0x18C); stat = min(stat, the attacker's MaxStrength (+0x198, DATA lvpm column 4)), then
 --       max(stat, its MinStrength (+0x19C, lvpm column 5)); damage = ceil(elem x rate x Power x stat / 1e6) with the
 --       victim's element byte (+0x1A8 + atkp Element) and +0x1AE. boss = {str, max, min} (his sheet), def = the fighter's
---       Defense, general = his +0x1AE in % (nil = 100), both with the armour he counts as wearing (BossHits.worn). GUESS (not read for the player's sheet): the victim's own clamp words
---       (+0x1A0 / +0x1A4) and the low-HP byte (+0x204) take nothing away. The element byte is 100 (Roxas' rows are all Element 0, DATA);
+--       Defense, general = his +0x1AE in % (nil = 100), both with the armour he counts as wearing (BossHits.worn). The player's own clamp words +0x1A0 / +0x1A4 are
+--       99999 / 1 (EXE): they do nothing. GUESS: nor does the low-HP byte (+0x204). The element byte is 100 (Roxas' rows are all Element 0, DATA);
 --       the difficulty scale after it is Standard's (none: KH2's Beginner / Proud / Critical scale it; the mod has no
 --       difficulty). A stat at or below 0 = no damage (KH2's own clamp then decides: the MinStrength).
 --       Two branches of EXE are not taken (fix round 1): the attacker bonus (attacker obj+0x6C8 bit 2 set and
@@ -21,6 +21,8 @@
 --   BossHits.worn(mode, def) -> Defense, general   a fighter's sheet with BossHits.ARMOUR[mode] on (D-BOSS-38): KH2 adds each item's Defense to
 --       +0x18C and multiplies its general resistance into +0x1AE, item after item in slot order, each step (byte x last + 99) / 100 in
 --       whole numbers (EXE, called by EXE)
+--   BossHits.frail(boss, mode, stats, top) -> bool   a Sora of a lower level (SoraLevel.stats) who stands at most half as many of his blows as one of
+--       the top level does, health and Defense together: sv_boss.lua tells the spawner of a Data fight (ours)
 --   BossHits.armour_line(mode, def) -> text for the log | nil
 --   BossHits.rehit_sub(atkp, id, n) -> SubId   the row of a fighter's n-th hit by one attack (n = hits already landed, 0 =
 --       first): the last of the id's rows whose SubId high byte is 0 and low byte <= n (EXE; its Switch
@@ -85,6 +87,10 @@ function BossHits.worn(mode, def)
 		for _ = 1, i.n do def, general = def + i.def, math.floor((i.general * general + 99) / 100) end
 	end
 	return def, general
+end
+function BossHits.frail(boss, mode, stats, top)
+	local function stands(s) return s.hp / math.max(1, BossHits.damage(100, boss, BossHits.worn(mode, s.def))) end
+	return stats ~= nil and top ~= nil and stats.level < top.level and type(stats.hp) == "number" and type(top.hp) == "number" and stands(stats) * 2 <= stands(top)
 end
 function BossHits.armour_line(mode, def)
 	if not BossHits.ARMOUR[mode] then return nil end

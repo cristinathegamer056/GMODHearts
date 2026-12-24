@@ -1,11 +1,14 @@
 """The glass platform for the Lua side: <bake>/arena (builder/arena/glassbake.py) -> gen/arena.lua + textures. All KH2-derived, git-ignored.
 
   <out>/lua/kh2sora/gen/arena.lua                       return {v = 1, roxas = E}; each player's own (core/arenadata.lua reads it, never sent)
-  <out>/materials/kh2sora/arena/kh2_roxas_*.vtf / .vmt  (our own pictures in that folder have other names and stay)
+                                                        axel = A beside it when he has a room (each of the two may be missing)
+  <out>/materials/kh2sora/arena/kh2_<boss>_*.vtf / .vmt  (our own pictures in that folder have other names and stay)
   E = {glass = "<material>", side = px, r = cm, source = "pc" | "ps2",
        glow = {mat, r = cm, strength},                  added light on a larger disc over the glass
        clouds = {{mat, solid, add, u, v = pictures per GFR, tris = {x, up, z, u, v, light, alpha, ..}}, ..},   cm, 0..255; in drawing order
        wall = {the same}}                               the tower below the glass, solid
+  A = {layers = {{mat, solid, add, u, v, tris = {x, up, z, u, v, r, g, b (128 = the picture as it is), alpha, ..}}, ..}, back = {r, g, b}, r = cm,
+       source, fans = {mat, tris = {the same}, at = {{x, up, z}, ..}, turn = rad per GFR} | nil}     a room as it is, in drawing order, no glass (builder/arena/roombake.py)
 Every material reads and writes the pictures' own numbers ($gammacolorread, $linearwrite): KH2 multiplies and adds there, not in linear light.
 Places, the picture's turn and the numbers' sources: builder/arena/glassbake.py. No bake = one line, nothing written (the fight stays on the map).
 The PC's glass is DXT1 (10.7 MB; compared at three times its size in KH2's brightness: no squares to be seen), the disc's softer one is kept
@@ -24,8 +27,9 @@ from . import huddata
 GEN = ("lua", "kh2sora", "gen", "arena.lua")
 MATS = ("materials", "kh2sora", "arena")
 PRE = "kh2_"
+LARGE = 512 * 512   # pixels
 _VMT = {"glass": "", "glow": '\t"$additive" "1"\n', "solid": "", "alpha": '\t"$translucent" "1"\n\t"$vertexalpha" "1"\n',
-        "add": '\t"$additive" "1"\n\t"$vertexalpha" "1"\n'}
+        "add": '\t"$additive" "1"\n\t"$vertexalpha" "1"\n', "cut": '\t"$alphatest" "1"\n\t"$alphatestreference" "0.5"\n'}
 
 
 def clear_output(out):
@@ -37,7 +41,7 @@ def clear_output(out):
 
 def _texture(src, dst, kind, flags):
     with Image.open(src) as im:
-        return dxt.vtf(dst + ".vtf", np.asarray(im.convert("RGB")), kind, flags)
+        return dxt.vtf(dst + ".vtf", np.asarray(im.convert("RGBA" if kind == "bgra" else "RGB")), kind, flags)
 
 
 def _material(dst, texture, how):
@@ -73,6 +77,50 @@ def _entry(src, e, d, name, log):
             "clouds": got["clouds"], "wall": got["wall"]}, size
 
 
+def _remove(d, starts):
+    for n in os.listdir(d):
+        if n.startswith(starts):
+            try:
+                os.remove(os.path.join(d, n))
+            except OSError:   # (held by another program: a file nobody asks for)
+                pass
+
+
+def _room(src, e, d, name, log):
+    """a room of layers. The PC's large solid pictures are DXT1, as the tower's; what has see-through parts or is small stays uncompressed"""
+    base, size, how = PRE + name, 0, []
+    fans = e.get("fans")
+
+    def picture(k):
+        p = e["pics"][k]
+        with Image.open(os.path.join(src, p["pic"])) as im:
+            large, clear = im.width * im.height >= LARGE, im.mode == "RGBA"
+        flags = dxt.ANISO | (0 if p["turn"][0] else dxt.CLAMP & 4) | (0 if p["turn"][1] else dxt.CLAMP & 8)
+        return _texture(os.path.join(src, p["pic"]), os.path.join(d, "%s_%d" % (base, k)), "bgra" if clear else "dxt1" if large else "bgr", flags)
+
+    for k, p in enumerate(e["pics"]):
+        size += 0 if fans and k == fans["pic"] else picture(k)
+        how.append("cut" if p["cut"] else "solid")
+    out = []
+    for l in e["layers"]:
+        kind = "add" if l["add"] else how[l["pic"]]
+        mat = "%s_%d_%s" % (base, l["pic"], kind)
+        _material(os.path.join(d, mat), "%s_%d" % (base, l["pic"]), kind)
+        out.append(dict({k: l[k] for k in ("solid", "add", "u", "v", "tris")}, mat="kh2sora/arena/" + mat))
+    row = {"layers": out, "back": e["back"], "r": e["r"], "source": e["source"]}
+    if fans:
+        tex = "%s_%d" % (base, fans["pic"])
+        try:
+            more = picture(fans["pic"])
+            _material(os.path.join(d, tex + "_cut"), tex, "cut")
+            row["fans"] = {"mat": "kh2sora/arena/" + tex + "_cut", "tris": fans["tris"], "at": fans["at"], "turn": fans["turn"]}
+            size += more
+        except Exception as x:   # they cost only themselves
+            _remove(d, (tex + ".", tex + "_"))
+            log("arena: %s's room without its fans (%s: %s)" % (name.capitalize(), type(x).__name__, x))
+    return row, size
+
+
 def build(bake, out, log=print):
     clear_output(out)
     src = os.path.join(bake, "arena")
@@ -86,11 +134,24 @@ def build(bake, out, log=print):
         raise ValueError("arena.json: version %r" % j.get("v"))
     d = os.path.join(out, *MATS)
     os.makedirs(d, exist_ok=True)
-    e, size = _entry(src, j["roxas"], d, "roxas", log)
+    made, size = {}, {}
+    for name, make in (("roxas", _entry), ("axel", _room)):
+        if name in j:
+            try:
+                made[name], size[name] = make(src, j[name], d, name, log)
+            except Exception as x:   # a room that cannot be made costs only itself
+                _remove(d, PRE + name + "_")
+                log("WARNING arena: %s: the fight against %s stays on the map" % (x or type(x).__name__, name.capitalize()))
+    if not made:
+        return "failed"   # (each one's line is said)
     gen = os.path.join(out, *GEN)
     os.makedirs(os.path.dirname(gen), exist_ok=True)
     with open(gen, "w", encoding="ascii", newline="\n") as f:
         f.write("-- GENERATED by builder/gmod/arenadata.py from the player's own KH2: KH2-derived, never commit.\n-- Fields: that file's text.\n"
-                "return {v=1,roxas=%s}\n" % huddata.lua(e))
-    log("arena: roxas %s %d px, %d cloud layers, textures %.1f MB -> %s" % (e["source"], e["side"], len(e["clouds"]), size / 1e6, gen))
+                "return {v=1%s}\n" % "".join(",%s=%s" % (n, huddata.lua(made[n])) for n in sorted(made)))
+    if "roxas" in made:
+        e = made["roxas"]
+        log("arena: roxas %s %d px, %d cloud layers, textures %.1f MB -> %s" % (e["source"], e["side"], len(e["clouds"]), size["roxas"] / 1e6, gen))
+    if "axel" in made:
+        log("arena: axel %s, %d layers, textures %.1f MB -> %s" % (made["axel"]["source"], len(made["axel"]["layers"]), size["axel"] / 1e6, gen))
     return "ok"

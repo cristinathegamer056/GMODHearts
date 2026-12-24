@@ -34,13 +34,13 @@ end)
 check.run("magic on: the spells' table (the shared mover and the hits read it)", function()
 	check.eq(has(NoBuild.needs(DEFS, on("kh2sora_feature_magic")), "magic"), true); check.eq(has(NoBuild.needs(DEFS, on(DRIVE)), "magic"), false)
 end)
-check.run("HUD on: gen/hud.lua is no part of a complete build (a PS2 build never has it); the server has a line of its own", function()
+check.run("HUD on: gen/hud.lua is no part of a complete build (only the ability screen needs it); the server has a line of its own", function()
 	local HUD, SW = GEN .. "hud.lua", "kh2sora_feature_hud"
 	check.eq(has(NoBuild.needs(DEFS, on(SW)), "hud"), false)
 	check.eq(table.concat(NoBuild.server_only(on(SW)), " "), HUD); check.eq(#NoBuild.server_only(on()), 0)
 	for _, ded in ipairs({ true, false }) do
 		local l = NoBuild.server_only_line(HUD, ded)
-		check.eq(find(l, ded and "this server" or "this PC") and find(l, "ability screen") and find(l, "PS2") and find(l, "hud.lua"), true, l)
+		check.eq(find(l, ded and "this server" or "this PC") and find(l, "ability screen") and find(l, "run Setup again") and not find(l, "PS2") and find(l, "hud.lua"), true, l)
 		check.eq(find(l, "incomplete"), false, "not a broken build")
 	end
 end)
@@ -246,5 +246,48 @@ check.run("a player's incomplete build: told once, as incomplete, whatever is mi
 	local s = NoBuild.mine_chat("nomodel")
 	check.eq(find(s, "other characters instead of Sora") and find(s, "Setup again") and not find(s, "late"), true, s)
 	check.eq(#player_reads({ gone = { [GEN .. "keyblades.lua"] = true } }), 0, "Keyblades are off: not needed")
+end)
+-- ---- a boss his own build lacks (his old build beside a new server): cl_boss.lua's own word for what it draws, once per map
+local function boss_told(o)
+	local chat, log, ticks = {}, {}, {}
+	local boss, named = {}, function() return o.name or "axel" end
+	if not o.late then boss.GetBossName = named end
+	local none = { none = true }
+	local me = { GetNW2Entity = function(_, k) return k == "kh2sora_boss" and o.fighter ~= false and boss or none end }
+	_G.chat = { AddText = function(...) chat[#chat + 1] = select(select("#", ...), ...) end }
+	_G.timer = { Create = function(n, _, _, f) ticks[n] = f end, Remove = function(n) ticks[n] = nil end }
+	_G.LocalPlayer = function() return me end
+	_G.IsValid = function(e) return e ~= nil and not e.none end
+	_G.GetConVar = function() return nil end
+	_G.GetGlobal2String = function(k) return k == "kh2sora_boss_list" and "roxas=Roxas;axel=Axel;new_one=The Next" or "" end
+	_G.file = { Exists = function() return o.model ~= false end }
+	_G.KH2Sora = { Log = function(f, ...) log[#log + 1] = string.format(f, ...) end, IsSora = function() return true end,
+		GenLoad = { known = function() return known(o.own or "match", "aa") end, waiting = function() return o.waiting or 0 end },
+		BossDrawn = function(e) check.eq(e, boss); assert(e:GetBossName()); if o.drawn then return false, o.drawn end; return true end }
+	dofile("addon/kh2sora/lua/kh2sora/cl_buildtell.lua")
+	for k = 1, 3 do if k == o.late then boss.GetBossName = named end for _, n in ipairs({ "kh2sora_buildtell", "kh2sora_buildtell_boss" }) do if ticks[n] then ticks[n]() end end end
+	return chat, log, ticks
+end
+check.run("a boss known before he has his functions: it waits for them, no error, then the line", function()
+	local said, log = boss_told({ drawn = "standin", late = 3 })
+	check.eq(#said, 1); check.eq(said[1], NoBuild.boss_chat("Axel")); check.eq(#log, 1)
+	check.eq(#boss_told({ drawn = "standin", late = 9 }), 0)
+end)
+check.run("a boss his own build lacks: a fighter reads it once, by the boss's name; a full build, a watcher, the test boss: nothing", function()
+	for name, label in pairs({ axel = "Axel", roxas = "Roxas", new_one = "The Next", unlisted = "unlisted" }) do
+		local said, log = boss_told({ drawn = "standin", name = name })
+		check.eq(#said, 1, name); check.eq(log[1], "BUILD own=noboss boss=" .. name)
+		check.eq(find(said[1], "has no " .. label .. ",") and find(said[1], "stand-in") and find(said[1], "run Setup on your PC") and find(said[1], "restart Garry's Mod"), true, said[1])
+	end
+	check.eq(#boss_told({}), 0, "a full build"); check.eq(#boss_told({ drawn = "stock" }), 0, "the test boss"); check.eq(#boss_told({ drawn = "wait" }), 0, "his name is not here yet")
+	check.eq(#boss_told({ drawn = "standin", fighter = false }), 0, "a watcher")
+	check.eq(#boss_told({ drawn = "standin", waiting = 1 }), 0, "tables not compared yet")
+end)
+check.run("no build at all: only the line that says so, never 'your build has no Axel' beside it; an old build: both", function()
+	local said, _, ticks = boss_told({ drawn = "standin", own = "missing", model = false })
+	check.eq(#said, 1); check.eq(said[1], NoBuild.mine_chat("missing")); check.eq(ticks.kh2sora_buildtell_boss ~= nil, true)
+	said = boss_told({ drawn = "standin", own = "differ" })
+	check.eq(#said, 2); check.eq(said[1], NoBuild.mine_chat("differ")); check.eq(said[2], NoBuild.boss_chat("Axel"))
+	check.eq(find(said[1], "Everything else works"), false, "not true beside the second line")
 end)
 os.time = realTime

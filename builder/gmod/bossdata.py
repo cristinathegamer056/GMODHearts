@@ -5,7 +5,7 @@ lua/kh2sora/gen/boss_<name>.lua (KH2-derived, git-ignored; read by the server: s
     v = 1, name, obj,
     ai = "<the .bdx bytes as they are>",                     DATA <obj>.mdlx BAR entry type 3 (builder/boss/bdxextract.py)
     motions = {[slot] = {len =, loop_top =, set = 1, name =, rg = {{type, a, b, {p..}}..}, ft = {{type, gfr, {p..}}..}}},
-    motion_sets = {[161] = {[slot] = {.., set = 2}}},       the hooked set (motion_hook(obj, 161)), looked up first (EXE
+    motion_sets = {[161] = {[slot] = {.., set = 2}}},       the hooked set (Roxas: motion_hook(obj, 161)), looked up first (EXE
                                                             EXE, core/bossobj.lua motion_len)
         len / loop_top: GFR from FrameEnd / FrameReturn (DATA mset, x 60 / fps as sorabake); loop_top = len: no loop
         rg / ft: the motion's range / frame triggers as the mset has them (DATA)
@@ -14,9 +14,9 @@ lua/kh2sora/gen/boss_<name>.lua (KH2-derived, git-ignored; read by the server: s
             KH2 moves the object by it (EXE, core/bossobj.lua). Only slots that move (plan 3 Task 4)
         hits = [{start, stop, atkp, group, n, shapes}]: (fix round 1) the motion's attack windows, range triggers 10 [atkp,
             part] / 33 [atkp, part, n] (DATA mset; n = -1 for 10), GFR start <= f < stop, stop -1 = to the end (EXE
-            EXE); shapes = the part's attack rows (roxas.json "cols", DATA <obj>.mdlx type 6), file order: {kind 3
-            sphere / 0 upright ellipsoid (EXE), r, h (= r for a sphere), and at = [x, y + ph, z] for a row on
-            0x4000 (his object, its feet) or track = {gfr: [x, y + ph, z]} for a row on a bone: the row's point through the
+            EXE); shapes = the part's attack rows (<name>.json "cols", DATA <obj>.mdlx type 6), file order: {kind 3
+            sphere / 0 upright ellipsoid (EXE), r, h (= r for a sphere), and at = [x, ph - y, -z] for a row on
+            0x4000 (his object, its feet: KH2 has y down and z back there) or track = {gfr: [x, y + ph, z]} for a row on a bone: the row's point through the
             bone's posed matrix at each GFR of the window (pose.bin / pose_2.bin; combatdata.bone_point; EXE /
             EXE)}; KH cm, +x left, +y up, +z forward of his object. Only motions with a window; none without "cols"
             (a bake made before fix round 1) or without the pose file
@@ -28,16 +28,25 @@ lua/kh2sora/gen/boss_<name>.lua (KH2-derived, git-ignored; read by the server: s
             bone's posed matrix as a hit's track above, same axes. Every motion the pose files have (core/bossbody.lua)
     motions[slot].aim = {x, y, z, ..}                       (D-BOSS-55) the middle of his target part (<boss>.json "aim", DATA
                                                             <obj>.mdlx type 3) from GFR 0, axes as hurt's (core/bossobj.lua aim)
-    hurt = {{bone = "b178", r = 25, arg = 0}, ..},          (bossodd work round 3) the balls he is hit on, file order (roxas.json
+    hurt = {{bone = "b178", r = 25, arg = 0}, ..},          (bossodd work round 3) the balls he is hit on, file order (<name>.json
                                                             "hurt", DATA <obj>.mdlx type 2; EXE);
-                                                            arg = which flinch (roxas.py hurt_rows; core/bossobj.lua hurt)
+                                                            arg = which flinch (bossbake.py hurt_rows; core/bossobj.lua hurt)
     captures = {[slot] = {len =, loop_top =, name =, rg =, ft =}},   (plan 3 Task 5) another object's motions in his file
                                                             (DATA his mset's nested AR entries 252..256: Sora's halves of
                                                             his reaction commands); his script captures the player into
                                                             them (core/bossobj.lua BossObj.capture: their ranges / triggers)
+        blade = [{start, stop, atkp, group, shapes}]        (Data Axel plan Task 4) the Keyblade Sora throws in it: the windows of its own
+                                                            half; shapes = its attack rows (W_EX010.mdlx) as in hits, tracks in Sora's
+                                                            frame from where the capture began, his root's move in them
+        root = {x, y, z, yaw}                               as motions' root: where Sora goes in it. Only for the roster's capture_roots
+    groups0 = 2097155,                                      his collision groups that are always on, a bit each (EXE); no
+                                                            such key = 1, only group 0
     finish = {<as one of cams, + on = {{GFR, whom}..}>, <the same>},   (D-BOSS-70) the two camera events of his defeat, in order: his
                                                             mission's re_deadboss, 00battle.bin's re_deadboss2; {} = none
     gameover = <as one of cams> | {},                       (D-BOSS-80) the camera of a beaten Sora: 00battle.bin's re_gameover
+    start = {<as one of cams>, home =, smear =},            (Data Axel plan Task 20) the camera of the fight's start scene, his mission's re_13;
+                                                            home / smear = GFR from which the picture goes over to the player's own camera /
+                                                            the trail runs (builder/boss/evcam.py). No such key: a build from before, or no event
     reactions = {{group =, cmd =, shape =, bone =, x =, y =, z =, ph =, r =, h =}},   (Task 5) his reaction collision rows
                                                             (DATA <obj>.mdlx type 5; EXE): the command is
                                                             offered while the group is on (range 4) and the player touches it
@@ -50,7 +59,7 @@ lua/kh2sora/gen/boss_<name>.lua (KH2-derived, git-ignored; read by the server: s
                                                             axes as hits); el as fx.el; a blade without a pose in the bake: left out
     missing_slots = {..},                                   slots his script names that neither set has (DATA: 44 / 45,
                                                             his appear routine's other appear ways)
-    sheets = {story = {id, level, hp = {32}, w44, w46, elem = {7}}, data = {..}}   DATA 00battle enmp rows 213 / 242
+    sheets = {story = {id, level, hp = {32}, w44, w46, elem = {7}}, data = {..}}   DATA 00battle enmp rows (boss/roster.py sheets; Roxas 213 / 242)
     lv = {[level] = {hp %, str, def, w3, w4, w5}},          DATA 00battle lvpm (EXE reads the first 5)
     patn = {{bit, {new kind by hit kind + 1 (31), 255 = keep}}..},   DATA 00battle patn, file order (EXE; plan 4
                                                             Task 1); none in a bake made before it (one WARNING line)
@@ -90,12 +99,11 @@ from . import rootmotion, skrp
 from .combatdata import _atkp_row
 from .fxdata import boss_tails
 from .huddata import Zero, lua
-from boss import paxlife  # noqa: E402  (builder/ is on sys.path: huddata puts it there)
+from boss import paxlife, roster  # noqa: E402  (builder/ is on sys.path: huddata puts it there)
 
-FX_PREFIX = {"roxas": "bex390"}   # boss -> the recording prefix of his effect file (builder/sorabuild/steps/fxrec.py FILES)
 DISC_PLAYER = "ppprec.py"         # kh2_fx.json "_meta.source" of a PS2-disc build: our own player's, not a recording
 GEN_DIR = ("lua", "kh2sora", "gen")
-REACTION_KEYS = ("group", "cmd", "shape", "bone", "x", "y", "z", "ph", "r", "h")   # builder/boss/roxas.py reaction_rows
+REACTION_KEYS = ("group", "cmd", "shape", "bone", "x", "y", "z", "ph", "r", "h")   # builder/boss/bossbake.py reaction_rows
 
 
 def gen_path(out, name):
@@ -183,7 +191,7 @@ def _put_bodies(rows, bodies, fallback=None):
         r["body"] = b
 
 
-R_ATTACK = (10, 33)   # range triggers: attack windows (DATA mset; builder/boss/roxas.py R_ATTACK)
+R_ATTACK = (10, 33)   # range triggers: attack windows (DATA mset; builder/boss/bossbake.py R_ATTACK)
 ENTITY_BONE = 16384   # 0x4000: a collision row on the object itself (combatdata.BONE_ENTITY)
 SHAPES = (0, 3)       # upright ellipsoid, sphere (EXE); others are not attack shapes of his
 
@@ -215,7 +223,7 @@ def _hits(rows, cols, pose, fallback=None):
                     raise ValueError("slot %d part %d: shape %d is not handled" % (slot, g, sh))
                 s = {"kind": sh, "r": rad, "h": h if sh == 0 else rad}
                 if bone == ENTITY_BONE:
-                    s["at"] = [x, y + ph, z]
+                    s["at"] = [x, ph - y, -z]   # KH2's object frame is x left, y down, z back (EXE); ph counts up
                 else:
                     if mats is None:
                         mats = src.slot(slot)
@@ -232,6 +240,57 @@ def _hits(rows, cols, pose, fallback=None):
             out.append({"start": a, "stop": b, "atkp": atkp, "group": g, "n": n, "shapes": shapes})
         if out:
             r["hits"] = out
+
+
+def _blades(captures, cols, pose, roots):
+    """captures[slot]["blade"]: the blade half's windows -> [{start, stop, atkp, group, shapes}], every shape a track. pose = capture_pose.bin's
+    (Sora's bones, then the Keyblade's), roots = the captures' own; the held fighter stays put on the server, so his root's move is in the track"""
+    from .combatdata import bone_point
+    from .forms import CHAIN_LEN
+    for slot, r in captures.items():
+        if "blade" not in r:
+            continue
+        root = roots.get(slot) or {k: [0.0] * (r["len"] + 1) for k in ("x", "y", "z", "yaw")}
+        if any(root["yaw"]):
+            raise ValueError("capture %d: it turns Sora while he throws, that is not handled" % slot)
+        mats = pose.slot(slot)
+        if len(mats) != r["len"] + 1 or len(root["z"]) != r["len"] + 1:
+            raise ValueError("capture %d: %d poses, %d root keys, the motion is %d GFR" % (slot, len(mats), len(root["z"]), r["len"]))
+        first, out = pose.n_bones - CHAIN_LEN, []
+        for _ty, a, b, p in r["blade"]:
+            shapes = []
+            for _g, _t, sh, bone, x, y, z, ph, rad, h in (c for c in cols if c[0] == p[1]):
+                if sh not in SHAPES or not 0 <= bone < CHAIN_LEN:
+                    raise ValueError("capture %d part %d: shape %d on bone %d is not handled" % (slot, p[1], sh, bone))
+                tr = {}
+                for f in range(a, len(mats) if b < 0 else min(b, len(mats))):
+                    q = bone_point(mats, f, first + bone, (x, y, z))
+                    tr[f] = [round(q[0] + root["x"][f], 1), round(q[1] + ph + root["y"][f], 1), round(q[2] + root["z"][f], 1)]
+                shapes.append({"kind": sh, "r": rad, "h": h if sh == 0 else rad, "track": tr})
+            if not shapes:
+                raise ValueError("capture %d: window part %d has no attack row" % (slot, p[1]))
+            out.append({"start": a, "stop": b, "atkp": p[0], "group": p[1], "shapes": shapes})
+        r["blade"] = out
+
+
+def _captures(captures, src, row, d):
+    """what a boss's row asks for beside Sora's halves themselves (roster `blade`, `capture_roots`): without one of these files he could not be
+    beaten, so a missing one raises"""
+    if not roster.chain(row):
+        return captures
+    for f in roster.CAPTURE_FILES:
+        if not os.path.isfile(os.path.join(d, f)):
+            raise ValueError("no %s in this bake: nobody could beat him (rebuild)" % f)
+    pose, motion = (os.path.join(d, f) for f in roster.CAPTURE_FILES)
+    roots = _roots(motion)
+    _blades(captures, src.get("blade_cols") or [], skrp.Pose(pose), roots)
+    if row.blade and not any("blade" in r for r in captures.values()):
+        raise ValueError("captures %s: no blade half has an attack window: nobody could beat him" % sorted(row.blade))
+    lack = [s for s in row.capture_roots if s not in captures or s not in roots]
+    if lack:
+        raise ValueError("captures %s: no root" % lack)
+    _put_roots({s: captures[s] for s in row.capture_roots}, roots)
+    return captures
 
 
 def _hurt_rows(cols):
@@ -309,7 +368,6 @@ def recorded_tails(doc, prefix):
 
 
 ALLY_BONE = 2                     # the bone his script asks for (apply_bone_matrix(obj, 2, ..), DATA L36306)
-ALLY_FX = {"roxas": {"light": "rxkbl", "dark": "rxkbd"}}   # as FX_PREFIX
 
 
 def _allies(rows, d, bake, name, log):
@@ -327,20 +385,19 @@ def _allies(rows, d, bake, name, log):
                 raise ValueError("%s Keyblade slot %d: %d poses, the motion is %d GFR" % (h, slot, len(b), m["len"]))
             m["key"] = Zero(round(float(v), n) + 0.0 for f in b for v, n in zip([*f[:3, 3], *f[:3, 0]], (1, 1, 1, 4, 4, 4)))
         out[h] = {"id": r["id"], "model": r["model"], "ai": bytes.fromhex(r["ai"]).decode("latin-1"), "motions": motions,
-                  "el": _tails(_ikeys(r["el"]), bake, name, log, ALLY_FX.get(name, {}).get(h))}
+                  "el": _tails(_ikeys(r["el"]), bake, name, log, roster.BOSSES[name].fx_hands[h])}
     return out
 
 
-def _tails(rows, bake, name, log, prefix=None):
-    """his element rows (int ids) with the PC recording's loop-end tails put in; as they are without a recording. An id his table
-    lacks is left out with a WARNING line: the recording is of another file than this bake's, which must not cost the boss"""
+def _tails(rows, bake, name, log, prefix):
+    """the element rows (int ids) of the effect file recorded as `prefix`, with the PC recording's loop-end tails put in; as they are without a
+    recording. An id his table lacks is left out with a WARNING line: the recording is of another file than this bake's, which must not cost the boss"""
     try:
         with open(os.path.join(bake, "fx", "kh2_fx.json"), encoding="utf-8") as f:
             doc = json.load(f)
     except (OSError, ValueError):
         return rows
-    prefix = prefix or FX_PREFIX.get(name)
-    if not prefix or str(doc.get("_meta", {}).get("source", "")).endswith(DISC_PLAYER):
+    if str(doc.get("_meta", {}).get("source", "")).endswith(DISC_PLAYER):
         return rows
     rec = recorded_tails(doc, prefix)
     stray = sorted(set(rec) - set(rows))
@@ -362,10 +419,10 @@ def table(bake, name, log=print):
     if src.get("v") != 1 or len(bdx) != src["ai"]["bytes"]:
         raise ValueError("%s: version %r / ai %d bytes, json says %r" % (jp, src.get("v"), len(bdx), src.get("ai")))
     lv = src["lv"]
-    # DATA 00battle lvpm: 99 level rows of 6 words (builder/boss/roxas.py LVPM_ROW, EXE)
+    # DATA 00battle lvpm: 99 level rows of 6 words (builder/boss/bossbake.py LVPM_ROW, EXE)
     if len(lv) != 99 or any(len(r) != 6 for r in lv):
         raise ValueError("lvpm: %d rows" % len(lv))
-    for mode in ("story", "data"):
+    for mode in roster.BOSSES[name].sheets:
         s = src["sheets"][mode]
         # DATA 00battle enmp (PUBLIC OpenKH Enmp): Health[32], then the 7 weakness words
         if len(s["hp"]) != 32 or len(s["elem"]) != 7:
@@ -378,6 +435,8 @@ def table(bake, name, log=print):
         log("WARNING boss %s: no cameras of his defeat (rebuild)" % name)
     if src.get("cams") is not None and not src.get("gameover"):   # D-BOSS-80
         log("WARNING boss %s: no camera of Sora's defeat (rebuild)" % name)
+    if src.get("cams") is not None and roster.BOSSES[name].start and not src.get("start"):   # Data Axel plan Task 20
+        log("WARNING boss %s: no start scene, the fight begins with our own shot (rebuild)" % name)
     if src.get("patn") is None:   # plan 4 Task 1: a bake made before the patn rows
         log("WARNING boss %s: no hit reaction patterns (rebuild)" % name)
     if src.get("cams") is None:   # bossodd work: a bake made before his camera motions
@@ -388,7 +447,7 @@ def table(bake, name, log=print):
     if fx.get("el") is None:   # plan 5 Task 1: a bake made before his effect elements
         log("WARNING boss %s: no effect table (rebuild)" % name)
     else:
-        fx["el"] = _tails(_ikeys(fx["el"]), bake, name, log)
+        fx["el"] = _tails(_ikeys(fx["el"]), bake, name, log, roster.BOSSES[name].fx)
     params = os.path.join(bake, "params")
     atkp, a_miss = atkp_rows(os.path.join(params, "atkp.json"), src["atkp_ids"])
     cmd, c_miss = cmd_rows(os.path.join(params, "cmd.json"), src["cmd_ids"])
@@ -423,7 +482,8 @@ def table(bake, name, log=print):
                     _hits(rows, src["cols"], pz2 or pz1, pz1)
                 _hurts(rows, hurt, pz2, pz1)
                 _hurts(rows, aim, pz2, pz1, key="aim")
-    return {
+    captures = _captures(_motions(src.get("captures") or {}), src, roster.BOSSES[name], d)
+    out = {
         "v": 1, "name": name, "obj": src["obj"],
         "ai": bdx.decode("latin-1"),
         "motions": motions, "motion_sets": sets, "hurt": balls,
@@ -432,11 +492,16 @@ def table(bake, name, log=print):
         "patn": src.get("patn") or [], "btl_bits": src.get("btl_bits", 0) if src.get("patn") else 0,
         "atkp": atkp, "atkp_missing": a_miss, "cmd": cmd, "cmd_missing": c_miss,
         "sounds": src["sounds"], "fx": fx, "keyblades": src["keyblades"], "script": src["script"],
-        "finish": src.get("finish") or [], "gameover": src.get("gameover") or {}, "captures": _motions(src.get("captures") or {}),
+        "finish": src.get("finish") or [], "gameover": src.get("gameover") or {}, "captures": captures,
         "reactions": [dict(zip(REACTION_KEYS, r)) for r in src.get("reactions") or []],
         "cams": src.get("cams") or {},
         "ally": _allies(src.get("ally") or {}, d, bake, name, log),
     }
+    if src.get("groups0", 1) != 1:
+        out["groups0"] = src["groups0"]
+    if src.get("start"):
+        out["start"] = src["start"]
+    return out
 
 
 def build(bake, out, name, log=print, extra=None):
@@ -455,8 +520,8 @@ def build(bake, out, name, log=print, extra=None):
         f.write("-- Made from the player's own KH2 files; never in git or a release.\n")
         f.write("return " + lua(t) + "\n")
     el = t["fx"].get("el", {})
-    log("kh2sora: BOSS %s gen ai=%d motions=%d+%s sheets=%s atkp=%d%s cmd=%d se=%d fx=%d el=%d tails=%d ppp_missing=%s -> %s" % (
-        name, len(t["ai"]), len(t["motions"]), "+".join("%d:%d" % (k, len(v)) for k, v in sorted(t["motion_sets"].items())),
+    log("kh2sora: BOSS %s gen ai=%d motions=%d%s sheets=%s atkp=%d%s cmd=%d se=%d fx=%d el=%d tails=%d ppp_missing=%s -> %s" % (
+        name, len(t["ai"]), len(t["motions"]), "".join("+%d:%d" % (k, len(v)) for k, v in sorted(t["motion_sets"].items())),
         "/".join("%s %d" % (m, r["id"]) for m, r in sorted(t["sheets"].items())), len(t["atkp"]),
         " (missing %s)" % t["atkp_missing"] if t["atkp_missing"] else "", len(t["cmd"]), len(t["sounds"]["se"]),
         len(t["fx"]["ids"]), len(el), sum(1 for r in el.values() if r["tail"] is not None),

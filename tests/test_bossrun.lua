@@ -464,3 +464,16 @@ check.run("the blow after a lost clash and after a missed Reversal: only the one
 		check.eq(hit_by(1820, 2, script, rows), "1,2,3,4")
 	end
 end)
+
+check.run("Data Axel plan Task 20: with KH2's start scene he begins behind the middle, on the line to the one who called him, facing him; without it in the middle", function()
+	for _, dir in ipairs({ 0, 0.8, -2.5 }) do
+		local def = BossTest.def()
+		def.start_at = { 165, 185 }
+		local function new() return BossRun.new({ bytes = def.bdx, def = def, mode = "story", level = 49, fighters = { 1 }, rng = 7, dir = dir, registry = BdxCall,
+			pos = function() return 185 * math.sin(dir), 0, 185 * math.cos(dir) end, world = Ring.world({ x = 0, y = 0, z = 0, r = 900 }) }) end
+		local b = new().boss
+		check.near(b.pos.x, -165 * math.sin(dir), 1e-9); check.near(b.pos.z, -165 * math.cos(dir), 1e-9); check.near(b.dir, dir, 1e-6)
+		def.start_at = nil
+		b = new().boss; check.eq(b.pos.x, 0); check.eq(b.pos.z, 0)
+	end
+end)

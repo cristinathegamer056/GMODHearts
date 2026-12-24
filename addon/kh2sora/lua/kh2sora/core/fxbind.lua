@@ -115,6 +115,29 @@ for set, ids in pairs(ENDS) do
 end
 function FxBind.ends(elem) return ends[elem] end
 
+-- What goes with his BODY, not with a motion (EXE): a motion ends only what has bit 0x20 (EXE puts just those on the motion's list, EXE walks
+-- it). The others with 0x40 + 0x200 end when their owner is no more (EXE), over byte +5 frames = 0: at once. KH2 makes a new body at
+-- a Drive and at Revert (EXE): so the drive-in's glow (sora.2 to 13) goes with the old body, and the loops of a form's start shine as long as the form is worn.
+for i = 2, 13 do ends["sora." .. i] = 0 end
+--   FxBind.turn(elem) -> frames, mix, last | nil   such a loop of a form's start (nil = none); past its recording it goes round in the last so many of the 160 frames the
+--       packs have, behind the flash at its beginning (about 50 frames). Ours: the length whose two ends fit best; KH2 plays them on with new dice.
+--       mix = the frames over which one end runs into the other, for those whose ends do not fit (up to 39 cm apart); last = it goes back from there already, not from frame 160
+local TURN = {
+	valor = "1:102:10 5:20 6:20",
+	wisdom = "11:102:10 12:102:10 100:56:14",
+	master = "5:20 6:20 100:64:10 101:50:10",
+	final = "1:70 3:70 4:70 5:70 6:70 7:70 8:70 9:70 10:70 11:70 12:70 100:60:12:156",
+	anti = "1:100 5:76 6:76",
+}
+local turns, mixes, lasts = {}, {}, {}
+for set, ids in pairs(TURN) do
+	for id, f, m, l in string.gmatch(ids, "(%d+):(%d+):?(%d*):?(%d*)") do
+		local e = set .. "." .. id
+		turns[e], mixes[e], lasts[e] = tonumber(f), tonumber(m), tonumber(l)
+	end
+end
+function FxBind.turn(elem) return turns[elem], mixes[elem], lasts[elem] end
+
 function FxBind.follows(elem, bound)
 	local m = FxBind.mode(elem)
 	if m == "start" then return false, false end

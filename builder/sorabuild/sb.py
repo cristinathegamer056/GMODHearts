@@ -131,6 +131,8 @@ def kit_tool(ctx, tool):
     return d
 
 
+# (GmodSora) its rows were probed on the Epic game and hold for Steam too: all six kh2_*.hed / .pkg are byte-identical (md5, compared 2026-11-20),
+# only the folder (Image\en / Image\dt) and the exe differ
 KH2_LIST = os.path.join(HERE, "kit", "kh2_files.json")
 
 

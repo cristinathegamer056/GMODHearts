@@ -37,6 +37,24 @@ check.run("test_abilpage_popup", function()
 	p.cur = 3; o = go(p, v, "toggle"); check.eq(o.send.on, true, "Triangle: at once"); p.cur = 2; check.eq(go(p, v, "toggle").sound, "error", "too dear")
 end)
 
+check.run("test_abilpage_short", function() -- a press refused for want of AP says why in the help line, till he goes on
+	local KH2Text = require("kh2sora.core.kh2text")
+	local p, v = Page.new(), viewOf()
+	local function help() return Page.nodes(p, v, fake, Params.campAbil.value).help.text end
+	local want = table.concat(KH2Text.codes("This needs 9 Ability Points, 6 are free.\nSwitch another ability off first."), ",")
+	v.rows[2].cost = 9
+	for _, press in ipairs({ "confirm", "toggle" }) do
+		p.cur = 2; Page.route(p, v, {}); check.eq(help(), v.rows[2].desc, "before the press")
+		check.eq(Page.same(p, v, fake), false); check.eq(Page.same(p, v, fake), true)
+		go(p, v, press); check.eq(table.concat(help(), ","), want, press); check.eq(Page.same(p, v, fake), false, "drawn anew")
+		Page.route(p, v, {}); check.eq(table.concat(help(), ","), want, "it stays")
+		go(p, v, "down"); check.eq(help(), v.rows[3].desc); go(p, v, "up"); check.eq(help(), v.rows[2].desc, "his own help again")
+	end
+	p.cur = 13; go(p, v, "toggle"); check.eq(help(), v.rows[13].desc, "the Keyblade's row: no matter of AP")
+	check.eq(Page.short(3, 1):find("1 is free", 1, true) ~= nil, true); check.eq(Page.short(3, -4):find("0 are free", 1, true) ~= nil, true)
+	local c = KH2Text.codes("Aa9 .,\n"); check.eq(table.concat(c, ","), "46,154,153,1,79,80,2"); check.eq(KH2Text.codes("\255")[1], 0x49)
+end)
+
 check.run("test_abilpage_apbar", function() -- EXE: the used AP solid, under it what the hovered row would make of it
 	local p, v, C = Page.new(), viewOf(), Params.campAbil.value[1]
 	local function bar() local o = {}; for _, k in ipairs(Page.nodes(p, v, fake, Params.campAbil.value).ap.kids) do o[#o + 1] = k.loop .. "=" .. k.wx end; return table.concat(o, " ") end

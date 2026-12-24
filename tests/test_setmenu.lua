@@ -3,8 +3,8 @@ local check = require("lib.check")
 local M, HostSet, Forms, MenuStyle = require("kh2sora.core.setmenu"), require("kh2sora.core.hostset"), require("kh2sora.core.forms"), require("kh2sora.core.menustyle")
 local START = { kh2sora_layout = "jp", kh2sora_magic_shortcuts = "fire,blizzard,thunder,cure", kh2sora_keyblade = "00", kh2sora_my_keyblade = "", kh2sora_cmd_style = MenuStyle.DEFAULT,
 	kh2sora_roll_level = "4", kh2sora_stance_range = "12", kh2sora_hp_max = "100", kh2sora_mp_max = "300", kh2sora_ap_max = "68", kh2sora_item_uses = "1", kh2sora_magic_level = "3",
-	kh2sora_drive_max = "9", kh2sora_music_range = "12", kh2sora_music_volume = "1", kh2sora_snd_gain = "1", kh2sora_fx_bright = "100", kh2sora_standin_model = "a.mdl", kh2sora_valor_keyblade = "30", kh2sora_boss_arena = "1",
-	kh2sora_master_keyblade = "10", kh2sora_final_keyblade = "30", kh2sora_music_set = "", kh2sora_music_field = "", kh2sora_music_battle = "" }
+	kh2sora_drive_max = "9", kh2sora_music_range = "12", kh2sora_music_volume = "1", kh2sora_snd_gain = "1", kh2sora_fx_bright = "100", kh2sora_standin_model = "a.mdl", kh2sora_valor_keyblade = "30", kh2sora_boss_arena = "1", kh2sora_boss_hints = "1", kh2sora_boss_shadows = "1",
+	kh2sora_master_keyblade = "10", kh2sora_final_keyblade = "30", kh2sora_music = "-1", kh2sora_music_set = "", kh2sora_music_field = "", kh2sora_music_battle = "" }
 for _, r in ipairs(HostSet.ROWS) do START[r.switch] = "1" end
 for _, d in pairs(Forms.DEFS) do if d.lvCvar then START[d.lvCvar] = "7" end end
 local cv, env, rows, st
@@ -42,9 +42,22 @@ check.run("his own song stays marked in the list after a restart (GMod saves 052
 	cv.kh2sora_music_set = "tt"; check.eq(row("world").get(env), "tt")
 end)
 
+check.run("KH2 music: only in boss fights (how it starts), always, off; what is saved is shown as it is", function()
+	fresh()
+	local r = row("music")
+	check.eq(r.kind, "list"); check.eq(r.get(env), "-1")
+	local o = {}; for i, c in ipairs(r.options(env)) do o[i] = c[1] .. "=" .. c[2] end
+	check.eq(table.concat(o, " | "), "-1=Only in boss fights | 1=Always | 0=Off")
+	for v, want in pairs({ ["0"] = "0", ["1"] = "1", ["1.000000"] = "1", ["-1.00"] = "-1", ["0.0"] = "0" }) do cv.kh2sora_music = v; check.eq(r.get(env), want, v) end
+	check.eq(line(r.args(env, "0")), "kh2sora_music 0")
+	check.eq(M.say(r.help, env):find("claimed", 1, true) ~= nil, true, "the warning stays")
+	cv.kh2sora_music = "0"; local back = M.reset(rows, "music", env); check.eq(#back, 1); check.eq(line(back[1]), "kh2sora_music -1")
+	cv.kh2sora_feature_music = "0"; check.eq(M.why(r, env) ~= nil, true, "grey while the host has it off")
+end)
+
 check.run("D-BOSS-32: the intro camera's row says what skips it", function()
 	fresh()
-	check.eq(M.say(row("bossintro").help, env):find("Any action button skips it", 1, true) ~= nil, true)
+	check.eq(M.say(row("bossintro").help, env):find("Any action button skips them", 1, true) ~= nil, true)
 end)
 
 check.run("every option of the old page and the six console ones has one place", function()
@@ -54,13 +67,14 @@ check.run("every option of the old page and the six console ones has one place",
 		check.eq(ids[r.id], nil, "twice: " .. r.id); ids[r.id] = true
 		if r.cvar then seen[r.cvar] = true end
 		check.eq(#r.label > 0 and #M.say(r.help, env) > 0, true, r.id .. " has words")
+		check.eq(#M.say(r.help, env) <= 235, true, r.id .. ": its help fits the box (cl_setmenu.lua: three lines of about 84 letters; Power Boosts' last word was cut off)")
 		check.eq((r.label .. M.say(r.help, env)):find("kh2sora_", 1, true), nil, r.id .. ": plain words")
 		check.eq((r.label .. M.say(r.hint, env) .. (r.button or "") .. M.say(r.help, env)):find("[;=_*@]"), nil, r.id .. ": signs KH2's letters lack (PC or PS2 disc)")
 	end
 	for _, r in ipairs(HostSet.ROWS) do check.eq(seen[r.switch], true, r.switch) end
 	for _, r in ipairs(HostSet.SETTINGS) do check.eq(seen[r.cvar], true, r.cvar) end
 	for _, c in ipairs({ "my_keyblade", "crown", "float", "face", "gmod_effects", "cmd_style", "magic_shortcuts", "music", "music_volume", "music_range", "music_set", "music_field", "music_battle",
-		"layout", "camera_auto", "boss_intro", "boss_arena", "snd_voice", "snd_gain", "fx_smooth", "fx_bright", "fast_code", "standin_model" }) do check.eq(seen["kh2sora_" .. c], true, c) end
+		"layout", "camera_auto", "boss_intro", "boss_arena", "boss_shadows", "boss_hints", "snd_voice", "snd_gain", "fx_smooth", "fx_bright", "fast_code", "draw_guard", "standin_model" }) do check.eq(seen["kh2sora_" .. c], true, c) end
 	for _, id in ipairs({ "become", "abilities", "items", "fill" }) do check.eq(ids[id], true, id) end
 	local n = 0
 	for _, g in ipairs(M.GROUPS) do for i = 2, #g do n = n + 1; check.eq(HostSet.get(g[i]) ~= nil, true, g[i]) end end
@@ -102,7 +116,7 @@ check.run("a guest sees the host's pages grey, with the reason; off = the featur
 			local o = ev({ confirm = true }); check.eq(o.run, nil, r.id); check.eq(o.sound, "error", r.id)
 		end
 	end
-	check.eq(M.why(row("crown"), env), nil); check.eq(M.banner(5, env), M.WHY_SET); check.eq(M.banner(7, env), M.WHY_SWITCH); check.eq(M.banner(1, env), nil)
+	check.eq(M.why(row("crown"), env), nil); check.eq(M.banner(6, env), M.WHY_SET); check.eq(M.banner(8, env), M.WHY_SWITCH); check.eq(M.banner(1, env), nil)
 	env.may_set = true; check.eq(M.why(row("hp"), env), nil, "an admin"); check.eq(M.why(row("feature_hud"), env), M.WHY_SWITCH)
 	fresh({ kh2sora_feature_hud = "0" }); check.eq(M.why(row("items"), env):find("Kingdom Hearts II's screen", 1, true) ~= nil, true); check.eq(M.why(row("look"), env) ~= nil, true)
 	fresh(); env.sora = false; check.eq(M.why(row("abilities"), env), "Become Sora first."); check.eq(M.why(row("items"), env), "Become Sora first.")
@@ -126,7 +140,7 @@ check.run("reset: one page, only what differs, only what may be changed", functi
 	cv.kh2sora_my_keyblade = "20"; o = M.reset(rows, "sora", env)
 	check.eq(line(o[1]), "kh2sora_menu_keyblade 00"); check.eq(line(o[2]), "kh2sora_my_keyblade ", "no Keyblade of his own again")
 	cv.kh2sora_music_volume = "1.0"; check.eq(#M.reset(rows, "music", env), 0, "the same number")
-	st = M.new(); st.cat = 5; check.eq(ev({ reset = true }).run, nil, "asks first"); check.eq(#ev({ reset = true }).run, 2, "then does it")
+	st = M.new(); st.cat = 6; check.eq(ev({ reset = true }).run, nil, "asks first"); check.eq(#ev({ reset = true }).run, 2, "then does it")
 	ev({ reset = true }); ev({ down = true }); check.eq(ev({ reset = true }).run, nil, "moving on takes it back")
 end)
 
@@ -152,8 +166,8 @@ check.run("Sora or Roxas: grey with the reason without him in the build", functi
 end)
 
 check.run("cursor, pages and scrolling: the cursor's row is always on the screen", function()
-	fresh(); ev({ up = true }); check.eq(st.cur, 6, "round"); ev({ down = true }); check.eq(st.cur, 1)
-	ev({ prev = true }); check.eq(st.cat, 7); ev({ next = true }); check.eq(st.cat, 1); ev({ cat = 5 }); check.eq(st.cat, 5)
+	fresh(); env.bosses = "roxas=Roxas;axel=Axel"; ev({ up = true }); check.eq(st.cur, 6, "round"); ev({ down = true }); check.eq(st.cur, 1)
+	ev({ prev = true }); check.eq(st.cat, 8); ev({ next = true }); check.eq(st.cat, 1); ev({ cat = 5 }); check.eq(st.cat, 5)
 	for c = 1, #M.CATS do
 		st = M.new(); st.cat = c
 		local list = M.list(st, rows, env)
@@ -210,9 +224,19 @@ check.run("the Story fight's two sliders: only for a developer, in the page and 
 	for i, c in ipairs(M.CATS) do if c.key == "play" then st.cat = i end end
 	local function ids(env) local t = {}; for _, r in ipairs(M.list(st, rows, env)) do t[r.id] = true end return t end
 	local function env(dev) return { dev = dev, str = function() return "1" end, def = function() return "1" end, on = function() return true end, may_set = true, may_switch = true } end
-	local t = ids(env(false)); check.eq(t.boss_level or t.sora_level, nil); check.eq(t.sora_level_data and t.boss_ring, true)
+	local t = ids(env(false)); check.eq(t.boss_level or t.sora_level, nil); check.eq(t.sora_level_data and t.power_boosts and t.boss_ring, true)
 	t = ids(env(true)); check.eq(t.boss_level and t.sora_level and t.sora_level_data, true)
 	st.query = "story"; t = ids(env(false)); check.eq(t.boss_level or t.sora_level, nil, "not found either")
+end)
+
+check.run("the bosses' texts hold for every boss: Axel's ring is said, a level row names no single boss", function()
+	fresh()
+	check.eq(row("boss_ring").help:find("Data Axel's ring always has KH2's size.", 1, true) ~= nil, true)
+	for _, id in ipairs({ "boss_level", "sora_level_data", "power_boosts", "boss_max", "boss_admins" }) do
+		local t = M.say(row(id).help, env); check.eq(t:find("Roxas'", 1, true) or t:find("Data Roxas", 1, true) or t:find("Axel", 1, true), nil, id)
+	end
+	check.eq(HostSet.get("bosses").help:find("Roxas", 1, true), nil, "the switch is every boss's")
+	check.eq(row("bossarena").help:find("Axel", 1, true) ~= nil, true, "both arenas are named")
 end)
 
 check.run("who can call a boss: three words, sent as -1, 0 and 1", function()
@@ -225,12 +249,37 @@ check.run("who can call a boss: three words, sent as -1, 0 and 1", function()
 	end
 end)
 
+check.run("shadows in the boss arena: the player's own, beside the arena; grey on the normal map and where nothing makes the setting (D-BOSS-200)", function()
+	fresh()
+	local r = row("bossshadows")
+	check.eq(r.label, "Shadows in the boss arena"); check.eq(r.host, nil); check.eq(r.cat .. r.head, row("bossarena").cat .. row("bossarena").head)
+	local at = {}; for i, x in ipairs(rows) do at[x.id] = i end; check.eq(at.bossshadows, at.bossarena + 1, "right under it")
+	env.may_set, env.may_switch = false, false; check.eq(M.why(r, env), nil, "a guest may")
+	go("bossshadows"); check.eq(cmd(ev({ confirm = true })), "kh2sora_boss_shadows 0")
+	check.eq(#M.reset(rows, "screen", env), 0, "the start value")
+	cv.kh2sora_boss_shadows = "0"; go("bossshadows"); check.eq(cmd(ev({ confirm = true })), "kh2sora_boss_shadows 1")
+	local back = M.reset(rows, "screen", env); check.eq(#back, 1); check.eq(line(back[1]), "kh2sora_boss_shadows 1")
+	for _, w in ipairs({ "shadow", "boss", "slow" }) do
+		st = M.new(); st.query = w
+		local hit = false; for _, x in ipairs(M.list(st, rows, env)) do hit = hit or x.id == "bossshadows" end
+		check.eq(hit, true, w)
+	end
+	cv.kh2sora_boss_arena = "0"; check.eq(type(M.why(r, env)), "string")
+	local sent = {}; for _, c in ipairs(M.reset(rows, "screen", env)) do sent[line(c)] = true end
+	check.eq(sent["kh2sora_boss_shadows 1"] and sent["kh2sora_boss_arena 1"], true, "a reset takes them back also while the row is grey")
+	cv.kh2sora_boss_arena = "1"
+	local def = env.def
+	env.def = function(n) if n == "kh2sora_boss_shadows" then return nil end return def(n) end
+	check.eq(type(M.why(r, env)), "string"); check.eq(#M.reset(rows, "screen", env), 0, "no such setting: nothing to send")
+end)
+
 check.run("the boss arena: the player's own choice, two words; where nothing makes the setting it is grey and sends nothing (D-BOSS-97)", function()
 	fresh()
 	local r = row("bossarena")
 	check.eq(r.label, "Boss arena"); check.eq(r.host, nil); check.eq(r.cat, "screen"); check.eq(r.head, row("bossintro").head, "beside the boss's other one of his own")
 	env.may_set, env.may_switch = false, false; check.eq(M.why(r, env), nil, "a guest may")
-	check.eq(M.entry(r, r.get(env), env), "Glass platform"); check.eq(line(r.args(env, "0")), "kh2sora_boss_arena 0")
+	check.eq(r.help:find("a boss fight", 1, true) ~= nil, true, "not Roxas' alone: every boss has his own arena")
+	check.eq(M.entry(r, r.get(env), env), "Boss's own arena"); check.eq(line(r.args(env, "0")), "kh2sora_boss_arena 0")
 	check.eq(#M.reset(rows, "screen", env), 0, "the start value")
 	cv.kh2sora_boss_arena = "0"; check.eq(M.entry(r, r.get(env), env), "Normal map")
 	local back = M.reset(rows, "screen", env); check.eq(#back, 1); check.eq(line(back[1]), "kh2sora_boss_arena 1")
@@ -243,6 +292,30 @@ check.run("the boss arena: the player's own choice, two words; where nothing mak
 	local str, def = env.str, env.def
 	env.str = function(n) if n == "kh2sora_boss_arena" then return "" end return str(n) end
 	env.def = function(n) if n == "kh2sora_boss_arena" then return nil end return def(n) end
-	check.eq(M.entry(r, r.get(env), env), "Glass platform"); check.eq(type(M.why(r, env)), "string"); check.eq(#M.reset(rows, "screen", env), 0)
+	check.eq(M.entry(r, r.get(env), env), "Boss's own arena"); check.eq(type(M.why(r, env)), "string"); check.eq(#M.reset(rows, "screen", env), 0)
 	go("bossarena"); check.eq(cmd(ev({ confirm = true })), nil); check.eq(st.drop, nil)
+end)
+
+check.run("docs/SETTINGS.md names every setting the menu has", function()
+	fresh()
+	local names = {} -- a table row's names; `_limit` after `kh2sora_feature_wisdom` = kh2sora_feature_limit
+	for l in io.lines("docs/SETTINGS.md") do
+		local first = nil
+		for n in (l:match("^| ([^|]+) |") or ""):gmatch("`([%w_]+)`") do
+			if n:sub(1, 8) == "kh2sora_" then first = n; names[#names + 1] = { n } else names[#names + 1] = { n, first } end
+		end
+	end
+	local function has(cvar)
+		for _, n in ipairs(names) do
+			local head = cvar:sub(1, -#n[1] - 1)
+			if n[1] == cvar or n[2] and cvar:sub(-#n[1]) == n[1] and n[2]:sub(1, #head + 1) == head .. "_" then return true end
+		end
+	end
+	local miss, dev = {}, {} -- the developer rows (story fights) are not for players
+	for _, r in ipairs(rows) do if r.dev and r.cvar then dev[r.cvar] = true end end
+	for _, r in ipairs(rows) do if r.cvar and not dev[r.cvar] and not has(r.cvar) then miss[#miss + 1] = r.cvar end end
+	for _, r in ipairs(HostSet.ROWS) do if not has(r.switch) then miss[#miss + 1] = r.switch end end
+	for _, r in ipairs(HostSet.SETTINGS) do if not dev[r.cvar] and not has(r.cvar) then miss[#miss + 1] = r.cvar end end
+	check.eq(#names > 60, true); check.eq(has("kh2sora_feature_nothing"), nil)
+	check.eq(table.concat(miss, " "), "", "not in docs/SETTINGS.md")
 end)

@@ -74,7 +74,7 @@ check.run("boss rows (plan 2 Task 7): the switch parses 0 / 1, the boss sliders 
 	check.eq(select(2, HostSet.parse("bosses", "0")), 0); check.eq(HostSet.parse("bosses", "2"), nil)
 	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
 	check.eq(init:match('CreateConVar%("kh2sora_feature_bosses", "(%d)"'), "1", "on from the start")
-	for cvar, want in pairs({ kh2sora_boss_admins = { -1, 1, "-1" }, kh2sora_boss_level = { 1, 99, "49" }, kh2sora_sora_level = { 1, 99, "50" }, kh2sora_sora_level_data = { 1, 99, "99" },
+	for cvar, want in pairs({ kh2sora_boss_admins = { -1, 1, "-1" }, kh2sora_boss_level = { 1, 99, "49" }, kh2sora_sora_level = { 1, 99, "50" }, kh2sora_sora_level_data = { 1, 99, "99" }, kh2sora_power_boosts = { 0, 100, "0" },
 		kh2sora_boss_ring = { 200, 3000, "500" }, kh2sora_boss_max = { 1, 8, "8" } }) do
 		local s = HostSet.setting(cvar)
 		check.eq(s ~= nil and s.lo == want[1] and s.hi == want[2], true, cvar)
@@ -264,4 +264,12 @@ check.run("the stance distance and the always full switch are kept like the othe
 	KH2Sora.HostKeep(HOST, "kh2sora_stance_range", 30); KH2Sora.HostKeep(HOST, "kh2sora_drive_always", 1); late()
 	map(); check.eq(cv.kh2sora_stance_range, "30"); check.eq(cv.kh2sora_drive_always, "1")
 	KH2Sora.HostKeep(HOST, "kh2sora_stance_range", 12); KH2Sora.HostKeep(HOST, "kh2sora_drive_always", 0); late(); check.eq(disk[FILE], nil); defaults = {}
+end)
+
+check.run("Data Axel: a switch of his own under the bosses', on from the start", function()
+	local r = HostSet.by_switch("kh2sora_feature_axel")
+	check.eq(r and r.key, "axel"); check.eq(r.needs, "bosses")
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	check.eq(init:match('CreateConVar%("kh2sora_feature_axel", "(%d)", FCVAR_REPLICATED'), "1"); check.eq(r.help:find("being made"), nil)
+	check.eq(HostSet.why("axel", on("kh2sora_feature_axel")), "The host has switched this off (Organization XIII bosses).")
 end)

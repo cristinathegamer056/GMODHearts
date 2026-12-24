@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -39,6 +40,8 @@ sys.path.insert(0, HERE)
 import kh2snd  # noqa: E402
 import mine_effects  # noqa: E402
 import mine_misc  # noqa: E402
+sys.path.append(os.path.normpath(os.path.join(HERE, "..", "..", "..")))   # builder/
+from boss import roster  # noqa: E402
 
 TOOLS = os.path.normpath(os.path.join(HERE, "..", ".."))
 FX = os.path.join(TOOLS, "fx")
@@ -75,9 +78,14 @@ RUNTIME_VOICES = ("20",)
 # Sound keys the GMod runtime plays itself, selected whether or not a tool asks (fx task 6 M4): the Keyblade wall rebound's clank,
 # se500 #10 "wall_hit" (EXE; PS2 SFX mono, gen/sounds.lua effects.wall).
 RUNTIME_KEYS = ("se/se500.win32.scd#10",)
-# A boss's own banks, every playable sound: no sfx tool knows him (plan 5 Task 7; DATA B_EX390.a.us types 31 / 34: Roxas, 67 + 22 on
-# the PC). builder/gmod/sounddata.py boss_section. "loop" is kept on them (se393 #63)
-RUNTIME_BANKS = ("se/se393.win32.scd", "voice/us/battle/n_roxas.win32.scd")
+# The bosses' own banks (builder/boss/roster.py), every playable sound: no sfx tool knows them (plan 5 Task 7; DATA B_EX390.a.us types 31 / 34: Roxas,
+# 67 + 22 on the PC). builder/gmod/sounddata.py boss_section. "loop" is kept on them (se393 #63). SE_BANK: object -> the bank number of its .a.us (type 31)
+SE_BANK = {"B_EX390": 393, "B_EX110_LV99": 262}
+RUNTIME_BANKS = ()
+for _b in roster.BOSSES.values():
+    if _b.obj in SE_BANK:
+        RUNTIME_BANKS += ("se/se%d.win32.scd" % SE_BANK[_b.obj],)
+    RUNTIME_BANKS += ("voice/us/battle/%s.win32.scd" % _b.voice,)
 
 
 def all_banks(kh2, cache=None):
@@ -234,12 +242,30 @@ def voice_wavs(actors, full):
                    for c in row["choices"] if c.get("sound") in full})
 
 
+def bank_gaps():
+    """one line for each boss whose bank number nobody wrote down"""
+    return ["WARNING boss %s: his own sound effects are left out: no SE_BANK[%r] in mine_sounds.py" % (n, b.obj) for n, b in roster.BOSSES.items() if b.obj not in SE_BANK]
+
+
 def bank_wavs(full):
     """the wav paths of the RUNTIME_BANKS' sounds, by bank and cue; a bank this KH2 source has not got gives nothing"""
     out = []
     for b in RUNTIME_BANKS:
         out += [full[k]["file"] for k in sorted((k for k in full if k.split("#")[0] == b), key=lambda k: int(k.split("#")[1]))]
     return out
+
+
+def blade_cues():
+    """the se500 cues a blade thrown in a boss's capture hits with (roster blade_se)"""
+    return sorted({n for b in roster.BOSSES.values() for n in b.blade_se})
+
+
+def blade_wavs(order, full):
+    """the wav paths of blade_cues() in the Kingdom Key's bank and in every bank the tools took its hit cue 12 from (kbhitse.py: the other
+    Keyblades'), by bank: KH2 plays them from the bank of the Keyblade that flies (EXE). A bank without the cue gives nothing"""
+    banks = {500} | {int(m.group(1)) for m in (re.match(r"se/se(5\d\d)/012\.wav$", f) for f in order) if m}
+    keys = ["se/se%d.win32.scd#%d" % (b, n) for b in sorted(banks) for n in blade_cues()]
+    return [full[k]["file"] for k in keys if k in full]
 
 
 def sound_keys(o):
@@ -293,7 +319,9 @@ def mine(kh2, tables, effects, system, trigdir, sumdata, work, keep=False, cache
         k = v.get("sound")
         if k in offered and offered[k]["file"] not in order:
             order.append(offered[k]["file"])
-    for f in bank_wavs(offered):
+    for ln in bank_gaps():
+        log(ln)
+    for f in bank_wavs(offered) + blade_wavs(order, offered):
         if f not in order:
             order.append(f)
     unknown = [f for f in order if f not in by_file]

@@ -26,6 +26,7 @@ local MIDDLE = {
 	["kh2sora/sv_combat.lua"] = 1, -- the way of a push over the ground: the same for both
 	["kh2sora/sv_sound.lua"] = 99, ["kh2sora/sv_drive.lua"] = 99, ["kh2sora/sv_items.lua"] = 99, ["kh2sora/cl_items.lua"] = 99, -- sounds, orbs, players
 	["kh2sora/sv_boss.lua"] = 99, ["entities/kh2sora_driveorb.lua"] = 99, ["kh2sora/sh_debug.lua"] = 99, -- players
+	["kh2sora/cl_drawhook.lua"] = 1, -- the local Sora himself: is he in the picture
 }
 
 local files = {}
@@ -81,7 +82,7 @@ end)
 check.run("the two places are not mixed up: which file may use which (core/actor.lua)", function()
 	local NOW = { ["kh2sora/core/actor.lua"] = true, ["kh2sora/sh_move.lua"] = true, ["kh2sora/sh_target.lua"] = true, ["kh2sora/sv_magic.lua"] = true, ["kh2sora/sv_shots.lua"] = true }
 	local DRAWN = { ["kh2sora/core/actor.lua"] = true, ["kh2sora/cl_gunpose.lua"] = true, ["kh2sora/cl_shots.lua"] = true, ["kh2sora/cl_magic.lua"] = true,
-		["kh2sora/sh_shoulderaim.lua"] = true, ["kh2sora/sh_limit.lua"] = true }
+		["kh2sora/sh_shoulderaim.lua"] = true, ["kh2sora/sh_limit.lua"] = true, ["kh2sora/cl_boss.lua"] = true } -- (cl_boss: where the watch camera looks)
 	for _, f in ipairs(files) do
 		check.eq(count(f, "[%.]p[lo][ai][cn][et]_now%(") == 0 or NOW[f] == true, true, f .. ": place_now / point_now is for what the move works out")
 		check.eq(count(f, "[%.]point_drawn%(") == 0 or DRAWN[f] == true, true, f .. ": point_drawn is for what is seen")

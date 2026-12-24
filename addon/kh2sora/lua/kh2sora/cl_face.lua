@@ -116,12 +116,13 @@ local function face(ply, u, name, body, ent, p)
 end
 
 -- which body is drawn: a form's own model, else his player model with the base skin
--- Roxas: the model with his face, his own pictures (gen/face.lua roxas) and the moves' expressions of the body he plays
+-- Roxas: the model with his face, his own pictures (gen/face.lua roxas) and the moves' expressions of the body he plays, the looks to the side turned
+-- round (Face.turned; user, 2026-12-24: his eyes went the other way than his head)
 local asRoxas = {}
 local function roxas(form, ent)
 	local key = form or "sora"
 	local his, moves = data.roxas, data[key]
-	if asRoxas[key] == nil then asRoxas[key] = his and { eyes = his.eyes, mouth = his.mouth, motion = moves and moves.motion or {} } or false end
+	if asRoxas[key] == nil then asRoxas[key] = his and { eyes = Face.turned(his.eyes), mouth = his.mouth, motion = moves and moves.motion or {} } or false end
 	return "roxas", ent, asRoxas[key]
 end
 local function bodyOf(ply)

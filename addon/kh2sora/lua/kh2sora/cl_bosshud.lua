@@ -7,7 +7,8 @@
 --     model). A watcher has none: no bar, no command, no menu override (spec 4.4: the boss's HP bar is for fighters only).
 --   the boss entity's NetworkVars BossHp / BossHpMax (entities/kh2sora_boss.lua): his group HP (rule 6).
 --   net "kh2sora_boss_offer" (only to that fighter, when it changed): 5 x UInt(16) = the reaction command (0 = none) and
---     the four command-menu rows of his override (all 0 = none) (core/bosscmd.lua BossCmd.view).
+--     the four command-menu rows of his override (all 0 = none) (core/bosscmd.lua BossCmd.view). What it takes away stays until a command has been made
+--     since the last picture (at most a tick longer): his press on that picture is read only then. What it brings is there at once.
 -- What this file gives:
 --   KH2Sora.BossBar() -> ent, hp, max | nil   cl_ehud.lua draws KH2's enemy bar for him (BossCmd.hud_shows)
 --   KH2Sora.BossGrip() -> bool   he hangs on the local player now: cl_ehud.lua and cl_lockmark.lua draw nothing
@@ -28,6 +29,8 @@ KH2Sora = KH2Sora or {}
 local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local BossCmd = include("kh2sora/core/bosscmd.lua")
 local Actor = include("kh2sora/core/actor.lua")
+local Glyph = include("kh2sora/core/glyph.lua")
+local Units = include("kh2sora/core/units.lua")
 
 local cvOn = GetConVar("kh2sora_feature_bosses")
 local cvDebug = GetConVar("kh2sora_debug_boss")
@@ -38,7 +41,7 @@ local RC = "boss_rc"
 local off = { rc = 0, t = { 0, 0, 0, 0 } }
 local names = { "", "", "", "" }
 local sent, sentCmd, sentSlot = -1, 0, 0
-local shownCmd, shownSlot, shownUsed = 0, 0, false
+local shownCmd, shownSlot, shownUsed, shownDim = 0, 0, false, nil
 local lit = { cmd = 0, t = -1 } -- the command used last: in the slot until t (RealTime)
 
 local function boss()
@@ -62,6 +65,10 @@ function KH2Sora.BossBar()
 	if not BossCmd.hud_shows({ feature = true, fighter = b ~= nil, in_fight = b ~= nil, state = b and "on" or nil }) then
 		return nil
 	end
+	-- the whole fight, near or far, locked or not (decided, 2026-12-23; KH2's comes and goes with the target: EXE). Not while
+	-- he is in the wall of fire, unless this fighter has him as a target in there (FOOTAGE); while he hangs on this one: KH2Sora.BossGrip
+	local me = LocalPlayer()
+	if Actor.gone(b) and not (me.GetLockTarget and (me:GetLockTarget() == b or me:GetAutoTarget() == b)) then return nil end
 	local max = b.GetBossHpMax and b:GetBossHpMax() or 0
 	if max <= 0 then return nil end
 	return b, math.max(0, KH2Sora.BossHpDrawn and KH2Sora.BossHpDrawn(b) or b:GetBossHp()), max -- (falls with the hit he is drawn in)
@@ -82,18 +89,49 @@ function KH2Sora.BossCmdPress(cmd, slot, src)
 	net.WriteUInt(cmd, 16)
 	net.WriteUInt(slot, 3)
 	NetEnd.server()
-	if slot == 0 and KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed() end -- KH2's slot flashes
-	if slot == 0 then lit.cmd, lit.t = cmd, RealTime() + BossCmd.LIT end
+	local free = slot == 0 and not off.dim -- (dark: sent, for he may be down by now on the server, but nothing says "used")
+	if free and KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed() end -- KH2's slot flashes
+	if free then lit.cmd, lit.t = cmd, RealTime() + (BossCmd.LIT_OF[cmd] or BossCmd.LIT) end
 	KH2Sora.Log("BOSS press cmd=%d slot=%d (%s)", cmd, slot, tostring(src))
 	return true
 end
 
+local waits, waitsAt, made = nil, 0, false -- the offer that takes something away, since when; was a command made since the last picture
+local HANG = 0.05 -- s without a command: do not wait any longer (ours: three ticks of 66, one of 22; half of what the server allows on top of the ping, BossCmd.LATE_SLACK)
+local function take(v)
+	off.rc = v[1]
+	for i = 1, 4 do off.t[i] = v[i + 1] end
+	off.dim = v.dim
+	waits = nil
+end
+local function loses(v)
+	if off.rc ~= 0 and off.rc ~= v[1] then return true end
+	for i = 1, 4 do if off.t[i] ~= 0 and not BossCmd.NOTHING[off.t[i]] and off.t[i] ~= v[i + 1] then return true end end
+	return false
+end
+hook.Add("CreateMove", "kh2sora_bosshud", function(cmd) if cmd:CommandNumber() ~= 0 then made = true end end)
+
 net.Receive("kh2sora_boss_offer", function()
-	off.rc = net.ReadUInt(16)
-	for i = 1, 4 do off.t[i] = net.ReadUInt(16) end
+	local v = {}
+	for i = 1, 5 do v[i] = net.ReadUInt(16) end
+	v.dim = net.ReadBool() -- he cannot use it now (core/bossrun.lua barred): it stays, dark
+	if loses(v) then waits, waitsAt = v, waits and waitsAt or RealTime() else take(v) end
 	if cvDebug and cvDebug:GetBool() then
-		KH2Sora.Log("BOSS offer %d %d,%d,%d,%d", off.rc, off.t[1], off.t[2], off.t[3], off.t[4])
+		KH2Sora.Log("BOSS offer %d %d,%d,%d,%d", v[1], v[2], v[3], v[4], v[5])
 	end
+end)
+
+-- what to do when nothing seems to beat him (BossCmd.hint, D-BOSS-217): one line, in the chat and above the menu, with the button of the player's own device
+local cvHints = CreateClientConVar("kh2sora_boss_hints", "1", true, false, "1 = a message in a boss fight says what to do when hits no longer beat him (this client only)", 0, 1)
+net.Receive("kh2sora_boss_hint", function()
+	local kind, b = net.ReadUInt(2), boss()
+	if not cvHints:GetBool() or not b then return end
+	local dev = Glyph.device(KH2Sora.InputDevice, KH2Sora.PadName and KH2Sora.PadName())
+	local line = BossCmd.hint_text(kind, b.GetBossName and b:GetBossName() == "roxas" and "Roxas" or "Axel", BossCmd.BUTTON[dev] or string.upper(input.LookupBinding("+use") or "E"))
+	if not line then return end
+	chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
+	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end
+	KH2Sora.Log("BOSS hint %d", kind)
 end)
 
 -- the Reaction slot entry, every frame (cheap: no new table unless it changed)
@@ -101,6 +139,8 @@ local function slotEntry()
 	local RS = KH2Sora.ReactionSlot
 	if not RS then return end
 	local cmd, slot = 0, 0
+	if waits and (made or RealTime() - waitsAt > HANG) then take(waits) end
+	made = false
 	if boss() then
 		if off.rc ~= 0 then
 			cmd = off.rc
@@ -110,15 +150,16 @@ local function slotEntry()
 			end
 		end
 	else
-		off.rc, off.t[1], off.t[2], off.t[3], off.t[4] = 0, 0, 0, 0, 0 -- out / the fight is over: nothing stays
+		off.rc, off.t[1], off.t[2], off.t[3], off.t[4], waits = 0, 0, 0, 0, 0, nil -- out / the fight is over: nothing stays
 	end
 	local used = cmd == 0 and lit.cmd ~= 0 and boss() ~= nil
 	if used and RealTime() < lit.t then cmd = lit.cmd elseif used then lit.cmd, used = 0, false end
-	if cmd == shownCmd and slot == shownSlot and used == shownUsed then return end
-	shownCmd, shownSlot, shownUsed = cmd, slot, used
+	local dim = off.dim and not used and slot == 0 or nil
+	if cmd == shownCmd and slot == shownSlot and used == shownUsed and dim == shownDim then return end
+	shownCmd, shownSlot, shownUsed, shownDim = cmd, slot, used, dim
 	if cmd == 0 then RS.clear(RC); return end
 	RS.set(RC, { text = BossCmd.NAME[cmd] or tostring(cmd), action = not used and "boss" or nil, cmd = cmd, slot = slot, keys = { use = true },
-		glyph = slot == 0 })
+		glyph = slot == 0, dim = dim, combo = slot == 0 and KH2Sora.BossCmdRow and BossCmd.combo(KH2Sora.BossCmdRow(boss(), cmd)) or nil })
 end
 KH2Sora.BossSlotEntry = slotEntry -- tests
 hook.Add("Think", "kh2sora_bosshud", slotEntry)
@@ -128,18 +169,19 @@ hook.Add("Think", "kh2sora_bosshud", slotEntry)
 local HudLayout, HudSeq = include("kh2sora/core/hudlayout.lua"), include("kh2sora/core/hudseq.lua")
 local HALF = include("kh2sora/core/lockmark.lua").SCALE -- the marks' size; "PUSH!" and the button are in the HUD's (FOOTAGE)
 local HudData = include("kh2sora/core/huddata.lua")
-local mark = { mode = nil, seq = HudSeq.new(0), art = nil } -- mode "on" | "off"; art = the build's HUD data it was made ready for
+local mark = { mode = nil, seq = HudSeq.new(0), art = nil } -- mode "on" | "off"; art = the build's HUD data, ready = the signs made ready in it
 hook.Add("HUDPaint", "kh2sora_boss_rcmark", function()
 	local b, D = boss(), BossCmd.MARK[off.rc]
 	if not b or not (KH2Sora.HudOn and KH2Sora.HudOn() and KH2Sora.Hud.mark) or KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then
 		mark.mode = nil
 		return
 	end
-	if D and mark.art ~= KH2Sora.Hud.data then -- (a PS2-disc build's burst has a button and "PUSH!" of its own: D-HUD-56)
-		mark.art = KH2Sora.Hud.data
+	if mark.art ~= KH2Sora.Hud.data then mark.art, mark.ready = KH2Sora.Hud.data, {} end
+	if D and D.push and mark.art and not mark.ready[D] then -- (a PS2-disc build's burst has a button and "PUSH!" of its own: D-HUD-56)
+		mark.ready[D] = true
 		HudData.split_prompt(mark.art, "mark", D, HALF)
 	end
-	if D and mark.mode ~= "on" then
+	if D and (mark.mode ~= "on" or mark.def ~= D) then -- (another command's sign: EXE ends the old one and starts the new one)
 		mark.mode, mark.def = "on", D
 		HudSeq.restart(mark.seq, D.on)
 	elseif not D and mark.mode == "on" then
@@ -152,7 +194,12 @@ hook.Add("HUDPaint", "kh2sora_boss_rcmark", function()
 	local d = KH2Sora.Hud.data
 	local f = HudSeq.frame(d, "mark", mark.seq)
 	if mark.mode == "off" and mark.seq.done then mark.mode = nil; return end
-	local pos = KH2Sora.BossMarkPos and KH2Sora.BossMarkPos(b)
+	local at, pos = mark.def.at, nil
+	if at and KH2Sora.BossPlace then
+		local p, yaw = KH2Sora.BossPlace(b)
+		local s, c = math.sin(math.rad(yaw)), math.cos(math.rad(yaw))
+		pos = p + Vector(Units.khcm_to_u(at[3] * c - at[1] * s), Units.khcm_to_u(at[3] * s + at[1] * c), Units.khcm_to_u(at[2]))
+	else pos = KH2Sora.BossMarkPos and KH2Sora.BossMarkPos(b) end
 	local sc = pos and pos:ToScreen()
 	if not (sc and sc.visible) then return end
 	local L = HudLayout.frame(ScrW(), ScrH())
@@ -160,7 +207,7 @@ hook.Add("HUDPaint", "kh2sora_boss_rcmark", function()
 	KH2Sora.HudDraw.ux = L.ux * HALF
 	KH2Sora.HudDraw.part("mark", mark.seq.ag, f, sc.x, sc.y, unit * HALF)
 	KH2Sora.HudDraw.ux = L.ux
-	if mark.mode == "on" then
+	if mark.mode == "on" and mark.def.push then
 		if KH2Sora.CMenuRcGlyph then KH2Sora.CMenuRcGlyph(sc.x, sc.y, mark.def.button) end
 		KH2Sora.HudDraw.part("mark", mark.def.push, f, sc.x, sc.y, unit) -- (as long as the first: one clock)
 	end

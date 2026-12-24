@@ -338,6 +338,7 @@ local Params = {
 	flickOff = { value = 0.3, unit = "stick mag", src = "GUESS" },
 	-- Lock camera (kh2lockcam.hpp). Units are part of the contract: fraction, cm, cm, deg, cm, cm.
 	lockcamFraction = { value = 0.3, unit = "fraction", src = "EXE" },
+	watchcamFraction = { value = 1, unit = "fraction", src = "EXE" }, -- the same for camera_watch (mode 3, EXE)
 	lockcamChest = { value = 170, unit = "cm", src = "EXE" },
 	lockcamBody = { value = 100, unit = "cm", src = "EXE" },
 	lockcamYawNudge = { value = 20, unit = "deg", src = "EXE" },

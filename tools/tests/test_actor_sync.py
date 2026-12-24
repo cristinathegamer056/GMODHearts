@@ -99,6 +99,16 @@ class Sync(unittest.TestCase):
         self.assertFalse(run(12.010)["ok"], "a real difference")
         self.assertEqual(run(12.0, 0)["starts"], 0, "both sides agree: it counts as a pair")
 
+    def test_the_same_motion_started_again_on_the_mark_is_skipped(self):
+        """live 2026-12-23 (Axel's walk): the server is at its frame 1, the client still at the last one's 39.7"""
+        def run(t):
+            sv = [line("sv", 9, 10 + i * 0.5, 1.0 if i == 4 else 30, 0.0, slot=2, owner=0) + " span=40" for i in range(20)]
+            sv.append(f"kh2sora: BOSS motion slot=2 set=1 f0=1.0 speed=1.00 blend=8 t={t:.3f}")
+            p = S.parse(sv)
+            return S.score(p[0], S.parse([line("cl", 9, 10 + i * 0.5, 39.7 if i == 4 else 30, 0.0, slot=2, owner=0) + " span=40" for i in range(20)])[1], 1, p[3], p[4])
+        self.assertEqual((run(12.005)["ok"], run(12.005)["starts"]), (True, 1))
+        self.assertFalse(run(12.010)["ok"], "a real difference")
+
     def test_window_only_count(self):
         """task 10 fix round 1 (M1): vt=<the mark's own tick speed>; a pair that passes with v (the 0.1 s window's) but not
         with vt counts as window_only; no vt (an older log) = v"""

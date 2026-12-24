@@ -107,6 +107,108 @@ check.run("test_cl_abilmenu_file_quick", function() -- picks closer together tha
 	files[F] = nil
 end)
 
+-- what the first server too strict for a list publishes for it (sets that limit)
+local function answer(s)
+	local AM, HD, Abil = require("kh2sora.core.abilmenu"), require("kh2sora.core.huddata"), require("kh2sora.core.abil")
+	local _, list = AM.decode(s)
+	for max = 60, 0, -1 do
+		local lo = AM.new_loadout({})
+		local kept, n = AM.load(lo, list, { ap_max = max, level = K.AbilLevel, cost = function(name) local r = HD.abil(K.Hud.data, Abil.item(name, K.AbilLevel(name))); return r and r.ap end }), 0
+		for _, e in ipairs(list) do n = n + e[2] end
+		if kept < n then cvars.kh2sora_ap_max = max; return AM.encode(lo) end
+	end
+end
+
+check.run("test_cl_abilmenu_told", function() -- what is off for want of room is said: once ever for the starting set and for an old list without Dodge Roll
+	local F, T, chat = "kh2sora/abil.txt", "kh2sora/abil_told.txt", S.chat
+	local function said() local t = table.concat(chat, " | "); for i = #chat, 1, -1 do chat[i] = nil end return t end
+	local function become(nw, frames) me.sora = false; S.frame(); me.nw = nw; me.sora = true; S.frame(frames or 300) end
+	S.reload(); fresh(); files[F], files[T] = nil, nil; cvars.kh2sora_ability_aircomboplus = 3; said()
+	become("163=2,158=1,564=1"); local t = said(); check.eq(t:find("Not all abilities can be on at once", 1, true) ~= nil and not t:find("Dodge Roll", 1, true), true, t)
+	become("163=2,158=1,564=1"); check.eq(said(), "", "once ever")
+	me.nw = "158=1,564=1"; S.frame(300); t = said(); check.eq(t:find("the limit here is 60). Off now: ", 1, true) ~= nil, true, "the host lowers it: " .. t)
+	S.frame(300); check.eq(said(), "")
+	cmds.kh2sora_abil_pick(me, nil, { "dodgeroll", "0" }); S.frame(3); me.nw = "158=1,564=0"; S.frame(300); check.eq(said(), "", "his own pick is no loss")
+	check.eq(files[F], "158=1,564=0"); become("158=1,564=0"); check.eq(said(), "", "nor is it an older version's")
+	-- a list from before: Dodge Roll off in it, nobody can tell by whom
+	S.reload(); files[T] = nil; files[F] = "163=2,158=1,564=0"; become("163=2,158=1,564=0"); t = said()
+	check.eq(t:find("is off in your saved abilities", 1, true) and not t:find("Switch", 1, true) ~= nil and not t:find("Not all", 1, true), true, t); check.eq(files[F], "163=2,158=1,564=0", "his list is left alone")
+	become("163=2,158=1,564=0"); check.eq(said(), "", "once ever")
+	S.reload(); files[T] = nil; files[F] = "163=2,158=1,564=1"; become("163=2,158=1,564=1"); check.eq(said(), "", "his list has it")
+	-- a stricter server cuts his list: one line, not at every become
+	files[F] = "163=3,158=1,564=1"; local cut = answer(files[F]); become(cut); check.eq(said():find("Off now: ", 1, true) ~= nil, true, cut); become(cut); check.eq(said(), ""); cvars.kh2sora_ap_max = 60
+	files[F], files[T], cvars.kh2sora_ability_aircomboplus = nil, nil, nil
+end)
+
+check.run("test_cl_abilmenu_told_late", function() -- the server's answer to his list comes late, or his game stood still: nothing is judged before it
+	local F, T, chat = "kh2sora/abil.txt", "kh2sora/abil_told.txt", S.chat
+	local function said() local t = table.concat(chat, " | "); for i = #chat, 1, -1 do chat[i] = nil end return t end
+	local function begin(file, nw, frames) files[F], files[T] = file, "roll start"; me.sora = false; S.frame(); me.nw = nw; me.sora = true; S.frame(frames) end
+	S.reload(); fresh(); said()
+	for _, wait in ipairs({ 240, 1200, 3 }) do
+		begin("163=3,158=1,564=1", "158=1,564=1", wait); check.eq(said(), "", "no answer yet, " .. wait)
+		if wait == 3 then S.skip(20) end
+		me.nw = "163=3,158=1,564=1"; S.frame(300); check.eq(said(), "", "his list is on, after " .. wait)
+	end
+	-- a cut answer, as late: one line; what this server's own rule keeps of the list is the answer
+	local cut = answer("163=3,158=1,564=1"); check.eq(cut ~= "163=3,158=1,564=1", true, cut)
+	begin("163=3,158=1,564=1", "539=1", 1200); check.eq(said(), "")
+	me.nw = cut; S.frame(300); local t = said(); check.eq(select(2, t:gsub("Off now: ", "")), 1, t)
+	cvars.kh2sora_ap_max = 60
+	-- his own pick, answered after 5 s: no loss
+	begin(nil, "163=2,158=1,564=1", 300); said(); cmds.kh2sora_abil_pick(me, nil, { "aircomboplus", "0" }); S.frame(300); me.nw = "163=1,158=1,564=1"; S.frame(300); check.eq(said(), "")
+	files[F], files[T] = nil, nil
+end)
+
+check.run("test_cl_abilmenu_told_no_file", function() -- the file cannot be written: once in this game all the same; the same loss is said again after he put it back on
+	local F, T, chat = "kh2sora/abil.txt", "kh2sora/abil_told.txt", S.chat
+	local function said() local t = table.concat(chat, " | "); for i = #chat, 1, -1 do chat[i] = nil end return t end
+	local write = file.Write
+	S.reload(); fresh(); said(); file.Write = function() end
+	files[F], files[T], cvars.kh2sora_ability_aircomboplus = nil, nil, 3
+	local n = 0
+	for _ = 1, 3 do me.sora = false; S.frame(); me.nw = "163=2,158=1,564=1"; me.sora = true; S.frame(300); if said():find("Not all abilities", 1, true) then n = n + 1 end end
+	file.Write = write; check.eq(n, 1)
+	me.nw = "158=1,564=1"; S.frame(300); check.eq(said():find("Off now", 1, true) ~= nil, true)
+	cmds.kh2sora_abil_pick(me, nil, { "aircomboplus", "1" }); me.nw = "163=1,158=1,564=1"; S.frame(300); check.eq(said(), "")
+	me.nw = "158=1,564=1"; S.frame(300); check.eq(said():find("Off now", 1, true) ~= nil, true, "again")
+	files[F], files[T], cvars.kh2sora_ability_aircomboplus = nil, nil, nil
+end)
+
+check.run("test_cl_abilmenu_told_room", function() -- an old list without Dodge Roll: what he can put on again, and whether there is room for it
+	local F, T, chat = "kh2sora/abil.txt", "kh2sora/abil_told.txt", S.chat
+	local function said() local t = table.concat(chat, " | "); for i = #chat, 1, -1 do chat[i] = nil end return t end
+	local function cost(n) return require("kh2sora.core.huddata").abil(K.Hud.data, require("kh2sora.core.abil").item(n, K.AbilLevel(n))).ap end
+	local function line(f, max)
+		S.reload(); files[F], files[T], cvars.kh2sora_ap_max = f, nil, max
+		me.sora = false; S.frame(); me.nw = f; me.sora = true; S.frame(300)
+		local t = said(); cvars.kh2sora_ap_max = 60; return t
+	end
+	fresh(); said()
+	local own = cost("aircomboplus") * 2 + cost("aerialrecovery"); local roll = cost("dodgeroll")
+	local t = line("163=2,158=1,564=0", own + roll); check.eq(t:find("is off in your saved", 1, true) ~= nil, true, t); check.eq(t:find("Switch", 1, true), nil, "just room: " .. t)
+	t = line("163=2,158=1,564=0", own + roll - 1); check.eq(t:find(" Switch another ability off first: it needs " .. roll .. " Ability Points.", 1, true) ~= nil, true, t)
+	cvars.kh2sora_feature_support = 1
+	local all = roll + cost("secondchance") + cost("oncemore")
+	t = line("163=2,158=1,564=0", own + all - 1)
+	check.eq(t:find("^[^,]+, .+ and .+ are off in your saved abilities") ~= nil and t:find(" Switch others off first: together they need " .. all .. " Ability Points.", 1, true) ~= nil, true, t)
+	t = line("163=2,158=1,415=1,564=0", own + 40); check.eq(t:find("^[^,]+ and [^,]+ are off") ~= nil and not t:find("Switch", 1, true), true, t)
+	cvars.kh2sora_feature_support = nil
+	files[F], files[T] = nil, nil
+end)
+
+check.run("test_cl_abilmenu_told_no_build", function() -- no build of his own: no line about a screen he cannot open, and it is not used up
+	local F, T, chat = "kh2sora/abil.txt", "kh2sora/abil_told.txt", S.chat
+	local function said() local t = table.concat(chat, " | "); for i = #chat, 1, -1 do chat[i] = nil end return t end
+	local ok, data = K.Hud.ok4, K.Hud.data
+	S.reload(); files[F], files[T] = "163=2,158=1,564=0", nil
+	K.Hud.ok4, K.Hud.data = false, nil
+	me.sora = false; S.frame(); me.nw = "158=1,564=0"; me.sora = true; S.frame(600)
+	check.eq(said(), ""); check.eq(files[T], nil, "nothing is marked as said")
+	K.Hud.ok4, K.Hud.data = ok, data; S.frame(5); local t = said(); check.eq(t:find("off in your saved abilities", 1, true) ~= nil, true, "his build is there now: " .. t)
+	files[F], files[T] = nil, nil
+end)
+
 check.run("test_cl_abilmenu_held_at_open", function() -- what is held while it opens does not move the cursor
 	for _, k in ipairs({ KEY_W, KEY_DOWN }) do
 		fresh(); S.keys[k] = true; open(); S.frame(40); check.eq(K.AbilPage.state.cur, 1, "held key"); S.keys[k] = nil; S.frame()

@@ -130,7 +130,10 @@ local function inviteChat(ply, live)
 	local menu = KH2Sora.CMenuActive ~= nil and KH2Sora.CMenuActive()
 	local what = DuelPrompt.invite_chat(held, RealTime(), live, inviteDrawn, menu)
 	if not what then return end
-	if what == "show" then ply:ChatPrint(held.text) end
+	if what == "show" then
+		ply:ChatPrint(held.text)
+		if KH2Sora.OwnLine then KH2Sora.OwnLine(held.text) end
+	end
 	if debugOn() then KH2Sora.Log("duel: invite chat %s menu=%d after=%.2fs", what == "show" and "shown" or "hidden", menu and 1 or 0, RealTime() - held.t) end
 	held = nil
 end

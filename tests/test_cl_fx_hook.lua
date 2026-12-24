@@ -6,8 +6,8 @@ local check = require("lib.check")
 local function u16(v) v = v % 65536; return string.char(v % 256, math.floor(v / 256)) end
 local function u32(v) return u16(v % 65536) .. u16(math.floor(v / 65536)) end
 -- one KFX1 pack (stored) of one-frame, one-triangle elements
-local function pack(names)
-	local body = string.char(0) .. u16(16384) .. u16(1) .. u32(65536) .. u32(65536) .. u32(65536) .. string.char(0)
+local function pack(names, flags)
+	local body = string.char(flags or 0) .. u16(16384) .. u16(1) .. u32(65536) .. u32(65536) .. u32(65536) .. string.char(0)
 		.. u16(1) .. string.char(255, 0, 0) .. u32(3) .. string.char(0) .. string.rep("\1", 54)
 	local at = 8
 	for _, n in ipairs(names) do at = at + 14 + #n end
@@ -19,7 +19,7 @@ local function pack(names)
 	return head .. data
 end
 local FILES = { ["fx/limit.dat"] = pack({ "limit.20", "limit.23", "limit.35" }), ["fx/drive.dat"] = pack({ "sora.15" }), ["fx/master.dat"] = pack({ "master.1", "master.2" }),
-	["fx/valor.dat"] = pack({ "valor.1" }), ["fx/ground.dat"] = pack({ "sora.30", "sora.31", "sora.42" }),
+	["fx/vlight.dat"] = pack({ "valor.5" }, 2), ["fx/valor.dat"] = pack({ "valor.1" }), ["fx/ground.dat"] = pack({ "sora.30", "sora.31", "sora.42" }),
 	["fx/air.dat"] = pack({ "sora.35" }) }
 local GEN = {
 	["kh2sora/gen/fx.lua"] = { frameHz = 60, elements = {} },
@@ -30,14 +30,14 @@ local GEN = {
 		a319 = { slot = 680, win = { { 20, 30, 1869, 21 }, { 14, 32, 406, 6 } } } } },
 	["kh2sora/gen/anti_bodyvol.lua"] = { motion = { a300 = { slot = 604, win = { { 10, 14, 1, 6 } } } } },
 	["kh2sora/gen/fxdrive.lua"] = {
-		packs = { limit = { file = "fx/limit.dat" }, drive = { file = "fx/drive.dat" }, master = { file = "fx/master.dat" }, valor = { file = "fx/valor.dat" },
+		packs = { limit = { file = "fx/limit.dat" }, drive = { file = "fx/drive.dat" }, master = { file = "fx/master.dat" }, valor = { file = "fx/valor.dat" }, vlight = { file = "fx/vlight.dat" },
 			ground = { file = "fx/ground.dat" }, air = { file = "fx/air.dat" } },
 		ground = { a314 = { "sora.30", "sora.31" }, a315 = { "sora.30" } }, air = { a343 = { "sora.35" } }, bodyhit = { [2] = "sora.42" },
-		pack_of = { ["limit.20"] = "limit", ["limit.23"] = "limit", ["limit.35"] = "limit", ["sora.15"] = "drive", ["master.1"] = "master", ["master.2"] = "master", ["valor.1"] = "valor",
+		pack_of = { ["limit.20"] = "limit", ["limit.23"] = "limit", ["limit.35"] = "limit", ["sora.15"] = "drive", ["master.1"] = "master", ["master.2"] = "master", ["valor.1"] = "valor", ["valor.5"] = "vlight",
 			["sora.30"] = "ground", ["sora.31"] = "ground", ["sora.42"] = "ground", ["sora.35"] = "air" },
 		change = {}, revert = { "sora.15" }, triggers = { a314 = { { 24, "sora.31" }, { 28, "sora.30" } }, a343 = { { 0, "sora.35" } } },
 		forms = { anti = { elements = { "sora.42" }, triggers = {}, hit = { [2] = "sora.42" } }, limit = { elements = { "limit.20" }, triggers = {}, code = { charge = "limit.20", shot = "limit.23", arcanum = { "limit.20", "limit.35" } } },
-			master = { elements = { "master.1", "master.2" }, triggers = {} }, valor = { elements = { "valor.1" }, triggers = {} } },
+			master = { elements = { "master.1", "master.2" }, triggers = {} }, valor = { elements = { "valor.1" }, triggers = { entry = { { 0, "valor.5" } } } } },
 	},
 }
 local anims = 0
@@ -1145,4 +1145,63 @@ check.run("ready_has_only_the_small_share", function() -- what is needed now has
 	check.eq(count("why=unworn form=master"), 1, "his gauge does not pay it"); check.eq(count("why=unworn form=valor"), 0, "this one it does")
 	KH2Sora.FxReady, _G.LocalPlayer = nil, oldLocal
 	kbBuild(false); players = {}; run(400)
+end)
+
+-- the light a form keeps on (EXE): the loops his entry starts belong to his body, not to that motion
+check.run("what_a_form_starts_stays_until_its_body_goes", function()
+	cv.kh2sora_debug_fx = 1
+	local V = GEN["kh2sora/gen/fxdrive.lua"].forms.valor
+	V.entry, V.elements[2] = { "valor.5" }, "valor.5"
+	local function run(t) for _ = 1, math.floor(t * 20 + 0.5) do now, frameNo = now + 0.05, frameNo + 1; hooks["Think/kh2sora_fx"]() end end -- (nothing is drawn here)
+	local on, off = "FX form light ply=1 form=valor on", "FX form light ply=1 form=valor off"
+	local function lit() local n = 0 for _, i in ipairs(KH2Sora.FX.live()) do if i.elem == "valor.5" then n = n + 1 end end return n end
+	players = {}; run(192)
+	local a = sora(1, 0); a.base = "idle"; players = { a }; run(1); logs = {}
+	a.form, a.base, a.mseq = VALOR, "entry", 2; run(0.5)
+	check.eq(lit(), 1); check.eq(count(on), 1)
+	-- his entry begins again in the same form (another motion instance): the light starts anew with it, one and not two (review, minor 2)
+	local was = KH2Sora.FX.live()[1].t0
+	a.mseq = 7; run(0.2); check.eq(lit(), 1, "one light"); check.eq(count(on), 2); check.eq(KH2Sora.FX.live()[1].t0 > was, true, "the new one"); run(0.5); check.eq(count(on), 2, "once for the instance")
+	-- a build that can close the round says so in its index (builder/gmod/fxround.py): that goes before the client's own
+	check.eq(KH2Sora.FX.live()[1].turn, 20); V.round = { ["valor.5"] = 240 }; a.mseq = 8; run(0.2)
+	check.eq(KH2Sora.FX.live()[1].turn, 240); check.eq(KH2Sora.FX.live()[1].mix, nil); V.round = nil; logs = { on }
+	a.base, a.mseq = "run", 3; run(30)
+	check.eq(lit(), 1, "half a minute on: his entry is long over"); check.eq(count("FX drive cut"), 0); check.eq(count(on), 1, "started once")
+	a.form, a.base, a.mseq = 0, "idle", 4; run(0.05)
+	check.eq(lit(), 0, "Revert: gone at once"); check.eq(count(off), 1)
+	-- somebody who is in his form already when this player sees him: the light is on, without the flash of the change
+	a.form, a.base, a.mseq = VALOR, "idle", 5; a.dorm = true; run(1); check.eq(lit(), 0)
+	a.dorm = false; run(1); check.eq(lit(), 1)
+	for _, i in ipairs(KH2Sora.FX.live()) do if i.elem == "valor.5" then check.eq(now - i.t0 >= 1, true, "past the flash") end end
+	a.dorm = true; run(0.1); check.eq(lit(), 0, "out of view"); a.dorm = false; run(0.1); check.eq(lit(), 1, "and back")
+	cv.kh2sora_feature_drive = 0; run(0.1); check.eq(lit(), 0, "Drive off"); cv.kh2sora_feature_drive = 1
+	run(1); check.eq(lit(), 1)
+	local real = _G.IsValid; _G.IsValid = function(e) return e ~= a and real(e) end
+	players = {}; run(0.1); _G.IsValid = real; check.eq(lit(), 0, "he left the server")
+	cv.kh2sora_debug_fx, V.entry, V.elements[2] = nil, nil, nil
+end)
+check.run("a_forms_light_is_seen_only_on_a_sora_that_is_drawn", function()
+	local V = GEN["kh2sora/gen/fxdrive.lua"].forms.valor
+	V.entry, V.elements[2] = { "valor.5" }, "valor.5"
+	local rt
+	local realRender, realDraw = _G.render, KH2Sora.FX.draw
+	_G.render = setmetatable({ GetRenderTarget = function() return rt end }, { __index = realRender })
+	local shown
+	KH2Sora.FX.draw = function(live) shown = 0 for _, f in ipairs(live) do if f.elem == "valor.5" and f.alpha > 0 then shown = shown + 1 end end end
+	local function think(t) for _ = 1, math.floor(t * 20 + 0.5) do now, frameNo = now + 0.05, frameNo + 1; hooks["Think/kh2sora_fx"]() end end
+	local function pic(who, target) rt = target; if who then hooks["PostPlayerDraw/kh2sora_fx"](who) end hooks["PostDrawTranslucentRenderables/kh2sora_fx"](false, false, false) rt = nil return shown end
+	players = {}; think(192)
+	local a = sora(1, VALOR); a.base = "idle"; a.Alive = function() return true end; a.LookupBone = function() return nil end; players = { a }; think(2)
+	check.eq(pic(a), 1); think(0.05); check.eq(pic(nil), 0, "he ran out of the picture, or is hidden: no hands of light in the air")
+	think(0.05); check.eq(pic(a), 1, "and back")
+	think(0.05); check.eq(pic(nil, {}), 1, "the water's picture is made before him: the last picture counts"); check.eq(pic(nil), 0)
+	think(0.05); check.eq(pic(a, {}), 1, "first person: he is in the mirror"); check.eq(pic(nil), 0, "but not before his own eyes")
+	-- effects off and on, in the form: the light comes back
+	cv.kh2sora_feature_fx = 0; think(0.1); cv.kh2sora_feature_fx = 1; think(1); check.eq(pic(a), 1, "off and on")
+	-- one that is decoded too late for its trigger
+	local real = KH2Sora.FX.budget
+	players = {}; think(192); a.form, a.base = 0, "idle"; players = { a }; think(0.5)
+	KH2Sora.FX.budget = function() return 0 end; a.form, a.base, a.mseq = VALOR, "entry", 9; think(0.3); a.base, a.mseq = "idle", 10; think(3)
+	KH2Sora.FX.budget = real; think(1); check.eq(pic(a), 1, "after a slow decode"); check.eq(shown, 1, "one, not two")
+	_G.render, KH2Sora.FX.draw, V.entry, V.elements[2] = realRender, realDraw, nil, nil
 end)

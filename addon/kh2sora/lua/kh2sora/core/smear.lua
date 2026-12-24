@@ -6,9 +6,9 @@
 -- (2) Screen passes of effects (PPP 160 pppKeShpDtt, 238 pppSnoMdlDttNorm; EXE): the picture as it is, drawn
 --     again a little shifted. Build data (builder/gmod/fxsmear.py): e = { n = steps, d = { [step] = { x, y, z, right, up, radius, alpha, .. } },
 --     b = { [step] = { x, y, z, radius, push, alpha } } }, steps of 1/30 s from 0, cm.
---       S.at(e, gfr) -> discs | nil, balls | nil ; S.over(e, gfr) -> bool
---       S.disc(buf, pos, R, U, right, up, r, a[, from]) -> n   n corners of 7 numbers (behind the `from` that are there): place, where to take the
---         picture from, strength. pos .. r in units
+--       S.at(e, gfr) -> discs | nil, balls | nil ; S.over(e, gfr) -> bool ; S.round(e, gfr) -> gfr
+--       S.disc(buf, pos, R, U, right, up, r, a[, from]) -> n   n points of 7 numbers (behind the `from` that are there): place, where to take the
+--         picture from, strength. pos .. r in units. POINTS a disc: the middle, eight on the rim; QUADS = which of them each corner of its quads is
 --       S.ball(buf, pos, r, push, a, R, U, F) -> n   (EXE) a corner with the outward way n (camera axes) shows the picture at itself +
 --         push x (nx nz, ny nz, nz)
 local S = {}
@@ -40,10 +40,16 @@ function S.at(e, gfr)
 	if gfr < 0 or i > e.n then return nil end
 	return e.d and e.d[i], e.b and e.b[i]
 end
+-- one that goes on: the frame of its recording at gfr; the first third is its beginning
+function S.round(e, gfr)
+	local all, first = e.n * 2, floor(e.n / 3) * 2
+	if gfr < all - 1e-3 then return gfr end
+	return first + (gfr - all + 1e-3) % (all - first)
+end
 function S.over(e, gfr) return gfr >= e.n * 2 end
 
 local RIM = {}
-for i = 0, 8 do RIM[i] = { cos(i * pi / 4), sin(i * pi / 4) } end
+for i = 0, 7 do RIM[i] = { cos(i * pi / 4), sin(i * pi / 4) } end
 local function put(buf, o, x, y, z, sx, sy, sz, a)
 	buf[o + 1], buf[o + 2], buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7] = x, y, z, sx, sy, sz, a
 	return o + 7
@@ -51,19 +57,16 @@ end
 function S.disc(buf, pos, R, U, right, up, r, a, from)
 	local dx, dy, dz = R.x * right + U.x * up, R.y * right + U.y * up, R.z * right + U.z * up
 	from = from or 0
-	local o = from * 7
-	local function rim(k)
+	local o = put(buf, from * 7, pos.x, pos.y, pos.z, pos.x + dx, pos.y + dy, pos.z + dz, a)
+	for k = 0, 7 do
 		local c, s = RIM[k][1] * r, RIM[k][2] * r
 		local x, y, z = pos.x + R.x * c + U.x * s, pos.y + R.y * c + U.y * s, pos.z + R.z * c + U.z * s
 		o = put(buf, o, x, y, z, x + dx, y + dy, z + dz, 0)
 	end
-	for k = 0, 7 do
-		o = put(buf, o, pos.x, pos.y, pos.z, pos.x + dx, pos.y + dy, pos.z + dz, a)
-		rim(k)
-		rim(k + 1)
-	end
-	return from + 24
+	return from + S.POINTS
 end
+S.POINTS = 9
+S.QUADS = { 1, 2, 3, 4, 1, 4, 5, 6, 1, 6, 7, 8, 1, 8, 9, 2 } -- its eight triangles, two a quad (Source cuts 0 1 2, 0 2 3)
 
 local ROWS, COLS = 8, 14 -- KH2's model: 224 triangles
 function S.ball(buf, pos, r, push, a, R, U, F)

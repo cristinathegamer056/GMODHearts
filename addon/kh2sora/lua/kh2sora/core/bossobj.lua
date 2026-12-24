@@ -93,6 +93,7 @@ function BossObj.new(def)
 		parts_hidden = {}, patterns = def.patterns or BossObj.BOSS_PATTERNS, events = {}, btl_bits = def.btl_bits or 0,
 		-- plan 4 Task 1: the motion's pattern words obj+0xD14 / +0xD18 (range 36 / 37), the reaction-pattern rows (DATA
 		-- 00battle patn), the knock-back (obj+0xD24 dir / +0xD30 speed), our frame clock, the pending 0x1C check (ours, MP)
+		groups0 = def.groups0 or 1, shut = {}, -- (BossObj.group_on); 1 = group 0: DATA B_EX390.mdlx, the word at +4 of the collision table
 		d14 = 0, d18 = 0, patn = def.patn, patn_order = def.patn_order or {}, knock = 0, knock_dir = nil, clock = 0,
 		hurt_due = nil, shove_x = 0, shove_z = 0, -- (obj+0xA48)
 		aim = nil, -- () -> x, z of his own target record obj+0xBF8 | nil (core/bossrun.lua)
@@ -170,7 +171,7 @@ function BossObj.aim(o)
 	if not k then return p.x, p.y - (o.def and o.def.target_height or 0), p.z end
 	local i = 3 * math.max(0, math.min(math.floor(m.blend > 0 and m.t0_gfr or m.t), (#k + 1) / 3 - 1))
 	local s, c = math.sin(o.dir), math.cos(o.dir)
-	return p.x + k[i] * c + k[i + 2] * s, p.y - k[i + 1], p.z + k[i + 2] * c - k[i] * s
+	return p.x - k[i] * c + k[i + 2] * s, p.y - k[i + 1], p.z + k[i + 2] * c + k[i] * s -- (left = (-cos, sin) in (x, z), as every track of his)
 end
 -- bone 2 of a boss's weapon as his motion has it now (gen ally.<hand>.motions[slot].key): the point (or with w 0 the way) x along the bone's own
 -- x axis, boss space. nil: another bone, or no track. The track is 0-based (builder/gmod/bossdata.py Zero), six numbers a GFR
@@ -321,7 +322,8 @@ function BossObj.body_off(o)
 	local a = math.floor(t)
 	local f, c = t - a, math.min(a + 1, n)
 	local lx, ly, lz = b.x[a] + (b.x[c] - b.x[a]) * f, b.y[a] + (b.y[c] - b.y[a]) * f, b.z[a] + (b.z[c] - b.z[a]) * f
-	local sn, cs = math.sin(o.dir), math.cos(o.dir)
+	local face = BossObj.facing(o)
+	local sn, cs = math.sin(face), math.cos(face)
 	return lz * sn - lx * cs, -ly, lz * cs + lx * sn
 end
 
@@ -356,6 +358,8 @@ local function root_step(o, m, t)
 	o.root_d = d
 	m.rlast = { x, y, z, yaw }
 end
+
+local function root_yaw(o) local l = not o.xyzrot and o.motion.root and o.motion.rlast; return l and l[4] or 0 end -- how far the motion's root has turned him so far
 
 local function motion_tick(o, dt)
 	local m = o.motion
@@ -414,7 +418,18 @@ BossObj.FT_FX = 1 -- EXE
 -- Anim fix: range 22 [deg] turns him toward his target every frame it is on (EXE case 0x16 -> EXE ->
 -- turn_dir by deg, 0 = his own rate); frame trigger 15 [deg]: 0 = the wish obj+0x7A8 to it (EXE; BossObj.
 -- steer_yaw turns him), else one such turn.
+-- Frame trigger 7 [a, b] starts his script's trigger 17 with (his handle, a, b) (EXE case 7 -> EXE key 0x11): o.on_callback(a, b), last
+-- as the effects do, in their order. Axel's storm: it slows its own last part
+BossObj.FT_CALLBACK = 7 -- EXE
 BossObj.FT_AIM = 15 -- EXE
+-- Is collision group g on (his reaction rows' groups)? EXE: the script's word first (o.shut: core/bdxcall/obj.lua 1,53 / 1,54;
+-- a motion change leaves it), then the motion's range 4, then his collision table's own word (o.groups0, bit g & 31). Not modelled:
+-- the script or a motion that opens / shuts the other way (1,52; range 5): neither Roxas nor Axel does
+function BossObj.group_on(o, g)
+	if o.shut[g] then return false end
+	return o.motion.groups[g] or band(o.groups0, lshift(1, g)) ~= 0
+end
+
 function BossObj.motion_ranges(o)
 	local m = o.motion
 	local range, groups, on = 0, m.groups, m.on
@@ -460,6 +475,9 @@ function fire(o, a, b)
 			elseif ty == BossObj.FT_FX then
 				o.fx_due = o.fx_due or {}
 				o.fx_due[#o.fx_due + 1] = v
+			elseif ty == BossObj.FT_CALLBACK and o.on_callback then
+				o.fx_due = o.fx_due or {}
+				o.fx_due[#o.fx_due + 1] = { v or 0, r[3] and r[3][2] or 0 }
 			end
 		end
 	end
@@ -468,7 +486,8 @@ function fire_fx(o)
 	local list = o.fx_due
 	o.fx_due = nil
 	for _, id in ipairs(list or {}) do
-		if not o.anmatr_off[id] then
+		if type(id) == "table" then o.on_callback(id[1], id[2])
+		elseif not o.anmatr_off[id] then
 			local h = BossFx.start(o, id, "motion")
 			if o.on_anmatr then o.on_anmatr(id, h) end
 		end
@@ -495,14 +514,14 @@ end
 -- 10 / 33 attack windows (core/bossrun.lua), 13 the attach's end, 16..19 script bits, 22 the turn, 26 the command gate, 27 cannot be hit
 -- (captured fighters: core/bossrun.lua), 9 no control, 36 / 37 patterns.
 -- Frame triggers (EXE): 0 the take-off, 15 the aim, 1 effects, 8 sounds, 13 / 14 voices and 2 the footsteps of a held Sora (each client: core/bosssnd.lua), 9..12 script bits,
--- 0x1C the karma check; 25 a new hit group (core/bossrun.lua).
+-- 0x1C the karma check; 7 his script's trigger 17, 25 a new hit group (core/bossrun.lua).
 BossObj.RUNS = {
 	range = { [3] = true, [4] = true, [9] = true, [10] = true, [13] = true, [16] = true, [17] = true, [18] = true, [19] = true, [24] = true,
 		[22] = true, [26] = true, [27] = true, [30] = true, [31] = true, [33] = true, [36] = true, [37] = true, [44] = true }, -- (31, 44: BossObj.body_bits)
-	trigger = { [0] = true, [1] = true, [2] = true, [8] = true, [9] = true, [10] = true, [11] = true, [12] = true, [13] = true, [14] = true, [15] = true, [25] = true,
+	trigger = { [0] = true, [1] = true, [2] = true, [7] = true, [8] = true, [9] = true, [10] = true, [11] = true, [12] = true, [13] = true, [14] = true, [15] = true, [25] = true,
 		[0x1C] = true },
 	-- the script's own (its trigger table, the engine starts them; core/bossrun.lua KEY_*): 0 init, 1 main
-	script = { [0] = true, [1] = true, [6] = true, [11] = true, [13] = true, [14] = true, [15] = true, [16] = true },
+	script = { [0] = true, [1] = true, [6] = true, [11] = true, [13] = true, [14] = true, [15] = true, [16] = true, [17] = true },
 }
 -- BossObj.gaps(def) -> { { kind = "range" | "trigger", type, n = motions with it, first = "slot" | "set:slot" }, .. } the
 -- types in the def's motions, hooked sets and captures that are not in BossObj.RUNS (ranges first, by type)
@@ -559,7 +578,7 @@ function BossObj.capture(o, slot, blend, id)
 	if not o.motions[slot] then return 0 end
 	BossObj.motion_start(o, slot, blend or 0, 0)
 	o.motion.fresh = true -- his motion's own frame of this tick is over already (KH2: each object ticks once a frame)
-	o.capture, o.capture_id, o.capture_slot = true, id, slot
+	o.capture, o.capture_id, o.capture_slot, o.left_by = true, id, slot, nil
 	o.capture_n = (o.capture_n or 0) + 1
 	return id
 end
@@ -570,8 +589,36 @@ function BossObj.capture_tick(o)
 		if m.ended then m.ended = false end
 		return
 	end
+	local on = not m.none and m.slot == o.capture_slot
 	motion_frame(o, 1)
-	if m.none or m.slot ~= o.capture_slot or m.ended then o.capture = false end
+	if m.none or m.slot ~= o.capture_slot or m.ended then
+		o.capture = false
+		local r = on and m.ended and o.motions[o.capture_slot].root -- (cut short: no end place; at its end the pushed motion is on already: Axel's all push 4)
+		if r then o.left_by = { root_at(r, #r.z) } end
+	end
+end
+-- where the capture motion that has just ended leaves him: KH2 moves the object itself with the root (EXE), ours had him stand still
+-- meanwhile -> x, y, z (from his place and facing), yaw | nil: no root, or none has ended
+function BossObj.left_at(o)
+	local l = o.left_by
+	if not l then return nil end
+	local sn, cs = math.sin(o.dir or 0), math.cos(o.dir or 0)
+	return o.pos.x + l[3] * sn - l[1] * cs, o.pos.y - l[2], o.pos.z + l[3] * cs + l[1] * sn, (o.dir or 0) - l[4]
+end
+
+-- One KH2 frame of a held object after its motion: what the script asked of it (obj_wish_dir, obj_move_request), as KH2's update does for every
+-- object, the player's too: the yaw goes toward the wish by at most its own rate x frametime (EXE), then unit x speed x
+-- frametime through the mover's collision (EXE: a wall stops it), once (obj+0xA58 is cleared there).
+-- px, pz (cm): what the boss's body pushes him by, in the same sum (core/bossrun.lua). step(tx, ty, tz) -> x, y, z: where that way ends. The capture motion's own root is not in it (core/bossrun.lua body_at)
+function BossObj.held_move(o, gfr, px, pz, step)
+	BossObj.steer_yaw(o, gfr)
+	local r, p = o.move_req, o.pos
+	o.move_req = nil
+	local k = r and r.speed * gfr or 0
+	if k == 0 and px == 0 and pz == 0 then return end
+	r = r or o.pos
+	p.x, p.y, p.z = step(p.x + r.x * k + px, p.y + r.y * k, p.z + r.z * k + pz)
+	o.walked = o.capture_n
 end
 
 -- Acts
@@ -585,6 +632,19 @@ local function sync_call(o, entry, tag, args)
 	if r ~= "done" then vm.log("BDX act callback " .. tag .. " did not end in one run (" .. r .. ")") end
 	BdxVM.release(vm, th)
 end
+-- His face (Data Axel plan Task 18, D-BOSS-150): the picture scripts his script starts (event "face", id, on). One whose act ends without its stop (a hit
+-- cuts his line at the start off) is stopped with that act: o.faces = { [id] = the thread of the act that started it }
+function BossObj.face(o, id, on)
+	o.faces = o.faces or {}
+	o.faces[id] = on and o.act_th or nil
+	BossObj.event(o, { "face", id, on })
+end
+local function end_faces(o, th)
+	for id, by in pairs(o.faces or {}) do
+		if by == th then BossObj.face(o, id, false) end
+	end
+end
+
 local function end_act(o) -- EXE
 	local row, th = o.act_row, o.act_th
 	if not th then return end
@@ -592,6 +652,7 @@ local function end_act(o) -- EXE
 	-- again (GUESS: KH2's own order inside EXE not read to the end)
 	o.act_th, o.act_row, o.act = nil, nil, nil
 	if row.on_end ~= 0 then sync_call(o, row.on_end, "act_end " .. row.name) end
+	end_faces(o, th)
 	BdxVM.kill(o.vm, th)
 end
 local function begin(o, row) -- EXE
@@ -698,6 +759,8 @@ BossObj.KNOCK_DECAY = 0.9 -- EXE: obj+0xD30 x EXE (0.9) ^ frametime each frame
 BossObj.KNOCK_MIN = 1.0 -- EXE: below EXE (1.0) it stops
 
 function BossObj.hurt_slot(s) return s ~= nil and s >= 10 and s < 40 end -- EXE
+-- does o play a hurt motion now? o.hurting() answers for a fighter whose motions have no KH2 number here (core/bossrun.lua)
+function BossObj.hurt_now(o) return o.hurting and o.hurting() or BossObj.hurt_slot(o.motion.slot) end
 
 -- The reaction-pattern rewrite (EXE, from the hit handler EXE): for each patn row in file order whose
 -- bit is in (obj+0xD14 | obj+0xD10) & ~obj+0xD18, the kind becomes row[hit kind + 1] unless 255 (the row reads the hit's
@@ -921,16 +984,18 @@ function BossObj.shove(o, dx, dz) o.shove_x, o.shove_z = o.shove_x + dx, o.shove
 --   the push EXE: none with flag 1 or in the frame of a warp (obj+0x9B8 bit 12: EXE, cleared by the mover)
 --   immovable EXE: flag 2 (Roxas' atk_keyblade, on_start L17452), range 31, an attach; not modelled: flag 10, an event
 --   the heaviest EXE: range 44 (DATA Roxas' 202 to 204: his leap and dive)
-function BossObj.body_bits(o)
+-- o.warped: since the glue last asked (a tick may run several frames; sv_boss.lua clears it); now = in this KH2 frame alone (o.warp_now)
+function BossObj.body_bits(o, now)
 	local f = BossObj.check_flag
 	if o.left then return bor(Actor.NOLOCK, Actor.NOAUTO, Actor.NOBODY) end
 	local n = 0
 	if f(o, 5) or f(o, 19) or f(o, 28) then n = bor(n, Actor.NOLOCK) end
 	if f(o, 3) then n = bor(n, Actor.NOAUTO) end
-	if o.warped or f(o, 1) then n = bor(n, Actor.NOBODY) end
+	if now and o.warp_now or not now and o.warped or f(o, 1) then n = bor(n, Actor.NOBODY) end
 	if o.attach or f(o, 2) or o.motion.on[31] then n = bor(n, Actor.FIXED) end
 	if o.motion.on[44] then n = bor(n, Actor.HEAVY) end
 	if o.attach then n = bor(n, Actor.ATTACHED) end
+	if f(o, 0) and f(o, 1) then n = bor(n, Actor.GONE) end
 	return n
 end
 
@@ -946,13 +1011,16 @@ function BossObj.move(o, gfr, world)
 	end
 	local dx, dy, dz = 0, 0, 0
 	local rd = o.root_d
-	if rd and not par then -- EXE: the yaw delta first, then the delta turned by the new yaw (+x left, +y up, +z forward)
-		if rd[4] ~= 0 and not o.xyzrot then -- the wish turns with it (EXE adds the delta to obj+0x7A8 too)
-			local wish = wrap(o.wish_dir + rd[4])
-			BossObj.set_yaw(o, o.dir + rd[4])
+	-- EXE: the yaw first (EXE keeps it negated, -atan2: + in the track is his left, + in obj+0x68C his right), then the way
+	-- (+x left, +y up, +z forward) turned by the yaw less the root's own so far: along his facing at the motion's start
+	if rd and not par then
+		if rd[4] ~= 0 and not o.xyzrot then -- the wish turns with it (obj+0x7A8)
+			local wish = wrap(o.wish_dir - rd[4])
+			BossObj.set_yaw(o, o.dir - rd[4])
 			o.wish_dir = wish
 		end
-		local s, c = math.sin(o.dir), math.cos(o.dir)
+		local a = o.dir + root_yaw(o)
+		local s, c = math.sin(a), math.cos(a)
 		dx, dy, dz = rd[3] * s - rd[1] * c, -rd[2], rd[3] * c + rd[1] * s -- left = (-cos, sin) in (x, z); KH2 y down
 	end
 	local r = o.move_req
@@ -1037,16 +1105,26 @@ function BossObj.move(o, gfr, world)
 	p.x, p.y, p.z = x, y, z
 	if landed then BossObj.land(o) end
 	if not (o.air or o.root_air or o.float) then o.last_floor = y end -- fix round 1: the fall's no-floor guard (GUESS)
-	o.move_req, o.movement = nil, nil -- one frame each (EXE, above)
+	o.move_req, o.movement, o.warp_now = nil, nil, nil -- one frame each (EXE, above)
 	BossFx.age(o, gfr) -- plan 5 Task 2: effects that end by themselves
 	local f = o.fade
 	if f then
 		f.t = f.t + gfr
-		if f.frames <= 0 or f.t >= f.frames then o.alpha = f.to; o.fade = nil
+		if f.t >= f.frames then o.alpha = f.to; o.fade = nil
 		else o.alpha = f.from + (f.to - f.from) * f.t / f.frames end
+	elseif o.alpha <= 0 and not o.left then -- (ours: his act was cut off in the wall)
+		o.unseen = (o.unseen or 0) + gfr
+		if o.unseen > BossObj.HIDDEN_MAX then BossObj.fade(o, 1, 10) end
 	end
 end
 
+-- how much of him is seen (obj+0xA08; EXE: always from the other end, no frames = one). o.faded = the last one, for
+-- the clients (sv_boss.lua sendFade); core/bossdraw.lua BossDraw.alpha is the same way there
+BossObj.HIDDEN_MAX = 300 -- GFR (ours): never unseen for longer; his script comes back after 60
+function BossObj.fade(o, to, frames)
+	o.fade = { from = 1 - to, to = to, frames = math.max(1, frames), t = 0 }
+	o.faded, o.unseen = o.fade, 0
+end
 -- one whole frame without a script (the finish's body without a "dead" act; tests)
 function BossObj.tick(o, gfr, world)
 	BossObj.begin(o, gfr, world)
@@ -1093,15 +1171,21 @@ end
 -- other's frame. GUESS-light: action 3's own step (its table entry at EXE + 3 is data, not read) adds nothing;
 -- the other's frame = its place and yaw (ours: no root on a fighter's proxy).
 --   BossObj.follow(o, par, rd) -> x, y, z   rd = { x left, y up, z forward, yaw } of this frame or nil; sets his yaw
+--   BossObj.facing(o) -> the yaw his body has in the world: attached = the frame he hangs on, without his own root's turn, which goes to obj_dir only
+--     (EXE adds it to the facing, EXE turns him by obj+0x680, zeroed by the attach). FOOTAGE: Data Axel lies still in Clear Light
+--     while the root of his 242 makes half a turn, then stands up facing Sora
+function BossObj.facing(o) return o.attach and not o.xyzrot and o.attach_face or o.dir or 0 end
 function BossObj.follow(o, par, rd)
 	local L = o.attach_local or { 0, 0, 0, 0 }
 	o.attach_local = L
 	if rd then
-		L[4] = L[4] + rd[4]
-		local s, c = math.sin(L[4]), math.cos(L[4])
+		L[4] = L[4] - rd[4] -- (as in BossObj.move: EXE negates it too)
+		local a = L[4] + root_yaw(o)
+		local s, c = math.sin(a), math.cos(a)
 		L[1], L[2], L[3] = L[1] + rd[3] * s - rd[1] * c, L[2] - rd[2], L[3] + rd[3] * c + rd[1] * s
 	end
 	local P = par.dir or 0
+	o.attach_face = P
 	if not o.xyzrot then BossObj.set_yaw(o, P + L[4]) end
 	local s, c = math.sin(P), math.cos(P)
 	local q = par.pos

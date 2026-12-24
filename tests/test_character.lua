@@ -26,3 +26,18 @@ check.run("test_character_voice", function()
 	check.eq(C.voice_row(4, sora[4], his), 4); check.eq(C.voice_row(11, sora[11], his), 7, "the spell's name: his shout")
 	check.eq(C.voice_row(22, sora[22], his), nil, "Sora is silent"); check.eq(C.voice_row(9, nil, his), nil); check.eq(C.voice_row(11, sora[11], {}), nil)
 end)
+
+check.run("the air moves KH2 never gave Roxas: whose jacket he has there", function()
+	for _, n in ipairs({ "hover", "glide", "glide_l", "glide_r" }) do -- user, 2026-12-24: the fall's front panel hung down as a long tongue in Final's hover
+		for _, form in ipairs({ false, true }) do
+			local move, hair, at = C.air(n, form)
+			check.eq(move, "brun", n); check.eq(hair, false, "the hair swings"); check.eq(at.mid, 20); check.eq(at.sway, 3)
+			check.eq(C.air(n .. "_b16", form), "brun_b16", "with the body's own blend")
+		end
+	end
+	for _, n in ipairs({ "a160", "a160_b8" }) do
+		local move, hair, at = C.air(n); check.eq(move, (n:gsub("a160", "fall")), "KH2's own"); check.eq(hair, true); check.eq(at, nil, "it plays")
+	end
+	check.eq(C.air("fall_b8"), nil, "his own already"); check.eq(C.air("fall_b8", true), "fall_b8", "a form's fall: only physics else"); check.eq(select(2, C.air("fall", true)), true)
+	for _, n in ipairs({ "roll", "idle_b8", "a300", "m050", "hoverx" }) do check.eq(C.air(n), nil, n); check.eq(C.air(n, true), nil, n) end
+end)

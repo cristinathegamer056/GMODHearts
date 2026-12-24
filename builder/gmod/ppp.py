@@ -366,6 +366,7 @@ class Particle:
         self.draw = (WORLD, self.rot, self.pos)                     # (axes, 3 x 3, position in the world) of a draw
         self.mime = None                                            # a model's points between two models
         self.parent = self.slot = None
+        self.root = None                                            # the frame its ball was born in: the first one below what the effect starts itself; None = that
         self.call, self.since = 0, None                             # the call it was born in; the same, if the owner's place is kept
         self.push = 0.0                                             # how far its draws are shifted in depth (_depth)
         self.pool = {}                                              # what a command keeps: work offset -> state
@@ -409,6 +410,8 @@ class Player:
         self.ended = False                          # the owner has let a looping effect go
         self.shifts = []                            # what the pushes from ALONG on mean
         self.quiet = False                          # a loop is run up to its start: nothing is born
+        self.births, self.only = [], None           # Particle.root of every ball so far; only = (from, to): draws nothing but the balls born then, () = nothing but the source (gmod/fxround.py)
+        self.widths = False                         # a ribbon whose way has no length (its owner stands still) keeps its width all the same, to any side
         self.wait, self.fresh = F(0), True
         self.place(*struct.unpack("<9f", element[0x1C:0x40]) if element else (0, 0, 0, 0, 0, 0, 1, 1, 1))
         if element:
@@ -434,6 +437,10 @@ class Player:
     def birth(self, slot, parent=None):
         p = Particle(slot.prog)
         p.parent, p.slot, p.call = parent, slot, self.calls
+        if parent is not None:
+            p.root = self.calls - 1 if parent.root is None else parent.root
+            if parent.root is None:
+                self.births.append(p.root)
         if slot.run:                                # the oldest one keeps its place in front (EXE)
             self.alive.insert(self.alive.index(slot.run[0]) + 1, p)
         else:
@@ -522,6 +529,8 @@ class Player:
                                 before(self, p, c, t, k)
                             n = len(out)
                             run(self, p, c, k, step, out)
+                            if self.only is not None and not (p.root is None if not self.only else p.root is not None and self.only[0] <= p.root < self.only[1]):
+                                del out[n:]
                             at = OVER_KEY.get(c.id)
                             if at and len(k) > at and k[at]:
                                 out[n:] = [(s[:2] + (s[2] | OVER,) + s[3:], rows) for s, rows in out[n:]]
@@ -1948,6 +1957,8 @@ def _draw_ribbon(pl, p, c, k, step, out):
     if not k[0x11]:
         line = (line @ pl.rot.T + pl.pos).astype(F)
     way = np.array([norm(line[min(j, segs - 1)] - line[min(j, segs - 1) + 1]) for j in range(segs + 1)], F)
+    if pl.widths:
+        way[~way.any(1)] = (1, 0, 0)
     wide = (way * F(F(getf(0xC) * p.f3(c.work[1])[0]) * pl.size[0])).astype(F)
     if k[0x10]:                                         # ends in a point
         f = F(1)

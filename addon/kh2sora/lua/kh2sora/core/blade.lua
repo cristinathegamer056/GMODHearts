@@ -5,7 +5,7 @@
 -- power}...}, seg = { [gfr] = {gx, gy, gz, tx, ty, tz} } } in Sora's frame (+x left, +y up, +z forward). Vectors are {x, y, z}.
 --   Blade.set_data(d)
 --   Blade.lay(d, lines) -> n   before set_data: the hit lines that follow KH2's own poses over the plain ones (sv_combat.lua, D-HIT-1)
---   Blade.window(name, f) -> win | nil     win = {start, stop, atkp, group, power, index, over}; start <= f < over.
+--   Blade.window(name, f) -> win | nil     win = {start, stop, atkp, group, power, index, over, twin}; start <= f < over. twin: Rehit.twins
 --       EXE (every motion range: start <= f < end; -1 = to the motion's end), EXE: the attack dies on
 --       the first tick its range is off, so the mset's end GFR itself hits nothing. over = stop; a window baked up to the
 --       motion's last GFR (the bake writes an open end, -1, as the motion's length) keeps that GFR: over = stop + 1.
@@ -62,11 +62,13 @@
 --   (sph). Its spheres carry body = true. With fields h and up too (limit: Zantetsuken a304, DATA P_EX100_KH1F.mdlx group 20: r 750,
 --   h 300, 250 up) it is an upright ellipsoid over his root. GUESS: the touch test is the Keyblade spheres' own (KH2's body shape test is not
 --   traced: our notes).
-local Params
+local Params, Rehit
 if include then
 	Params = include("kh2sora/core/params.lua")
+	Rehit = include("kh2sora/core/rehit.lua")
 else
 	Params = require("kh2sora.core.params")
+	Rehit = require("kh2sora.core.rehit")
 end
 
 local sin, cos, sqrt, floor = math.sin, math.cos, math.sqrt, math.floor
@@ -90,8 +92,10 @@ local function build(d)
 			if f > m then m = f end
 		end
 		lst[name] = m
+		local twins = Rehit.twins(e.win or {})
 		for i, w in ipairs(e.win or {}) do
 			if not w.index then
+				w.twin = twins[i]
 				w.start, w.stop, w.atkp, w.group, w.power, w.index = w[1], w[2], w[3], w[4], w[5], i
 				w.over = (m >= 0 and w.stop >= m) and w.stop + 1 or w.stop
 			end

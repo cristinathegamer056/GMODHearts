@@ -26,6 +26,7 @@ end
 local BossSnd = need("kh2sora/core/bosssnd.lua")
 local Play = need("kh2sora/core/bossfxplay.lua")
 local BossFxNet = need("kh2sora/core/bossfxnet.lua")
+local BossGen = need("kh2sora/core/bossgen.lua")
 local BossCmd = need("kh2sora/core/bosscmd.lua")
 local FxBind = need("kh2sora/core/fxbind.lua")
 local Ring = need("kh2sora/core/ring.lua")
@@ -168,6 +169,7 @@ local function stateOf(ent)
 		local set = setOf(S.name)
 		if set == nil then return S end
 		S.ok, S.set = set ~= false, set
+		S.q.many, S.q.keep = BossGen.FEW[S.name], BossGen.lasting(S.name) -- (over the cap: as cl_bossfx.lua's list)
 	end
 	return S
 end
@@ -176,12 +178,12 @@ local function seKey(S, id)
 	return S.set.sec.se[id] or KH2Sora.Sound.weapon_key(id)
 end
 
-local function speak(ent, S, cue, prio, src, f) -- f: the trigger's GFR in his motion
+local function speak(ent, S, cue, prio, src, at, f) -- at: when it was due; f: the trigger's GFR in his motion
 	if cvVoice and not cvVoice:GetBool() then return end
 	local key = S.set.sec.voice[cue]
 	local path, vol, dur = nil, nil, 0
 	if key then path, vol, dur = KH2Sora.Sound.clip(key) end
-	if not BossSnd.voice(S.voice, CurTime(), prio, path and dur or 0, f and S.nth, f) then return end
+	if not BossSnd.voice(S.voice, CurTime(), prio, path and dur or 0, f and S.nth, f, at, S.begun) then return end
 	hush(ent, S)
 	S.voicePath = path
 	if path then ent:EmitSound(path, level("snd_level_voice"), 100, vol, CHAN_VOICE) end
@@ -258,7 +260,7 @@ end
 local function script(ent, S, rec)
 	if S.now - rec.t > BossSnd.LATE then return end
 	if rec.op == OP.voice then
-		if not ent:IsDormant() then speak(ent, S, rec.cue, rec.prio or 0, "script") end
+		if not ent:IsDormant() then speak(ent, S, rec.cue, rec.prio or 0, "script", rec.t) end
 		return
 	end
 	local key = seKey(S, rec.id)
@@ -269,6 +271,12 @@ local function script(ent, S, rec)
 	dbg(ent, "script", rec.id, key)
 end
 
+-- the start of one of the many that come for every fighter (BossGen.FEW), without a sound of its own: it takes no place in the list
+local function mute(S, rec, el)
+	local row = rec.op == OP.start and S.q.many and S.q.many[rec.id] and el and el[rec.id]
+	return row and (row.se or -1) <= 0
+end
+
 local function bossTick(ent, S, t)
 	S.now = t
 	local fx = KH2Sora.BossFxTable(S.name)
@@ -277,7 +285,7 @@ local function bossTick(ent, S, t)
 		sounds(ent, S, rec.t) -- (what began before this record, in a long frame too)
 		if rec.op == OP.se or rec.op == OP.voice then
 			script(ent, S, rec)
-		else
+		elseif not mute(S, rec, el) then
 			Play.sweep(S.q, rec.t)
 			Play.step(S.q, rec, el)
 		end
@@ -288,14 +296,15 @@ local function bossTick(ent, S, t)
 	if ent:IsDormant() then return BossSnd.away(S.st) end
 	local rec = { slot = ent:GetMSlot(), set = ent:GetMSet(), start = ent:GetMStart(), f0 = ent:GetMF0(), speed = ent:GetMSpeed(),
 		blend = ent.GetMBlend and ent:GetMBlend() or 0 }
-	for _, e in ipairs(BossSnd.motion(S.st, S.name, rec, t, S.set.M)) do
+	local evs = BossSnd.motion(S.st, S.name, rec, t, S.set.M)
+	for i, e in ipairs(evs) do
 		if e == BossSnd.CUT then
 			cut(S.mot)
-			S.nth = (S.nth or 0) + 1 -- which start of a motion this is
+			S.nth, S.begun = (S.nth or 0) + 1, evs.at[i] -- which start of a motion this is, and when
 		elseif e.kind == "se" then
 			if S.mot[e.id] or not BossSnd.heard(S.heard, e.id, (KH2Sora.BossPlace(ent)), t) then motionSe(ent, S.mot, e.id, seKey(S, e.id), "motion") end
 		elseif e.kind == "voice" then
-			speak(ent, S, e.id, e.prio or 0, "motion", e.f)
+			speak(ent, S, e.id, e.prio or 0, "motion", evs.at[i], e.f)
 		end
 	end
 end
@@ -331,6 +340,7 @@ end
 
 -- cl_bossfx.lua hands every message on, whatever kh2sora_feature_fx is
 function KH2Sora.BossSndEvents(ent, recs)
+	if KH2Sora.BossDimEvents then KH2Sora.BossDimEvents(ent, recs) end -- how dark the map is (cl_bossdim.lua), also without sounds here
 	if not on() then return end
 	local S = stateOf(ent)
 	if S.ok == false then return end

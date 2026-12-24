@@ -3,6 +3,7 @@
 # Add a new GMod API name here when the code starts using it (one name per line; "#" starts a comment).
 # ---- Lua 5.1 / LuaJIT base
 _G _VERSION assert collectgarbage dofile error getfenv getmetatable ipairs load loadfile loadstring module next pairs
+language
 pcall print rawequal rawget rawlen rawset require select setfenv setmetatable tonumber tostring type unpack xpcall
 bit coroutine debug io jit math os package string table
 # ---- GMod API (in use)
@@ -21,7 +22,7 @@ TEXT_ALIGN_LEFT UnPredictedCurTime Vector angle_zero chat color_white concommand
 # prop protection addons (asked with a nil check)
 CPPI
 cam hook input isfunction istable kh2pad killicon net physenv player player_manager render scripted_ents surface timer util 
-spawnmenu vector_origin SCHED_FLINCH_PHYSICS SCHED_FORCED_GO_RUN
+spawnmenu g_SpawnMenu vector_origin SCHED_FLINCH_PHYSICS SCHED_FORCED_GO_RUN
 CreateMaterial EyeAngles MATERIAL_QUADS MATERIAL_TRIANGLES MATERIAL_FOG_NONE mesh
 include
 system
@@ -50,7 +51,7 @@ ACT_IDLE
 # release task 1: GenLoad hashes / the server mode (sh_gen.lua)
 GetGlobal2String SetGlobal2String FCVAR_ARCHIVE
 # HUD H1 task 7: KH2 additive / subtractive sprite blends (cl_hud.lua render.OverrideBlend)
-BLEND_SRC_ALPHA BLEND_ZERO BLEND_SRC_COLOR BLEND_ONE BLENDFUNC_ADD BLENDFUNC_REVERSE_SUBTRACT
+BLEND_SRC_ALPHA BLEND_ZERO BLEND_SRC_COLOR BLEND_ONE_MINUS_SRC_COLOR STENCIL_ALWAYS STENCIL_EQUAL STENCIL_KEEP STENCIL_REPLACE RT_SIZE_LITERAL BLEND_ONE BLENDFUNC_ADD BLENDFUNC_REVERSE_SUBTRACT
 # ---- wisdom tasks 8 / 9: the map (a bullet stops at it), the bullets' damage type
 DMG_GENERIC SOLID_BSP SOLID_BBOX
 # HUD cost: polygons as meshes (cl_hudmesh.lua), their check (cl_hudcmp.lua)

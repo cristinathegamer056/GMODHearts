@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUILDER = os.path.normpath(os.path.join(HERE, ".."))
 sys.dont_write_bytecode = True
 sys.path.insert(0, BUILDER)
-from gmod import sounddata  # noqa: E402
+from gmod import kbsounds, sounddata  # noqa: E402
 
 LUAJIT = [p for p in (os.path.join(BUILDER, "..", "tools", "luajit", "bin", "luajit.exe"),
                       os.path.join(devpaths.ROOT, "tools", "luajit", "bin", "luajit.exe")) if os.path.isfile(p)]
@@ -628,6 +628,21 @@ class BossSounds(unittest.TestCase):   # plan 5 Task 7: gen/sounds.lua boss.<nam
         b = self.build({"se": [500001, 500099]})["boss"]["roxas"]
         self.assertEqual(b["se"][500001], "se/se500.win32.scd#1")
         self.assertNotIn(500099, b["se"], "no such clip: silent")
+
+    def test_the_thrown_blades_hit_sound(self):
+        """Data Axel plan Task 19: the cue his capture's blade rows name (roster blade_se) is a hit of Sora's: hit[14], and kbsounds.py takes it from there
+        for the other Keyblades. Only with a boss who has it, only when the bake has the clip"""
+        def hit(names, clip=True):
+            r, t, s = fixture()
+            if clip:
+                t["se/se500.win32.scd#14"] = snd_wav("se/se500", 14)
+            return sounddata.build_sounds(r, t, s, True, bosses={n: {"bank": 262, "voice": "n_axel_re", "trig": {}} for n in names})
+        d = hit(["axel"])
+        self.assertEqual(d["hit"].get(14), "se/se500.win32.scd#14")
+        self.assertIn("se/se500.win32.scd#14", d["files"])
+        self.assertIn(14, kbsounds.cues([d["files"]]))
+        for names, clip in ((["roxas"], True), ([], True), (["axel"], False), (["made"], True)):
+            self.assertNotIn(14, hit(names, clip)["hit"], (names, clip))
 
     def test_no_se(self):
         r, t, s = fixture()

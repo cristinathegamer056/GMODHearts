@@ -82,7 +82,7 @@ local function nick(p)
 end
 
 local function chat(p, msg)
-	if IsValid(p) and p:IsPlayer() then p:ChatPrint(msg) end
+	if IsValid(p) and p:IsPlayer() and not (KH2Sora.Say and KH2Sora.Say(p, msg)) then p:ChatPrint(msg) end -- (sv_ownlines.lua)
 end
 
 -- ------------------------------------------------------------------ NW2 mirror

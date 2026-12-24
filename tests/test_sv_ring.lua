@@ -81,6 +81,61 @@ check.run("a small ring of the host's: he is still in it", function()
 	radius = 500
 end)
 
+check.run("the ring of a boss's own size, whatever the host's setting; none named = the setting", function()
+	boxes = { { -9000, -9000, -10, 9000, 9000, 0 } }
+	for _, set in ipairs({ 500, 3000 }) do
+		radius = set
+		check.near(KH2Sora.RingFind(Vector(100, 0, 0), who(0, 0, 0), 275.6).r, 275.6, 1e-9); check.eq(KH2Sora.RingFind(Vector(100, 0, 0), who(0, 0, 0)).r, set)
+	end
+	radius = 500
+end)
+
+-- seen while filming Axel: he looked 276 to 600 u ahead, the small ring lay there and he stood outside it: "Nobody can fight the boss here"
+check.run("the caller stands in the ring however far ahead he looks (sv_boss.lua: up to 600 u), in a small, a normal and a huge one of the host's", function()
+	local map = { { -9000, -9000, -10, 9000, 9000, 0 } }
+	for _, r in ipairs({ 200, 275.6, 500, 3000 }) do
+		radius = r
+		for d = 0, 600, 25 do
+			for _, a in ipairs({ 0, 0.7, 2.5, 4 }) do
+				boxes, said = map, {}
+				local ring = KH2Sora.RingFind(Vector(40 + d * math.cos(a), -30 + d * math.sin(a), 0), who(40, -30, 0))
+				check.eq(ring ~= nil and off(ring, 40, -30) <= r, true, ("r %g, %g u ahead: %s"):format(r, d, ring and off(ring, 40, -30) or "none")); check.eq(#said, 0)
+				if d < r then check.near(ring.x, 40 + d * math.cos(a), 1e-9, "where he asked"); check.near(ring.y, -30 + d * math.sin(a), 1e-9)
+				elseif d > r then check.near(off(ring, 40, -30), r - 48, 1e-6); check.near((ring.y + 30) * math.cos(a), (ring.x - 40) * math.sin(a), 1e-6, "in the direction he looks") end
+			end
+		end
+	end
+	radius = 500
+	for _, n in ipairs({ 1, 4, 8 }) do -- each of n calls, all look at one place
+		for _, d in ipairs({ 100, 270, 400, 600 }) do
+			for i = 1, n do
+				local a = 2 * math.pi * i / n
+				local p = who(d * math.cos(a), d * math.sin(a), 0)
+				local ring = KH2Sora.RingFind(Vector(0, 0, 0), p, 275.6)
+				check.eq(ring.r, 275.6); check.eq(off(ring, p:GetPos().x, p:GetPos().y) <= 275.6, true, ("caller %d of %d, %d u ahead"):format(i, n, d))
+			end
+		end
+	end
+	local ring = KH2Sora.RingFind(Vector(550, 0, 0), who(0, 0, 0, false), 275.6); check.eq(ring.x, 550, "one who does not fight: where he asked")
+end)
+
+check.run("a boss with a ring of his own: its middle at most 100 u from the caller, where he looks; not free there = the next place that has him in it", function()
+	local open = { { -9000, -9000, -10, 9000, 9000, 0 } }
+	for d = 0, 600, 25 do
+		for _, a in ipairs({ 0, 0.7, 2.5, 4 }) do
+			boxes = open
+			local ring = KH2Sora.RingFind(Vector(40 + d * math.cos(a), -30 + d * math.sin(a), 0), who(40, -30, 0), 275.6)
+			local k = math.min(d, 100)
+			check.near(ring.x, 40 + k * math.cos(a), 1e-6, d .. " u ahead"); check.near(ring.y, -30 + k * math.sin(a), 1e-6)
+		end
+	end
+	for _, d in ipairs({ 100, 250, 550 }) do -- a wall 200 u ahead of him, he looks at it or past it
+		boxes, logs = { open[1], { 200, -9000, 0, 220, 9000, 400 } }, {}
+		local ring = KH2Sora.RingFind(Vector(d, 0, 0), who(0, 0, 0), 275.6)
+		check.eq(ring ~= nil and ring.x <= 200 - 275.6 and off(ring, 0, 0) <= 275.6 - 48, true, "before the wall, he is in it"); check.eq(logs[#logs]:find("moved=") ~= nil, true)
+	end
+end)
+
 -- who is put out of the ring
 local now = 0
 _G.CurTime = function() return now end

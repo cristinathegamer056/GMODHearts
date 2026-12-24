@@ -13,6 +13,8 @@ import re
 import sys
 import wave
 
+from boss import roster   # (builder/ is on sys.path: this package is found there)
+
 from . import combatdata
 
 OWN_KEYS = ("se/se000.win32.scd#114", "se/se000.win32.scd#115")   # the Drive start / revert: cl_sound.lua driveSound plays them itself
@@ -65,7 +67,7 @@ WEAPON = 500   # a sound id 500000 + n: cue n of the hand's weapon bank (EXE); n
 
 
 def boss_section(snd, table, use):
-    """a boss's sounds (plan 5 Task 7) from his json's "snd" (builder/boss/<name>.py) -> gen/sounds.lua boss.<name>:
+    """a boss's sounds (plan 5 Task 7) from his json's "snd" (builder/boss/bossbake.py) -> gen/sounds.lua boss.<name>:
       se = {[KH2 id] = files key}: every cue of his own bank this build has a clip for, and the 500xxx ids he uses
       voice = {[cue] = files key}: every cue of his voice bank with a clip
       trig = {[motion name] = {{GFR, "se" | "voice" | "step" | "row", id}, ..}}, len = {[motion name] = {len, loop_top}} (GFR)
@@ -229,6 +231,11 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
 
     # --- the bosses' own sounds (plan 5 Task 7): bosses = {name: his json's "snd"}
     boss = {n: boss_section(s, table, use) for n, s in (bosses or {}).items()}
+    # the hit of a Keyblade thrown in his capture (roster blade_se): sv_boss.lua sends it as a swing's, so it is one of `hit` and kbsounds.py brings
+    # the other Keyblades' own
+    for n in sorted({c for b in boss if b in roster.BOSSES for c in roster.BOSSES[b].blade_se}):
+        if f"se/se500.win32.scd#{n}" in table:
+            hit[n] = use(f"se/se500.win32.scd#{n}")
 
     # --- the files the keys above need
     for key in used:

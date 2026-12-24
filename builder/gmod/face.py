@@ -11,6 +11,8 @@ Written (KH2-derived, gitignored): <out>/lua/kh2sora/gen/face.lua
   <body> = { eyes = B, mouth = B, motion = { [name] = { { a, b, slot }, ... } } }    (b = -1: to the end)
   B = { u, v, w, h, cols, y, n, dfl, slot = { [slot] = script }, script = { { op, min, max, picture or jump }, ... } }   (script / picture / dfl from 0)
 and <out>/materials/kh2sora/face/<body>.vtf + .vmt: the pictures, eyes from y = 0, mouths below. A body without the blocks (Anti Form) is left out.
+The bosses of boss/roster.py too (Data Axel plan Task 18): <body> = boss_<name>, motion = { [slot] = rows } (his motions have no names of their own); a
+boss without the blocks (Roxas: his hood) has no key.
 """
 import argparse
 import json
@@ -20,6 +22,8 @@ import struct
 import sys
 
 import numpy as np
+
+from boss import roster
 
 from . import bosscap, floating, forms, huddata, msetraw, skrg
 
@@ -124,13 +128,27 @@ def captures(bake):
     return out
 
 
-def body(kh2, model, skin, all_slots, form):
-    """one body's table + its atlas RGB; None = no face blocks"""
-    t = tim(kh2.read(f"obj/{model}.mdlx"))
+def pair(t):
+    """a TIM's two face blocks, eyes and mouth | None. The eyes have the lower expression numbers (DATA: 0 .. and 30 .., all bodies). Their place on the
+    skin says nothing: Sora's eyes are above his mouth, Axel's below it"""
     blks = [b for b in blocks(t) if b["tex"] == SKIN]
-    if len(blks) != 2:
+    return sorted(blks, key=lambda b: min(b["slot"])) if len(blks) == 2 and all(b["slot"] for b in blks) else None
+
+
+def boss_motions(bake, name):
+    """{slot: [(a, b, expression)]}: a boss's motions with ranges of trigger 23 (one value), as captures()"""
+    with open(os.path.join(bake, "out", "boss", name, name + ".json"), encoding="utf-8") as f:
+        rows = json.load(f)["motions"]
+    out = {int(s): [(a, b, v[0]) for ty, a, b, v in m.get("rg", ()) if ty == R_FACE and len(v) == 1] for s, m in rows.items()}
+    return {s: r for s, r in out.items() if r}
+
+
+def body(kh2, model, skin):
+    """one body's table (without its motions) + its atlas RGB; None = no face blocks"""
+    t = tim(kh2.read(f"obj/{model}.mdlx"))
+    blks = pair(t)
+    if blks is None:
         return None
-    blks.sort(key=lambda b: b["v"])          # the eyes are above the mouth
     pal, err = clut(t, blks, skin)
     if err > MAX_ERR:
         raise ValueError(f"{model}: the skin's colours were not found (error {err:.1f})")
@@ -142,8 +160,20 @@ def body(kh2, model, skin, all_slots, form):
             atlas[y0:y0 + b["h"], x0:x0 + b["w"]] = pal[b["px"][i]]
         tab[name] = {k: b[k] for k in ("u", "v", "w", "h", "n", "dfl")} | {"cols": cols, "y": y, "slot": b["slot"], "script": b["script"]}
         y += -(-b["n"] // cols) * b["h"]
-    tab["motion"] = motions(kh2.read(f"obj/{model}.mset"), all_slots, form)
     return tab, atlas, err
+
+
+def skin_of(path):
+    """(h, w, 3) RGB of a baked model's skin"""
+    tx = skrg.read(path).textures[SKIN]
+    return np.frombuffer(bytes(tx.bgra), np.uint8).reshape(tx.h, tx.w, 4)[:, :, [2, 1, 0]].astype(int)
+
+
+def write_pics(mats, key, atlas):
+    bgra = np.dstack([atlas[:, :, ::-1], np.full((SIZE, SIZE), 255, np.uint8)])
+    huddata.write_vtf(os.path.join(mats, f"{key}.vtf"), SIZE, SIZE, bgra.tobytes())
+    with open(os.path.join(mats, f"{key}.vmt"), "w", encoding="ascii", newline="\n") as f:
+        f.write(f'"UnlitGeneric"\n{{\n\t"$basetexture" "kh2sora/face/{key}"\n\t"$ignorez" "1"\n}}\n')
 
 
 def lua_text(tabs):
@@ -156,7 +186,7 @@ def lua_text(tabs):
             out.append("slot = { " + ", ".join(f"[{k}] = {v}" for k, v in sorted(b["slot"].items())) + " },")
             out.append("script = { " + ", ".join("{ " + ", ".join("{ %d, %d, %d, %d }" % f for f in s) + " }" for s in b["script"]) + " } },")
         out.append("motion = {")
-        out += [f"{n} = {{ " + ", ".join("{ %d, %d, %d }" % r for r in rs) + " }," for n, rs in sorted(t["motion"].items())]
+        out += [f"{n if isinstance(n, str) else '[%d]' % n} = {{ " + ", ".join("{ %d, %d, %d }" % r for r in rs) + " }," for n, rs in sorted(t["motion"].items())]
         out.append("} },")
     return "\n".join(out + ["}", ""])
 
@@ -173,6 +203,29 @@ def roxas_slots(name, slot):
     """his slot table (name eyes | mouth) under the numbers Sora's moves ask for"""
     out = {k: v for k, v in slot.items() if k <= SHARED}
     out.update({k: slot[his] for k, his in AS_ROXAS[name].items() if his in slot})
+    return out
+
+
+def bosses(bake, kh2, mats, log):
+    """{boss_<name>: table} + their pictures. A boss whose face cannot be made has none; Sora's and the others' stay"""
+    out = {}
+    for name in roster.names():
+        key, row, his = f"boss_{name}", roster.BOSSES[name], os.path.join(bake, "out", "boss", name)
+        if not all(os.path.isfile(os.path.join(his, f)) for f in roster.outputs(name)) or kh2.find(f"obj/{row.obj}.mdlx") is None:
+            continue   # a build without him
+        try:
+            r = body(kh2, row.obj, skin_of(os.path.join(his, "model.bin")))
+            if r is None:
+                log(f"face: {key}: KH2 has no moving face for him")
+                continue
+            tab, atlas, err = r
+            tab["motion"] = boss_motions(bake, name)
+            write_pics(mats, key, atlas)
+        except (Exception, SystemExit) as e:
+            log(f"WARNING face: {key}: {type(e).__name__}: {e}: his face does not move")
+            continue
+        out[key] = tab
+        log(f"face: {key}: {tab['eyes']['n']} eyes, {tab['mouth']['n']} mouths, {len(tab['motion'])} motions, colour error {err:.1f}")
     return out
 
 
@@ -196,10 +249,9 @@ def build(bake, out, all_slots, log=print):
             log(f"face: {key}: no {model} in the extract")
             continue
         try:
-            mdl = skrg.read(os.path.join(bake, "out", "sora_model.bin" if key == "sora" else "forms/roxas_model.bin" if key == "roxas" else forms.FORMS[key]["model"]))
-            tx = mdl.textures[SKIN]
-            skin = np.frombuffer(bytes(tx.bgra), np.uint8).reshape(tx.h, tx.w, 4)[:, :, [2, 1, 0]].astype(int)
-            r = body(kh2, model, skin, all_slots, key != "sora")
+            r = body(kh2, model, skin_of(os.path.join(bake, "out", "sora_model.bin" if key == "sora" else "forms/roxas_model.bin" if key == "roxas" else forms.FORMS[key]["model"])))
+            if r is not None:
+                r[0]["motion"] = motions(kh2.read(f"obj/{model}.mset"), all_slots, key != "sora")
         except (Exception, SystemExit) as e:
             if key != "roxas":
                 raise
@@ -214,11 +266,9 @@ def build(bake, out, all_slots, log=print):
             tabs[key]["motion"] = {}
             for n in ("eyes", "mouth"):
                 tabs[key][n]["slot"] = roxas_slots(n, tabs[key][n]["slot"])
-        bgra = np.dstack([atlas[:, :, ::-1], np.full((SIZE, SIZE), 255, np.uint8)])
-        huddata.write_vtf(os.path.join(mats, f"{key}.vtf"), SIZE, SIZE, bgra.tobytes())
-        with open(os.path.join(mats, f"{key}.vmt"), "w", encoding="ascii", newline="\n") as f:
-            f.write(f'"UnlitGeneric"\n{{\n\t"$basetexture" "kh2sora/face/{key}"\n\t"$ignorez" "1"\n}}\n')
+        write_pics(mats, key, atlas)
         log(f"face: {key}: {tabs[key]['eyes']['n']} eyes, {tabs[key]['mouth']['n']} mouths, {len(tabs[key]['motion'])} motions, colour error {err:.1f}")
+    tabs.update(bosses(bake, kh2, mats, log))
     p = os.path.join(out, *GEN)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, "w", encoding="ascii", newline="\n") as f:

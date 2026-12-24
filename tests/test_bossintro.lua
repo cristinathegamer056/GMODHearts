@@ -157,3 +157,130 @@ check.run("M2: a new fight's start: a button held then is not fresh", function()
 	step(st, inp(50, { t0 = 0 }))
 	check.near(run(st, 100, 102, { press = true }), 1, 1e-9)
 end)
+
+-- ---------------------------------------------------------------- KH2's own start scene (Data Axel plan Task 20; a made-up event: tests/lib/startcam.lua)
+local scene = require("lib.startcam")
+local EvCam = require("kh2sora.core.evcam")
+local function kh2(now, o) o = o or {}; o.len, o.cut = 5, true; return inp(now, o) end
+
+check.run("the length: the scene's own (300 GFR); without one, a build from before, the script's wait", function()
+	check.near(I.len(scene()), 5, 1e-9); check.near(I.len(nil), 230 / 60, 1e-9)
+end)
+
+check.run("KH2's scene begins and ends with a cut and lasts its own length; a press gives the view back in 0.2 s as before", function()
+	local st = I.new()
+	check.eq(step(st, kh2(100)), 1, "at once"); check.eq(run(st, 100.02, 104.99, { len = 5, cut = true }), 1)
+	check.eq(step(st, kh2(105)), 0); check.eq(st.state, "done")
+	st = I.new(); step(st, kh2(100)); step(st, kh2(101, { press = true }))
+	local w = step(st, kh2(101.1)); check.eq(w > 0 and w < 1, true); check.eq(step(st, kh2(101.21)), 0)
+	st = I.new(); check.eq(step(st, kh2(103.6)), 0, "too little left")
+end)
+
+check.run("the room is still being built as KH2's scene begins: black until it is there, then out of black; at most LOAD; not after a skip, not for our own shot", function()
+	local st = I.new()
+	check.eq(step(st, kh2(100, { loads = true })), 1, "the scene runs under it"); check.eq(I.black(st, 100), 1)
+	run(st, 100.02, 100.6, { len = 5, cut = true, loads = true }); check.eq(I.black(st, 100.6), 1)
+	step(st, kh2(100.62)); check.near(I.black(st, 100.6 + 16 / 60), 0.5, 0.03); check.eq(I.black(st, 100.6 + 31.5 / 60), 0)
+	st = I.new(); run(st, 100, 100 + I.LOAD + 0.6, { len = 5, cut = true, loads = true }); check.eq(I.black(st, 100 + I.LOAD + 0.6), 0, "it never comes: the map")
+	st = I.new(); step(st, kh2(100, { loads = true })); step(st, kh2(100.1, { loads = true, press = true })); step(st, kh2(100.12, { loads = true })); check.eq(I.black(st, 100.12), 0, "skipped")
+	st = I.new(); step(st, inp(100, { loads = true })); check.eq(I.black(st, 100), 0, "our own shot")
+end)
+
+check.run("a menu still open as KH2's scene begins: black until it closes, then the scene comes out of black wherever it is; never a hard cut", function()
+	local function black(st, now) return I.black(st, now) end
+	local st = I.new()
+	check.eq(step(st, kh2(100, { busy = true })), 0); check.eq(black(st, 100), 1); check.eq(st.dark, true)
+	run(st, 100.02, 102, { len = 5, cut = true, busy = true }); check.eq(black(st, 102), 1)
+	check.eq(step(st, kh2(102.1)), 1); check.eq(st.dark, nil); check.eq(black(st, 102.1), 1, "its first picture"); check.near(black(st, 102.1 + 16 / 60), 0.5, 1e-6); check.eq(black(st, 102.1 + 31.5 / 60), 0)
+	-- on time: the room's own 30 GFR, black before the first moment too
+	st = I.new(); step(st, kh2(99.9)); check.eq(black(st, 99.95), 1); check.eq(black(st, 100.03), 1); check.near(black(st, 100 + 16 / 60), 0.5, 1e-6)
+	-- too late for the scene: his own view comes out of black
+	st = I.new(); run(st, 100, 103.4, { len = 5, cut = true, busy = true }); check.eq(black(st, 103.4), 1)
+	check.eq(step(st, kh2(103.6, { busy = true })), 0); check.eq(st.state, "done"); check.eq(st.dark, nil); check.eq(black(st, 103.6), 1); check.near(black(st, 103.6 + 16 / 60), 0.5, 1e-6)
+	-- not for whom nothing is to be seen; gone at once with the reason for it
+	for _, o in ipairs({ { want = false }, { ok = false }, { boss = false } }) do
+		o.busy = true; st = I.new(); step(st, kh2(100, o)); check.eq(black(st, 100), 0)
+		st = I.new(); step(st, kh2(100, { busy = true })); check.eq(black(st, 100), 1); step(st, kh2(100.1, o)); check.eq(black(st, 100.1), 0)
+	end
+	st = I.new(); step(st, kh2(100, { busy = true })); step(st, inp(100.1, { t0 = 0 })); check.eq(black(st, 100.1), 0, "out")
+	st = I.new(); step(st, inp(100, { busy = true })); check.eq(black(st, 100), 0, "our own shot: as before")
+	for _, o in ipairs({ { press = true }, { busy = true } }) do st = I.new(); step(st, kh2(100)); step(st, kh2(100.1)); step(st, kh2(100.2, o)); check.eq(black(st, 100.2), 0, "skipped, or a menu opened") end
+	step(st, kh2(200, { t0 = 200, busy = true })); check.eq(black(st, 200), 1, "the next fight")
+end)
+
+check.run("cuts are cuts: each picture belongs to one shot at any frame rate, and none of the next shot before the black", function()
+	local s, seen = scene(), {}
+	local CUTS = { 78, 118, 156, 200, 242 }
+	for g = 0, 281.9, 0.01 do
+		local n = 1
+		for _, c in ipairs(CUTS) do if g >= c then n = n + 1 end end
+		local c = I.clock(s, g)
+		local x = EvCam.at(s, c)[1]
+		local near = false
+		for _, k in ipairs(CUTS) do if g >= k and g < k + 0.12 then near = true end end -- (a tick of the file late at most)
+		if n > 1 and not near then check.eq(x, n * 100, "at " .. g) elseif n > 1 then check.eq(x == n * 100 or x == (n - 1) * 100, true) end
+		if n == 1 then check.eq(x >= 100 and x <= 110, true) end
+		seen[I.part(s, c)] = true
+	end
+	local k = 0; for _ in pairs(seen) do k = k + 1 end
+	check.eq(k, 6, "six shots, the 17 ticks of the first one's line are none")
+	check.near(EvCam.at(s, I.clock(s, (108.5 + 1) * 60 / 512))[1], 105, 1e-6, "a short line is a line")
+end)
+
+check.run("the end: from 282 on it goes over to the player's own camera, at rest at both ends (EXE)", function()
+	local s = scene()
+	check.eq(I.home(s, 100), 0); check.eq(I.home(s, 282), 0); check.near(I.home(s, 291), 0.5, 1e-9); check.near(I.home(s, 286.5), 0.15625, 1e-9); check.eq(I.home(s, 300), 1); check.eq(I.home(s, 310), 1)
+	check.near(I.clock(s, 299), 282, 1e-9, "the event's picture stands still meanwhile")
+	s.home = nil; check.eq(I.home(s, 299), 0)
+end)
+
+check.run("the screen: black for 2 GFR, white for 2, then away in 6 (EXE, FOOTAGE AP)", function()
+	local s = scene()
+	for _, c in ipairs({ 78, 200, 242 }) do
+		check.eq((I.fade(s, c - 0.01)), 0)
+		for _, g in ipairs({ 0, 1, 1.99 }) do local a, dark = I.fade(s, c + g); check.eq(a, 1); check.eq(dark, true, "black") end
+		for _, g in ipairs({ 2, 3, 3.99 }) do local a, dark = I.fade(s, c + g); check.eq(a, 1); check.eq(dark, false, "white") end
+		local last = 1
+		for g = 4, 8 do local a, dark = I.fade(s, c + g); check.eq(a < last and a > 0, true, g); check.eq(dark, false); last = a end
+		check.eq((I.fade(s, c + 9)), 0)
+	end
+end)
+
+check.run("the trail: from 280 to just past the end", function()
+	local s = scene()
+	check.eq(I.trail(s, 279), 0); check.eq(I.trail(s, 285) > 0.3, true); check.eq(I.trail(s, 300) > 0, true); check.eq(I.trail(s, 304), 0)
+	s.smear = nil; check.eq(I.trail(s, 290), 0)
+end)
+
+check.run("the places: 350 cm from him, facing him, 72 cm apart, the caller in the middle, 1, 4 and 8 of them, wherever he looks", function()
+	for _, at in ipairs({ { 165, 185 }, { 170, 180 } }) do
+		for _, dir in ipairs({ 0, 1.1, -2.7, math.pi }) do
+			local l = I.spots(at, dir)
+			check.eq(#l >= 9, true)
+			local bx, bz = -at[1] * math.sin(dir), -at[1] * math.cos(dir)
+			check.near(l[1].x, at[2] * math.sin(dir), 1e-9); check.near(l[1].z, at[2] * math.cos(dir), 1e-9, "the caller: on the line through the middle")
+			for i, s in ipairs(l) do
+				check.near(math.sqrt((s.x - bx) ^ 2 + (s.z - bz) ^ 2), 350, 1e-9)
+				local ax, az = s.x + 350 * math.sin(s.yaw), s.z + 350 * math.cos(s.yaw)
+				check.near(ax, bx, 1e-6); check.near(az, bz, 1e-6, "faces him")
+				local least = math.huge
+				for j, o in ipairs(l) do if j ~= i then least = math.min(least, math.sqrt((s.x - o.x) ^ 2 + (s.z - o.z) ^ 2)) end end
+				check.near(least, 72, 1e-6)
+				if i <= 8 then check.eq(math.sqrt(s.x ^ 2 + s.z ^ 2) < 300, true, "well inside his ring") end
+			end
+		end
+	end
+end)
+
+check.run("what a client is told in one value: the length, and where KH2's shots stand when he was moved; a value of another fight is none", function()
+	local r = I.read(I.text(123.25, 5, { 10.5, -20, 3 }, 91.5), 123.25)
+	check.near(r.len, 5, 1e-6); check.near(r.at[1], 10.5, 1e-3); check.near(r.at[2], -20, 1e-3); check.near(r.at[3], 3, 1e-3); check.near(r.yaw, 91.5, 1e-3)
+	r = I.read(I.text(123.25, 5), 123.25); check.near(r.len, 5, 1e-6); check.eq(r.at, nil, "nobody moved him")
+	for _, s in ipairs({ "", "x", I.text(80, 5, { 1, 2, 3 }, 4) }) do r = I.read(s, 123.25); check.near(r.len, 230 / 60, 1e-9); check.eq(r.at, nil) end
+	check.near(I.read(nil, 0).len, 230 / 60, 1e-9)
+end)
+
+check.run("its way out of black is the footage's (AP: brightness 15 = black, 120 = the whole picture)", function()
+	local st = I.new(); step(st, kh2(100))
+	for g, y in pairs({ [5] = 29, [10] = 46, [17] = 72, [24] = 97 }) do check.near(1 - I.black(st, 100 + g / 60), (y - 15) / 105, 0.02, "GFR " .. g) end
+end)

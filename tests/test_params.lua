@@ -63,6 +63,7 @@ check.run("test_params_phase3", function()
 	-- Lock camera (kh2lockcam.hpp). Units are part of the contract: fraction, cm, cm, deg, cm, cm.
 	local lockcam = {
 		lockcamFraction = { 0.3, "fraction" }, lockcamChest = { 170, "cm" }, lockcamBody = { 100, "cm" },
+		watchcamFraction = { 1, "fraction" },
 		lockcamYawNudge = { 20, "deg" }, lockcamNear = { 300, "cm" }, lockcamDistStep = { 2, "cm" },
 	}
 	for name, vu in pairs(lockcam) do

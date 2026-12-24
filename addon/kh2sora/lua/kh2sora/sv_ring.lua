@@ -2,9 +2,11 @@
 -- traces. Everything that can be tested lives in core/ring.lua; this file only asks the map. Loaded by sv_boss.lua
 -- (plan 2 Task 7) on the first boss spawn, behind kh2sora_feature_bosses.
 --   KH2Sora.RingRadius() -> u                     the host's kh2sora_boss_ring (default Ring.RADIUS, GUESS)
---   KH2Sora.RingFind(pos, ply) -> ring | nil      on spawn: a flat open area around pos (a Vector), else the nearest one that still has the
+--   KH2Sora.RingFind(pos, ply[, r]) -> ring | nil      on spawn: a flat open area around pos (a Vector), else the nearest one that still has the
 --       spawner in it (log: moved=<u>; gm_flatgrass: its spawn platform ends 448 u from the spawn points), else nil and ONE
---       chat line to ply (the spawner) + a log line "kh2sora: BOSS ring refused <why> pos=x,y,z r=<u>"
+--       chat line to ply (the spawner) + a log line "kh2sora: BOSS ring refused <why> pos=x,y,z r=<u>".
+--       r = the boss's own radius (u; none: the setting). A spawner who will fight gets the ring nearer, on his own floor: a boss's own never
+--       farther than NEAR from him (it is small, and those who stand round him are to be in it), the setting's when he would stand outside
 --   KH2Sora.RingWorld(ring) -> world              the boss's world adapter (boss space, core/ring.lua Ring.world) with
 --       the map's own line (world brushes only: KH2's background has no props either)
 --   KH2Sora.RingClamp(ring, from, to) -> Vector   the wall for a fighter's step (from, to: Vectors)
@@ -12,6 +14,8 @@
 --       Ring.push_spots where his own hull fits, with a floor as high as the ring's (Ring.FLAT) and a clear way from where he is; is
 --       there none (walls all round), one with such a floor; none -> he stays and a log line "kh2sora: BOSS ring push stuck <ent>"
 --       (once per entity and ring; tried again every STUCK s). toward (a place): on that side, a duel's two stay together
+--   KH2Sora.RingStand(ring, ent, x, y) -> Vector | nil   where that body stands on the ring's floor at x, y (u): inside it, a floor as high as its own
+--       (Ring.FLAT), his whole hull free of map and props (players, NPCs and the boss are none: they move or he goes through them)
 if not SERVER then return end
 KH2Sora = KH2Sora or {}
 
@@ -38,6 +42,7 @@ function KH2Sora.RingRadius() return cvRing and cvRing:GetFloat() or Ring.RADIUS
 local function solid(ent) return not ent:IsPlayer() end
 
 local IN = 48 -- u inside the edge the spawner stands at least when the ring is moved for him (ours)
+local NEAR = 100 -- u from the spawner to the middle of a boss's own ring, at most (ours: eight in a loose group round him are all in Axel's 275.6)
 
 local function hull(a, b) -- a clear way for a body between two spots on the floor?
 	local h = util.TraceHull({ start = Vector(a.x, a.y, a.z + BODY), endpos = Vector(b.x, b.y, b.z + BODY), mins = -HULL, maxs = HULL, mask = MASK_PLAYERSOLID, filter = solid })
@@ -57,11 +62,13 @@ local function tryAt(pos, r)
 	return Ring.find(pos, probe, r, function(a, b) return not hull(a, b) end) -- (the chords between two probe spots too)
 end
 
-function KH2Sora.RingFind(pos, ply)
-	local r = KH2Sora.RingRadius()
+function KH2Sora.RingFind(pos, ply, r)
+	local own = r ~= nil
+	r = r or KH2Sora.RingRadius()
 	-- a Sora who spawns him will fight him: a ring that is moved has him in it, with a clear way to its centre. Anybody else (a host): a clear way
 	-- from the place he chose
 	local me = IsValid(ply) and ply:IsPlayer() and ply:Alive() and KH2Sora.IsSora(ply) and ply:GetPos() or nil
+	if me then pos = Ring.reach(pos, me, own and NEAR or r, own and NEAR or r - IN) end
 	local from = me or pos
 	local ring, why, moved = Ring.search(pos, function(c)
 		local got, no = tryAt(c, r)
@@ -75,7 +82,10 @@ function KH2Sora.RingFind(pos, ply)
 		return ring
 	end
 	KH2Sora.Log("BOSS ring refused %s pos=%.0f,%.0f,%.0f r=%.0f", why, pos.x, pos.y, pos.z, r)
-	if IsValid(ply) and ply:IsPlayer() then ply:ChatPrint(Ring.refuse_line(why)) end
+	if IsValid(ply) and ply:IsPlayer() then
+		local line = Ring.refuse_line(why)
+		if not (KH2Sora.Say and KH2Sora.Say(ply, line)) then ply:ChatPrint(line) end -- (sv_ownlines.lua)
+	end
 	return nil
 end
 
@@ -126,6 +136,7 @@ function KH2Sora.RingClamp(ring, from, to)
 end
 
 local STUCK = 0.5 -- s (ours)
+local STEP = 18 -- u: from there down onto the floor, so that a slope under his hull is no wall (GMod's step height)
 local function wall(e) return not Actor.is(e) end -- what a way out does not go through: the map, props (a player, an NPC, a boss: no wall)
 function KH2Sora.RingPushOut(ring, ent, toward)
 	if not IsValid(ent) then return false end
@@ -158,4 +169,15 @@ function KH2Sora.RingPushOut(ring, ent, toward)
 	end
 	ent:SetPos(Vector(p.x, p.y, p.z))
 	return true
+end
+
+function KH2Sora.RingStand(ring, ent, x, y)
+	local mins, maxs = ent:OBBMins(), ent:OBBMaxs()
+	if not Ring.inside(ring, { x = x, y = y }) then return nil end
+	local tr = util.TraceLine({ start = Vector(x, y, ring.z + LOOK_UP), endpos = Vector(x, y, ring.z - LOOK_DOWN), mask = MASK_PLAYERSOLID, filter = wall })
+	if tr.StartSolid or not tr.Hit or math.abs(tr.HitPos.z - ring.z) > Ring.FLAT then return nil end
+	local z = tr.HitPos.z
+	local h = util.TraceHull({ start = Vector(x, y, z + STEP), endpos = Vector(x, y, z - 1), mins = mins, maxs = maxs, mask = MASK_PLAYERSOLID, filter = wall })
+	if h.StartSolid then return nil end
+	return h.Hit and h.HitPos or Vector(x, y, z)
 end

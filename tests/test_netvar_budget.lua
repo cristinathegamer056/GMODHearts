@@ -44,6 +44,7 @@ check.run("test_netvar_fields", function()
 	check.eq(names.HitDir, "Vector")
 	check.eq(names.SparkSeq, "Float") -- a counter in a Float slot: one Int slot is left (guesses2-ghidra 10 deflect spark)
 	check.eq(names.SparkDir, "Vector")
+	check.eq(names.Burnt, "Vector") -- a counter too: Int and Float have one slot left each
 	check.eq(names.Mode, "Int")
 end)
 

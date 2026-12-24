@@ -3,10 +3,12 @@
 -- Names: PUBLIC GMod wiki "HUD Element List". Everything else (chat, kill feed, scoreboard, menus, weapon selection,
 -- damage indicator, pickups) stays.
 --   HudHide.NAMES[name] = true; HudHide.hidden(name, on) -> true only when on and the name is listed
---   HudHide.list() -> "CHudHealth,CHudBattery,CHudAmmo,CHudSecondaryAmmo,CHudCrosshair" (the HUD on log line)
+--   HudHide.list() -> "CHudHealth,CHudBattery,CHudAmmo,CHudSecondaryAmmo,CHudCrosshair,CHUDQuickInfo" (the HUD on log line)
 local HudHide = {}
 
-local ORDER = { "CHudHealth", "CHudBattery", "CHudAmmo", "CHudSecondaryAmmo", "CHudCrosshair" }
+-- CHUDQuickInfo (the name in GMod's client.dll): the yellow brackets round the crosshair, health and ammo again, on with
+-- hud_quickinfo 1 (Options, Crosshair, "Quick Info"). It is drawn on its own, also where the crosshair is hidden.
+local ORDER = { "CHudHealth", "CHudBattery", "CHudAmmo", "CHudSecondaryAmmo", "CHudCrosshair", "CHUDQuickInfo" }
 
 HudHide.NAMES = {}
 for _, n in ipairs(ORDER) do HudHide.NAMES[n] = true end

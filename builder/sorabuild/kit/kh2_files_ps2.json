@@ -267,6 +267,12 @@
    "ae792d39b81f8ae65b37704d67914e74e2a9fc2b25915d1938cf7174f56811d8"
   ],
   [
+   "kh2_fifth/original/msn/us/TT20_MS603_RE.bar",
+   "000tt/msn/jp/TT20_MS603_RE.bar",
+   59808,
+   "d74014a26f5be6f8c8ba5be95628960f2551dcf1ee15654af0330a5bd3caaca1"
+  ],
+  [
    "kh2_fifth/original/obj/B_CA040.a.us",
    "KH2/obj/B_CA040.a.fm",
    346032,
@@ -283,6 +289,24 @@
    "KH2/obj/B_CA040.mset",
    773520,
    "c434706d5373d2f16df44c7615fca9e414adcb6ed395a79634201edcca429053"
+  ],
+  [
+   "kh2_fifth/original/obj/B_EX110_LV99.a.us",
+   "KH2/obj/B_EX110_LV99.a.fm",
+   1885598,
+   "b999a53112e18c95a84e3b2e8ce7d46f7925d577bd3ae99d37abbe415726685d"
+  ],
+  [
+   "kh2_fifth/original/obj/B_EX110_LV99.mdlx",
+   "KH2/obj/B_EX110_LV99.mdlx",
+   557572,
+   "d09900479d4249ebb1cfbba65c1a11ba99e0c22bd1aefe010c641d946574b836"
+  ],
+  [
+   "kh2_fifth/original/obj/B_EX110_LV99.mset",
+   "KH2/obj/B_EX110_LV99.mset",
+   2184608,
+   "5ed45cc47a816baa4b3070cef685136f5da849acfbb22ea3654c9e3aa221e1e4"
   ],
   [
    "kh2_fifth/original/obj/B_EX390.a.us",
@@ -2183,6 +2207,43 @@
    "ps2_present": 21,
    "excluded_ids": [],
    "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se262.win32.scd": {
+   "kind": "se",
+   "pc_count": 69,
+   "count": 69,
+   "proven": true,
+   "max_id": 69,
+   "used": 43,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries; excluded ids (patterns differ): [16]",
+   "seb": {
+    "file": "obj/B_EX110_LV99.a.us",
+    "ps2": "KH2/obj/B_EX110_LV99.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/B_EX110_LV99.a.us",
+    "ps2": "KH2/obj/B_EX110_LV99.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 31
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 5
+    }
+   ],
+   "ps2_present": 44,
+   "excluded_ids": [
+    16
+   ],
+   "pattern_diff": 1,
    "where": "a.fm type 31"
   },
   "se/se267.win32.scd": {
@@ -4093,6 +4154,27 @@
    "excluded_ids": [],
    "pattern_diff": 0,
    "where": "same name"
+  },
+  "voice/us/battle/n_axel_re.win32.scd": {
+   "kind": "voice",
+   "pc_count": 42,
+   "count": 42,
+   "proven": true,
+   "max_id": 42,
+   "used": 26,
+   "note": "1 .a.fm hold this voice bank, 1 identical",
+   "vsb": {
+    "file": "obj/B_EX110_LV99.a.us",
+    "ps2": "KH2/obj/B_EX110_LV99.a.fm",
+    "bar_type": 34
+   },
+   "ps2_present": 26,
+   "rates": [
+    48000
+   ],
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 34"
   },
   "voice/us/battle/n_roxas.win32.scd": {
    "kind": "voice",

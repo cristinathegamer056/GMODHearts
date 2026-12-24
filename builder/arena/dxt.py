@@ -4,14 +4,14 @@ visible squares, so the encoder takes its time. Pure numpy.
   dxt1(rgb)                     (h, w, 3) uint8 -> bytes; sides are multiples of 4
   undxt1(data, w, h)            back to (h, w, 3) (tests)
   smaller(rgb)                  half the size, averaged in light (gamma 2.2), as the floor far away is seen
-  vtf(path, rgb, kind, flags)   VTF 7.2 with every smaller copy; kind "dxt1" | "bgr"
+  vtf(path, rgb, kind, flags)   VTF 7.2 with every smaller copy; kind "dxt1" | "bgr" | "bgra" (h, w, 4)
 """
 import struct
 
 import numpy as np
 
-CLAMP, NOLOD, ANISO = 0x4 | 0x8, 0x200, 0x10
-FORMATS = {"dxt1": 13, "bgr": 3}
+CLAMP, NOLOD, ANISO, EIGHTBITALPHA = 0x4 | 0x8, 0x200, 0x10, 0x2000
+FORMATS = {"dxt1": 13, "bgr": 3, "bgra": 12}
 _W = np.array([0.0, 1.0, 1 / 3, 2 / 3], np.float32)   # how much of the second colour each of the four has
 
 
@@ -101,12 +101,17 @@ _LIGHT = (np.arange(256) / 255.0).astype(np.float32) ** 2.2
 
 
 def smaller(rgb):
-    h, w = rgb.shape[:2]
+    h, w, n = rgb.shape
+    if n == 4:   # see-through: the plain mean of its alpha
+        a = rgb[..., 3].astype(np.float32).reshape(h // 2, 2, w // 2, 2).mean((1, 3))
+        return np.dstack([smaller(rgb[..., :3]), np.round(a).astype(np.uint8)])
     x = _LIGHT[rgb].reshape(h // 2, 2, w // 2, 2, 3).mean((1, 3))
     return np.round(x ** (1 / 2.2) * 255).astype(np.uint8)
 
 
 def _body(rgb, kind):
+    if kind == "bgra":
+        return rgb[..., (2, 1, 0, 3)].tobytes()
     if kind == "bgr":
         return rgb[..., ::-1].tobytes()
     h, w = rgb.shape[:2]
@@ -120,13 +125,15 @@ def vtf(path, rgb, kind="dxt1", flags=CLAMP | ANISO):
     h, w = rgb.shape[:2]
     if w & w - 1 or h & h - 1:
         raise ValueError("a picture of %d x %d" % (w, h))
+    if kind == "bgra":
+        flags |= EIGHTBITALPHA
     levels = [rgb]
     while max(levels[-1].shape[:2]) > 1:
         a = levels[-1]
         if min(a.shape[:2]) == 1:
             a = np.repeat(a, 2, 0) if a.shape[0] == 1 else np.repeat(a, 2, 1)
         levels.append(smaller(a))
-    mean = (rgb.reshape(-1, 3).mean(0) / 255).tolist()
+    mean = (rgb[..., :3].reshape(-1, 3).mean(0) / 255).tolist()
     head = struct.pack("<4s2IIHHIHH4x3f4xfIBIBBH", b"VTF\0", 7, 2, 80, w, h, flags, 1, 0, *mean, 1.0, FORMATS[kind], len(levels), 0xFFFFFFFF, 0, 0, 1)
     head += bytes(80 - len(head))
     with open(path, "wb") as f:

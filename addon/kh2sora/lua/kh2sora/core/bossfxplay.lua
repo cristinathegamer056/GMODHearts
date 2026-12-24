@@ -7,7 +7,13 @@
 -- row = one element of gen/boss_<name>.lua fx.el (DATA his PAX rows, builder/boss/paxlife.py): { loop, total, tail, bound,
 -- bone, flags, off, scale, delay }. A missing field reads as unbound / 0.
 --
---   BossFxPlay.new(cap) -> q           one per boss: { recs (waiting), live (start order), by (handle -> instance) }
+--   BossFxPlay.new(cap[, many, keep]) -> q   one per boss: { recs (waiting), live (start order), by (handle -> instance) }
+--       many = { [element] = n } (core/bossgen.lua FEW): of what his script starts for every fighter in turn this viewer gets the nearest n of a
+--       round (few); keep = { [element] = true }: never dropped for the cap (his burning floor)
+--   BossFxPlay.few(q, x, z) -> { inst.. }   after the records that were due (each has its place then): takes those out again that are not among the
+--       nearest n to the viewer at x, z (KH cm in ring space), why = "far", and what the cap has no room for, why = "full". Compared with all of
+--       that element which began less than ROUND before or after it, drawn or not, so it stays the same fighters' when they do not begin together. Asked
+--       once: what is drawn stays to its end
 --   BossFxPlay.push(q, rec)            kept in time order; records of the same time stay in the order they came
 --   BossFxPlay.due(q, t) -> { rec.. }  the records with rec.t <= t, taken out (a shared empty table for none)
 --   BossFxPlay.step(q, rec, el) -> inst, what, old   one due record: a start (el = the rows by id) -> the new
@@ -43,13 +49,15 @@
 --       lost (nobody here knows where that was) and never drawn, unless set_pos gives them a place. Each is told once
 --   BossFxPlay.stand(inst, pos, basis)   this frame's bone: pos GMod units, basis = where the RECORDING's axes point: FxBind.root(yaw)
 --       for bone word 0x4000, FxBind.turned(the bone's own) for a real bone
---   BossFxPlay.hits_left(q) -> q2 | nil   he goes: the hits among his effects, taken out of q
+--   BossFxPlay.hits_left(q) -> q2 | nil   he goes: the hits among his effects, taken out of q, and the fires on the struck ones' bodies (a
+--       bind_other record with burn = true, made by the client)
 --   BossFxPlay.hit_at(inst, pos)   a `hit` (D-BOSS-46: what a struck fighter shows; rec.id = the element here, its own handle < 0) stands
 --       free at the place told from the feet of inst.on (entity index): pos = where he is drawn as it starts. Not drawn without
 --   BossFxPlay.place(inst, ring) -> pos, basis, scale | nil   for core/fxplay.lua; ring = the ring's centre (GMod units):
 --       a place in boss space needs it (nil: not drawn)
 --
--- Over the cap (ours; not expected: his script ends what it starts) the oldest one already told to end goes, then the oldest.
+-- Over the cap (ours; not expected: his script ends what it starts) the oldest one already told to end goes, then the oldest. With `many`
+-- (Axel, eight fighters: 40 columns, 50 hits at once) first a column, then what a hit shows, then as ever; `keep` last of all.
 -- How long (EXE): the delay runs first, then the first picture. Not a loop: over
 -- after delay + total. A loop: never by time; `tail` after loop_end (a tail nobody measured: its total, GUESS, as the
 -- server's core/bossfx.lua). kill: at once. fade: alpha to 0 over n from what it is, then over (EXE); n <= 0: at once.
@@ -103,7 +111,7 @@ function BossFxPlay.draw_key(layer, view, depth)
 	return view and 0 or depth
 end
 
-function BossFxPlay.new(cap) return { cap = cap or BossFxPlay.CAP, recs = {}, live = {}, by = {} } end
+function BossFxPlay.new(cap, many, keep) return { cap = cap or BossFxPlay.CAP, recs = {}, live = {}, by = {}, many = many, keep = keep, fresh = 0, round = {} } end
 
 function BossFxPlay.push(q, rec)
 	local r = q.recs
@@ -127,6 +135,7 @@ function BossFxPlay.map(q, handle) return q.by[handle] end
 
 local function remove(q, inst)
 	inst.over = true
+	if inst.fresh then inst.fresh, q.fresh = nil, q.fresh - 1 end
 	if q.by[inst.handle] == inst then q.by[inst.handle] = nil end
 	for i, v in ipairs(q.live) do
 		if v == inst then table.remove(q.live, i) break end
@@ -136,7 +145,7 @@ end
 function BossFxPlay.drop_all(q)
 	local n = #q.live
 	for _, inst in ipairs(q.live) do inst.over = true end
-	q.recs, q.live, q.by = {}, {}, {}
+	q.recs, q.live, q.by, q.fresh, q.round = {}, {}, {}, 0, {}
 	return n
 end
 
@@ -145,11 +154,11 @@ end
 function BossFxPlay.hits_left(q)
 	local n = BossFxPlay.new(q.cap)
 	for _, rec in ipairs(q.recs) do
-		if Net.NAME[rec.op] == "hit" then n.recs[#n.recs + 1] = rec end
+		if Net.NAME[rec.op] == "hit" or rec.burn then n.recs[#n.recs + 1] = rec end
 	end
 	for i = #q.live, 1, -1 do
 		local inst = q.live[i]
-		if inst.on then
+		if inst.on or inst.burn then
 			table.remove(q.live, i)
 			q.by[inst.handle] = nil
 			table.insert(n.live, 1, inst)
@@ -206,28 +215,73 @@ local function follows(inst, g)
 	return inst.tied and not (bit_of(inst.row, 2) and g >= (inst.row.delay or 0) - EPS)
 end
 
+local function out(q, old, inst, why)
+	remove(q, inst)
+	inst.why = why
+	old[#old + 1] = inst
+end
+-- which goes first when there is no room (header)
+local function worth(q, v)
+	if q.keep and q.keep[v.id] then return 5 end
+	if q.many and q.many[v.id] then return 1 end
+	if q.many and (v.on or v.burn) then return 2 end
+	return (v.ended or v.fade) and 3 or 4
+end
+local function room(q, old, most)
+	while #q.live - q.fresh > most do -- (the fresh ones are not chosen yet)
+		local gone, least
+		for _, v in ipairs(q.live) do
+			local w = not v.fresh and worth(q, v)
+			if w and (not least or w < least) then gone, least = v, w end
+		end
+		out(q, old, gone, "full")
+	end
+end
+
+BossFxPlay.ROUND = 29 -- GFR: his columns' watcher waits 30 between two (DATA his script)
+function BossFxPlay.few(q, x, z)
+	if q.fresh == 0 then return NONE end
+	local old, new, last = {}, {}, -math.huge
+	for _, inst in ipairs(q.live) do
+		if inst.fresh then
+			local at = inst.at or NONE
+			local s = { t = inst.t0, id = inst.id, d = ((at[1] or 0) - x) ^ 2 + ((at[3] or 0) - z) ^ 2, x = at[1] or 0, z = at[3] or 0, inst = inst }
+			new[#new + 1], q.round[#q.round + 1], last = s, s, max(last, s.t)
+		end
+	end
+	for _, s in ipairs(new) do
+		local n, me = 0, false
+		for _, o in ipairs(q.round) do
+			if o == s then me = true
+			elseif o.id == s.id and math.abs(o.t - s.t) * 60 < BossFxPlay.ROUND then
+				local d = (o.x - x) ^ 2 + (o.z - z) ^ 2
+				if d < s.d or d == s.d and not me then n = n + 1 end
+			end
+		end
+		if n >= q.many[s.id] then out(q, old, s.inst, "far") else s.inst.fresh = nil end
+	end
+	q.fresh = 0
+	for i = #q.round, 1, -1 do
+		q.round[i].inst = nil
+		if (last - q.round[i].t) * 60 >= BossFxPlay.ROUND then table.remove(q.round, i) end
+	end
+	room(q, old, q.cap)
+	return old
+end
+
 local function start(q, rec, kind, row)
 	local old = {}
-	local function out(inst, why)
-		remove(q, inst)
-		inst.why = why
-		old[#old + 1] = inst
-	end
-	if q.by[rec.handle] then out(q.by[rec.handle], "reused") end
+	if q.by[rec.handle] then out(q, old, q.by[rec.handle], "reused") end
+	local fresh = q.many ~= nil and q.many[rec.id] ~= nil
 	if #q.live >= q.cap then BossFxPlay.sweep(q, rec.t) end -- (several records in one frame: what is over makes room)
-	while #q.live >= q.cap do -- the oldest one already told to end, before any that still runs
-		local gone = q.live[1]
-		for _, v in ipairs(q.live) do
-			if v.ended or v.fade then gone = v break end
-		end
-		out(gone, "full")
-	end
+	if not fresh then room(q, old, q.cap - 1) end
 	local inst = { handle = rec.handle, id = rec.id, row = row, t0 = rec.t, kind = kind, type = kind == "death" and 3 or 0 }
 	inst.tied = row.bound == true and OWNED[kind] == true
 	inst.owned = inst.tied -- stays when it is unbound: it stands on the bone once at least
 	if kind == "bind_other" then
 		inst.other = rec.ent
 		inst.nobody = (rec.ent or 0) == 0 -- the other one is not known: drawn nowhere
+		inst.burn = rec.burn -- (it is the struck fighter's: hits_left)
 	end
 	if kind == "hit" then
 		inst.on, inst.way, inst.rot = rec.ent, { rec.x, rec.y, rec.z }, { 0, -math.rad((rec.yaw or 0) * 360 / 256) }
@@ -235,6 +289,7 @@ local function start(q, rec, kind, row)
 		local o = row.off or NONE
 		inst.at = kind == "start_pos" and { rec.x, rec.y, rec.z } or { o[1] or 0, o[2] or 0, o[3] or 0 }
 	end
+	if fresh then inst.fresh, q.fresh = true, q.fresh + 1 end
 	q.live[#q.live + 1], q.by[rec.handle] = inst, inst
 	return inst, "start", old
 end
@@ -247,7 +302,7 @@ function BossFxPlay.step(q, rec, el)
 		if not row then return nil end
 		return start(q, rec, kind, row)
 	end
-	if kind == "se" or kind == "voice" then return nil end -- (they carry handle 0, which is also an effect's)
+	if kind == "se" or kind == "voice" or kind == "light" or kind == "face" then return nil end -- (their handle is no effect's, but may be the same number)
 	local inst = q.by[rec.handle]
 	if not inst then return nil end
 	local g = BossFxPlay.age(inst, rec.t, q.scene)

@@ -29,7 +29,7 @@ MINE_SRC = ["sounds/mine/" + n for n in ("mine_recipe.py", "mine_actors.py", "mi
     ["sounds/build_sounds.py", "fxrec/files82.txt", "fx/sndsrc.py"] + \
     ["fx/" + n for n in ("sfxpack.py", "sfxadd_s98.py", "sfxadd_s107.py", "sfxroxas.py", "sfxmickey.py", "chickfx.py", "stitchfx.py",
                          "sumsfx.py", "ksse.py", "dfse.py", "sfxparty2.py", "kbhitse.py", "kbswingse.py")] + \
-    ["sounds/mine/ps2snd.py"]
+    ["sounds/mine/ps2snd.py", "../boss/roster.py"]
 # the PS2 path's extra inputs (final review minor: only the import closure the PS2 miner / sound build use, and the PS2
 # list; the proof and trigger tools in builder/ps2 are dev-only and no longer re-mine a work tree)
 MINE_SRC_PS2 = ["kit/kh2_files_ps2.json"] + ["../ps2/" + n for n in ("seb.py", "sebdump.py", "pitch.py", "psvoice.py",

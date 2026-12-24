@@ -37,6 +37,7 @@ local Friend = need("kh2sora/core/friend.lua")
 local BStance = need("kh2sora/core/bstance.lua")
 local Actor = need("kh2sora/core/actor.lua")
 local Ring = need("kh2sora/core/ring.lua")
+local BossGen = need("kh2sora/core/bossgen.lua")
 
 local KEYBLADE = "weapon_kh2_keyblade"
 local CAND_MARGIN = 300 -- KH cm past max(lockRange, lockRelease): a big target's centre may lie past its surface (GUESS)
@@ -63,13 +64,18 @@ function KH2Sora.BossOf(ply)
 	return e
 end
 
--- The ring this player fights in -> { x, y, z, r } (u) | nil (no fight). sv_boss.lua networks this fight's own centre and radius (the
+local CAM = {} -- boss -> u
+for n, cm in pairs(BossGen.CAMERA) do CAM[n] = Units.khcm_to_u(cm) end
+-- The ring this player fights in -> { x, y, z, r, ent = the boss, stop, cam = how far his fighters and their camera go | nil } (u) | nil (no fight). sv_boss.lua networks this fight's own centre and radius (the
 -- ConVar may change during it).
 function KH2Sora.BossRing(ply)
 	local e = KH2Sora.BossOf(ply)
 	if not e then return nil end
 	local x, y, z, r = Ring.of(e)
-	return x and { x = x, y = y, z = z, r = r } or nil
+	if not x then return nil end
+	local n = e.GetBossName and e:GetBossName() or ""
+	local stop = BossGen.stop(n, Units.u_to_khcm(r))
+	return { x = x, y = y, z = z, r = r, ent = e, stop = stop and Units.khcm_to_u(stop), cam = CAM[n] }
 end
 
 function KH2Sora.HasKeyblade(ply)

@@ -9,6 +9,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MINE = os.path.join(os.path.dirname(HERE), "sorabuild", "sounds", "mine")
@@ -140,6 +141,7 @@ class RuntimeSounds(unittest.TestCase):
             with open(os.path.join(tmp, "kh2_first", "original", BANK), "wb") as f:
                 f.write(b"x")
             full = {BANK + "#%d" % i: rec(i) for i in (1, 7, 8, 9, 10)}
+            full["se/se500.win32.scd#14"] = dict(rec(14), file="se/se500/014.wav")
             old = mine_sounds.trace, mine_sounds.full_table, mine_sounds.LVUP_WAV
             mine_sounds.trace = lambda *a: ["se/se000/009.wav", "se/se000/007.wav"]
             mine_sounds.full_table = lambda kh2, cache: full
@@ -149,18 +151,49 @@ class RuntimeSounds(unittest.TestCase):
                                              os.path.join(tmp, "w"), cache=type("C", (), {"c": {}})(), log=lambda m: None)
             finally:
                 mine_sounds.trace, mine_sounds.full_table, mine_sounds.LVUP_WAV = old
-            self.assertEqual(list(sounds), [BANK + "#9", BANK + "#7", BANK + "#1", BANK + "#8", BANK + "#10"])
+            self.assertEqual(list(sounds), [BANK + "#9", BANK + "#7", BANK + "#1", BANK + "#8", BANK + "#10", "se/se500.win32.scd#14"])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_boss_banks_selected(self):
         """plan 5 Task 7: every playable sound of a boss's own banks (no sfx tool knows him), by bank and cue"""
-        self.assertEqual(mine_sounds.RUNTIME_BANKS, ("se/se393.win32.scd", "voice/us/battle/n_roxas.win32.scd"))
+        self.assertEqual(mine_sounds.RUNTIME_BANKS, tuple(k for b in mine_sounds.roster.BOSSES.values()
+                                                          for k in ("se/se%d.win32.scd" % mine_sounds.SE_BANK[b.obj], "voice/us/battle/%s.win32.scd" % b.voice)))
+        self.assertEqual(mine_sounds.RUNTIME_BANKS[:2], ("se/se393.win32.scd", "voice/us/battle/n_roxas.win32.scd"))
         full = {BANK + "#1": rec(1)}
         for b, i in (("se/se393", 84), ("se/se393", 9), ("voice/us/battle/n_roxas", 9), ("se/se3930", 1)):
             full[b + ".win32.scd#%d" % i] = {"file": "%s/%03d.wav" % (b, i)}
         self.assertEqual(mine_sounds.bank_wavs(full), ["se/se393/009.wav", "se/se393/084.wav", "voice/us/battle/n_roxas/009.wav"])
         self.assertEqual(mine_sounds.bank_wavs({}), [], "a PS2 bank map without them: nothing, no error")
+
+    def test_the_thrown_blades_hit_sound(self):
+        """Data Axel plan Task 19: Burst Frontier's blade (DATA 00battle atkp 2033 / 2034, sound 500014) sounds from the bank of the Keyblade that flies
+        (EXE): cue 14 of the Kingdom Key's bank and of every bank the tools take the hit cue 12 from (kbhitse.py), once each, by bank"""
+        self.assertEqual(mine_sounds.blade_cues(), [14])
+        def clip(b, i):
+            return "se/se%d.win32.scd#%d" % (b, i), {"file": "se/se%d/%03d.wav" % (b, i)}
+        full = dict(clip(b, i) for b in (500, 501, 503, 535, 588) for i in (10, 12, 14) if (b, i) != (588, 14))
+        full.update([clip(502, 12)])
+        order = ["se/se503/012.wav", "se/se501/012.wav", "se/se502/012.wav", "se/se588/012.wav", "se/se535/010.wav", "se/se503/014.wav"]
+        self.assertEqual(mine_sounds.blade_wavs(order, full), ["se/se500/014.wav", "se/se501/014.wav", "se/se503/014.wav"], "535 has no hit cue here; 502, 588 lack it")
+        self.assertEqual(mine_sounds.blade_wavs([], {}), [])
+
+    def test_a_boss_without_a_bank_number_is_named(self):
+        """his voice is still taken, and the miner's log says whose sounds are missing"""
+        roster = mock.patch.dict(mine_sounds.roster.BOSSES, made=mine_sounds.roster.BOSSES["roxas"]._replace(obj="B_MADE"))
+        self.assertEqual(mine_sounds.bank_gaps(), [])
+        lines, tmp = [], tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(tmp, "kh2_first", "original", "se"))
+            with open(os.path.join(tmp, "kh2_first", "original", BANK), "wb") as f:
+                f.write(b"x")
+            with roster, mock.patch.multiple(mine_sounds, trace=lambda *a, **k: [], full_table=lambda kh2, cache: {BANK + "#1": rec(1)}, LVUP_WAV="se/se000/001.wav"):
+                mine_sounds.mine(tmp, {"actors": {}, "motions": {}}, EFFECTS, {}, "t", "s", os.path.join(tmp, "w"), cache=type("C", (), {"c": {}})(), log=lines.append)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        warned = [ln for ln in lines if "WARNING" in ln]
+        self.assertEqual(len(warned), 1, lines)
+        self.assertRegex(warned[0], r"^WARNING boss made: .*SE_BANK.*B_MADE")
 
     def test_wall_clank_is_a_recipe_sound(self):
         """fx task 6 M4: se500 #10 (the Keyblade wall rebound's clank) is selected even when no tool traces it, and is no

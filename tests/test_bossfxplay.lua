@@ -471,3 +471,133 @@ check.run("a hit: free at the place it was given, turned as told, over after its
 	at(i, nil, { 0, 0, K }, 110, 201, 45, "forward = yaw 90")
 	check.eq((P.picture(i, 50.5, nil, 121)), "main"); run(q, 52.1); check.eq(#q.live, 0)
 end)
+
+-- Data Axel plan Task 15: the fire columns at the wall come for every fighter (Task 11); each viewer has the nearest three of a round drawn
+local FEW = { [47] = 3 }
+local COL = { [47] = { loop = false, total = 140, bound = false, bone = 0, flags = 0, off = { 0, -1, 0 }, scale = { 1, 1, 1 }, delay = 0 },
+	[11] = { loop = true, total = 120, tail = 90, bound = false, bone = 0, flags = 0, off = { 0, 0, 0 }, scale = { 1, 1, 1 }, delay = 0 },
+	[17] = { loop = false, total = 184, bound = true, bone = 0x4000, flags = 0x243, off = { 0, 0, 0 }, scale = { 1, 1, 1 }, delay = 1 },
+	[5] = { loop = false, total = 90, bound = false, bone = 0, flags = 0, off = { 0, 0, 0 }, scale = { 1, 1, 1 }, delay = 0 },
+	[6] = { loop = false, total = 100, bound = true, bone = 0x4001, flags = 0x241, off = { 0, 0, 0 }, scale = { 1, 1, 1 }, delay = 1 } }
+local function column(q, h, t, deg) -- as his script does it: started, then put in its place
+	P.step(q, rec("start", h, t, { id = 47 }), COL)
+	P.step(q, rec("set_pos", h, t, { x = 670 * math.sin(math.rad(deg)), y = 0, z = 670 * math.cos(math.rad(deg)) }), COL)
+end
+local function shown(q, id) local t = {}; for _, i in ipairs(q.live) do if i.id == (id or 47) then t[#t + 1] = i.handle end end table.sort(t) return table.concat(t, " ") end
+
+check.run("columns: of eight in one frame the nearest three to this viewer, each viewer his own; fewer than four: all", function()
+	for me = 0, 7 do
+		local q = P.new(64, FEW)
+		for i = 0, 7 do column(q, i + 1, 50, i * 45) end
+		P.few(q, 600 * math.sin(math.rad(me * 45 + 5)), 600 * math.cos(math.rad(me * 45 + 5)))
+		local want = { (me - 1) % 8 + 1, me + 1, (me + 1) % 8 + 1 }; table.sort(want)
+		check.eq(shown(q), table.concat(want, " "), "viewer " .. me)
+		check.eq(#P.few(q, 0, 0), 0, "asked once")
+	end
+	local q = P.new(64, FEW)
+	for i = 1, 3 do column(q, i, 50, i * 90) end
+	P.few(q, 0, 0); check.eq(shown(q), "1 2 3")
+	-- a record for one that is not drawn: nothing, no error
+	q = P.new(64, FEW)
+	for i = 0, 7 do column(q, i + 1, 50, i * 45) end
+	P.few(q, 0, 600); check.eq(P.map(q, 5), nil); check.eq(P.step(q, rec("fade", 5, 51, { n = 5 }), COL), nil)
+	-- nobody has the list (Roxas): nothing is asked, nothing goes
+	q = P.new(64); for i = 0, 7 do column(q, i + 1, 50, i * 45) end
+	check.eq(#P.few(q, 0, 0), 0); check.eq(#q.live, 8)
+end)
+
+check.run("columns: fighters whose rounds do not start together: the nearest three fighters' all the time; what has begun stays to its end", function()
+	local q, n, mine, most = P.new(64, FEW), 0, 0, 0
+	for g = 0, 600 do -- each fighter's own column every 30 GFR, 4 GFR after his neighbour's; the viewer stands at fighter 0, from GFR 300 on at 4
+		local t = 50 + g / 60
+		P.sweep(q, t)
+		local before = shown(q)
+		for i = 0, 7 do
+			if (g - 4 * i) % 30 == 0 and g >= 4 * i then n = n + 1; column(q, n, t, i * 45); P.map(q, n).who = i end
+		end
+		local a = math.rad(g < 300 and 1 or 181)
+		P.few(q, 600 * math.sin(a), 600 * math.cos(a))
+		for h in before:gmatch("%d+") do check.eq(P.map(q, tonumber(h)) ~= nil, true, "begun: stays") end
+		most = math.max(most, #q.live)
+		if g > 60 and g % 30 == 29 then
+			for _, inst in ipairs(q.live) do
+				if t - inst.t0 < 29.5 / 60 then
+					local d = (inst.who - (g < 300 and 0 or 4)) % 8; mine = mine + 1
+					check.eq(d <= 1 or d == 7, true, "frame " .. g .. ": fighter " .. inst.who)
+				end
+			end
+		end
+	end
+	check.eq(mine >= 3 * 17, true, mine); check.eq(most <= 20, true, most)
+end)
+
+check.run("over the cap: columns go first, then what hits show; the floor never, his own dive and storm only with nothing else left", function()
+	local q = P.new(12, FEW, { [11] = true })
+	P.step(q, rec("start", 1, 50, { id = 11 }), COL)
+	for h = 2, 4 do P.step(q, rec("motion", h, 50, { id = 17 }), COL) end
+	for h = 0, 2 do column(q, 10 + h, 50, h * 90) end
+	P.few(q, 0, 0); check.eq(#q.live, 7)
+	for h = 1, 20 do P.step(q, rec("hit", -h, 50 + h / 60, { id = 5, ent = 1, x = 0, y = 0, z = 0, yaw = 0 }), COL) end
+	check.eq(#q.live, 12); check.eq(shown(q), ""); check.eq(shown(q, 11), "1"); check.eq(shown(q, 17), "2 3 4"); check.eq(shown(q, 5), "-20 -19 -18 -17 -16 -15 -14 -13", "the newest hits")
+	-- eight new columns at a full list: the near ones come in, and are chosen before anything goes for them
+	for i = 0, 7 do column(q, 30 + i, 50.5, i * 45) end
+	P.few(q, 0, 600); check.eq(#q.live, 12); check.eq(shown(q, 11), "1"); check.eq(shown(q, 17), "2 3 4")
+	-- nothing but the floor and his own: the oldest of his own, not the floor
+	q = P.new(4, FEW, { [11] = true }); P.step(q, rec("start", 1, 50, { id = 11 }), COL)
+	for h = 2, 9 do P.step(q, rec("motion", h, 50, { id = 17 }), COL) end
+	check.eq(shown(q, 11), "1"); check.eq(shown(q, 17), "7 8 9")
+end)
+
+check.run("a struck fighter's body burns: one fire a fighter, a new hit starts it anew (EXE: the earlier one goes at once); left when he goes", function()
+	local q = P.new(64, FEW)
+	local function burn(ent, t) return select(3, P.step(q, { op = OP.bind_other, handle = -200 - ent, id = 6, ent = ent, t = t, burn = true }, COL)) end
+	burn(1, 50); burn(2, 50)
+	local old = burn(1, 50.5); check.eq(#old, 1); check.eq(old[1].why, "reused"); check.eq(#q.live, 2); check.eq(P.map(q, -201).t0, 50.5)
+	P.step(q, rec("motion", 9, 50, { id = 17 }), COL)
+	P.push(q, { op = OP.bind_other, handle = -203, id = 6, ent = 3, t = 51, burn = true }); P.push(q, rec("bind_other", 10, 51, { id = 6, ent = 3 }))
+	local l = P.hits_left(q); check.eq(#l.live, 2); check.eq(#l.recs, 1); check.eq(l.recs[1].handle, -203); check.eq(#q.live, 1)
+end)
+
+-- Opt-in: a build's lua/kh2sora/gen/boss_axel.lua (never git). His own script, all his starts and what his hits show (Task 14's elements)
+local REAL = os.getenv("KH2SORA_AXEL_GEN")
+if not REAL then print("SKIP his real script's effects: KH2SORA_AXEL_GEN is not set") return end
+check.run("REAL: 1, 4 and 8 fighters, at the wall and all over: the cap never takes anything of his own but columns and hits; the floor burns on", function()
+	local Sim, BossGen, BossHits, BossObj = require("lib.axel_sim"), require("kh2sora.core.bossgen"), require("kh2sora.core.bosshits"), require("kh2sora.core.bossobj")
+	local def = assert(BossGen.def("axel", dofile(REAL)))
+	local HIT, el = { [1] = 3, [2] = 5, [3] = 46 }, def.fx.el
+	for _, n in ipairs({ 1, 4, 8 }) do
+		for _, r in ipairs({ 600, 400, false }) do
+			local lost, most, cols, seen, far, hn = {}, 0, 0, 0, 0, 0
+			for seed = 1, 3 do
+				local function at(_, id) local a = 2 * math.pi * (id - 1) / n return r * math.sin(a), r * math.cos(a) end
+				local s = Sim.new(def, { n = n, seed = seed, attack = r and function() return false end or nil, goal = r and at or nil, press = { [444] = true, [490] = true, [443] = true } })
+				local q, hits, meet = P.new(P.CAP, BossGen.FEW.axel, { [11] = true, [12] = true }), {}, s.meet
+				s.meet = function(self, h) hits[#hits + 1] = h return meet(self, h) end
+				local function put(rec_) local _, _, old = P.step(q, rec_, el); for _, o in ipairs(old or {}) do if o.why == "full" then lost[o.id] = (lost[o.id] or 0) + 1 end end end
+				for f = 1, 3000 do
+					hits = {}
+					if s:step() ~= "on" then break end
+					local t = f / 60
+					for _, e in ipairs(s.events) do
+						local x = N.record(e, t, BossObj.FX0, function() return 0 end)
+						if x then if x.op == OP.start and x.id == 47 then cols = cols + 1 end put(x) end
+					end
+					for _, h in ipairs(hits) do
+						local e = (BossHits.row(def.tables.atkp, h.row, h.sub) or {}).effect or 0
+						hn = hn + 1
+						if e >= 2 and e <= 4 then put({ op = OP.bind_other, handle = -100000 - h.id, id = 6, ent = h.id, t = t, burn = true }) end
+						if HIT[e] then put(rec("hit", -hn, t, { id = HIT[e], ent = h.id, x = 0, y = 0, z = 0, yaw = 0 })) end
+					end
+					for _, o in ipairs(P.few(q, s.who[1].x, s.who[1].z)) do if o.why == "full" then lost[o.id] = (lost[o.id] or 0) + 1 else far = far + 1 end end
+					P.sweep(q, t)
+					most = math.max(most, #q.live); seen = math.max(seen, #(shown(q):gsub("%d+", "x"):gsub(" ", "")))
+				end
+			end
+			local l = {}
+			for id, c in pairs(lost) do l[#l + 1] = id .. " x" .. c; check.eq(id == 47 or id == 3 or id == 5 or id == 46, true, n .. " fighters lost element " .. id) end
+			print(("REAL %d fighters at %s: at most %d effects, %d columns; %d columns started, %d not drawn; dropped for room: %s"):format(n, tostring(r or "him"), most, seen, cols, far, table.concat(l, ", ")))
+			check.eq(seen <= 24, true, "columns drawn at once: " .. seen) -- (five rounds live at once, and who was hit falls out of step)
+			if n == 1 then check.eq(far, 0, "one fighter: all of his") end
+		end
+	end
+end)

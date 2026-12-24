@@ -45,6 +45,22 @@ check.run("root turned by the yaw: yaw pi/2 = forward is +x; +x of the track (le
 	check.near(l.pos.x, -50, 1e-4); check.near(l.pos.z, 0, 1e-4)
 end)
 
+-- EXE (-atan2), EXE; the same call turns Sora's A303 / A304 (footage: to his right with -2 pi, our notes) and his capture 254
+check.run("the root's yaw: + turns him to his left; the way stays along his facing at the motion's start; one after it goes from the new facing", function()
+	local n = 20
+	local r = track(n, "z", -10)
+	r.yaw = zero(n, function(g) return g < 5 and 0 or (g - 5) / 15 * math.rad(420) end)
+	local o = BossObj.new({ dir = 0, motions = { [241] = { len = n, loop_top = n, root = r }, [1] = { len = 10, loop_top = 10, root = track(10, "z", 10) } } })
+	BossObj.motion_start(o, 241, 0)
+	run(o, n + 2)
+	check.near(o.pos.z, -200, 1e-4, "straight back"); check.near(o.pos.x, 0, 1e-4)
+	check.near(o.dir, -math.rad(60), 1e-6, "a round and 60 degrees to his left (GMod yaw +60)")
+	check.near(require("kh2sora.core.bossrun").gmod_yaw(o.dir), 60, 1e-4)
+	BossObj.motion_start(o, 1, 0)
+	run(o, 12)
+	check.near(o.pos.x, -100 * math.sin(math.rad(60)), 1e-4); check.near(o.pos.z, -200 + 100 * math.cos(math.rad(60)), 1e-4)
+end)
+
 check.run("a looping track goes on across the seam (the end's part + the new part), never back", function()
 	local o = BossObj.new({ motions = { [2] = { len = 10, loop_top = 0, root = track(10, "z", 1) } } })
 	BossObj.motion_start(o, 2, 0)

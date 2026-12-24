@@ -8,12 +8,9 @@
 -- lower, with more compiled than that, LuaJIT empties its room itself, once, when it next compiles something (a short stutter).
 -- They cannot be read: what another addon has set before is not known, so this is done once at load, before anything runs, and then only when the
 -- switch is moved. An addon that sets its own later wins.
--- One start in some is slow all the same (live: 2 of 11, 113 and 119 fps instead of 137). In the second only the effects' own loops were slow, all else as fast as
--- ever: that is a lost loop (core/fxjit.lua), not this. What can happen too (measured offline, not seen live for sure): LuaJIT needs its machine code within 1 GB of its
--- own library and takes it in pieces of 64 KB, first right below the last one, else at 32 random places. What Windows has put there differs from start
--- to start. No place found = everything compiled is thrown away and it begins again (measured under the game's lua_shared.dll with those addresses
--- taken: every 80 to 130 pieces instead of every 2000). Larger pieces (sizemcode) make it WORSE: with 512 KB nothing was compiled at all then,
--- for good. Only a new start of the game would help then.
+-- One start in some is slow all the same (live: 2 of 11, 113 and 119 fps instead of 137). In the second only the effects' own loops were slow: a lost loop
+-- (core/fxjit.lua). The other way a start can be slow, no place for the machine code near LuaJIT's library: core/fastroom.lua. It was not that on the user's
+-- PC: 92 % of those addresses are free in a running game. Larger pieces (sizemcode) for good would make THAT worse, so they are not set here.
 --   Fast.new(jit) -> F
 --   Fast.set(F, on) -> text | nil    text = what was done, for one log line; nil = nothing to do (as it is already)
 local Fast = {}
@@ -48,35 +45,6 @@ function Fast.set(F, on)
 	end
 	local ok, err = put(F.jit, Fast.OWN_TRACES, Fast.OWN_KB)
 	return ok and ("back to LuaJIT's own %d pieces, %d KB"):format(Fast.OWN_TRACES, Fast.OWN_KB) or "not set back: " .. tostring(err)
-end
-
--- Fast.watch(clock) -> W ; Fast.look(W) -> n | nil    once a second: a small loop is timed; just thrown away (or never compiled) it is many times slower.
--- n = that many of the last LOOKS were: said once, then never again
-Fast.LOOKS, Fast.OFTEN, Fast.QUIET = 60, 20, 30 -- looks counted together; so many slow ones are "often"; the first looks (the map loads) do not count
-Fast.SLOW = 5e-6 -- s for the loop at least (compiled 1, not compiled 11 on the test PC)
-function Fast.watch(clock)
-	return { clock = clock, n = 0, slow = 0, seen = {}, sink = 0, loop = function(n)
-		local s = 1.5
-		for i = 1, n do s = s * 0.999 + i % 3 end
-		return s
-	end }
-end
-function Fast.look(W)
-	if W.said then return nil end
-	local t = W.clock()
-	W.sink = W.loop(400)
-	t = W.clock() - t
-	W.n = W.n + 1
-	W.best = math.min(W.best or t, t)
-	if W.n <= Fast.QUIET then return nil end
-	local i = W.n % Fast.LOOKS
-	local now = t > math.max(Fast.SLOW, W.best * 5) or t > Fast.SLOW and W.best > Fast.SLOW
-	if W.seen[i] then W.slow = W.slow - 1 end
-	W.seen[i] = now
-	if now then W.slow = W.slow + 1 end
-	if W.slow < Fast.OFTEN then return nil end
-	W.said = true
-	return W.slow
 end
 
 return Fast

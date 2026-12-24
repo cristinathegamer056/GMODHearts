@@ -1,182 +1,8 @@
 -- sv_boss.lua + entities/kh2sora_boss.lua (plan 2 Task 7) under small GMod stubs: the switch, one fight per server at
 -- the glue (Review Focus 5), the fight's frames through the entity's Think, hits both ways, the ends. No GMod here: the
 -- live run (tests/live/boss_base.live) checks the real engine.
-local check = require("lib.check")
-local Ring = require("lib.bossring") -- his places as every client gets them
-
-local logs, chat, g2, cmds, hooks, cbs, nets = {}, {}, {}, {}, {}, {}, {}
-local cv = {
-	kh2sora_feature_bosses = "0", kh2sora_boss_admins = "0", kh2sora_boss_level = "49", kh2sora_sora_level = "50", kh2sora_sora_level_data = "99",
-	kh2sora_boss_ring = "900", kh2sora_boss_max = "8", kh2sora_debug_boss = "1", kh2sora_debug_tools = "1", kh2sora_hp_scale = "1",
-}
-local function cvar(n)
-	return {
-		GetBool = function() return tonumber(cv[n]) ~= nil and tonumber(cv[n]) ~= 0 end,
-		GetInt = function() return math.floor(tonumber(cv[n]) or 0) end,
-		GetFloat = function() return tonumber(cv[n]) or 0 end,
-		GetString = function() return cv[n] end,
-	}
-end
-_G.GetConVar = function(n) return cv[n] and cvar(n) or nil end
-_G.SERVER, _G.CLIENT = true, false
-_G.KH2Sora = { Log = function(fmt, ...) logs[#logs + 1] = string.format(fmt, ...) end }
-_G.SetGlobal2String = function(k, v) g2[k] = v end
-_G.concommand = { Add = function(n, fn) cmds[n] = fn end }
-_G.hook = { Add = function(ev, id, fn) hooks[ev .. "/" .. id] = fn end }
-_G.cvars = { AddChangeCallback = function(n, fn) cbs[n] = fn end }
-_G.game = { SinglePlayer = function() return false end }
-_G.FrameTime = function() return 1 / 60 end
-local now = 0
-_G.CurTime = function() return now end
-_G.AddCSLuaFile = function() end
-_G.EF_NOINTERP = 8
-_G.MASK_PLAYERSOLID, _G.MASK_SOLID_BRUSHONLY, _G.MOVETYPE_NONE, _G.SOLID_BBOX, _G.COLLISION_GROUP_NPC, _G.SIMPLE_USE, _G.DMG_SLASH = 1, 2, 0, 2, 9, 3, 4
-_G.include = function(p) return assert(loadfile("addon/kh2sora/lua/" .. p))() end
-
-local V = {}
-V.__index = V
-local function Vector(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, V) end
-V.__add = function(a, b) return Vector(a.x + b.x, a.y + b.y, a.z + b.z) end
-V.__sub = function(a, b) return Vector(a.x - b.x, a.y - b.y, a.z - b.z) end
-V.__mul = function(a, k) return Vector(a.x * k, a.y * k, a.z * k) end
-V.__unm = function(a) return Vector(-a.x, -a.y, -a.z) end
-function V:DistToSqr(b) local d = self - b; return d.x * d.x + d.y * d.y + d.z * d.z end
-_G.Vector = Vector
-_G.Angle = function(p, y, r) return { p = p, y = y, r = r } end
-_G.IsValid = function(e) return e ~= nil and e ~= false and not e.removed end
--- a flat floor at z 0 everywhere, nothing in the way
-_G.util = {
-	TraceLine = function(t)
-		local hit = (t.start.z >= 0) ~= (t.endpos.z >= 0) or t.endpos.z == 0
-		return { Hit = hit, StartSolid = false, HitPos = Vector(t.start.x, t.start.y, 0), HitNormal = Vector(0, 0, 1) }
-	end,
-	TraceHull = function() return { Hit = false, StartSolid = false } end,
-	AddNetworkString = function(n) nets[n] = true end,
-}
-local sent, recv, inmsg = {}, {}, {}
-_G.net = require("lib.netend_stub")({
-	Start = function(n) sent[#sent + 1] = { name = n, lines = {}, u = {} } end,
-	WriteUInt = function(v, bits) local m = sent[#sent]; m.w = m.w or {}; m.w[#m.w + 1] = v; m.n = v; m.u[#m.u + 1] = v; m.bits = m.bits or {}; m.bits[#m.u] = bits end,
-	WriteFloat = function(v) local m = sent[#sent]; m.w[#m.w + 1] = v end, -- plan 5 Task 4 (m.w = every value in order)
-	WriteBool = function(v) local m = sent[#sent]; m.w[#m.w + 1] = v end,
-	WriteString = function(l) local m = sent[#sent]; m.lines[#m.lines + 1] = l end,
-	Broadcast = function() sent[#sent].out = true end,
-	Send = function(p) sent[#sent].to = p end, -- plan 3 Task 5
-	Receive = function(n, fn) recv[n] = fn end,
-	ReadUInt = function() return table.remove(inmsg, 1) end,
-})
-_G.NULL = { removed = true }
-
-local players = {}
-local function mkply(id, x, y, o)
-	o = o or {}
-	local p = { id = id, pos = Vector(x, y, 0), alive = true, sora = o.sora ~= false, admin = o.admin or false, hurt = {} }
-	function p:UserID() return self.id end
-	function p:EntIndex() return 40 + self.id end -- plan 5 Task 4
-	function p:GetPos() return self.pos end
-	function p:SetPos(v) self.pos = v end
-	function p:Alive() return self.alive end
-	function p:IsAdmin() return self.admin end
-	function p:IsListenServerHost() return self.id == 1 end
-	function p:IsPlayer() return true end
-	function p:ChatPrint(s) chat[#chat + 1] = self.id .. ": " .. s end
-	p.nw2 = {}
-	function p:SetNW2Entity(k, v) self.nw2[k] = v end -- plan 3 Task 5
-	function p:SetNW2Int(k, v) self.nw2[k] = v end -- plan 4 Task 7: the hold
-	function p:SetNW2Float(k, v) self.nw2[k] = v end
-	function p:SetNW2String(k, v) self.nw2[k] = v end
-	function p:SetNW2Vector(k, v) self.nw2[k] = v end
-	function p:Ping() return self.ping or 0 end
-	function p:IsBot() return false end
-	function p:GetInfoNum(k, d) return self.info and self.info[k] or d end
-	function p:GetNW2Int(k, d) local v = self.nw2[k] if v == nil then return d end return v end -- fix round 1 (M1)
-	p.GetNW2String, p.GetNW2Float = p.GetNW2Int, p.GetNW2Int
-	function p:GetEyeTrace() return { HitPos = Vector(0, 0, 0) } end
-	function p:GetForward() return Vector(1, 0, 0) end
-	function p:GetVelocity() return Vector(0, 0, 0) end
-	function p:SetYaw(y) self.yaw = y end -- plan 4 Task 7b: his facing (NetworkVar Yaw) and eye
-	function p:GetYaw() return self.yaw or 0 end
-	function p:SetEyeAngles(a) self.eye = a end
-	function p:EyeAngles() return self.eye or Angle(0, self.yaw or 0, 0) end
-	function p:SetVelocity() end
-	function p:WorldSpaceCenter() return self.pos + Vector(0, 0, 36) end
-	function p:OBBMins() return Vector(-16, -16, 0) end
-	function p:OBBMaxs() return Vector(16, 16, 72) end
-	function p:TakeDamageInfo(d)
-		self.hurt[#self.hurt + 1] = { dmg = d.dmg, att = d.att, bracket = KH2Sora.BossAtk and KH2Sora.BossAtk.ent == d.att }
-	end
-	players[#players + 1] = p
-	return p
-end
-_G.player = {
-	GetAll = function() return players end,
-	GetHumans = function() return players end, -- human2 = players[2]
-	GetBots = function() return {} end,
-}
-_G.Player = function(id) for _, p in ipairs(players) do if p.id == id then return p end end end
-_G.DamageInfo = function()
-	local d = {}
-	function d:SetAttacker(a) self.att = a end
-	function d:SetInflictor() end
-	function d:SetDamageType() end
-	function d:SetDamage(n) self.dmg = n end
-	function d:SetDamagePosition() end
-	return d
-end
-KH2Sora.IsSora = function(p) return p.sora end
-KH2Sora.DownT0 = function(p) return p.nw2.kh2sora_down or 0 end -- sh_soradown.lua
-KH2Sora.RingRadius = nil
-do local F = require("kh2sora.core.bossfinish"); KH2Sora.BossScene = function(p) return F.held(p:GetNW2Float("kh2sora_finish", 0), now) end end -- (sh_move.lua's)
-
--- the entity: its own file, on a stub
-_G.ENT = {}
-assert(loadfile("addon/kh2sora/lua/entities/kh2sora_boss.lua"))()
-local ENT = _G.ENT
-local made = {}
-_G.ents = { Create = function(class)
-	check.eq(class, "kh2sora_boss")
-	local e = { pos = Vector(), removed = false }
-	for k, f in pairs(ENT) do e[k] = f end
-	function e:SetPos(v) self.pos = v end
-	function e:SetNW2Vector(k, v) self.nw2 = self.nw2 or {}; self.nw2[k] = v end
-	function e:SetNW2Float(k, v) self.nw2 = self.nw2 or {}; self.nw2[k] = v end
-	function e:GetPos() return self.pos end
-	function e:SetModel(m) self.model = m end
-	function e:SetAngles(a) self.ang = a end
-	function e:Spawn() self.spawned = true; self:Initialize() end
-	function e:Remove() self.removed = true; for k, fn in pairs(hooks) do if k:find("^EntityRemoved/") then fn(self) end end end
-	function e:NextThink() end
-	for _, n in ipairs({ "SetMoveType", "SetSolid", "SetCollisionBounds", "SetCollisionGroup", "SetUseType" }) do e[n] = function() end end
-	function e:SetNotSolid(b) self.notsolid = b end -- plan 3 Task 6: the finish body
-	e.fx = {} -- plan 3 Task 7: effects on / off per tick
-	function e:AddEffects(f) self.fx[#self.fx + 1] = "+" .. f end
-	function e:RemoveEffects(f) self.fx[#self.fx + 1] = "-" .. f end
-	function e:EntIndex() return 100 + #made end
-	-- plan 3 Task 3: the NetworkVars (a Set<name> call counts in e.sets[name])
-	e.nw, e.sets = {}, {}
-	function e:NetworkVar(_, _, n)
-		self["Set" .. n] = function(s, v) s.nw[n] = v; s.sets[n] = (s.sets[n] or 0) + 1; if not s.spawned then s.born = s.born or {}; s.born[n] = v end end
-		self["Get" .. n] = function(s) return s.nw[n] end
-	end
-	if e.SetupDataTables then e:SetupDataTables() end
-	made[#made + 1] = e
-	return e
-end }
-
-local function has(pat)
-	for _, l in ipairs(logs) do if l:find(pat) then return l end end
-	return nil
-end
-local function think(e, n) for _ = 1, n do e:Think() end end
-local function BD_delta(a, b) return (b - a + 180) % 360 - 180 end -- plan 4 Task 8
-
-assert(loadfile("addon/kh2sora/lua/kh2sora/sv_boss.lua"))()
--- the tests below spawn as fast as they like: each request a few seconds after the last (Task 0 item 3's cooldown has
--- its own test at the end, with the raw command)
-local rawSpawn = cmds.kh2sora_boss_spawn
-cmds.kh2sora_boss_spawn = function(...) now = now + 2; return rawSpawn(...) end
-
-local p1, p2 = mkply(1, 100, 0), mkply(2, -100, 0)
+-- Stubs: tests/lib/svboss_stub.lua. More of the same: tests/test_sv_boss_axel.lua (what came with Data Axel).
+setfenv(1, require("lib.svboss_stub"))
 
 check.run("no boss in this build: nothing to read before a spawn, asked again later (sh_bosswarm.lua)", function()
 	check.eq(KH2Sora.BossWarmSteps(), nil)
@@ -196,7 +22,6 @@ check.run("the test boss: registered by the debug command, listed for the spawn 
 	check.eq(g2.kh2sora_boss_list, "test=Test boss")
 end)
 
-local function count(pat) local n = 0; for _, l in ipairs(logs) do if l:find(pat) then n = n + 1 end end; return n end
 check.run("fix 1: load() failing after the claim: one BOSS ERROR, the slot is released, the half load is dropped", function()
 	logs = {}
 	local real = _G.include
@@ -310,7 +135,7 @@ check.run("the blow that ends the fight: what it shows is sent before he goes", 
 	local b, rm = boss, boss.Remove
 	b.Remove = function(s) gone = #sent; return rm(s) end
 	for _ = 1, 900 do if has("^BOSS lost$") then break end think(b, 1) end
-	check.eq(b.removed, false, "D-BOSS-47: he stays"); hooks["PlayerSpawn/kh2sora_boss_leave"](p1)
+	check.eq(b.removed, false, "D-BOSS-47: he stays"); check.eq(g2.kh2sora_boss_on, "", "lost: the menus are free though he still stands there"); hooks["PlayerSpawn/kh2sora_boss_leave"](p1)
 	for p, f in pairs(real) do p.TakeDamageInfo, p.alive = f, true end
 	check.eq(b.removed, true); check.eq(has("^BOSS lost$") ~= nil, true)
 	local hits = 0
@@ -337,7 +162,7 @@ check.run("fighters' hits: only fighters may hit; HP to 0 = won by that fighter,
 		KH2Sora.BossTakeHit(boss, p2, { power = 50000 }, nil, 0) -- no soralevel: Str 1 over his Def (Damage.kh2 floor), so a big Power
 		think(boss, 1)
 	end
-	check.eq(has("^BOSS won by=2$") ~= nil, true)
+	check.eq(has("^BOSS won by=2$") ~= nil, true); check.eq(g2.kh2sora_boss_on, "", "won: the menus are free")
 	check.eq(p1.nw2.kh2sora_introt, 0, "D-BOSS-32: the end clears the intro's start"); check.eq(p2.nw2.kh2sora_introt, 0)
 	check.eq(has("^BOSS ring open$") ~= nil, true)
 	-- plan 3 Task 6: finish A: his body stays for the scene (577 GFR), not solid, then goes
@@ -384,7 +209,7 @@ check.run("fix 1: an engine call that errors mid-fight: one BOSS ERROR, the figh
 	logs = {}
 	cmds.kh2sora_boss_spawn(p1, nil, { "test", "story" })
 	local b = made[#made]
-	check.eq(b.removed, false)
+	check.eq(b.removed, false); check.eq(g2.kh2sora_boss_on, "1", "every client's menu knows it")
 	local real = p1.GetPos
 	p1.GetPos = function() error("engine call broke") end
 	think(b, 5)
@@ -419,12 +244,18 @@ check.run("fix 1: the edge stops the outward run (players' SetVelocity adds: the
 	cmds.kh2sora_dbg_boss_end(p1)
 end)
 
+check.run("the map is cleaned up in the middle of a fight: the menus are free again", function()
+	cv.kh2sora_feature_bosses = "1"; logs = {}
+	cmds.kh2sora_boss_spawn(p1, nil, { "test", "story" })
+	check.eq(g2.kh2sora_boss_on, "1"); think(made[#made], 5); made[#made]:Remove(); check.eq(g2.kh2sora_boss_on, "")
+end)
+
 check.run("nobody to fight inside the ring: refused, the slot is free again", function()
 	cv.kh2sora_feature_bosses = "1"
 	p1.sora, p2.sora = false, false
 	logs = {}
 	cmds.kh2sora_boss_spawn(p1, nil, { "test", "story" })
-	check.eq(chat[#chat], "1: Nobody can fight the boss here: stand close, as Sora or Roxas, when you spawn him.")
+	check.eq(chat[#chat], "1: Nobody can fight the boss here: stand close, as Sora or Roxas, when you spawn him."); check.eq(g2.kh2sora_boss_on, "")
 	p1.sora = true
 	cmds.kh2sora_boss_spawn(p1, nil, { "test", "story" })
 	check.eq(has("^BOSS fight fighters=1 hp=1000$") ~= nil, true)
@@ -514,6 +345,9 @@ check.run("D-BOSS-60: a row without Flags 0x20 leaves him 1 HP on the bar, whoev
 	check.eq(b.nw.BossHp, 1, "the last sliver"); check.eq(b.removed, false)
 	check.eq(has("^BOSS hit by=1 .* hp=1 .*only a finisher") ~= nil, true, table.concat(logs, " | "):sub(-600))
 	check.eq(has("^BOSS won"), nil)
+	local function hints() local n = 0; for _, m in ipairs(sent) do if m.name == "kh2sora_boss_hint" then n = n + 1; check.eq(m.u[1], 2) end end return n end
+	check.eq(hints(), 0, "nobody is stuck yet")
+	now = now + 10.1; KH2Sora.BossTakeHit(b, p1, swing, nil, 0); check.eq(hints(), 2, "to both fighters"); KH2Sora.BossTakeHit(b, p1, swing, nil, 0); check.eq(hints(), 2, "once")
 	KH2Sora.BossTakeHit(b, p2, setmetatable({ str_add = 2 }, { __index = fin }), nil, 0)
 	now = now + 1 / 60; b:Think()
 	check.eq(has("^BOSS won by=2") ~= nil, true, table.concat(logs, " | "):sub(-600))
@@ -732,35 +566,6 @@ check.run("plan 4 Task 7: only the captured fighter is held; released on out, on
 	for i, q in ipairs(players) do if q == p3 then table.remove(players, i) break end end
 end)
 
--- plan 4 Task 7b: the held fighter is placed where the script puts him (obj_reset_pos / obj_set_dir on the player, KH2's
--- clash at B_EX390.txt 15656-15671: the arena's centre, his own facing) and the boss is attached to him (16386 = the
--- player's matrix). The glue moves the REAL player there (SetPos after a hull sweep: never through a wall; his facing:
--- NetworkVar Yaw + eye yaw), only the held one; on release he stands on the floor, out of the boss's body.
--- Script: W8 = sysobj_player, capture 253 (30 GFR, range 13), reset_pos(W8, (0, 0, 0)), set_dir(W8, (0, 0, -1)),
--- attach(HIM, W8, 16386, 1, 0, 0)
-local function t7b_def(A, BossTest)
-	local def = BossTest.def()
-	def.name, def.label = "pl", "Place test"
-	def.bdx = A.asm({
-		"init", { "pop.wp", 4 }, { "push.wp", 0 }, { "push", 1 }, { "push", 0 }, { "syscall", 2, 9 }, { "ret" },
-		"main",
-		{ "push.d.wp", 8 }, { "bnez", "wait" },
-		{ "push.s", -1 }, { "pop.wp", 56 },
-		{ "syscall", 1, 3 }, { "pop.wp", 8 },
-		{ "push.s", 4 }, { "syscall", 0, 31 }, -- whiteout (4 frames)
-		{ "push.wp", 0 }, { "push.d.wp", 8 }, { "push", 253 }, { "push.s", 0 }, { "syscall", 1, 29 }, { "pop.wp", 12 },
-		{ "push.d.wp", 8 }, { "push.wp", 32 }, { "syscall", 1, 153 },
-		{ "push.d.wp", 8 }, { "push.wp", 48 }, { "syscall", 1, 79 },
-		{ "push.wp", 0 }, { "push.d.wp", 8 }, { "push", 16386 }, { "push", 1 }, { "push", 0 }, { "push", 0 }, { "syscall", 1, 18 },
-		{ "push", 0x3038 }, { "pop.wp", 16 }, { "push.wp", 0 }, { "push.wp", 16 }, { "push.d.wp", 8 }, { "syscall", 1, 157 }, -- camera_start(HIM, "80", W8)
-		{ "halt" }, { "push.s", 2 }, { "syscall", 0, 32 }, -- the next frame: whitein (2 frames)
-		{ "halt" }, { "halt" }, { "push", 1 }, { "syscall", 1, 223 }, -- two later: camera_cancel(1)
-		"wait", { "halt" }, { "b", "main" },
-	}, { triggers = { [0] = "init", [1] = "main" }, work = 64 })
-	def.captures = { [253] = { len = 30, loop_top = 30, rg = { { 13, 0, -1, {} } } } }
-	return def
-end
-
 check.run("plan 4 Task 7b: only the held one moves (3 fighters): to the script's place and facing; out of the boss on release", function()
 	local A = require("lib.bdxasm")
 	local BossTest = require("kh2sora.core.bosstest")
@@ -823,14 +628,14 @@ check.run("plan 4 Task 7b: only the held one moves (3 fighters): to the script's
 	other.pos = Vector(centre.x + 10, centre.y, 0)
 	-- release (the 30-GFR capture ends): on the floor, out of the boss's body (player hull 16 + boss hull 16)
 	local on = held.nw2.kh2sora_capon
-	local line, floors, heads = _G.util.TraceLine, 0, 0
+	local line, floors, heads = _G.util.TraceHull, 0, 0
 	b.IsPlayer, b.IsNPC, b.IsNextBot = function() return false end, function() return false end, function() return false end
-	_G.util.TraceLine = function(t)
+	_G.util.TraceHull = function(t)
 		if type(t.filter) == "function" then floors = floors + 1; if t.filter(b) then heads = heads + 1 end end
 		return line(t)
 	end
 	for _ = 1, 40 do now = now + 1 / 60; b:Think() end
-	_G.util.TraceLine = line
+	_G.util.TraceHull = line
 	check.eq(floors > 0, true); check.eq(heads, 0, "the boss's box is no floor to put him on")
 	check.eq(held.nw2.kh2sora_cap, 0, "let go")
 	local x = cam()
@@ -847,6 +652,120 @@ check.run("plan 4 Task 7b: only the held one moves (3 fighters): to the script's
 	cmds.kh2sora_dbg_boss_end(p1)
 	check.eq(held.nw2.kh2sora_capwo, 0, "the fight's end clears the white")
 	for i, q in ipairs(players) do if q == p3 then table.remove(players, i) break end end
+end)
+
+-- Data Axel plan Task 9b: KH2 leaves him where the capture motion's root has taken him: 2.8 m from Axel after Clear Light (DATA mset 255)
+check.run("the end of a hold with a root: at its end place, not beside the boss; a high one: he falls from there; a wall stops him", function()
+	local A, BossTest, u = require("lib.bdxasm"), require("kh2sora.core.bosstest"), require("kh2sora.core.units").khcm_to_u
+	for _, c in ipairs({ { 0, 0 }, { 200, 0 }, { 0, 60 } }) do
+		local up, wall = c[1], c[2]
+		local def = t7b_def(A, BossTest)
+		local r = { x = {}, y = {}, z = {}, yaw = {} }
+		for g = 0, 30 do r.x[g], r.y[g], r.z[g], r.yaw[g] = 0, up * g / 30, -280 * g / 30, 0 end
+		def.captures[253].root = r
+		KH2Sora.BossRegister("pl", def)
+		p1.pos, p2.pos = Vector(100, 0, 0), Vector(-400, 300, 0)
+		for _, p in ipairs({ p1, p2 }) do p.alive, p.sora, p.yaw = true, true, 10 end
+		logs = {}; now = now + 2
+		cmds.kh2sora_boss_spawn(p1, nil, { "pl", "data" })
+		local b = made[#made]
+		now = now + 1 / 60; b:Think()
+		check.eq((p1.nw2.kh2sora_cap or 0) > 0, true, "held")
+		local at, tr = Vector(p1.pos.x, p1.pos.y, p1.pos.z), _G.util.TraceHull
+		if wall > 0 then
+			_G.util.TraceHull = function(t)
+				local o = tr(t)
+				if t.start.x <= at.x + wall and t.endpos.x > at.x + wall then return { Hit = true, HitPos = Vector(at.x + wall, t.endpos.y, t.endpos.z), Fraction = 0.5, HitNormal = Vector(-1, 0, 0) } end
+				return o
+			end
+		end
+		for _ = 1, 40 do now = now + 1 / 60; b:Think() end
+		_G.util.TraceHull = tr
+		check.eq(p1.nw2.kh2sora_cap, 0, "let go")
+		-- he looks along -x (the script's 0, 0, -1): back is +x
+		check.near(p1.pos.x - at.x, wall > 0 and wall or u(280), 0.6); check.near(p1.pos.y, at.y, 0.6); check.near(p1.pos.z - at.z, u(up), 0.6)
+		check.near(math.abs(p1.yaw), 180, 1e-6)
+		cmds.kh2sora_dbg_boss_end(p1)
+	end
+end)
+
+check.run("the end of a hold with a root, 1, 4 and 8 fighters, one of them on the spot he comes to: beside that one, nobody else moves", function()
+	local A, BossTest, u = require("lib.bdxasm"), require("kh2sora.core.bosstest"), require("kh2sora.core.units").khcm_to_u
+	local more = {}
+	for i = #players + 1, 8 do more[#more + 1] = mkply(30 + i, 0, 0) end
+	local all = { p1, p2 }
+	for _, q in ipairs(players) do if q ~= p1 and q ~= p2 then all[#all + 1] = q end end
+	for _, n in ipairs({ 1, 4, 8 }) do
+		local def = t7b_def(A, BossTest)
+		local r = { x = {}, y = {}, z = {}, yaw = {} }
+		for g = 0, 30 do r.x[g], r.y[g], r.z[g], r.yaw[g] = 0, 0, -280 * g / 30, 0 end
+		def.captures[253].root = r
+		KH2Sora.BossRegister("pl", def)
+		for i, p in ipairs(all) do
+			p.pos = i == 1 and Vector(100, 0, 0) or Vector(-300, 90 * (i - 4), 0)
+			p.alive, p.sora, p.yaw = i <= n, i <= n, 10
+			p.nw2.kh2sora_cap = 0
+		end
+		logs = {}; now = now + 2
+		cmds.kh2sora_boss_spawn(p1, nil, { "pl", "data" })
+		local b = made[#made]
+		now = now + 1 / 60; b:Think()
+		check.eq((p1.nw2.kh2sora_cap or 0) > 0, true, n .. ": held")
+		check.near(p1.nw2.kh2sora_capyaw, p1.yaw, 1e-9, "every client is told how he stands in it")
+		local yaw, spot = p1.yaw, Vector(p1.pos.x + u(280), p1.pos.y, p1.pos.z)
+		if n > 1 then all[n].pos = Vector(spot.x, spot.y, spot.z) end
+		local before = {}
+		for i = 2, n do before[i] = Vector(all[i].pos.x, all[i].pos.y, all[i].pos.z) end
+		for _ = 1, 40 do now = now + 1 / 60; b:Think() end
+		check.eq(p1.nw2.kh2sora_cap, 0, "let go")
+		check.near(p1.nw2.kh2sora_capyaw, yaw, 1e-9, "the last hold's stays told until the next")
+		local d = math.sqrt((p1.pos.x - spot.x) ^ 2 + (p1.pos.y - spot.y) ^ 2)
+		if n == 1 then check.near(d, 0, 0.6) else check.eq(d >= 32 and d < 80, true, n .. ": beside him: " .. d) end
+		for i = 2, n do check.near(all[i].pos.x, before[i].x, 1e-6, "fighter " .. i); check.near(all[i].pos.y, before[i].y, 1e-6) end
+		cmds.kh2sora_dbg_boss_end(p1)
+	end
+	for _, q in ipairs(more) do for i, o in ipairs(players) do if o == q then table.remove(players, i) break end end end
+	for _, p in ipairs(all) do p.alive, p.sora = true, true end
+end)
+
+check.run("his script's fade goes to the clients with its KH2 frame's time; beaten while he is gone he is seen in his end scene", function()
+	local A, BossTest, BD = require("lib.bdxasm"), require("kh2sora.core.bosstest"), require("kh2sora.core.bossdraw")
+	local def = BossTest.def()
+	def.name, def.label = "fa", "Fade test"
+	def.bdx = A.asm({
+		"init", { "pop.wp", 4 }, { "push.wp", 0 }, { "push", 1 }, { "push", 0 }, { "syscall", 2, 9 }, { "ret" },
+		"main",
+		{ "push.d.wp", 8 }, { "bnez", "wait" }, { "push", 1 }, { "pop.wp", 8 },
+		{ "halt" }, { "halt" }, { "halt" }, { "halt" },
+		{ "push.d.wp", 4 }, { "push.s", 10 }, { "syscall", 1, 19 },
+		"wait", { "halt" }, { "b", "main" },
+	}, { triggers = { [0] = "init", [1] = "main" }, work = 64 })
+	KH2Sora.BossRegister("fa", def)
+	p1.pos, p1.alive, p1.sora = Vector(100, 0, 0), true, true
+	local ft0 = _G.FrameTime
+	for _, tick in ipairs({ 1 / 60, 1 / 22 }) do
+		_G.FrameTime = function() return tick end
+		logs = {}; now = now + 2
+		cmds.kh2sora_boss_spawn(p1, nil, { "fa", "data" })
+		local b = made[#made]
+		check.eq(b.removed, false, table.concat(logs, " | "))
+		local q = {}
+		for _ = 1, 60 do
+			now = now + tick; b:Think()
+			if (b.nw.Fade or 0) > 0 then BD.fades(q, b.nw.FadeT, b.nw.Fade); if q.first == nil then q.first = now end end
+		end
+		check.eq(b.nw.Fade, 21, "out in 10 frames"); check.eq(b.sets.Fade, 1, "told once")
+		check.eq(b.nw.FadeT <= q.first + 1e-6 and b.nw.FadeT > q.first - tick - 2 / 60, true, "its own frame's time")
+		check.eq(BD.alpha(q, now), 0)
+		for _ = 1, 400 do
+			if has("^BOSS won") then break end
+			KH2Sora.BossTakeHit(b, p1, { power = 50000 }, nil, 0)
+			now = now + tick; b:Think()
+		end
+		check.eq(has("^BOSS won") ~= nil, true); check.eq(b.nw.Fade, 20, "seen again"); check.near(b.nw.FadeT, now, 0.1)
+		for _ = 1, 800 do if b.removed then break end now = now + tick; b:Think() end
+	end
+	_G.FrameTime = ft0
 end)
 
 check.run("plan 4 Task 7b: the placement never goes through a wall (hull sweep from where he stands)", function()
@@ -1608,6 +1527,37 @@ check.run("bossboost: +0x1AE = 0 -> dmg 0 through a real boost closure, immune, 
 	cmds.kh2sora_dbg_boss_end(p1)
 end)
 
+-- the boss's own floor and cap on every fighter's hit (EXE, his sheet's +0x1A4 / +0x1A0)
+check.run("his floor and cap hold every hit on him, of one fighter's HP with three in the ring; a build without the words: as before", function()
+	local BossTest = require("kh2sora.core.bosstest")
+	for _, old in ipairs({ false, true }) do
+		local def = BossTest.def()
+		def.name, def.label = "bounds", "Bounds test"
+		local e = def.tables.enmp[1]
+		e.hp[1], e.w44, e.w46 = 3400, not old and 79 or nil, not old and 26 or nil -- 9 to 27
+		for l = 1, 99 do def.tables.lv[l] = { 100, 45, 900, 16, 5 } end -- a Defense nobody comes over
+		KH2Sora.BossRegister("bounds", def)
+		cmds.kh2sora_dbg_boss_end(p1)
+		local p3 = Player(3) or mkply(3, 0, 150)
+		p1.pos, p2.pos, p3.pos = Vector(100, 0, 0), Vector(-100, 0, 0), Vector(0, 150, 0)
+		for _, p in ipairs({ p1, p2, p3 }) do p.alive, p.sora = true, true end
+		logs = {}; now = now + 5
+		cmds.kh2sora_boss_spawn(p1, nil, { "bounds", "story" })
+		local b = made[#made]
+		check.eq(has("^BOSS fight fighters=1,2,3 ") ~= nil, true, table.concat(logs, " | "))
+		local function hit(p, row, attack) -- the damage of a hit
+			logs = {}
+			KH2Sora.BossTakeHit(b, p, row, attack, 0)
+			return tonumber((has("^BOSS hit by=%d+ dmg=%d+") or ""):match("dmg=(%d+)"))
+		end
+		check.eq(hit(p1, { power = 100 }, 3), old and 1 or 9)
+		check.eq(hit(p2, { power = 100, stat = 1 }, 1), old and 1 or 9, "a spell")
+		local top = hit(p3, { power = 100 }, 3000)
+		if old then check.eq(top > 2000, true) else check.eq(top, 27, "the cap") end
+		cmds.kh2sora_dbg_boss_end(p1)
+	end
+end)
+
 -- plan 5 Task 4: his effect and sound events to every client (net "kh2sora_boss_fx", core/bossfxnet.lua). The glue is
 -- loaded afresh with its cores in sight: `inject` = events put into each KH2 frame, on top of the script's own
 local FxNet = require("kh2sora.core.bossfxnet")
@@ -1854,29 +1804,6 @@ check.run("plan 5 Task 4 fix 1: the switch going off mid-fight and mid-finish: n
 	cv.kh2sora_debug_boss = "1"
 end)
 
--- Anim fix 5: his place and his pose are of the same moment. Between two KH2 frames he is sent part of the way of the last
--- frame (never past it), and every stamp (pose record, warp, snap, effects, holds) is one frame later: what he is sent at a
--- tick is where KH2 had him at the time the pose clock shows then.
-local function rootBoss(name, track, motions)
-	local A = require("lib.bdxasm")
-	local BossTest = require("kh2sora.core.bosstest")
-	local def = BossTest.def()
-	def.name, def.label = name, name
-	def.bdx = A.asm({
-		"init", { "pop.wp", 4 }, { "push.wp", 0 }, { "push", 1 }, { "push", 0 }, { "syscall", 2, 9 },
-		{ "push.d.wp", 4 }, { "push", 201 }, { "push.s", 0 }, { "syscall", 1, 11 }, { "ret" },
-		"main", { "halt" }, { "b", "main" },
-	}, { triggers = { [0] = "init", [1] = "main" }, work = 0x80 })
-	def.motions = motions or { [201] = { len = 3000, loop_top = 3000, root = track } }
-	KH2Sora.BossRegister(name, def)
-	p1.pos, p2.pos, p1.alive, p2.alive = Vector(100, 0, 0), Vector(-100, 0, 0), true, true
-	logs = {}
-	now = now + 2
-	cmds.kh2sora_boss_spawn(p1, nil, { name, "story" })
-	local b = made[#made]
-	check.eq(b.removed, false, table.concat(logs, " | "))
-	return b, def
-end
 -- a boss whose script takes a fighter into his capture 253 (300 GFR) on its frame `at`
 local function heldBoss(name, at)
 	local A = require("lib.bdxasm")
@@ -1898,11 +1825,6 @@ local function heldBoss(name, at)
 	now = now + 2
 	cmds.kh2sora_boss_spawn(p1, nil, { name, "story" })
 	return made[#made]
-end
-local function lin(n, per, yaw)
-	local r = { x = {}, y = {}, z = {}, yaw = {} }
-	for g = 0, n do r.x[g], r.y[g], r.z[g], r.yaw[g] = 0, 0, per * g, (yaw or 0) * g end
-	return r
 end
 
 check.run("anim 5: place = the pose's own moment at 66, 33 and 22 ticks: equal steps, no beat, the yaw too", function()
@@ -1940,7 +1862,7 @@ check.run("anim 5: place = the pose's own moment at 66, 33 and 22 ticks: equal s
 			now = now + 0.7 / 60; b:Think()
 			local rec = { slot = b.nw.MSlot, set = b.nw.MSet, start = b.nw.MStart, f0 = b.nw.MF0, speed = b.nw.MSpeed }
 			if i > 8 then
-				local off = (b.ang.y + math.deg(0.01 * BD.frame(def, rec, now)) + 180) % 360 - 180
+				local off = (b.ang.y - math.deg(0.01 * BD.frame(def, rec, now)) + 180) % 360 - 180
 				base = base or off
 				check.near(off, base, 1e-3, "tick " .. i)
 			end
@@ -2168,9 +2090,6 @@ local function winner(name, code)
 	cmds.kh2sora_boss_spawn(p1, nil, { name, "story" })
 	return made[#made], def
 end
-local function run(e, n) for _ = 1, n do now = now + 1 / 60; e:Think() end end
-local function falls(p) p.alive = false; hooks["PlayerDeath/kh2sora_boss"](p) end
-local function back(p) p.alive = true; for k, f in pairs(hooks) do if k:find("^PlayerSpawn/") then f(p) end end end
 
 check.run("he won: he stays 252 GFR, out of the fight, then goes; two fighters: only after the last one", function()
 	local b = winner("w1")
@@ -2374,6 +2293,33 @@ check.run("the sync probe: his place at the mark itself, from the frames the cli
 	if not ok then error(err, 0) end
 end)
 
+check.run("the sync probe: the motion of the mark itself, not one that begins a KH2 frame later (his frames are stamped up to one ahead)", function()
+	cv.kh2sora_debug_boss = "1"
+	local BossObj = require("kh2sora.core.bossobj")
+	local b = rootBoss("probe2", nil, { [201] = { len = 60, loop_top = 0 }, [202] = { len = 60, loop_top = 0 } })
+	local ft0 = _G.FrameTime
+	local ok, err = pcall(function()
+		_G.FrameTime = function() return 0.9 / 60 end
+		local recs, n, ahead = {}, 0, 0
+		for i = 1, 600 do
+			logs = {}
+			if i % 2 == 0 then BossObj.motion_start(core.run.boss, i % 4 == 0 and 201 or 202, 0, 0) end
+			now = now + 0.9 / 60; b:Think()
+			if b:GetMStart() and (#recs == 0 or recs[#recs][1] ~= b:GetMStart()) then recs[#recs + 1] = { b:GetMStart(), b:GetMSlot() } end
+			local slot, t = (has("^ACTOR side=sv") or ""):match("slot=(%d+) .- t=([%d.]+) span=")
+			if slot then
+				local want
+				for _, r in ipairs(recs) do if r[1] <= tonumber(t) + 1e-6 then want = r[2] else ahead = ahead + 1 end end
+				if want then n = n + 1; check.eq(tonumber(slot), want, "at " .. t) end
+			end
+		end
+		check.eq(n >= 10, true, "lines: " .. n); check.eq(ahead > 0, true, "some began just after a mark")
+	end)
+	_G.FrameTime = ft0
+	cmds.kh2sora_dbg_boss_end(p1)
+	if not ok then error(err, 0) end
+end)
+
 check.run("fix round 1, M5: the atkp row's own strengths reach his blow (up 3, out 45)", function()
 	local b = rootBoss("strong", nil, { [0] = { len = 60, loop_top = 0 }, [201] = { len = 60, loop_top = 0 }, [16] = { len = 28, loop_top = 8 }, [17] = { len = 80, loop_top = 80 },
 		[18] = { len = 28, loop_top = 8 }, [19] = { len = 80, loop_top = 80 } })
@@ -2468,9 +2414,15 @@ check.run("D-BOSS-55: his weapons hang on in his end scene while their player is
 	local F, def = require("lib.bossally_fix"), require("kh2sora.core.bosstest").def()
 	def.name, def.label, def.part, def.ally = "blades2", "Blades test", 500, F.fight().ally_def -- (the test boss's script: he has a sheet)
 	KH2Sora.BossRegister("blades2", def)
-	local calls, owner = {}, nil
+	local calls, owner, run, given = {}, nil, nil, nil
+	local tr = {}
+	for g = 0, 900 do tr[g * 3], tr[g * 3 + 1], tr[g * 3 + 2] = 0, 90, 0 end
+	def.ally.word = 104 -- (a word his script leaves alone)
+	def.hurt = { { bone = "b001", r = 25, arg = 0 } } -- the balls he is hit on
+	def.motions = { [0] = { len = 900, loop_top = 0, hurt = tr } }
 	local real = _G.include
-	local G = { make = function(f) if f.name ~= "blades2" then error("no entity") end; f.ally = {} end, motion = function() return 0, 0, true end, frame = function() return {} end, tick = function() end,
+	local G = { make = function(f) if f.name ~= "blades2" then error("no entity") end; f.ally = {} end, motion = function() return 0, 0, true end, tick = function() end,
+		frame = function(f, _, balls) run, given = f.run, type(balls) == "table" and #balls or balls; return {} end,
 		owner = function() return owner end, scene = function(_, g) calls[#calls + 1] = g; return true end,
 		gone = function(f) calls[#calls + 1] = "gone"; f.ally = nil end }
 	_G.include = function(p) if p == "kh2sora/sv_bossally.lua" then return function() return G end end; return real(p) end
@@ -2480,6 +2432,14 @@ check.run("D-BOSS-55: his weapons hang on in his end scene while their player is
 		cmds.kh2sora_boss_spawn(p1, nil, { "blades2", "story" })
 		local b = made[#made]
 		now = now + 1 / 60; b:Think()
+		-- (Data Axel plan Task 7) his Keyblades get the balls he is hit on while they fight for somebody, else none are worked out
+		local VM = require("kh2sora.core.bdxvm")
+		require("kh2sora.core.bossobj").motion_start(run.boss, 0, 0, 0)
+		for _, on in ipairs({ false, true, false }) do
+			VM.poke(run.vm, VM.WORK + def.ally.word, VM.WORK + 0x900); VM.poke(run.vm, VM.WORK + 0x900 + 64, on and 1 or 0)
+			for _ = 1, 3 do now = now + 1 / 60; b:Think() end
+			check.eq(given, on and 1 or nil, "the ally on: " .. tostring(on))
+		end
 		if how == "off" then
 			cmds.kh2sora_dbg_boss_end(p1); check.eq(table.concat(calls, ","), "gone")
 		else
@@ -2546,182 +2506,4 @@ check.run("a hit on the one he holds: not while his motion cannot be hit (range 
 	for _ = 1, 10 do now = now + 1 / 60; b:Think() end
 	check.eq(held.nw2.kh2sora_cap, 0, "and he stays free"); check.eq(has("^BOSS ERROR"), nil, table.concat(logs, " | "))
 	cmds.kh2sora_dbg_boss_end(p1)
-end)
-
-check.run("what the first spawn would read, before it (sh_bosswarm.lua): the modules, each boss's models; is a fight on (sh_gcstep.lua)", function()
-	KH2Sora.BossRegister("warm", { bdx = "x", model = "models/kh2sora/boss/warm.mdl", ally = { hands = { light = {} } } })
-	local oldFile, got, pre = _G.file, {}, util.PrecacheModel
-	_G.file = { Exists = function(p) return p ~= "models/kh2sora/boss/warm_light.mdl" end }
-	util.PrecacheModel = function(m) got[#got + 1] = m end
-	local names, l = {}, KH2Sora.BossWarmSteps()
-	for _, s in ipairs(l) do names[s[1]] = true s[2]() end
-	check.eq(l[1][1], "modules"); check.eq(names["models/kh2sora/boss/warm_light.mdl"], true)
-	check.eq((" " .. table.concat(got, " ") .. " "):find(" models/kh2sora/boss/warm.mdl ", 1, true) ~= nil, true)
-	check.eq(table.concat(got, " "):find("warm_light", 1, true), nil, "not there: left alone")
-	check.eq(type(KH2Sora.BossFightOn()), "boolean")
-	_G.file, util.PrecacheModel = oldFile, pre
-end)
-
-check.run("the ring's line: the same question within a tick is asked once, with the same answer; in the next tick anew", function()
-	local real, n, asked = util.TraceLine, 0, nil
-	util.TraceLine = function(t) n = n + 1 asked = { t.start.x, t.start.y, t.start.z, t.endpos.x, t.endpos.y, t.endpos.z, t.mask, t.filter } return real(t) end
-	local function line(...) return table.concat({ tostring((KH2Sora.RingLine(...))), tostring(select(2, KH2Sora.RingLine(...))), tostring(select(4, KH2Sora.RingLine(...))), tostring(select(8, KH2Sora.RingLine(...))) }, " ") end
-	now = now + 1
-	local a = line(1, 2, 50, 1, 2, -50)
-	check.eq(n, 1); check.eq(a, "true 1 0 false"); check.eq(table.concat(asked, " ", 1, 7), "1 2 50 1 2 -50 2"); check.eq(asked[8], nil)
-	local up = line(1, 2, 50, 1, 2, 90); check.eq(n, 2); check.eq(up, "false nil nil false")
-	check.eq(line(1, 2, 50, 1, 2, -50), a); check.eq(n, 2, "still known")
-	check.eq(line(1, 2, 50, 1, 2, -50, true), a); check.eq(n, 3, "the map alone is another question"); check.eq(asked[8]({}), false)
-	for i = 1, 40 do line(i, 7, 50, i, 7, -50) end -- more than are kept: asked, right all the same
-	check.eq(line(40, 7, 50, 40, 7, -50), "true 40 0 false")
-	n = 0; now = now + 0.015; line(1, 2, 50, 1, 2, -50); check.eq(n, 1, "the next tick")
-	util.TraceLine = real
-end)
-
-local OUT, WATCH = "You are out of this fight. You can join the next one.", "A boss fight is going on. You can join the next one."
-local function told(id, line) local n = 0; for _, l in ipairs(chat) do if l == id .. ": " .. line then n = n + 1 end end return n end
-local function endFight() cmds.kh2sora_dbg_boss_end(p1); for _ = 1, 30 do now = now + 1 / 60; made[#made]:Think() end end
-
-check.run("noduel: two in a running duel are not taken into the fight, they stand outside the ring; alone, no fight begins (D-BOSS-92)", function()
-	local opp, keep = {}, players
-	players = { p1, p2 }
-	local p7, p8 = mkply(7, 50, 50), mkply(8, -50, 50)
-	KH2Sora.DuelOpp = function(p) return opp[p] end
-	opp[p7], opp[p8] = p8, p7
-	p1.alive, p2.alive = true, true
-	p1.pos, p2.pos = Vector(100, 0, 0), Vector(-100, 0, 0)
-	p1.nw2, p2.nw2 = {}, {}
-	logs, chat = {}, {}
-	cmds.kh2sora_boss_spawn(p7, nil, { "test", "story" }) -- one of the two calls him for the others
-	check.eq(has("^BOSS fight fighters=1,2 ") ~= nil, true, table.concat(logs, " | "))
-	for _, p in ipairs({ p7, p8 }) do
-		check.eq(p.nw2.kh2sora_boss, nil); check.eq(p.pos.x ^ 2 + p.pos.y ^ 2 >= 900 ^ 2, true, "outside")
-		check.eq(told(p.id, WATCH), 1)
-	end
-	check.eq((p7.pos - p8.pos).x ^ 2 + (p7.pos - p8.pos).y ^ 2 < 400 ^ 2, true, "on the same side")
-	p8.pos = Vector(-850, 0, 0); made[#made]:Think()
-	check.eq(p8.pos.x < -900, true, "he walks back in later, elsewhere: out where he is")
-	endFight()
-	p1.pos, p2.pos = Vector(5000, 0, 0), Vector(5000, 0, 0)
-	p7.pos, p8.pos = Vector(50, 50, 0), Vector(-50, 50, 0)
-	logs, chat = {}, {}
-	cmds.kh2sora_boss_spawn(p7, nil, { "test", "story" })
-	check.eq(has("^BOSS refused duel by=7") ~= nil, true)
-	check.eq(chat[#chat], "7: You are in a duel: finish it before you call a boss.")
-	check.eq(p7.pos.x, 50, "nobody was moved")
-	KH2Sora.DuelOpp = nil
-	players = keep
-end)
-
-check.run("who is put out of the ring is told why, once a fight: a late one, one who was beaten and lives again", function()
-	local keep = players
-	players = { p1, p2 }
-	local late = mkply(9, 5000, 0)
-	p1.alive, p2.alive, p1.pos, p2.pos = true, true, Vector(100, 0, 0), Vector(-100, 0, 0)
-	local function step(n) for _ = 1, n do now = now + 1 / 60; made[#made]:Think() end end
-	for fightNo = 1, 2 do
-		logs, chat = {}, {}
-		p2.alive, p2.pos, late.pos = true, Vector(-100, 0, 0), Vector(5000, 0, 0)
-		cmds.kh2sora_boss_spawn(p1, nil, { "test", "story" })
-		step(5)
-		check.eq(told(9, WATCH) + told(2, OUT) + told(1, OUT), 0, "nobody was pushed")
-		p2.alive = false; hooks["PlayerDeath/kh2sora_boss"](p2); step(5)
-		check.eq(told(2, OUT), 0, "dead: not yet")
-		p2.alive = true
-		for _ = 1, 3 do late.pos, p2.pos = Vector(200, 0, 0), Vector(0, 200, 0); step(5) end
-		check.eq(told(9, WATCH), 1, "fight " .. fightNo); check.eq(told(2, OUT), 1, "fight " .. fightNo)
-		check.eq(told(9, OUT) + told(2, WATCH) + told(1, WATCH), 0)
-		check.eq(late.pos.x ^ 2 + late.pos.y ^ 2 >= 900 ^ 2, true)
-		endFight()
-	end
-	players = keep
-end)
-
-check.run("the story fight is for developers yet; no mode named = Data, no boss named = the first one there is", function()
-	local keep, first = players, g2.kh2sora_boss_list:match("^([%w_]+)=")
-	players = { p1 }
-	p1.alive, p1.pos, p1.nw2 = true, Vector(100, 0, 0), {}
-	cv.kh2sora_feature_bosses, cv.kh2sora_debug_tools = "1", "0"
-	logs, chat = {}, {}
-	local n = #made
-	cmds.kh2sora_boss_spawn(p1, nil, { "test", "story" }); cmds.kh2sora_boss_spawn(p1, nil, { "test", "STORY" })
-	check.eq(#made, n); check.eq(#chat, 2); check.eq(chat[1], "1: The story fight comes in a later update."); check.eq(has("^BOSS refused story by=1") ~= nil, true)
-	for _, args in ipairs({ { "test" }, { "test", "data" }, {} }) do
-		logs = {}
-		cmds.kh2sora_boss_spawn(p1, nil, args)
-		check.eq(has("^BOSS spawn " .. (args[1] or first) .. " data level=99 by=1") ~= nil, true, table.concat(logs, " | "))
-		cv.kh2sora_debug_tools = "1"; endFight(); cv.kh2sora_debug_tools = "0"
-	end
-	cv.kh2sora_debug_tools = "1"
-	players = keep
-end)
-
-check.run("who may call a boss: by itself everyone in a hosted game, admins on a dedicated server; the owner's choice wins", function()
-	local keep = players
-	players = { p1, p2 }
-	p1.alive, p2.alive, p1.pos, p2.pos, p1.nw2, p2.nw2 = true, true, Vector(100, 0, 0), Vector(-100, 0, 0), {}, {}
-	cv.kh2sora_feature_bosses, cv.kh2sora_debug_tools = "1", "1"
-	local dedi = false
-	game.IsDedicated = function() return dedi end
-	local function try(value, dedicated, admin)
-		dedi, p2.admin, cv.kh2sora_boss_admins = dedicated, admin or false, value
-		cbs.kh2sora_boss_admins("kh2sora_boss_admins", "", value)
-		logs, chat = {}, {}
-		cmds.kh2sora_boss_spawn(p2, nil, { "test", "data" })
-		local ok = has("^BOSS spawn test data") ~= nil
-		if ok then endFight() else check.eq(chat[#chat], "2: Only admins can call a boss on this server."); check.eq(has("^BOSS refused admins by=2") ~= nil, true) end
-		return ok, g2.kh2sora_boss_who
-	end
-	for _, c in ipairs({ { "-1", false, true }, { "-1", true, false }, { "0", true, true }, { "1", true, false }, { "1", false, false } }) do
-		local ok, who = try(c[1], c[2])
-		check.eq(ok, c[3], c[1] .. " " .. tostring(c[2])); check.eq(who, c[3] and "all" or "admins", "what the menus are told")
-	end
-	check.eq((try("-1", true, true)), true, "an admin on a dedicated server")
-	game.IsDedicated, p2.admin, cv.kh2sora_boss_admins = nil, false, "0"
-	cbs.kh2sora_boss_admins("kh2sora_boss_admins", "1", "0")
-	players = keep
-end)
-
--- Seen live 2026-12-23 on a listen host, 3 of 3: from the second fight in a game on, the host's own client had no ring. A client that behaves so: an
--- NW2 value is told once for an entity number and not again while it is the same; when the entity goes, the client forgets it. A NetworkVar comes
--- with its entity, always
-check.run("a second fight with the same entity number and the same values: the client knows the ring again (NW2 did not)", function()
-	local Ring = require("kh2sora.core.ring")
-	local keep = players
-	players = { p1 }
-	p1.alive, p1.pos, p1.nw2 = true, Vector(100, 0, 0), {}
-	local told = {} -- the server's memory for number 90
-	local function arrives(e)
-		local c = { nw2 = {} }
-		for k in pairs(e.nw) do local v = e.nw[k]; c["Get" .. k] = function() return v end end
-		for k, v in pairs(e.nw2 or {}) do if told[k] ~= v and not (type(v) == "table" and told[k] and told[k].x == v.x and told[k].y == v.y and told[k].z == v.z) then told[k], c.nw2[k] = v, v end end
-		for _, n in ipairs({ "Float", "Vector", "Entity" }) do c["GetNW2" .. n] = function(s, k, d) local v = s.nw2[k]; if v == nil then return d end return v end end
-		return c
-	end
-	local first
-	for fightNo = 1, 3 do
-		p1.pos = Vector(100, 0, 0)
-		cmds.kh2sora_boss_spawn(p1, nil, { "test", "data" })
-		local e = made[#made]
-		e.EntIndex = function() return 90 end
-		local c = arrives(e)
-		local x, y, z, r = Ring.of(c)
-		check.eq(r, 900, "fight " .. fightNo); check.eq(x == e.nw.RingX and y == e.nw.RingY and z == e.nw.RingZ, true)
-		check.near(c.GetRingYaw(), 180, 1e-9, "the glass lies from him to the boss")
-		first = first or { x, y, z, r }
-		check.eq(x == first[1] and y == first[2] and z == first[3] and r == first[4], true, "the same values again")
-		check.eq(next(e.nw2 or {}), nil, "nothing of a boss in NW2")
-		e:SetNW2Float("probe", 900) -- this client loses such a value, as the one in the game did
-		check.eq(arrives(e):GetNW2Float("probe", 0), fightNo == 1 and 900 or 0)
-		endFight()
-	end
-	players = keep
-end)
-
-check.run("NW2 only on players, NPCs and the like, never on an entity of our own (GMod's wiki: on Lua entities values get mixed up or are not set)", function()
-	for _, f in ipairs({ "kh2sora/sv_boss.lua", "kh2sora/sv_bossally.lua", "kh2sora/sv_float.lua", "entities/kh2sora_boss.lua", "entities/kh2sora_bossally.lua", "entities/kh2sora_float.lua" }) do
-		local h = assert(io.open("addon/kh2sora/lua/" .. f, "rb")); local s = h:read("*a"); h:close()
-		for who in s:gmatch("([%w_%.]+):SetNW2") do check.eq(who == "p", true, f .. ": " .. who) end
-		check.eq(s:find("self:GetNW2", 1, true), nil, f)
-	end
 end)

@@ -11,9 +11,10 @@ local function ready()
 	return IsValid(LocalPlayer())
 end
 timer.Create("kh2sora_bosswarm", 1, 0, function()
+	Warm.list(W, GetGlobal2String("kh2sora_boss_list", ""))
+	if W.done then return end
 	local t = SysTime()
 	local what, err = Warm.tick(W, ready(), KH2Sora.BossWarmSteps)
 	if err then KH2Sora.Log("BOSS warm %s failed: %s", what, err)
 	elseif what and cvDebug and cvDebug:GetBool() then KH2Sora.Log("BOSS warm %s ms=%.1f", what, (SysTime() - t) * 1000) end
-	if W.done then timer.Remove("kh2sora_bosswarm") end
 end)

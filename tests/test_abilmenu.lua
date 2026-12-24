@@ -133,3 +133,44 @@ check.run("test_abilmenu_effective", function()
 	check.eq(AbilMenu.effective(true, "539=1", cv).aircomboplus or 0, 0, "his own has none")
 	AbilMenu.effective(true, "163=3", cv).aircomboplus = 0; check.eq(AbilMenu.effective(true, "163=3", cv).aircomboplus, 3, "a caller may change its table")
 end)
+
+-- the starting set at the default limit, with KH2's own AP costs (core/abil.lua; growth: DATA 03system)
+local Abil = require("kh2sora.core.abil")
+local REAL = { dodgeroll = 3, highjump = 2, quickrun = 2, aerialdodge = 3, aerialrecovery = 2, aircomboplus = 1, finishingplus = 5, negativecombo = 2, combomaster = 4 }
+local function realCtx(max) return { ap_max = max, level = function() return 1 end, cost = function(n) return REAL[n] or Abil.DEFS[n].ap end } end
+local function every() local s = {}; for _, n in ipairs(Abil.menu_names()) do s[n] = 1 end; s.negativecombo, s.berserkcharge = 0, 0; return s end
+local GROWTH = { "dodgeroll", "highjump", "quickrun", "aerialdodge" }
+
+check.run("test_abilmenu_start_fits", function()
+	check.eq(AbilMenu.used(AbilMenu.new_loadout(every()), realCtx(68)), 124, "all of it")
+	local lo = AbilMenu.start(every(), realCtx(68)); check.eq(AbilMenu.used(lo, realCtx(68)), 68); check.eq(#AbilMenu.trim(lo, realCtx(68)), 0, "fits")
+	for _, n in ipairs({ "aerialrecovery", "leafbracer", "counterguard", "secondchance", "oncemore", "comboplus", "guardbreak", "explosion", "aerialfinish", "finishingplus" }) do check.eq(lo.set[n], 1, n) end
+	for max = 0, 130 do
+		local l, c = AbilMenu.start(every(), realCtx(max)), realCtx(max)
+		check.eq(AbilMenu.used(l, c) <= max, true, max)
+		local want = 0
+		for _, n in ipairs(GROWTH) do if want + REAL[n] <= max then want = want + REAL[n]; check.eq(l.set[n], 1, n .. " at " .. max) end end
+	end
+	check.eq(AbilMenu.encode(AbilMenu.start(every(), realCtx(124))):find("=0", 1, true), nil, "room for all")
+	local s = every(); s.dodgeroll = 0; check.eq(AbilMenu.start(s, realCtx(68)).set.dodgeroll, 0, "a set without it")
+	local seen = {}; for _, n in ipairs(Abil.START) do check.eq(Abil.DEFS[n] ~= nil and Abil.DEFS[n].cat ~= nil and not seen[n], true, n); seen[n] = true end
+end)
+
+check.run("test_abilmenu_growth_last", function() -- a lower limit: his own picks from the end, what he moves with after all the rest
+	local lo = AbilMenu.new_loadout({ dodgeroll = 0, highjump = 0, quickrun = 0, aerialdodge = 0 })
+	for _, n in ipairs({ "guardbreak", "dodgeroll", "explosion", "highjump" }) do on(lo, n, realCtx(99)) end -- 3 3 3 2
+	check.eq(table.concat(AbilMenu.trim(lo, realCtx(8)), ","), "explosion"); check.eq(table.concat(AbilMenu.trim(lo, realCtx(5)), ","), "guardbreak")
+	check.eq(table.concat(AbilMenu.trim(lo, realCtx(3)), ","), "highjump"); check.eq(lo.set.dodgeroll, 1)
+	-- the same for a saved list on a stricter server: the growth abilities it names keep their place, its order stays
+	local l = AbilMenu.new_loadout({})
+	AbilMenu.load(l, { { "guardbreak", 1 }, { "explosion", 1 }, { "dodgeroll", 1 }, { "quickrun", 0 }, { "highjump", 0 }, { "aerialdodge", 0 } }, realCtx(6))
+	check.eq(table.concat(l.order, ","), "guardbreak,dodgeroll")
+	AbilMenu.load(l, { { "guardbreak", 1 }, { "explosion", 1 }, { "dodgeroll", 0 }, { "quickrun", 0 }, { "highjump", 0 }, { "aerialdodge", 0 } }, realCtx(6))
+	check.eq(table.concat(l.order, ","), "guardbreak,explosion", "switched off in it: no place kept")
+end)
+
+check.run("test_abilmenu_lost", function()
+	local lv = function(n) return n == "slapshot" and 0 or 1 end
+	check.eq(table.concat(AbilMenu.lost({ aircomboplus = 3, slapshot = 1, dodgeroll = 1, explosion = 1 }, { aircomboplus = 2, explosion = 1, dodgeroll = 0 }, lv), ","), "aircomboplus,dodgeroll")
+	check.eq(#AbilMenu.lost({ dodgeroll = 0 }, { combomaster = 1 }, lv), 0)
+end)

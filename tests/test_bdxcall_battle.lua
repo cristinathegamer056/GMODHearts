@@ -52,7 +52,7 @@ end
 local function getv(vm, a) return b2f(peek(vm, a)), b2f(peek(vm, a + 4)), b2f(peek(vm, a + 8)), b2f(peek(vm, a + 12)) end
 
 check.run("the groups are registered with their EXE tags", function()
-	local want = { target = 9, attack = 15, btlobj = 3, enemy = 2, sheet = 2, damage = 1, teamwork = 1, strike = 1, limit = 1 }
+	local want = { target = 9, attack = 16, btlobj = 3, enemy = 3, sheet = 3, damage = 2, teamwork = 1, strike = 1, limit = 1 }
 	local got = {}
 	for _, d in ipairs(Battle.DEFS) do
 		local r = BdxCall.get(d[1], d[2])
@@ -246,6 +246,18 @@ check.run("damage_is_reaction groups the reaction kind", function()
 	end
 end)
 
+check.run("damage_attack_param_id: the hit's attack row, each record its own (EXE)", function()
+	local vm, o, fight, ctx = setup({ 1 }, { 300 })
+	local function id(d) return call(vm, ctx, "trap_damage_attack_param_id", { d })[1] end
+	local A2 = Battle.DMG + Battle.DMG_STEP
+	local d1, d2 = Battle.damage_rec(vm, 17, Battle.DMG, nil, nil, 2034), Battle.damage_rec(vm, 3, A2, nil, true, 40000)
+	check.eq(id(d1), 2034); check.eq(id(d2), 40000, "a u16")
+	check.eq(call(vm, ctx, "trap_damage_is_reaction", { d1 })[1], 1); check.eq(call(vm, ctx, "trap_damage_is_reaction", { d2 })[1], 0, "immune")
+	check.eq(bit.band(peek(vm, peek(vm, d1 + 0x20)), 0xFFFF), 0)
+	check.eq(id(Battle.damage_rec(vm, 3, Battle.DMG)), 0, "a hit without a row; the last one's number is gone"); check.eq(id(d2), 40000)
+	check.eq(id(0), 0, "no record")
+end)
+
 check.run("teamwork_alloc: one block per id, the second ask marks it", function()
 	local vm, o, fight, ctx = setup({ 1 }, { 300 })
 	local a = call(vm, ctx, "trap_teamwork_alloc", { 5, 8 })[1]
@@ -274,4 +286,26 @@ check.run("limit_effect_start: an event, an effect handle", function()
 	local h = call(vm, ctx, "trap_limit_effect_start", { o.handle, 39, 0 })[1]
 	check.eq(h ~= 0, true)
 	check.eq(o.events[#o.events][1], "fx_limit"); check.eq(o.events[#o.events][2], 39)
+end)
+
+-- Data Axel plan Task 7
+check.run("sheet_hp(sheet, i): row i's HP now (EXE); sheet 0: 0", function()
+	local vm, _, fight, ctx = setup({ 1 }, { 500 })
+	call(vm, ctx, "trap_btlobj_set_sheet", { OBJ, 213, 0 })
+	local s = fight.sheet_addr
+	check.eq(call(vm, ctx, "trap_sheet_hp", { s, 0 })[1], peek(vm, s))
+	poke(vm, s, 77); poke(vm, s + 4, 100); poke(vm, s + 24, 5)
+	check.eq(call(vm, ctx, "trap_sheet_hp", { s, 0 })[1], 77, "not the most he can have")
+	check.eq(call(vm, ctx, "trap_sheet_hp", { s, 2 })[1], 5, "12 bytes a row")
+	poke(vm, 0, 999)
+	check.eq(call(vm, ctx, "trap_sheet_hp", { 0, 0 })[1], 0)
+end)
+
+check.run("enemy_is_damage_motion: motion slot 10 to 39 (EXE)", function()
+	local vm, o, _, ctx = setup({ 1 }, { 500 })
+	for slot, want in pairs({ [-1] = 0, [9] = 0, [10] = 1, [39] = 1, [40] = 0, [140] = 0 }) do
+		o.motion.slot = slot
+		check.eq(call(vm, ctx, "trap_enemy_is_damage_motion", { OBJ })[1], want, "slot " .. slot)
+	end
+	check.eq(call(vm, ctx, "trap_enemy_is_damage_motion", { W + 0x900 })[1], 0, "nobody")
 end)

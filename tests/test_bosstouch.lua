@@ -287,7 +287,7 @@ local function ringed(o)
 	local W = world(o)
 	W.r = 300
 	W.KH.BossOf = function() return W.boss end
-	W.KH.BossRing = function(p) return not p.watcher and { x = 0, y = 0, z = 0, r = W.r } or nil end
+	W.KH.BossRing = function(p) return not p.watcher and { x = 0, y = 0, z = 0, r = W.r, stop = W.stop } or nil end
 	function W.net() -- sv_boss.lua fighters(): the pull back in the boss's Think, after the moves
 		if o.server == false then return end
 		for _, p in ipairs(W.fs) do
@@ -321,6 +321,45 @@ for _, n in ipairs({ 1, 3, 4 }) do
 				check.eq(W.pulls or 0, 0, "the pull back in his Think had nothing to do"); check.eq(W.count("allsolid"), 0)
 			end)
 		end
+	end
+end
+for _, n in ipairs({ 1, 4, 8 }) do
+	for _, tk in ipairs(TICKS) do
+		for _, server in ipairs({ true, false }) do
+			check.run(("ring: %d fighter(s), %s tick, %s: they stop where KH2's room stops them; who joined farther out comes in without a jump"):format(n, tk[1], server and "server" or "client"), function()
+				local W = ringed({ n = n, interval = tk[2], server = server })
+				W.stop = 240
+				local was = {}
+				for i, p in ipairs(W.fs) do local a = i * 2 * math.pi / n; p.pos = V(290 * math.cos(a), 290 * math.sin(a), 0); was[i] = 290 end
+				for k = 1, math.ceil(1.5 / tk[2]) do
+					W.step(k > math.ceil(0.7 / tk[2]) and { y = 1, yaw = 0 } or {}); W.net()
+					for i, p in ipairs(W.fs) do
+						local d = p.pos:Length2D()
+						check.eq(was[i] - d < 10, true, "in one step " .. (was[i] - d)); check.eq(k * tk[2] < 0.6 or d <= 240.01, true, i .. ": " .. d)
+						was[i] = d
+					end
+				end
+				for i, p in ipairs(W.fs) do standing(p, "fighter " .. i) end
+				check.eq(W.pulls or 0, 0); check.eq(W.count("allsolid"), 0)
+			end)
+		end
+	end
+end
+for _, tk in ipairs(TICKS) do
+	for _, server in ipairs({ true, false }) do
+		check.run(("ring: eight fighters in one heap at the room's wall, %s tick, %s: all run outward, nobody is pushed through it"):format(tk[1], server and "server" or "client"), function()
+			local W = ringed({ n = 8, interval = tk[2], server = server })
+			W.stop = 240
+			for i, p in ipairs(W.fs) do p.pos = V(232 - 26 * ((i - 1) % 2), 13 * (i - 4.5), 0) end
+			for _ = 1, math.ceil(1.5 / tk[2]) do
+				W.step({ y = 1, yaw = 0 }); W.net()
+				for i, p in ipairs(W.fs) do check.eq(p.pos:Length2D() <= 240.01, true, i .. ": " .. p.pos:Length2D()) end
+			end
+			local at = 0
+			for i, p in ipairs(W.fs) do standing(p, "fighter " .. i) if p.pos:Length2D() > 239.9 then at = at + 1 end end
+			check.eq(at >= 4, true, at .. " at the wall (the others behind them)")
+			check.eq(W.pulls or 0, 0); check.eq(W.count("allsolid"), 0)
+		end)
 	end
 end
 check.run("ring: running and jumping outward ends on the edge too; along it he keeps moving; the height stays the mover's", function()

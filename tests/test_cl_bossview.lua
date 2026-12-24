@@ -226,7 +226,101 @@ check.run("a build with his camera motions: that camera, from its own start to i
 	me.nw2.kh2sora_cap, me.nw2.kh2sora_capt, me.nw2.kh2sora_capon = 253, 100, 100
 	me.nw2.kh2sora_capseq = "roxas_cap253"
 	check.eq(v().angles.r, -21, "held now")
+	-- two keys a frame of his file apart (Data Axel plan Task 12b): at 144 pictures a second one and the same on the way, for 1/60 s
+	shot[2] = { { 0, 2, 100, 0, 0 }, { 409, 2, 100, 0, 0 }, { 426, 2, 3000, 0, 0 }, { 1000, 2, 3000, 0, 0 } }
+	kh2cam = true
+	cam(110)
+	me.nw2.kh2sora_capt, me.nw2.kh2sora_capon = 110, 110
+	local seen, n = {}, 0
+	for i = 30, 170 do
+		ct = 110 + i / 144
+		local z = v().origin.z * 2.54
+		if z > 150 and z < 2950 then n = n + 1; seen[math.floor(z + 0.5)] = true end
+	end
+	local k2 = 0; for _ in pairs(seen) do k2 = k2 + 1 end
+	check.eq(k2, 1, "one picture"); check.eq(n >= 1 and n <= 3, true, n .. " pictures")
 	me.nw2, boss.GetBossName, KH2Sora.GenLoad, KH2Sora.CameraOn = {}, nil, nil, nil
+end)
+
+-- Data Axel plan Task 7: camera_watch (EXE). No picture of its own: the KH2 camera looks at him (cl_camera.lua), so neither the side view nor
+-- an event's camera has the screen
+check.run("watch: while he is held the KH2 camera keeps the screen and looks at the boss's middle; not free, not before it is drawn, not without it", function()
+	boss.pos, me.pos, me.yaw, list = Vector(300, 0, 0), Vector(0, 0, 0), 0, { boss }
+	boss.WorldSpaceCenter = function(s) return s.pos + Vector(0, 0, 36) end
+	local on = true
+	KH2Sora.CameraOn = function(p) return p == me and on end
+	local function v() return hooks["CalcView/kh2sora_boss_view"](me, Vector(), Angle(0, 0, 0), 90) end
+	me.nw2 = { kh2sora_boss = boss, kh2sora_cap = 252, kh2sora_capseq = "axel_cap252", kh2sora_caplen = 600, kh2sora_capt = 200, kh2sora_capon = 200, kh2sora_capat = Vector(0, 0, 0) }
+	ct = 200.5
+	check.eq(KH2Sora.BossWatch(), nil, "Roxas' holds: never asked for"); check.eq(v() ~= nil, true); check.eq(KH2Sora.BossViewOn(), true)
+	me.nw2.kh2sora_watch = 200
+	local at = KH2Sora.BossWatch()
+	check.near(at.x, 300, 1e-6); check.near(at.z, 36, 1e-6)
+	check.eq(v(), nil, "no picture of this file's"); check.eq(KH2Sora.BossViewOn(), false); check.eq(KH2Sora.BossHoldView(), false)
+	boss.pos = Vector(340, 20, 60); check.near(KH2Sora.BossWatch().x, 340, 1e-6, "it follows him")
+	on = false; check.eq(v() ~= nil, true, "without the KH2 camera (first person): the side view, as for every hold"); on = true
+	-- its end as sv_boss.lua sends it: all in one tick, before that moment is drawn. He is held on the screen until then, and so is the watch
+	local late = ct - KH2Sora.BossDrawnTime()
+	check.eq(late > 0.01, true)
+	me.nw2.kh2sora_watch, me.nw2.kh2sora_cap, me.nw2.kh2sora_capon, me.nw2.kh2sora_capseq, me.nw2.kh2sora_caplen, me.nw2.kh2sora_capt = 0, 0, 201, "", 0, 0
+	local held, free = 0, 0
+	for k = 0, 40 do
+		ct = 201 + k * late / 20
+		check.eq(v(), nil, "no side view at " .. ct); check.eq(KH2Sora.BossHoldView(), false, "so the field camera goes on, it does not start anew")
+		if KH2Sora.BossDrawnTime() < 201 - 1e-6 then held = held + 1; check.eq(KH2Sora.BossWatch() ~= nil, true, "still on him at " .. ct)
+		elseif KH2Sora.BossDrawnTime() > 201 + 1e-6 then free = free + 1; check.eq(KH2Sora.BossWatch(), nil) end
+	end
+	check.eq(held > 5 and free > 5, true, held .. " / " .. free)
+	-- his next hold without a watch: the side view. An old value that is still here is not this hold's
+	local function hold(t, watch) me.nw2 = { kh2sora_boss = boss, kh2sora_cap = 254, kh2sora_capseq = "axel_cap254", kh2sora_caplen = 600, kh2sora_capt = t, kh2sora_capon = t,
+		kh2sora_capat = Vector(0, 0, 0), kh2sora_watch = watch } end
+	hold(210, 200); ct = 210.5; check.eq(KH2Sora.BossWatch(), nil); check.eq(v() ~= nil, true)
+	-- camera_reset in the middle of a hold: the watch ends on its drawn moment, and the field camera keeps the screen
+	hold(220, 220); ct = 220.5; check.eq(KH2Sora.BossWatch() ~= nil, true)
+	me.nw2.kh2sora_watch, me.nw2.kh2sora_camreset = 0, 221
+	local was = 0
+	for k = 0, 40 do
+		ct = 221 + k * late / 20
+		check.eq(v(), nil, "reset: no side view at " .. ct); check.eq(KH2Sora.BossHoldView(), false)
+		if KH2Sora.BossWatch() then was = was + 1; check.eq(KH2Sora.BossDrawnTime() < 221, true) elseif k < 40 then check.eq(KH2Sora.BossDrawnTime() > 221 - 1e-6, true) end
+	end
+	check.eq(was > 5, true)
+	me.nw2.kh2sora_watch = 222; ct = 222.5; check.eq(KH2Sora.BossWatch() ~= nil, true, "asked for again in the same hold")
+	-- one asked for in the middle of a hold: from its own drawn moment on
+	hold(230, 0); ct = 230.5; check.eq(v() ~= nil, true)
+	me.nw2.kh2sora_watch = 230.5; check.eq(KH2Sora.BossWatch(), nil, "its frame is not drawn yet"); ct = 230.8; check.eq(KH2Sora.BossWatch() ~= nil, true)
+	me.nw2, KH2Sora.CameraOn, boss.WorldSpaceCenter = {}, nil, nil
+	check.eq(KH2Sora.BossWatch(), nil)
+end)
+
+check.run("an event's camera started in the hold wins over the watch; one of the room's own frame is where the server says, not where he stands", function()
+	local function k(v) return { { 0, 2, v, 0, 0 } } end
+	local shot = { k(0), k(100), k(-254), k(0), k(100), k(0), k(0), k(41.54) } -- 100 u behind the middle
+	KH2Sora.GenLoad = { read = function(_, p) return p == "kh2sora/gen/boss_roomtest.lua" and { motions = {}, cams = { ["10"] = { len = 120, shots = { { 0, 120, shot } } } } } or nil end }
+	boss.GetBossName, KH2Sora.CameraOn = function() return "roomtest" end, function() return true end
+	boss.WorldSpaceCenter = function(s) return s.pos + Vector(0, 0, 36) end
+	local cam = require("kh2sora.core.bosscmd").cam_text({ t = 300, x = 1000, y = -200, z = 8, yaw = 180, name = "10" })
+	for _, at in ipairs({ Vector(0, 0, 0), Vector(900, 500, 0) }) do
+		me.pos = at
+		me.nw2 = { kh2sora_boss = boss, kh2sora_cap = 254, kh2sora_capseq = "axel_cap254", kh2sora_caplen = 600, kh2sora_capt = 300, kh2sora_capon = 300, kh2sora_capat = at,
+			kh2sora_cam = cam, kh2sora_watch = 300 }
+		ct = 300.5
+		local v = hooks["CalcView/kh2sora_boss_view"](me, Vector(), Angle(0, 0, 0), 90)
+		check.near(v.origin.x, 1100, 1e-3, "behind the middle: it looks along GMod -x"); check.near(v.origin.y, -200, 1e-3)
+		check.eq(KH2Sora.BossHoldView(), true)
+	end
+	me.nw2, me.pos, boss.GetBossName, KH2Sora.GenLoad, KH2Sora.CameraOn, boss.WorldSpaceCenter = {}, Vector(0, 0, 0), nil, nil, nil, nil
+end)
+
+check.run("BossCamReset: once for each camera_reset, on its drawn moment; one from long ago is not made up for", function()
+	me.nw2 = {}; ct = 400
+	check.eq(KH2Sora.BossCamReset(), false)
+	me.nw2.kh2sora_camreset = 400; check.eq(KH2Sora.BossCamReset(), false, "not drawn yet")
+	ct = 400.3; check.eq(KH2Sora.BossCamReset(), true); check.eq(KH2Sora.BossCamReset(), false, "told once")
+	me.nw2.kh2sora_camreset = 401; ct = 401.3; check.eq(KH2Sora.BossCamReset(), true, "the next one")
+	me.nw2.kh2sora_camreset = 402; ct = 405; check.eq(KH2Sora.BossCamReset(), false, "another view had the screen meanwhile")
+	ct = 402.3; check.eq(KH2Sora.BossCamReset(), false)
+	me.nw2 = {}
 end)
 
 check.run("review I4: the white is on the boss's drawn time, as the two it hides", function()
@@ -238,7 +332,7 @@ check.run("review I4: the white is on the boss's drawn time, as the two it hides
 	check.eq(KH2Sora.BossDrawnTime() < 20, true); hooks["HUDPaint/kh2sora_boss_hold_white"](); check.eq(a, nil, "the whiteout's frame is not drawn yet")
 	ct = 20.02 + (ct - KH2Sora.BossDrawnTime()); hooks["HUDPaint/kh2sora_boss_hold_white"](); check.eq(a, 255)
 	me.nw2 = { kh2sora_capwi = 30, kh2sora_capwin = 8 } -- the take-back's: a whitein alone
-	a, ct = nil, 29; hooks["HUDPaint/kh2sora_boss_hold_white"](); check.eq(a, nil)
+	a, ct = nil, 29; hooks["HUDPaint/kh2sora_boss_hold_white"](); check.eq(a, nil); check.eq(KH2Sora.BossWhite, 0)
 	ct = 30.2; hooks["HUDPaint/kh2sora_boss_hold_white"](); check.eq(a, 255)
 	me.nw2 = {}
 end)
@@ -376,4 +470,151 @@ check.run("D-BOSS-32: the HUD goes with the shot and comes back with the view", 
 	as(1400); intro(1400, 1402); clock = 1402.5 -- the KH2 camera stopped asking (first person, a vehicle)
 	check.eq(hooks["HUDShouldDraw/kh2sora_boss_intro"]("CHudGMod"), nil, "never stuck hidden")
 	me = was
+end)
+
+-- ---------------------------------------------------------------- KH2's start scene on a fighter's screen (Data Axel plan Task 20; the made-up event of tests/lib/startcam.lua)
+local I, U = require("kh2sora.core.bossintro"), require("kh2sora.core.units")
+local gone
+local function scene(t0, o)
+	o = o or {}
+	as(t0)
+	local start = not o.old and require("lib.startcam")() or nil
+	boss.pos, boss.GetBossName = Vector(U.khcm_to_u(350), 0, 0), function() return o.name or "opening" end
+	KH2Sora.GenLoad = { read = function(_, p) return p == "kh2sora/gen/boss_" .. boss.GetBossName() .. ".lua" and { motions = {}, start = start } or nil end }
+	me.pos = Vector(0, 0, 0)
+	me.nw2.kh2sora_intro = I.text(t0, 5, not o.stays and { 0, 0, 0 } or nil, 0)
+	cv.kh2sora_screen_smear = nil
+	gone = function() me, boss.GetBossName, KH2Sora.GenLoad = was, nil, nil end
+end
+local own = { pos = { -165, 0, 99 }, ang = { 11, 0, 0 }, fov = 85 }
+local function at(t0, g) clock = t0 + g / 60 + (clock - KH2Sora.BossDrawnTime()); frameNo = frameNo + 1; return KH2Sora.BossIntroView(me, own) end
+
+check.run("start scene: KH2's shots from its first frame, in the frame of the place he was put on; it ends in his own view without a jump", function()
+	scene(2000)
+	clock = 2000
+	local v, w = at(2000, 0.2)
+	check.eq(w, 1, "a cut, no easing in"); check.near(v.pos[2], U.khcm_to_u(100), 1e-3, "x 100 to his left"); check.near(v.pos[1], U.khcm_to_u(100), 1e-3); check.near(v.pos[3], U.khcm_to_u(150), 1e-3)
+	check.near(v.ang[3], -5, 1e-6, "its roll"); check.near(v.fov, 2 * math.deg(math.atan(math.tan(math.rad(41.5) / 2) * 4 / 3)), 1e-6)
+	for g, n in pairs({ [79] = 2, [100] = 2, [120] = 3, [170] = 4, [220] = 5, [260] = 6 }) do
+		scene(2000 + g); v = at(2000 + g, 0.2); v = at(2000 + g, g); check.near(v.pos[2], U.khcm_to_u(100 * n), 1e-3, "shot " .. n)
+	end
+	scene(2500); at(2500, 1)
+	local last = at(2500, 282)
+	for g = 282.5, 299.9, 0.5 do
+		v = at(2500, g)
+		for k = 1, 3 do check.eq(math.abs(v.pos[k] - last.pos[k]) < 25, true, "no jump at " .. g) end
+		last = v
+	end
+	check.near(last.pos[1], own.pos[1], 1); check.near(last.pos[3], own.pos[3], 1); check.near(last.fov, own.fov, 1)
+	check.eq(at(2500, 300.1), own, "control")
+	gone()
+end)
+
+check.run("start scene: the screen: black, white, away; never after he skipped it, never for a watcher; the trail at the end goes with its own switch", function()
+	local hook_, blur = hooks["RenderScreenspaceEffects/kh2sora_bossintro"], {}
+	_G.DrawMotionBlur = function(a, d) blur[#blur + 1] = d; check.eq(a > 0 and a <= 1, true) end
+	_G.FrameTime = function() return 1 / 60 end
+	scene(3000); at(3000, -4); local b0, d0 = KH2Sora.BossIntroFade(); check.eq(b0, 1); check.eq(d0, true, "black from the first moment")
+	at(3000, 40); check.eq((KH2Sora.BossIntroFade()), nil)
+	at(3000, 78.5); local a, dark = KH2Sora.BossIntroFade(); check.eq(a, 1); check.eq(dark, true)
+	at(3000, 80.5); a, dark = KH2Sora.BossIntroFade(); check.eq(a, 1); check.eq(dark, false)
+	at(3000, 90); check.eq((KH2Sora.BossIntroFade()), nil); hook_(); check.eq(#blur, 0)
+	at(3000, 199); KH2Sora.BossIntroPress(); at(3000, 200.5); check.eq((KH2Sora.BossIntroFade()), nil, "skipped"); at(3000, 290); hook_(); check.eq(#blur, 0)
+	scene(3100); at(3100, 10); at(3100, 290); hook_(); check.eq(#blur, 1); at(3100, 301); hook_(); check.eq(#blur, 2, "just past the end"); at(3100, 305); hook_(); check.eq(#blur, 2)
+	scene(3200); at(3200, 10); cv.kh2sora_screen_smear = "0"; local get = GetConVar
+	_G.GetConVar = function(n) return n == "kh2sora_screen_smear" and { GetBool = function() return false end } or get(n) end
+	at(3200, 290); hook_(); check.eq(#blur, 2, "kh2sora_screen_smear 0"); _G.GetConVar = get
+	scene(3300); at(3300, 10); cursor = true; at(3300, 100); cursor = false; at(3300, 290); hook_(); check.eq(#blur, 2, "a menu ended the scene: no trail either")
+	me.nw2.kh2sora_introt = 0; check.eq((KH2Sora.BossIntroFade()), nil)
+	gone(); _G.DrawMotionBlur = nil
+end)
+
+-- (seen in the game, Task 13: for one picture the boss is there without his own functions, and that decided for our own shot: no black, the HUD over KH2's first shot)
+check.run("start scene: his entity comes a picture before his name: black, and then KH2's scene, not ours", function()
+	for i, name in ipairs({ false, function() return "" end }) do
+		scene(3400 + i * 100); local t0, real = 3400 + i * 100, boss.GetBossName
+		boss.GetBossName = name or nil
+		local _, w = at(t0, 1); check.eq(w, 0); local a, dark = KH2Sora.BossIntroFade(); check.eq(a, 1); check.eq(dark, true)
+		boss.GetBossName = real
+		_, w = at(t0, 2); check.eq(w, 1, "a cut: KH2's"); check.eq((KH2Sora.BossIntroFade()), 1); check.eq(KH2Sora.BossIntroHolds(), true)
+		at(t0, 40); check.eq((KH2Sora.BossIntroFade()), nil)
+	end
+	gone()
+end)
+
+check.run("start scene: black until his room is built, with KH2's scene running under it", function()
+	local loads = true
+	KH2Sora.ArenaLoads = function() return loads end
+	scene(3700); local _, w = at(3700, 1); check.eq(w, 1); at(3700, 35); check.eq((KH2Sora.BossIntroFade()), 1); check.eq(KH2Sora.BossIntroHolds(), true)
+	loads = false; at(3700, 36); at(3700, 51); check.near((KH2Sora.BossIntroFade()), 0.5, 0.04); at(3700, 70); check.eq((KH2Sora.BossIntroFade()), nil)
+	KH2Sora.ArenaLoads = nil
+	loads = true; KH2Sora.BossWallLoads = function() return loads end
+	scene(3800); at(3800, 1); at(3800, 35); check.eq((KH2Sora.BossIntroFade()), 1, "and for the wall of fire")
+	KH2Sora.BossWallLoads = nil; gone()
+end)
+
+check.run("start scene: a build of his without it, or a fighter for whom there was no place: our own shot, as long as the scene", function()
+	for i, o in ipairs({ { old = true, name = "oldbuild" }, { stays = true } }) do
+		local t0 = 4000 + i * 100
+		scene(t0, o); boss.pos = Vector(0, 0, 0)
+		local v, w = at(t0, 0.2); check.eq(w < 0.1, true, "eases in")
+		v, w = at(t0, 60); check.near(w, 1, 1e-9); check.eq(v.fov, I.FOV); check.near(v.ang[3], 0, 1e-9)
+		v, w = at(t0, 240); check.eq(w > 0.9, true, "past the 230 GFR"); check.eq(at(t0, 301), own); check.eq((KH2Sora.BossIntroFade()), nil)
+	end
+	gone()
+end)
+
+check.run("start scene: his room's camera wall holds KH2's shots (D-BOSS-111, record 0x46), and it is no 'no room'", function()
+	scene(5200, { name = "axel" })
+	-- the ring's middle is to his right: the shot, 1 m to his left, would stand outside
+	boss.GetRingR, boss.GetRingX, boss.GetRingY, boss.GetRingZ = function() return U.khcm_to_u(700) end, function() return 0 end, function() return -U.khcm_to_u(620) end, function() return 0 end
+	local v = at(5200, 1); at(5200, 2)
+	check.near(math.sqrt(v.pos[1] ^ 2 + (v.pos[2] + U.khcm_to_u(620)) ^ 2), U.khcm_to_u(675), 1e-3)
+	boss.GetRingR, boss.GetRingX, boss.GetRingY, boss.GetRingZ = nil, nil, nil, nil
+	gone()
+end)
+
+check.run("start scene: a wall before the camera: it stands at the wall; too near: his own view for that one shot", function()
+	scene(5000); at(5000, 1); hullFrac = 0.7
+	util.TraceHull = (function(real) return function(t) local r = real(t); r.HitPos = t.start + (t.endpos - t.start) * r.Fraction; return r end end)(util.TraceHull)
+	local v = at(5000, 120); check.near(v.pos[2], U.khcm_to_u(300) * 0.7, 1e-3)
+	hullFrac = 0.2; v = at(5000, 170); check.near(v.pos[1], own.pos[1], 1e-9); check.eq(v.fov, own.fov); hullFrac = nil
+	scene(5050); hullFrac = 0.2; at(5050, 1); KH2Sora.BossIntroPress(); at(5050, 2); at(5050, 30); hullFrac = nil
+	scene(5070); check.near(at(5070, 1).pos[2], U.khcm_to_u(100), 1e-3, "the next fight judges its shots anew")
+	scene(5000); at(5000, 160); hullFrac = 0.2; at(5000, 170); at(5000, 120); hullFrac = 0.2; at(5000, 170); hullFrac = nil
+	v = at(5000, 180); check.near(v.pos[1], own.pos[1], 1e-9, "for the whole shot"); v = at(5000, 210); check.near(v.pos[2], U.khcm_to_u(500), 1e-3, "the next one is his again")
+	gone()
+end)
+
+check.run("start scene: he has no control while its pictures run for him; free in the moment of his skip, death, a menu, the fight's end; not held with the setting off, by our own shot or in first person", function()
+	local held = KH2Sora.BossIntroHolds
+	local function begin(t0, o) scene(t0, o); at(t0, 1); at(t0, 20) end
+	begin(6000); check.eq(held(), true); at(6000, 299); check.eq(held(), true); at(6000, 300.5); check.eq(held(), false)
+	begin(6100); KH2Sora.BossIntroPress(); check.eq(held(), false, "before the next picture"); at(6100, 21); check.eq(held(), false); at(6100, 60); check.eq(held(), false)
+	begin(6200); me.on = false; check.eq(held(), false, "dead")
+	begin(6300); me.nw2.kh2sora_introt = 0; check.eq(held(), false, "out of the fight, or it is over")
+	begin(6400); cursor = true; at(6400, 21); check.eq(held(), false, "a menu or the chat"); cursor = false; at(6400, 22); check.eq(held(), false, "for good")
+	begin(6500); clock = clock + 0.3; check.eq(held(), false, "the KH2 camera is away: first person, a vehicle")
+	for i, o in ipairs({ { stays = true }, { old = true, name = "oldbuild2" } }) do begin(6600 + i * 20, o); check.eq(held(), false) end
+	cv.kh2sora_boss_intro = "0"; begin(6700); check.eq(held(), false); cv.kh2sora_boss_intro = "1"
+	hullFrac = nil; begin(6800); hullFrac = 0.1; at(6800, 90); check.eq(held(), true, "a shot without room: his own view, but held"); hullFrac = nil
+	gone()
+end)
+
+check.run("start scene: the caller with a menu still open: black and held, then the picture out of black; a menu to its end: his own view out of black, and free", function()
+	local held = KH2Sora.BossIntroHolds
+	local function fade() return (KH2Sora.BossIntroFade()) or 0 end
+	scene(7000); cursor = true
+	local _, w = at(7000, 1); check.eq(w, 0); check.eq(fade(), 1); check.eq(held(), true); at(7000, 90); check.eq(fade(), 1); check.eq(held(), true)
+	KH2Sora.BossIntroPress(); check.eq(held(), true, "a key while the menu is open is no skip"); at(7000, 91)
+	cursor = false; _, w = at(7000, 100); check.eq(w, 1); check.eq(fade(), 1); check.eq(held(), true); at(7000, 116); check.near(fade(), 0.5, 0.01)
+	local a, dark = KH2Sora.BossIntroFade(); check.eq(dark, true); at(7000, 140); check.eq(fade(), 0)
+	at(7000, 200.5); check.eq(fade(), 1, "the scene's own")
+	scene(7100); cursor = true; at(7100, 1); at(7100, 215); check.eq(fade(), 1); check.eq(held(), false, "too late for it"); at(7100, 231); check.near(fade(), 0.5, 0.01)
+	scene(7200); cursor = true; at(7200, 1); check.eq(held(), true); me.nw2.kh2sora_introt = 0; check.eq(held(), false); check.eq(fade(), 0, "the fight is gone")
+	scene(7300); cursor = true; at(7300, 1); me.on = false; check.eq(held(), false); check.eq(fade(), 0, "dead")
+	scene(7400); cursor = true; at(7400, 1); clock = clock + 0.3; check.eq(held(), false); check.eq(fade(), 0, "first person")
+	scene(7500, { stays = true }); cursor = true; at(7500, 1); check.eq(held(), false); check.eq(fade(), 0, "our own shot")
+	cv.kh2sora_boss_intro = "0"; scene(7600); cursor = true; at(7600, 1); check.eq(held(), false); check.eq(fade(), 0); cv.kh2sora_boss_intro = "1"
+	cursor = false; gone()
 end)

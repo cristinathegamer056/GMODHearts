@@ -15,15 +15,39 @@ local function set(on)
 	if what then KH2Sora.Log("JIT %s room for fast code: %s", SERVER and "server" or "client", what) end
 end
 set(cv ~= nil and cv:GetBool())
--- a start of the game with too little room (core/fastcode.lua): one line, once a map, only with kh2sora_debug_tools 1: live it also came in starts that ran
--- well (2026-12-22), so it proves nothing and no player is told to start the game again
-local W = Fast.watch(SysTime)
-timer.Create("kh2sora_fastcode", 1, 0, function()
-	local n = F.on and Fast.look(W)
-	if not n then return end
-	timer.Remove("kh2sora_fastcode")
-	local tools = GetConVar("kh2sora_debug_tools")
-	if not (tools and tools:GetBool()) then return end
-	KH2Sora.Log("JIT %s: timed loop slow in %d of %d looks, best %.1f us", SERVER and "server" or "client", n, Fast.LOOKS, (W.best or 0) * 1e6)
-end)
+-- no place for the compiled code near LuaJIT's library (core/fastroom.lua): its compiler is turned off until there
+-- is one, some five times faster than going on like that. Log, at each change: "kh2sora: JIT client|server place for fast code: ..."; the player is
+-- told once a map, on the client
+local Room = include("kh2sora/core/fastroom.lua")
+local SIDE, TEST = SERVER and "server" or "client", SERVER and "kh2sora_test_fastroom_server" or "kh2sora_test_fastroom"
+local HELP = "TEST ONLY: 0 = nothing is done when LuaJIT finds no place for its compiled code"
+local cvRoom = SERVER and CreateConVar(TEST, "1", FCVAR_NONE, HELP, 0, 1) or CLIENT and CreateClientConVar(TEST, "1", false, false, HELP, 0, 1)
+local SAY = {
+	none = "none, LuaJIT's compiler is off (tried again every " .. Room.AGAIN .. " s)",
+	again = "there is one again, LuaJIT's compiler is on",
+	on = "not sure any more, LuaJIT's compiler is on again",
+}
+local function wanted() return F.on == true and cvRoom:GetBool() end
+local R = KH2Sora.FastRoom
+if not R then
+	R = Room.new(jit, SysTime, function(what, n, us)
+		KH2Sora.Log("JIT %s place for fast code: %s", SIDE, SAY[what] or n and ("loop not compiled, cause not sure, %d of %d runs dear, twin %.1f us"):format(n, Room.TRIES, us)
+			or "loop not compiled, given up by LuaJIT")
+		if what == "none" and KH2Sora.FastRoomTell == nil then KH2Sora.FastRoomTell = CLIENT end
+	end, function() return debug.gethook ~= nil and debug.gethook() ~= nil end)
+	KH2Sora.FastRoom = R -- (kept when this file is loaded again)
+	if R.why then KH2Sora.Log("JIT %s place for fast code: not looked at: %s", SIDE, R.why) end
+end
+if R.state then
+	hook.Add("Think", "kh2sora_fastroom", function()
+		Room.step(R, SysTime(), wanted())
+		if KH2Sora.FastRoomTell and R.state ~= "off" then KH2Sora.FastRoomTell = nil end -- (found again or switched off before it was said)
+		if KH2Sora.FastRoomTell and IsValid(LocalPlayer()) then
+			KH2Sora.FastRoomTell = false -- (not again on this map)
+			local line = "The game may run slower this time. If it lags, close Garry's Mod and start it again: that can help."
+			chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
+			if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end
+		end
+	end)
+end
 cvars.AddChangeCallback(NAME, function(_, _, new) set(tonumber(new) == 1) end, "kh2sora_fastcode")

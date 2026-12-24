@@ -25,7 +25,11 @@ assert(LockMark and HudLayout and HudSeq, "kh2sora: a HUD core file did not load
 local marks = LockMark.new()
 
 local lastKey = nil
-local function centre(ent) return KH2Sora.BossCenter and KH2Sora.BossCenter(ent) or ent:LocalToWorld(ent:OBBCenter()) end
+-- a boss: his lock-on part on its bone as he is drawn (EXE), so it goes down with him when he kneels
+local function centre(ent)
+	return ent.kh2sora_boss and KH2Sora.BossMarkPos and KH2Sora.BossMarkPos(ent) or KH2Sora.BossCenter and KH2Sora.BossCenter(ent)
+		or ent:LocalToWorld(ent:OBBCenter())
+end
 
 -- KH2's marks: the one that is on, and the one that goes (at its last place when its target is gone)
 local function drawMarks(kind, ent)

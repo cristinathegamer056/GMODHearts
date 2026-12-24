@@ -23,15 +23,16 @@
 #   <Out>\out\forms\final_{model,pose,motion,hits_r,hits_l}.bin, params\body_final.json (step form_final: Final Form, final task 1; the same rule:
 #                                                                              a failure = one WARNING, the rest of the build stands)
 #   <Out>\out\forms\anti_{model,pose,motion}.bin, anti_bodyvol.json, params\body_anti.json (step form_anti: Anti Form, anti task 1b; the same rule)
-#   <Out>\out\boss\roxas\{roxas.json,ai.bdx,model.bin,skel.txt,motion.bin,pose.bin,motion_2.bin,pose_2.bin[,capture_pose.bin][,ally_*]} (step boss_roxas: Roxas the
-#                                                                              boss, plan 3 Task 1; built after the forms: a failure = one
-#                                                                              `WARNING boss roxas: ...` line, costs only him)
+#   <Out>\out\boss\<b>\{<b>.json,ai.bdx,model.bin,skel.txt,motion.bin,pose.bin[,motion_2.bin,pose_2.bin][,capture_pose.bin][,ally_*]} (step boss_<b>: a boss of
+#                                                                              builder\boss\roster.py; built after the forms: a failure = one
+#                                                                              `WARNING boss <b>: ...` line, costs only him)
 #   <Out>\out\floating_pose.bin                                                (step floating: KH2's Game Over motion, D-BOSS-89; a failure = one WARNING)
 #   <Out>\sounds\se\..\*.wav, <Out>\sounds\voice\..\*.wav                    (the sound recipe's SE + battle voice wavs)
 #   <Out>\params\*.json                                                       (builder\kh2params: KH2 tables + body_<form>; magi.json: builder\magibake.py)
 #   <Out>\skel.txt                                                            (sorabake skel P_EX100)
 #   <Out>\hud\hud.json, hud\sheets\*.png                                        (builder\hud\hudbake.py: KH2's HUD art; a PS2 build: the disc's own)
-#   <Out>\arena\arena.json, arena\*.png                                       (builder\arena\glassbake.py: the glass platform under Roxas; optional)
+#   <Out>\arena\arena.json, arena\*.png                                       (builder\arena\glassbake.py: the glass platform under Roxas, Axel's room; optional)
+#   <Out>\wall\wall.json, tt20wall.dat, wall\*.png                            (builder\arena\wallfx.py: the wall of fire round Data Axel's ring; optional)
 #   <Out>\hud\looks.json, hud\looks\*.png                                      (the same: the other command menu looks; each optional)
 #   <Out>\music\music.json, music\<nnn>_{i,l}.ogg                             (builder\music\musicbake.py: KH2 field / battle music; a disc's songs are played by builder\music\ps2music.py)
 #   <Out>\build-info.txt                                                      (KH2 store, exe sha1, builder commit, date)
@@ -66,13 +67,11 @@ $OptForms = @('wisdom', 'limit', 'final', 'anti', 'roxas')   # roxas = a skin, n
 $OptKinds = @{ 'wisdom' = 'model', 'pose', 'motion'; 'limit' = 'model', 'pose', 'motion', 'hits'; 'final' = 'model', 'pose', 'motion', 'hits_r', 'hits_l';
                'anti' = 'model', 'pose', 'motion', 'bodyvol.json'; 'roxas' = @('model', 'pose') }
 function Get-OptFile($f, $k) { if ($k -like '*.*') { "${f}_$k" } else { "${f}_$k.bin" } }
-# plan 3 (Organization XIII bosses): bosses built after the forms (step boss_<b>, builder\boss\<b>.py + sorabake) -> out\boss\<b>\;
-# each one's failure costs only that boss: one WARNING line, none of its files in <Out>. NAME = the boss's name.
-$Bosses    = @('roxas')
-$BossFiles = @('NAME.json', 'ai.bdx', 'model.bin', 'skel.txt', 'motion.bin', 'pose.bin', 'motion_2.bin', 'pose_2.bin')
-# plan 4 Task 7 (fix M2): his capture motions on Sora's skeleton; D-BOSS-55: his two Keyblades as models of their own. None = a WARNING, the boss is kept
-$BossExtra = @('capture_pose.bin', 'ally_light_model.bin', 'ally_light_pose.bin', 'ally_light_skel.txt', 'ally_dark_model.bin', 'ally_dark_pose.bin',
-               'ally_dark_skel.txt')
+# plan 3 (Organization XIII bosses): bosses built after the forms (step boss_<b>, builder\boss\bossbake.py + sorabake) -> out\boss\<b>\;
+# each one's failure costs only that boss: one WARNING line, none of its files in <Out>. The names = builder\boss\roster.py names(); it also says
+# which files each of them has: --files = he needs them all, Axel also his capture motions on Sora's skeleton (without them nobody could beat him);
+# --extras = Roxas' capture motions (plan 4 Task 7), his weapons as models of their own (D-BOSS-55): none = a WARNING, the boss is kept
+$Bosses    = @('roxas', 'axel')
 # D-BOSS-89: small extras, a step each (its file: out\<step>_pose.bin): a failure is one WARNING line and costs only itself
 $OptSteps  = @('floating')
 $SkelBones = 228   # Sora's body skeleton, bones in P_EX100.mdlx (DATA kh2_sixth/original/obj/P_EX100.mdlx, measured Task 6)
@@ -187,6 +186,12 @@ function Invoke-Logged([string]$Log, [string[]]$CmdArgs) {
     } finally { $ErrorActionPreference = $old }
 }
 
+function Get-BossFiles([string]$What, [string]$Boss) {
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { @(& $py -I -B (Join-Path $Repo 'builder\boss\roster.py') $What $Boss 2>$null | Where-Object { $_ }) } finally { $ErrorActionPreference = $old }
+}
+
 $ok = $false
 try {
     Remove-Tree $Tmp
@@ -279,13 +284,16 @@ try {
 
     # plan 3: the bosses, after the forms (each optional: a failure is one WARNING line and costs only that boss)
     $bossHave = @()
+    $bossFiles = @{}
     foreach ($b in $Bosses) {
         $why = ''
         $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, "boss_$b")
         if ($rc -ne 0) { $why = "its bake failed (exit $rc)" }
-        foreach ($k in $BossFiles) {
-            $bf = Join-Path $sbOut "boss\$b\$($k.Replace('NAME', $b))"
-            if (-not $why -and (-not (Test-Path -LiteralPath $bf) -or (Get-Item -LiteralPath $bf).Length -le 0)) { $why = "no $($k.Replace('NAME', $b))" }
+        $bossFiles[$b] = @(Get-BossFiles '--files' $b)
+        if (-not $why -and -not $bossFiles[$b].Count) { $why = 'builder\boss\roster.py names no files of his' }
+        foreach ($k in $bossFiles[$b]) {
+            $bf = Join-Path $sbOut "boss\$b\$k"
+            if (-not $why -and (-not (Test-Path -LiteralPath $bf) -or (Get-Item -LiteralPath $bf).Length -le 0)) { $why = "no $k" }
         }
         if ($why) { Write-Output "Build-KH2: WARNING boss ${b}: $why; this build has no $b boss, see $log" } else { $bossHave += $b }
     }
@@ -333,15 +341,22 @@ try {
         Remove-Tree (Join-Path $Tmp 'hud')
     }
 
-    # the glass platform of the fight against Roxas (builder\arena\glassbake.py) -> <Out>\arena (arena.json, *.png). Optional as a whole: its own file
-    # lists, one line when it cannot be made. A PS2 build always takes the disc's own pictures (decided, 2026-12-22)
+    # the bosses' arenas (builder\arena\glassbake.py): the glass platform under Roxas, Axel's room -> <Out>\arena (arena.json, *.png). Each optional
+    # alone: their own file lists, one line for each that cannot be made. A PS2 build always takes the disc's own pictures (decided, 2026-12-22)
     $glass = Join-Path $Repo 'builder\arena\glassbake.py'
     if ($IsPs2) { $null = Invoke-Logged $log @('-I', '-B', $glass, '--pick', '--iso', $PS2Iso, '--work', $Work) }
     else { $null = Invoke-Logged $log @('-I', '-B', $glass, '--pick', '--kit', $Kit, '--image', $img, '--work', $Work) }
     $rc = Invoke-Logged $log (@('-I', '-B', $glass, '--kh2', (Join-Path $Work 'kh2'), '--out', (Join-Path $Tmp 'arena')) + $(if ($IsPs2) { @('--ps2') } else { @() }))
     if ($rc -ne 0) {
-        Write-Output "Build-KH2: WARNING glass platform failed (exit $rc): the fight against Roxas stays on the map, see $log"
+        Write-Output "Build-KH2: WARNING glass platform failed (exit $rc): the boss fights stay on the map, see $log"
         Remove-Tree (Join-Path $Tmp 'arena')
+    }
+
+    # the wall of fire round Data Axel's ring (builder\arena\wallfx.py) -> <Out>\wall, from the room file glassbake.py --pick has just brought. Optional
+    $rc = Invoke-Logged $log (@('-I', '-B', (Join-Path $Repo 'builder\arena\wallfx.py'), '--kh2', (Join-Path $Work 'kh2'), '--out', (Join-Path $Tmp 'wall')) + $(if ($IsPs2) { @('--ps2') } else { @() }))
+    if ($rc -ne 0) {
+        Write-Output "Build-KH2: WARNING wall of fire failed (exit $rc): the fight against Axel has none, see $log"
+        Remove-Tree (Join-Path $Tmp 'wall')
     }
 
     # ps2build: the poses of the motions that switch a constraint (Guard's left arm, ..), from the disc's own motion code; on a PC
@@ -354,6 +369,7 @@ try {
     }
 
     # KH2 music (music plan task 1): optional, never fails the build (the names were checked with the inputs)
+    if ($Music -ne 'none') { Write-Output "Build-KH2: making the music$(if ($IsPs2) { ' from the disc' })" }   # (tools\Setup.ps1 shows it: a disc's songs take minutes)
     $musArgs = @('-I', '-B', (Join-Path $Repo 'builder\music\musicbake.py'), '--kit', $Kit, '--work', $Work,
                  '--out', (Join-Path $Tmp 'music'), '--music', $Music)
     if ($IsPs2) { $musArgs += @('--ps2', '--iso', $PS2Iso) } else { $musArgs += @('--image', $img) }
@@ -372,12 +388,11 @@ try {
     }
     foreach ($b in $bossHave) {
         New-Item -ItemType Directory -Force (Join-Path $Tmp "out\boss\$b") | Out-Null
-        foreach ($k in $BossFiles) {
-            $bn = $k.Replace('NAME', $b)
+        foreach ($bn in $bossFiles[$b]) {
             Copy-Item -LiteralPath (Join-Path $sbOut "boss\$b\$bn") -Destination (Join-Path $Tmp "out\boss\$b\$bn")
             Write-Output ("Build-KH2: out\boss\{0}\{1} {2} bytes" -f $b, $bn, (Get-Item -LiteralPath (Join-Path $Tmp "out\boss\$b\$bn")).Length)
         }
-        foreach ($k in $BossExtra) {   # fix M2: an extra missing costs only itself
+        foreach ($k in Get-BossFiles '--extras' $b) {   # fix M2: an extra missing costs only itself
             $bf = Join-Path $sbOut "boss\$b\$k"
             if (-not (Test-Path -LiteralPath $bf) -or (Get-Item -LiteralPath $bf).Length -le 0) {
                 Write-Output "Build-KH2: WARNING boss ${b}: no $k (the boss is kept; capture_*: Sora's models get no capture sequence, ally_*: his Keyblades do not fight for Sora), see $log"

@@ -82,6 +82,21 @@ check.run("range 16..19 = check_range 1..4 inside start <= f < end; range 4 [g] 
 	check.eq(g14[1], 5); check.eq(g14[#g14], 7)
 end)
 
+check.run("group_on: on by default or by the motion's range 4, never while the script has it shut (EXE)", function()
+	local rg = { { 4, 0, 10, { 14 } }, { 4, 0, 10, { 21 } } }
+	local function on(o) local t = {}; for g = 0, 31 do if BossObj.group_on(o, g) then t[#t + 1] = g end end return table.concat(t, " ") end
+	local function new(g0) return BossObj.new({ groups0 = g0, motions = { [5] = { len = 30, loop_top = 30, rg = rg }, [6] = { len = 30, loop_top = 30 } } }) end
+	local o = new(nil)
+	check.eq(on(o), "0", "a gen without the word: group 0"); BossObj.motion_start(o, 5, 0); check.eq(on(o), "0 14 21")
+	check.eq(on(new(0)), "", "none at all"); check.eq(on(new(-2147483648)), "31")
+	o = new(2097155) -- groups 0, 1, 21
+	check.eq(on(o), "0 1 21"); BossObj.motion_start(o, 5, 0); check.eq(on(o), "0 1 14 21")
+	o.shut[14], o.shut[21] = true, true
+	check.eq(on(o), "0 1", "the script is stronger than the motion and the default")
+	BossObj.motion_start(o, 6, 0); BossObj.motion_start(o, 5, 0); check.eq(on(o), "0 1", "a motion change opens nothing the script has shut")
+	o.shut[14] = nil; check.eq(on(o), "0 1 14")
+end)
+
 check.run("frame trigger 9..12 = check_trigger 1..4 for the one frame the motion passes it", function()
 	local o = BossObj.new({ motions = { [5] = { len = 30, loop_top = 30, ft = { { 9, 12, {} }, { 10, 0, {} } } } } })
 	BossObj.motion_start(o, 5, 0)
@@ -470,7 +485,16 @@ check.run("T7b: an attached object's own root moves him in the parent's frame (l
 	check.near(x, 110, 1e-6, "10 cm forward of a parent facing +x"); check.near(y, 0, 1e-6); check.near(z, -50, 1e-6)
 	check.near(o.dir, math.pi / 2, 1e-6)
 	x, y, z = BossObj.follow(o, par, { 0, 0, 0, 0.5 })
-	check.near(o.dir, math.pi / 2 + 0.5, 1e-6, "his root yaw adds to the parent's")
+	check.near(o.dir, math.pi / 2 - 0.5, 1e-6, "his root yaw turns him to his left (EXE: negated)")
+	-- FOOTAGE (Data Axel, 58.6 .. 60.0 s: he lies still on the floor while his motion 242 turns its root by half a turn): the attach's own rotation
+	-- (obj+0x680, EXE) has no root in it; his facing has, and it is what he stands up with
+	check.near(BossObj.facing(o), math.pi / 2 - 0.5, 1e-6, "not attached: his facing")
+	o.attach = { 1 }
+	check.near(BossObj.facing(o), math.pi / 2, 1e-6, "attached: as the other one's frame has him")
+	o.motion.body = { x = { [0] = 0, 0 }, y = { [0] = 0, 0 }, z = { [0] = 100, 100 } }
+	check.near((BossObj.body_off(o)), 100, 1e-6, "his body from there too")
+	o.motion.body, o.attach = nil, nil
+	check.near(BossObj.facing(o), math.pi / 2 - 0.5, 1e-6, "let go")
 	check.near(x, 110, 1e-6, "no move: the offset kept")
 	par.pos.x = 200
 	x = BossObj.follow(o, par, nil)
@@ -628,9 +652,12 @@ local function late_try(ping, press_at, o)
 end
 local function at_end(first, last, i) return last and i > last and last or nil end
 
-check.run("The End pressed in the last frame a player sees it: taken with 0, 60, 120 and 200 ms alike, and 50 ms of jitter on top", function()
-	for _, ping in ipairs({ 0, 0.06, 0.12, 0.2 }) do
-		for _, jitter in ipairs({ 0, 3 }) do
+-- live (tick 66, ping 116): the last presses came 9 to 15 frames after the end, or one ping later (18 to 23). A message that must arrive waits until the one before it is confirmed,
+-- so the news that the command is gone can lose a ping, and the press another. jitter = these waits + 3 frames (a tick, a picture, a packet)
+check.run("The End pressed in the last frame a player sees it: taken with 0, 30, 60, 120 and 200 ms alike, also when the news, the press or both had to wait a ping", function()
+	for _, ping in ipairs({ 0, 0.03, 0.06, 0.12, 0.2 }) do
+		for waits = 0, 2 do
+			local jitter = math.ceil(waits * ping * 60) + 3
 			local ok, why, run = late_try(ping, at_end, { jitter = jitter })
 			check.eq(ok, true, ("ping %.2f jitter %d: %s"):format(ping, jitter, tostring(why)))
 			check.eq(BdxVM.peek(run.vm, W + 16), 672, "his script hears of it")
@@ -638,11 +665,11 @@ check.run("The End pressed in the last frame a player sees it: taken with 0, 60,
 	end
 end)
 
-check.run("no longer than his ping and a little, never over 300 ms", function()
-	check.near(BossCmd.late_frames(0), 6, 1e-9); check.near(BossCmd.late_frames(0.12), 16.2, 1e-9)
-	check.near(BossCmd.late_frames(0.2), 18, 1e-9); check.near(BossCmd.late_frames(5), 18, 1e-9, "whatever he says his ping is"); check.near(BossCmd.late_frames(-1), 6, 1e-9)
+check.run("no longer than three times his ping and a little, never over 700 ms", function()
+	check.near(BossCmd.late_frames(0), 6, 1e-9, "alone: as ever"); check.near(BossCmd.late_frames(0.03), 11.4, 1e-9); check.near(BossCmd.late_frames(0.12), 27.6, 1e-9)
+	check.near(BossCmd.late_frames(0.2), 42, 1e-9); check.near(BossCmd.late_frames(5), 42, 1e-9, "however high his ping is"); check.near(BossCmd.late_frames(-1), 6, 1e-9)
 	for _, ping in ipairs({ 0, 0.06, 0.12, 0.2 }) do
-		local ok, why = late_try(ping, at_end, { jitter = 10 })
+		local ok, why = late_try(ping, at_end, { jitter = math.ceil(2 * ping * 60) + 9 })
 		check.eq(ok, false, "ping " .. ping); check.eq(why, "cmd")
 	end
 end)
@@ -673,8 +700,41 @@ check.run("Reversal, the same: in time on his screen, late here", function()
 	end
 end)
 
+check.run("late, with friends: his press and a friend's new offer keep their order: whoever's press is here first has it, the other is refused; 4 and 8 fighters", function()
+	local late = BossCmd.late_frames(0.2)
+	for _, n in ipairs({ 4, 8 }) do
+		for _, first in ipairs({ 1, 2 }) do
+			local f = BossFight.new({ fighters = (function() local t = {}; for i = 1, n do t[i] = i end return t end)(), tables = {}, pos = function() return 0, 0, 0 end })
+			local owner -- (core/bosschain.lua: another's press is refused while a chain runs)
+			local function press(id) local ok, why = BossCmd.take(f, id, 444, 0, late, "m1", function() return owner and owner ~= id and "chain" or nil end); if ok then owner = id end return ok, why end
+			BossCmd.offer(f, 1, 444, 0, "m1"); BossCmd.tick(f)
+			for _ = 1, 38 do BossCmd.offer(f, 2, 444, 0, "m1"); BossCmd.tick(f) end -- (he aims at the second one now; the first still had it on his screen)
+			check.eq((BossCmd.view(f, 1)), 0); check.eq((BossCmd.view(f, 2)), 444)
+			check.eq(press(first), true, n .. ": the first press here"); check.eq(select(2, press(3 - first)), "chain", "the second")
+			check.eq(select(2, press(3)), "none", "one who never had it")
+		end
+	end
+end)
+
 check.run("the ? rows are never taken late", function()
 	local f = fight3()
 	BossCmd.top(f, 2, { 104, 672, 104, 104 }, "m1"); BossCmd.tick(f); BossCmd.top(f, 2, { 672, 104, 104, 104 }, "m1")
 	check.eq(select(2, BossCmd.take(f, 2, 104, 1, 18, "m1")), "cmd"); check.eq(BossCmd.take(f, 2, 672, 2, 18, "m1"), true)
+end)
+
+check.run("Axel's three commands: KH2's names; their prompts by cmd Mark 3 / 4 / 8", function()
+	check.eq(BossCmd.NAME[444], "Burst Frontier"); check.eq(BossCmd.NAME[490], "Overtaker"); check.eq(BossCmd.NAME[443], "Clear Light")
+	local function m(c) local d = BossCmd.MARK[c]; return ("%d %d %s %s"):format(d.on, d.off, tostring(d.push), tostring(d.button)) end
+	check.eq(m(675), "58 57 77 30"); check.eq(m(444), "54 53 nil nil"); check.eq(m(490), "56 55 nil nil"); check.eq(m(443), "64 63 80 30")
+end)
+
+check.run("the hint: fire at the first hit it spares him, a last blow only after ten seconds without one; each once a fight (D-BOSS-217)", function()
+	local h = {}
+	check.eq(BossCmd.hint(h, 0, false, true), nil, "not spared"); check.eq(BossCmd.hint(h, 1, true, true), BossCmd.HINT_FIRE); check.eq(BossCmd.hint(h, 2, true, true), nil)
+	check.eq(BossCmd.hint(h, 20, true, false), nil, "a combo's first hits"); check.eq(BossCmd.hint(h, 29.9, true, false), nil)
+	check.eq(BossCmd.hint(h, 30, true, false), BossCmd.HINT_LAST); check.eq(BossCmd.hint(h, 60, true, false), nil)
+	h = {}
+	BossCmd.hint(h, 0, true, false); BossCmd.hint(h, 5, true, true); check.eq(BossCmd.hint(h, 11, true, false), nil, "it burned meanwhile: anew")
+	local l = BossCmd.hint_text(BossCmd.HINT_FIRE, "Axel", BossCmd.BUTTON.xbox)
+	check.eq(l:find("press Y for Burst Frontier", 1, true) ~= nil, true, l); check.eq(#BossCmd.hint_text(BossCmd.HINT_LAST, "Roxas", "E") > 20, true); check.eq(BossCmd.hint_text(0, "Axel", "E"), nil)
 end)

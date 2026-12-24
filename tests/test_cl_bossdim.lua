@@ -1,0 +1,141 @@
+-- cl_bossdim.lua (Data Axel plan Task 19) under small stubs, with the real cl_limit.lua: how dark the map is in a boss's storm, on whose screen, and that it is gone
+-- with the fight. The light's numbers are Data Axel's (DATA his script L8996, L9506: 80 of 128 in 60 GFR, back in 30).
+local check = require("lib.check")
+local OP = require("kh2sora.core.bossfxnet").OP
+
+local now, hooks, painted, me, broken
+_G.CLIENT = true
+_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
+_G.IsValid = function(e) return e ~= nil and e ~= false and not e.gone end
+_G.LocalPlayer = function() return me end
+_G.UnPredictedCurTime = function() return now end
+_G.hook = { Add = function(ev, name, fn) hooks[ev .. "/" .. name] = fn end }
+_G.GetConVar = function() return { GetBool = function() return true end } end
+_G.CreateClientConVar = _G.GetConVar
+_G.CreateMaterial = function() return {} end
+_G.BLEND_ZERO, _G.BLEND_SRC_COLOR, _G.BLENDFUNC_ADD, _G.IN_USE = 0, 1, 2, 32
+_G.Color, _G.Vector = function(...) return { ... } end, function(...) return { ... } end
+_G.render = { OverrideBlend = function() end, GetRenderTarget = function() end }
+_G.cam = { Start2D = function() if broken then error("no screen") end end, End2D = function() end }
+_G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
+_G.surface = { SetMaterial = function() end, SetDrawColor = function(r, g, b) painted = { r, g, b } end, DrawTexturedRect = function() end }
+
+local logs
+local function fresh()
+	now, hooks, painted, broken, logs = 100, {}, nil, false, {}
+	me = { boss = nil }
+	_G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = f:format(...) end, BossOf = function(p) local b = p.boss; return IsValid(b) and b or nil end, BossDrawnTime = function() return now end }
+	dofile("addon/kh2sora/lua/kh2sora/cl_limit.lua")
+	dofile("addon/kh2sora/lua/kh2sora/cl_bossdim.lua")
+end
+local function light(t, handle, c, n) return { op = OP.light, handle = handle, t = t, r = c, g = c, b = c, n = n, out = false } end
+local function out(t, handle, n) return { op = OP.light, handle = handle, t = t, r = 128, g = 128, b = 128, n = n, out = true } end
+local function dark(t) -- of 128, at that time; 128 = as it is
+	now = t
+	local r, g, b = KH2Sora.MapDim()
+	if not r then return 128 end
+	check.eq(g, r); check.eq(b, r)
+	return r * 128
+end
+local G = 1 / 60
+
+check.run("the storm: 128 to 80 in 60 GFR, stays, back in 30; counted from the light's own KH2 frame", function()
+	fresh()
+	local b = {}; me.boss = b
+	check.eq(dark(100), 128)
+	KH2Sora.BossDimEvents(b, { light(101, 1, 80, 60) })
+	check.eq(dark(100.99), 128, "not before he is drawn there")
+	check.near(dark(101 + 30 * G), 104, 1e-6); check.near(dark(101 + 60 * G), 80, 1e-6); check.near(dark(108), 80, 1e-6)
+	KH2Sora.BossDimEvents(b, { out(109, 1, 30) })
+	check.near(dark(109 + 15 * G), 104, 1e-6); check.near(dark(109 + 29 * G), 80 + 48 * 29 / 30, 1e-6)
+	check.eq(dark(109 + 30 * G), 128); check.eq(KH2Sora.MapDim(), nil, "nothing to draw")
+end)
+
+check.run("both in one long frame, and one after the other in one message", function()
+	fresh()
+	local b = {}; me.boss = b
+	KH2Sora.BossDimEvents(b, { light(101, 1, 80, 60), out(101 + 30 * G, 1, 30) })
+	check.near(dark(101 + 45 * G), 116, 1e-6, "it goes from where it was"); check.eq(dark(103), 128)
+end)
+
+check.run("a second light replaces the first, without a jump; the first one's end changes nothing then", function()
+	fresh()
+	local b = {}; me.boss = b
+	KH2Sora.BossDimEvents(b, { light(101, 1, 80, 60) }); check.near(dark(103), 80, 1e-6)
+	KH2Sora.BossDimEvents(b, { light(104, 2, 40, 10) }); check.near(dark(104), 80, 1e-6); check.near(dark(105), 40, 1e-6)
+	KH2Sora.BossDimEvents(b, { out(106, 1, 30) }); check.near(dark(108), 40, 1e-6)
+	KH2Sora.BossDimEvents(b, { out(109, 2, 0) }); check.eq(dark(109 + 1.01 * G), 128, "0, 1 or 2 GFR = the next frame (EXE)")
+end)
+
+check.run("gone at once when the fight ends in the dark: he is removed, the map cleaned, this player out, the fight won; a new fight begins bright", function()
+	for _, how in ipairs({ "removed", "out" }) do
+		fresh()
+		local b = {}; me.boss = b
+		KH2Sora.BossDimEvents(b, { light(101, 1, 80, 60) }); check.near(dark(103), 80, 1e-6)
+		if how == "removed" then b.gone = true else me.boss = nil end
+		check.eq(dark(103 + G), 128, how)
+		local c = how == "removed" and {} or b; me.boss = c
+		check.eq(dark(104), 128, "and it does not come back"); KH2Sora.BossDimEvents(c, { out(105, 1, 30) }); check.eq(dark(105.1), 128)
+		KH2Sora.BossDimEvents(c, { light(106, 2, 80, 60) }); check.near(dark(108), 80, 1e-6)
+	end
+end)
+
+check.run("only on his fighters' screens; other records and Roxas' fight change nothing", function()
+	fresh()
+	local b, other = {}, {}
+	KH2Sora.BossDimEvents(b, { light(101, 1, 80, 60) }); check.eq(dark(103), 128, "a watcher")
+	me.boss = other; KH2Sora.BossDimEvents(b, { light(103, 1, 80, 60) }); check.eq(dark(105), 128, "another boss's fighter")
+	KH2Sora.BossDimEvents(other, { { op = OP.bind, handle = 1, t = 105, id = 3 }, { op = OP.face, handle = 0, t = 105, id = 33, on = true } }); check.eq(dark(107), 128)
+	me = nil; KH2Sora.BossDimEvents(b, { light(108, 1, 80, 60) }); check.eq(dark(110), 128, "no player yet")
+end)
+
+check.run("on the map: painted before anything else is in the picture; with a Limit both count; a paint that fails drops this light with one line, the next one counts again", function()
+	fresh()
+	local b = {}; me.boss = b
+	local pre = hooks["PreDrawOpaqueRenderables/kh2sora_limit_dim"]
+	pre(false, false, false); check.eq(painted, nil)
+	KH2Sora.BossDimEvents(b, { light(101, 1, 80, 60) }); now = 103
+	pre(true, false, false); pre(false, true, false); pre(false, false, true); check.eq(painted, nil, "not into the depth pass or the skies")
+	pre(false, false, false); check.eq(painted[1], 160, "x 2: the blend halves it"); check.eq(painted[3], 160)
+	KH2Sora.DriveDark = { w = 1, idx = 5 } -- 48 of 128 (core/limitdim.lua)
+	check.near(dark(103), 80 * 48 / 128, 1e-6, "KH2 multiplies all of them")
+	KH2Sora.DriveDark = nil
+	broken = true; pre(false, false, false); pre(false, false, false); check.eq(#logs, 1); check.eq(dark(104), 128)
+	KH2Sora.BossDimEvents(b, { out(105, 1, 30) }); check.eq(dark(105.1), 128)
+	broken = false; KH2Sora.BossDimEvents(b, { light(106, 2, 80, 60) }); check.near(dark(108), 80, 1e-6, "the next storm")
+	painted = nil; pre(false, false, false); check.eq(painted[1], 160)
+end)
+
+check.run("the file is sent to the clients and loaded after cl_boss and cl_limit", function()
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	check.eq(init:find('AddCSLuaFile("kh2sora/cl_bossdim.lua")', 1, true) ~= nil, true)
+	local i = init:find('include("kh2sora/cl_bossdim.lua")', 1, true)
+	check.eq(i ~= nil and i > init:find('include("kh2sora/cl_boss.lua")', 1, true) and i > init:find('include("kh2sora/cl_limit.lua")', 1, true), true)
+end)
+
+-- GMod's own eye: it closes before the bright fire, and on the map after the fight it took 8 s and more to open again (film, PC and PS2 build)
+check.run("the exposure of before the fight is back the moment the fight has left his screen, once, and only there", function()
+	fresh()
+	local scale, sets, hdr, scene = 1.4, {}, true, nil
+	render.GetToneMappingScaleLinear = function() return { x = scale, y = scale, z = scale } end
+	render.ResetToneMappingScale = function(x) sets[#sets + 1] = x; scale = x end
+	render.GetHDREnabled = function() return hdr end
+	KH2Sora.BossScene = function() return scene end
+	local function frame(dt) now = now + (dt or 1 / 60); hooks["RenderScreenspaceEffects/kh2sora_bossdim"]() end
+	frame(); frame(); check.eq(#sets, 0)
+	me.boss = {}; frame(); scale = 0.6; frame(); frame(); check.eq(#sets, 0, "in the fight the engine's")
+	me.boss, scene = nil, 200; frame(); check.eq(#sets, 0, "nor in his end scene, the fire is still there")
+	scene = nil; frame(); check.eq(#sets, 1); check.eq(sets[1], 1.4); frame(); frame(); check.eq(#sets, 1, "from there on the engine's again")
+	scale = 0.9; frame(1); me.boss = {}; frame(); scale = 0.5; frame(); me.boss = nil; frame(); check.eq(sets[2], 0.9, "each fight its own")
+	-- beaten: out of the fight at once, the room stays about 4 s for KH2's game over
+	local down = 0
+	KH2Sora.DownT0 = function(p) check.eq(p, me); return down end
+	scale = 1.2; frame(1); me.boss = {}; frame(); scale = 0.6; frame(); me.boss, down = nil, now; frame(); scale = 0.4; frame(3); check.eq(#sets, 2, "the fire is still there")
+	down = 0; frame(); check.eq(sets[3], 1.2, "alive again: the one of before the fight, not of the game over")
+	-- a picture without a fight in between (a change of his, a full update) is not the map's own light
+	scale = 1.1; frame(1); me.boss = {}; frame(); scale = 0.5; frame(); me.boss = nil; frame(); scale = 0.5; frame(0.2); me.boss = {}; frame(); me.boss = nil; frame(); check.eq(sets[#sets], 1.1)
+	local n = #sets
+	hdr = false; me.boss = {}; frame(1); me.boss = nil; frame(); check.eq(#sets, n, "a map without such an eye")
+	render.GetToneMappingScaleLinear, render.ResetToneMappingScale, render.GetHDREnabled = nil, nil, nil
+	me.boss = {}; frame(); me.boss = nil; frame()
+end)

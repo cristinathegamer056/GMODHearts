@@ -247,6 +247,10 @@ local function dimNow()
 		local x, y, z = Dim.colour(KH2Sora.DriveDark)
 		if x then r, g, b = (r or 128) * x / 128, (g or 128) * y / 128, (b or 128) * z / 128 end
 	end
+	if KH2Sora.BossDim then -- a boss's (cl_bossdim.lua)
+		local x, y, z = KH2Sora.BossDim()
+		if x then r, g, b = (r or 128) * x / 128, (g or 128) * y / 128, (b or 128) * z / 128 end
+	end
 	return r, g, b
 end
 function KH2Sora.MapDim() -- -> r, g, b (1 = as it is) | nil: not darker (the glass platform, cl_arena.lua)
@@ -266,7 +270,7 @@ hook.Add("PreDrawOpaqueRenderables", "kh2sora_limit_dim", function(depth, sky, s
 		cam.End2D()
 	end)
 	render.OverrideBlend(false)
-	if not ok then dim.w = 0; if KH2Sora.DriveDark then KH2Sora.DriveDark.w = 0 end; KH2Sora.Log("LIMIT dim failed: %s", tostring(err)) end
+	if not ok then dim.w = 0; if KH2Sora.DriveDark then KH2Sora.DriveDark.w = 0 end; if KH2Sora.BossDimDrop then KH2Sora.BossDimDrop() end; KH2Sora.Log("LIMIT dim failed: %s", tostring(err)) end
 end)
 
 hook.Add("Think", "kh2sora_limit", function()
@@ -338,6 +342,16 @@ local function blades()
 			if p.kind == "throw" then drawBlade(p, ply) end
 		end
 	end
+end
+-- the Keyblades in the air now, for their shadows (cl_arena.lua): { { at, draw }, .. }
+function KH2Sora.LimitThrown()
+	local t = {}
+	for ply, st in pairs(per) do
+		for _, p in ipairs(IsValid(ply) and st.list or {}) do
+			if p.kind == "throw" then t[#t + 1] = { at = drawnAt(p), draw = function() drawBlade(p, ply) end } end
+		end
+	end
+	return t
 end
 hook.Add("PostDrawOpaqueRenderables", "kh2sora_limit", function(depth, sky, sky3d)
 	if depth or sky or sky3d or KH2Sora.ArenaSkip and KH2Sora.ArenaSkip("limit", blades) then return end

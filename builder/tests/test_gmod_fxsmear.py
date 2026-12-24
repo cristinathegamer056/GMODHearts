@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.normpath(os.path.join(HERE, ".."))]
 from gmod import fxsmear, ppp  # noqa: E402
 import test_gmod_ppp as t  # noqa: E402
+import test_boss_roster as second  # noqa: E402
 
 KH2 = os.environ.get("GMODSORA_KH2") or ""
 
@@ -78,11 +79,21 @@ class Smear(unittest.TestCase):
             self.assertEqual(fxsmear.build(d, None, log.append), {})
             self.assertFalse(os.path.isfile(path))                  # an earlier one does not stay
 
+    def test_every_boss(self):
+        """the bosses' files come from the roster (Axel's heat haze is such a pass); a new one needs no line here"""
+        with tempfile.TemporaryDirectory() as d, second.second():
+            p = os.path.join(d, "kh2", "kh2_fifth", "original", "obj")
+            os.makedirs(p)
+            for n in ("B_EX390", "B_EX110_LV99", "B_MADE"):
+                with open(os.path.join(p, n + ".a.us"), "wb") as f:
+                    f.write(t.one([disc([disc_key(0, 10, 0, 0, 40)])]))
+            self.assertEqual(list(fxsmear.build(d, os.path.join(d, "kh2"), lambda *_: None)), ["bex390.21", "bex110.21", "bmade.21"])
+
     @unittest.skipUnless(KH2, "needs GMODSORA_KH2 = a KH2 extract")
     def test_kh2_files(self):
         with tempfile.TemporaryDirectory() as d:
             el = fxsmear.build(d, KH2, lambda *_: None)
-        self.assertEqual(sorted(k for k in el if k.startswith(("sora", "bex"))), ["bex390.1", "bex390.73", "bex390.75", "sora.1", "sora.110", "sora.111"])
+        self.assertEqual(sorted(k for k in el if k.startswith(("sora", "bex"))), ["bex110.12", "bex390.1", "bex390.73", "bex390.75", "sora.1", "sora.110", "sora.111"])
         self.assertEqual(el["sora.1"]["b"][1][3:], [159.82, -120.0, 0.25])
 
 

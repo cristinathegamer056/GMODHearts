@@ -112,7 +112,7 @@ class Tree(unittest.TestCase):
         wanted = build_steps()
         self.assertEqual(wanted, ["sora_model", "sora_mp", "sora_hits", "sounds_build", "gmod_skel", "gmod_bodyvol", "form_valor", "form_master"])
         self.assertEqual(opt_forms(), ["wisdom", "limit", "final", "anti", "roxas"])
-        self.assertEqual(bosses(), ["roxas"])
+        self.assertEqual(bosses(), ["roxas", "axel"])
         self.assertEqual(ps_list("OptSteps"), ["floating"])
         wanted = wanted + ["form_" + f for f in opt_forms()] + ["boss_" + b for b in bosses()] + ps_list("OptSteps")
         run = sorabuild.order(steps, wanted)   # raises SystemExit on an unknown step or a loop

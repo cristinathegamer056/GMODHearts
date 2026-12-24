@@ -44,7 +44,8 @@ M.TPOOL = BdxVM.SCRATCH + 0x320000 -- target_dup records (KH2: a pool of 20-byte
 M.ATK0 = BdxVM.SCRATCH + 0x400000 -- attack handles (KH2: a pointer to the attack object)
 M.ATK_STEP = 0x140
 M.DMG = BdxVM.SCRATCH + 0x330000 -- the damage records the glue hands to the script's damage trigger (core/bossrun.lua:
-M.DMG_STEP = 0x40 --              one per live trigger 6, M.DMG + k x DMG_STEP; plan 3 Task 4 carry 2)
+M.DMG_STEP = 0x80 --              one per live trigger 6, M.DMG + k x DMG_STEP; plan 3 Task 4 carry 2)
+M.DMG_ROW = 0x70 -- (ours) where in a record's step the attack row lies that its word +0x20 points to
 
 local function slot(k) return BdxVM.SCRATCH + 16 * BdxMath.SLOT[k] end
 local function rd(vm, a) return b2f(peek(vm, a)) end
@@ -253,18 +254,20 @@ local function strike_raid(vm, va, ua)
 end
 
 ------------------------------------------------------------------ attacks
-local function new_attack(vm, ctx, owner_h, atkp, group, sub)
+local function new_attack(vm, ctx, owner_h, atkp, group, sub, th)
 	local fight = fight_of(ctx)
 	if not fight then return 0 end
 	fight.atk_n = (fight.atk_n or 0) + 1
 	local h = M.ATK0 + M.ATK_STEP * fight.atk_n
 	local id = BossFight.id_of(fight, owner_h)
-	if not id then BossFight.repick(fight) end -- rule 7: a new pick before each attack of HIS (the next target question gets it)
+	-- rule 7: a new pick before each attack of HIS (the next target question gets it). Not for what a fighter's thread does beside his act (a column)
+	if not id and not (th and th.fighter) then BossFight.repick(fight) end
 	fight.attacks[h] = {
 		handle = h, atkp_row = atkp, sub = sub, group = group, -- KH2 looks the row up by (id, sub) (EXE)
 		shape = { pos = nil, from = nil, line = false, r = 0, r2 = 0, set_r = 0, set_r2 = 0, time = nil }, -- set_*: attack_set_radius (+0x104, +0x108)
 		bone = nil, -- KH2 has no bone here: the attack moves only by set_pos / set_line
 		owner = owner_h, owner_fighter = id, pax = owner_h, flags = 0x100, callback = nil, reflecter = 0,
+		only = th and th.only or nil, -- the one fighter it may meet (core/bossparty.lua); nil = everybody
 	}
 	if fight.attack_log ~= false then fight.log(("kh2sora: boss attack new %d atkp %d"):format(h, atkp)) end
 	return h
@@ -363,11 +366,18 @@ local DEFS = {
 		local o = boss_of(ctx, rec_handle(vm, a[1])) -- no-control bit, the same one obj_motion_is_no_control reads)
 		return { b(o and o.motion and o.motion.no_control) }
 	end },
+	{ 2, 6, "EXE", function(vm, a, ctx) -- enemy_is_damage_motion(obj): a hurt motion plays (EXE, as obj_is_damage_motion)
+		local o = boss_of(ctx, rec_handle(vm, a[1]))
+		return { b(o and BossObj.hurt_now(o)) }
+	end },
 	-- enemy_set_karma_limit(obj, f): obj+0xD4C. Roxas asks 85.0 (Data) / 100.0 (Story): DATA B_EX390.bdx (his AI
 	-- script, from the player's build)
 	{ 2, 76, "EXE", function(vm, a, ctx)
 		local fight = fight_of(ctx)
 		if fight then fight.karma_limit = b2f(a[2]) end
+	end },
+	{ 1, 228, "EXE", function(vm, a) -- sheet_hp(sheet, i) -> the HP now of row i; no sheet (a fighter's: ours): 0
+		return { a[1] ~= 0 and peek(vm, a[1] + 12 * a[2]) or 0 }
 	end },
 	{ 1, 230, "EXE", function(vm, a) -- sheet_hp_rate(sheet, i) -> float cur / max of row i (12 bytes)
 		local r = a[1] + 12 * a[2]
@@ -389,12 +399,17 @@ local DEFS = {
 		local g = M.REACT[k] or k
 		return { b(g > 1) }
 	end },
+	-- damage_attack_param_id(dmg) -> the number of the attack it was: the u16 at +2 of the row the record's word +0x20 points to
+	{ 2, 45, "EXE", function(vm, a)
+		local row = a[1] ~= 0 and peek(vm, a[1] + 0x20) or 0
+		return { row ~= 0 and band(bit.rshift(peek(vm, row), 16), 0xFFFF) or 0 }
+	end },
 
 	------------------------------------------------------------------ attack
 	-- attack_new(obj, atkp id, group, sub) -> an attack owned by the object (EXE): group -1 =
 	-- a new hit group (core/bossrun.lua, M4: a hit makes him safe from other groups for a while)
-	{ 2, 10, "EXE", function(vm, a, ctx)
-		return { new_attack(vm, ctx, rec_handle(vm, a[1]), a[2], a[3], a[4]) }
+	{ 2, 10, "EXE", function(vm, a, ctx, th)
+		return { new_attack(vm, ctx, rec_handle(vm, a[1]), a[2], a[3], a[4], th) }
 	end },
 	{ 2, 11, "EXE", function(vm, a, ctx) -- attack_set_radius(atk, r, r2): r2 <= 0 -> r (EXE)
 		local r = atk_rec(ctx, a[1])
@@ -478,7 +493,7 @@ local DEFS = {
 		if r then r.callback = { entry = a[2], arg = a[3] } end
 	end },
 	-- attack_strike(atk, obj, x, y): a hit on that object at once, no shape (EXE makes the hit, the object's
-	-- own receive runs); here a strike event for the glue: fight.strikes {atk, fighter id or handle, x, y}
+	-- own receive runs); here a strike event: fight.strikes {atk, fighter id or handle, x, y}. On a fighter: BossRun.hits; on the boss: BossRun.boss_strikes
 	{ 2, 17, "EXE", function(vm, a, ctx)
 		local fight = fight_of(ctx)
 		local r = atk_rec(ctx, a[1])
@@ -487,6 +502,18 @@ local DEFS = {
 		local id = BossFight.id_of(fight, h)
 		if id and not BossFight.alive(fight, id) then return end -- rule 5: never an out fighter
 		fight.strikes[#fight.strikes + 1] = { atk = r, who = id, handle = h, a = a[3], b = a[4] }
+	end },
+
+	-- attack_is_strike(atk, obj): could that strike hit it (EXE): the attack has not marked it, it can be hit, it is on the other side and neither
+	-- the attack's owner nor its effect base; not whether it is safe from this attack's hit group just now (EXE reads the mark alone). Counts
+	-- nothing. ctx.can_strike = core/bossrun.lua, for a fighter; anybody else: ours, only a fighter's attack may
+	{ 2, 18, "EXE", function(vm, a, ctx)
+		local fight = fight_of(ctx)
+		local r, h = atk_rec(ctx, a[1]), rec_handle(vm, a[2])
+		if not r or h == 0 or h == r.owner or h == r.pax then return { 0 } end
+		local id = BossFight.id_of(fight, h)
+		if id then return { b(not r.owner_fighter and ctx.can_strike ~= nil and ctx.can_strike(r, id)) } end
+		return { b(r.owner_fighter and boss_of(ctx, h)) }
 	end },
 
 	------------------------------------------------------------------ teamwork / strike / limit
@@ -526,8 +553,9 @@ M.REACT = BossObj.REACT_GROUP -- EXE (core/bossobj.lua)
 -- (KH2 hands the hit's own record, EXE), so a trigger that waits never reads the next hit's.
 -- immune = the victim's two element bytes multiply to 0 (EXE): +0x18 bit 2 (4) and +0x26 = 0, and the
 -- patterns leave it alone (EXE tests the bit first); +0x27 stays the hit's own.
---   M.damage_rec(vm, kind, addr, o[, immune]) -> addr, kind after the patterns
-function M.damage_rec(vm, kind, addr, o, immune)
+-- atkp = the attack row's number (nil: 0, a hit without one): +0x20 points to a row that holds only that, a u16 at +2 (2,45)
+--   M.damage_rec(vm, kind, addr, o[, immune[, atkp]]) -> addr, kind after the patterns
+function M.damage_rec(vm, kind, addr, o, immune, atkp)
 	addr = addr or M.DMG
 	kind = kind or 0
 	for i = 0, 0x3C, 4 do poke(vm, addr + i, 0) end
@@ -535,6 +563,8 @@ function M.damage_rec(vm, kind, addr, o, immune)
 	if immune then poke(vm, addr + 0x18, 4) end
 	BossFight.poke8(vm, addr + 0x27, kind)
 	BossFight.poke8(vm, addr + 0x26, final)
+	poke(vm, addr + M.DMG_ROW, bit.lshift(atkp or 0, 16))
+	poke(vm, addr + 0x20, addr + M.DMG_ROW)
 	return addr, final
 end
 

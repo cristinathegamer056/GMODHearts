@@ -59,6 +59,8 @@ end
 -- plan 4 Task 7b: the script placed / turned a fighter's proxy (core/bossrun.lua): it keeps that until the frame's end,
 -- and while that fighter is held in a capture (the glue moves the real player there)
 local function pin(o) if o.proxy then o.pinned = true end end
+-- Data Axel plan Task 7b: a wish or a move counts for a held fighter only, from the place he has now (BossObj.held_move)
+local function pull(o) if o.capture then pin(o) end end
 
 local function by_handle(ctx, h)
 	if h == 0 or not ctx then return nil end
@@ -270,12 +272,12 @@ local DEFS = {
 	{ 1, 148, "EXE", function(vm, a, ctx) -- obj_set_pos(obj, v) (EXE)
 		local x, y, z = clean(vm, a[2])
 		local o = obj(vm, ctx, a[1])
-		if o then o.pos.x, o.pos.y, o.pos.z = x, y, z; o.warped = true; pin(o) end -- plan 3 Task 7: a jump (sv_boss: no interpolation)
+		if o then o.pos.x, o.pos.y, o.pos.z = x, y, z; o.warped, o.warp_now = true, true; pin(o) end -- plan 3 Task 7: a jump (sv_boss: no interpolation)
 	end },
 	{ 1, 153, "EXE", function(vm, a, ctx) -- obj_reset_pos(obj, v): set_pos plus flag 21 (a warp, EXE)
 		local x, y, z = clean(vm, a[2])
 		local o = obj(vm, ctx, a[1])
-		if o then o.pos.x, o.pos.y, o.pos.z = x, y, z; BossObj.set_flag(o, 21); o.warped = true; pin(o) end
+		if o then o.pos.x, o.pos.y, o.pos.z = x, y, z; BossObj.set_flag(o, 21); o.warped, o.warp_now = true, true; pin(o) end
 	end },
 	{ 1, 98, "EXE", function(vm, a, ctx) -- obj_step_pos(obj): pos with y = the ground under it (EXE)
 		local o = obj(vm, ctx, a[1])
@@ -309,7 +311,7 @@ local DEFS = {
 	{ 1, 4, "EXE", function(vm, a, ctx) -- obj_wish_dir(obj, v): the yaw it wants = atan2(x, z) (EXE)
 		local x, _, z = clean(vm, a[2])
 		local o = obj(vm, ctx, a[1])
-		if o then o.wish_dir = math.atan2(x, z) end
+		if o then pull(o); o.wish_dir = math.atan2(x, z) end
 	end },
 	{ 1, 89, "EXE", function(vm, a, ctx) -- obj_move_request(obj, v, speed): move along unit(v) (EXE)
 		local x, y, z = clean(vm, a[2])
@@ -317,6 +319,7 @@ local DEFS = {
 		if not o then return end
 		local l = math.sqrt(x * x + y * y + z * z)
 		if l > 0 then x, y, z = x / l, y / l, z / l end
+		pull(o)
 		o.move_req = { x = x, y = y, z = z, speed = b2f(a[3]) }
 	end },
 	{ 1, 111, "EXE", function(vm, a, ctx) -- obj_set_movement(obj, v, speed): the steering wish for this frame (EXE: obj+0x10 / +0x1C; core/bossobj.lua BossObj.steer, plan 4 Task 2)
@@ -392,6 +395,14 @@ local DEFS = {
 		local w = ctx and ctx.world
 		return { w and w.player and w.player() or 0 }
 	end },
+	-- sysobj_party(i) -> 0 = the player, 1 and 2 = his party (EXE); Sora is alone in every fight here. Ours: in a fighter's thread him (0 when he is
+	-- out); else the one he holds (ctx.holding, core/bossrun.lua), else sysobj_player's
+	{ 1, 93, "EXE", function(vm, a, ctx, th)
+		local fight = ctx and ctx.fight
+		if a[1] ~= 0 or not (fight and fight.f) then return { 0 } end
+		local id = not (th and th.fighter) and ctx.holding and ctx.holding() or nil
+		return { id and BossFight.handle(fight, id) or BossFight.player(fight, ctx, th) }
+	end },
 	{ 1, 94, "EXE", function(vm, a, ctx) -- sysobj_is_exist(h); a fighter: still in the fight and there
 		local fight = ctx and ctx.fight
 		local id = fight and fight.f and BossFight.id_of(fight, a[1])
@@ -410,26 +421,27 @@ local DEFS = {
 	{ 1, 28, "EXE", function(vm, a, ctx) -- obj_leave(obj): fades out at once and is gone (glue removes it)
 		local o = obj(vm, ctx, a[1])
 		if not o then return end
-		if not o.left then o.fade = { from = 1, to = 0, frames = 0, t = 0 } end
+		if not o.left then BossObj.fade(o, 0, 0) end
 		o.left = true
 	end },
 	{ 1, 19, "EXE", function(vm, a, ctx) -- sysobj_fadeout(h, frames) (not after leave)
 		local o = by_handle(ctx, a[1])
-		if o and not o.left then o.fade = { from = 1, to = 0, frames = b2f(a[2]), t = 0 } end
+		if o and not o.left then BossObj.fade(o, 0, b2f(a[2])) end
 	end },
 	{ 1, 20, "EXE", function(vm, a, ctx) -- sysobj_fadein(h, frames)
 		local o = by_handle(ctx, a[1])
-		if o and not o.left then o.fade = { from = 0, to = 1, frames = b2f(a[2]), t = 0 } end
+		if o and not o.left then BossObj.fade(o, 1, b2f(a[2])) end
 	end },
 	-- obj_hook(obj, entry, arg): a thread at `entry` that belongs to the object, args (handle[, arg]) (EXE,
 	-- EXE); ours runs with the other threads (step_all). Tags carry a serial (hook<entry>#<n>, as spawn's own):
 	-- two hooks at one entry keep apart in step_all's results.
-	{ 1, 112, "EXE", function(vm, a, ctx)
+	{ 1, 112, "EXE", function(vm, a, ctx, by)
 		local h = peek(vm, a[1] + 4)
 		local args = { h }
 		if a[3] ~= 0 then args[2] = a[3] end
 		vm.bdx_hooktag = (vm.bdx_hooktag or 0) + 1
 		local th = BdxVM.spawn(vm, a[2], args, "hook" .. a[2] .. "#" .. vm.bdx_hooktag) -- nil over the context cap (it logged)
+		if th and by then th.fighter, th.only = by.fighter, by.only end -- (a fighter's thread started it: core/bossparty.lua)
 		if th then th.hook_on = h end -- the object it runs on (command_override_top's player, world.lua; Task 5 fix 1)
 	end },
 	{ 1, 108, "GUESS", function(vm, a, ctx) -- obj_show_part(obj, n) (EXE not read): an event for the glue
@@ -440,6 +452,9 @@ local DEFS = {
 		local o = obj(vm, ctx, a[1])
 		if o then o.parts_hidden[a[2]] = true; ev(o, { "part", a[2], false }) end
 	end },
+	-- obj_disable_collision(obj, group) / obj_reset_collision(obj, group): his collision group shut, given back (BossObj.group_on)
+	{ 1, 53, "EXE", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.shut[a[2]] = true end end },
+	{ 1, 54, "EXE", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.shut[a[2]] = nil end end },
 	-- obj_hide(obj) / obj_show(obj): the whole object (the scripts of a boss's weapons: core/bossally.lua); its shadow alone: not drawn here
 	{ 1, 133, "GUESS", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.hidden = true end end },
 	{ 1, 134, "GUESS", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.hidden = false end end },
@@ -459,7 +474,19 @@ local DEFS = {
 		if o then o.move_req, o.movement = nil, nil; BossObj.idle(o) end -- plan 4 Task 4 fix 1: EXE -> action 0
 	end },
 	{ 1, 56, "GUESS", function(vm, a, ctx) return { 0 } end }, -- obj_is_culling(obj): off screen; a server has no screen
-	{ 1, 225, "GUESS", function(vm, a, ctx) return { 0 } end }, -- obj_is_star(obj): a method of battle objects, not read
+	-- obj_is_star(obj): nothing can hurt him now. Only a battle object has the method (+0xB8), Sora's: EXE (Reflect's barrier) -> EXE:
+	-- range 27, the frames after a block or in a roll, a scene. ctx.star(handle) = core/bossrun.lua and its glue. Ours: the boss himself 0
+	{ 1, 225, "EXE", function(vm, a, ctx)
+		local o = obj(vm, ctx, a[1])
+		return { b(o and ctx.star and ctx.star(o.handle)) }
+	end },
+	-- obj_add_hp(obj, n, a3, a4): class method +0xE8. Ours: an event {"hp", handle, n}; the health is the glue's, and whoever takes the event keeps a
+	-- fighter at 1 HP or more. Nobody takes it yet: Axel's floor, the one that calls it, asks sheet_hp first, and a fighter has no sheet here (0)
+	{ 1, 155, "EXE", function(vm, a, ctx)
+		local o = obj(vm, ctx, a[1])
+		if o and ctx.boss then ev(ctx.boss, { "hp", o.handle, a[2] }) end
+		return { 0 }
+	end },
 	-- obj_can_decide_command(obj, cmd, target): not read. GUESS (plan 3 Task 5): yes for a fighter still in the fight (his
 	-- script asks it on the captured player before it overrides the menu with The End, cmd 672), no for anything else
 	{ 1, 221, "GUESS", function(vm, a, ctx)
@@ -472,8 +499,7 @@ local DEFS = {
 	-- sysobj_motion_id reads, minus 10 < 30; the reflect motions are 140..150, core/bdxcall/battle.lua)
 	{ 6, 63, "EXE", function(vm, a, ctx)
 		local o = obj(vm, ctx, a[1])
-		local s = o and o.motion.slot or -1
-		return { b(s >= 10 and s < 40) }
+		return { b(o and BossObj.hurt_now(o)) }
 	end },
 	-- obj_attach(obj, other, id, flags, a5, a6) (plan 4 Task 7b trace): EXE(obj, other, id, flags):
 	-- obj+0x6A0 = other, +0x6A4 = id, +0x6A6 = flags; obj+0x670 (his position) = (0, 0, 0, 1) = now an offset in the
@@ -487,6 +513,7 @@ local DEFS = {
 		local o = obj(vm, ctx, a[1])
 		if o then
 			o.attach = { peek(vm, a[2] + 4), a[3], a[4], a[5], a[6] }
+			o.attach_face = nil
 			o.attach_local = { 0, 0, 0, 0 } -- flags bit 1 set keeps +0x680: ours 0 too (GUESS-light: none in his script)
 			-- plan 4 Task 4 fix 1: EXE(obj, 3): action 3 replaces the fall / fly / hop (its step:
 			-- GUESS-light, BossObj.tick: he moves with the other and his own root only); arg 4 bit 0 = it ends by itself
@@ -504,9 +531,18 @@ local DEFS = {
 		local o = obj(vm, ctx, a[1])
 		local name = BdxMath.cstr(vm, a[2])
 		local q = a[3] ~= 0 and obj(vm, ctx, a[3]) or nil
-		if q then q.cam, q.cam_n = name, (q.cam_n or 0) + 1 end
+		if q then q.cam, q.cam_n, q.cam_room = name, (q.cam_n or 0) + 1, nil end
 		if o then ev(o, { "camera", name }) end
 	end },
+	-- obj_camera_start_global(obj, name): the same without a target (EXE hands EXE a 0), so its frame is the room's own. His script
+	-- names no player and captures him right after it: core/bossrun.lua gives it to the one he holds at the frame's end
+	{ 1, 164, "EXE", function(vm, a, ctx)
+		local o = obj(vm, ctx, a[1])
+		if o then ev(o, { "camera", BdxMath.cstr(vm, a[2]), "room" }) end
+	end },
+	-- obj_texanm_start(obj, script) / _stop: a picture script of his model (EXE): his face
+	{ 1, 85, "EXE", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then BossObj.face(o, a[2], true) end end },
+	{ 1, 86, "EXE", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then BossObj.face(o, a[2], false) end end },
 	------------------------------------------------------------------ effects (events for the clients, Task 6)
 	-- KH2 hands these to the object's effect manager (obj+0x80, EXE) and answers an effect pointer, 0 for an id
 	-- his effect file does not have (core/bossfx.lua). b and c (the last two arguments) go to EXE, not read further
@@ -546,6 +582,13 @@ local DEFS = {
 		BossObj.motion_start(o, a[3], b2f(a[4]), 0)
 		if a[5] ~= 0 then BossObj.chain(o, a[3]) end
 	end },
+	-- obj_jump_direct(obj, v): his action's +0x18 with v, at once, no motion: every action has EXE there, the jump into the fall (BossObj.jump).
+	-- Axel's break-out: v = (0, 0, 0), so his fly ends and he falls from where he is
+	{ 1, 227, "EXE", function(vm, a, ctx)
+		local x, y, z, w = clean(vm, a[2])
+		local o = obj(vm, ctx, a[1])
+		if o then BossObj.jump(o, x, y, z, w) end
+	end },
 	-- obj_hop(obj, v, k1, k2, slot, blend, chain): the hop's physics from the exe (BossObj.hop, Task 6 carry 1)
 	{ 1, 156, "EXE", function(vm, a, ctx)
 		local o = obj(vm, ctx, a[1])
@@ -582,9 +625,9 @@ local DEFS = {
 		local o = obj(vm, ctx, a[1])
 		return { b(o and o.air) }
 	end },
-	{ 1, 60, "EXE", function(vm, a, ctx) -- obj_is_air(obj): BossObj.is_air
+	{ 1, 60, "EXE", function(vm, a, ctx) -- obj_is_air(obj): BossObj.is_air; a free fighter: as the glue says (core/bossrun.lua o.air)
 		local o = obj(vm, ctx, a[1])
-		return { b(o and BossObj.is_air(o)) }
+		return { b(o and (BossObj.is_air(o) or o.airborne ~= nil and not o.capture and o.airborne())) }
 	end },
 	{ 1, 124, "GUESS", function(vm, a, ctx) return { 0 } end }, -- obj_is_entry_fly(obj): EXE not read
 	{ 1, 119, "GUESS", function(vm, a, ctx) return { 0 } end }, -- obj_check_step(obj, v, a, b): no step (EXE)

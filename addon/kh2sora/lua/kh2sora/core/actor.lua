@@ -7,6 +7,7 @@
 -- A boss's own body (KH cm), by his name (NetworkVar BossName), and his state now (NetworkVar BodyBits, sv_boss.lua from core/bossobj.lua
 -- BossObj.body_bits), so the server and a predicting client answer the same:
 --   Actor.push(ent) -> ph, r, h, w | nil     his push body: the middle's height over his place, radius, half height, weight (0 = immovable); nil = none now
+--   Actor.body(name, bits) -> ph, r, h, w | nil   the same for a boss's name and BodyBits (the server's own step: core/bossrun.lua)
 --   Actor.target(ent) -> { up, r, h }        his lock-on part: its middle over his place, radius, half height
 --   Actor.target_up(name) -> up              the same height for a boss's name
 --   Actor.hurt(ent) -> { r, { bone, x } .. } | nil   the balls he is hit on (KH cm; x along the bone): on a client that draws him: the place of a
@@ -28,6 +29,7 @@ local Actor = {}
 
 Actor.NOLOCK, Actor.NOAUTO, Actor.NOBODY, Actor.FIXED, Actor.HEAVY = 1, 2, 4, 8, 16
 Actor.ATTACHED = 32 -- he hangs on the fighter he holds (obj+0x6A0)
+Actor.GONE = 64 -- he is in the wall of fire (Axel's script: flags 0 and 1 together, from the leap in to the way out; Roxas' never)
 Actor.HEAVY_W = 10000 -- EXE (motion range 44: EXE)
 
 -- Roxas: DATA B_EX390.mdlx collision row 1 (type 1 push, shape 0, on the object: ph 90, r 50, h 70) and row 2 (type 3 target, shape 0,
@@ -35,7 +37,10 @@ Actor.HEAVY_W = 10000 -- EXE (motion range 44: EXE)
 -- is 72 cm over his place when he stands, 41 to 121 in his other motions (the server has no skeleton to ask).
 -- hurt: rows 4 to 8 (type 2 = where he is hit, all balls r 25): bone 178, 6 (18 along it), 15 (18), 2 (26), 119 (7)
 local ROWS = { roxas = { ph = 90, r = 50, h = 70, w = 500, target = { up = 72, r = 35, h = 60, bone = "b118", x = -12 },
-	hurt = { r = 25, { bone = "b178", x = 0 }, { bone = "b006", x = 18 }, { bone = "b015", x = 18 }, { bone = "b002", x = 26 }, { bone = "b119", x = 7 } } } }
+	hurt = { r = 25, { bone = "b178", x = 0 }, { bone = "b006", x = 18 }, { bone = "b015", x = 18 }, { bone = "b002", x = 26 }, { bone = "b119", x = 7 } } },
+	-- Axel: DATA B_EX110_LV99.mdlx collision (push: ph 120, r 60, h 100; target: bone 96, 4 along it, r 50, h 80); 00objentry 0x9C4 +0x50 = 500.
+	-- up: GUESS-light, as Roxas': DATA pose.bin, 121 cm over his place when he stands (115 to 125), 75 to 166 in his other motions. No hurt yet: the hull
+	axel = { ph = 120, r = 60, h = 100, w = 500, target = { up = 121, r = 50, h = 80, bone = "b096", x = 4 } } }
 -- a boss without a row yet: as Roxas (a man-size body; 500 = most of KH2's bosses, DATA 00objentry). GUESS until his own row is here
 local DEFAULT = ROWS.roxas
 
@@ -46,21 +51,22 @@ function Actor.is(ent)
 end
 
 local function row(ent) return ROWS[ent.GetBossName and ent:GetBossName() or ""] or DEFAULT end
-local function has(ent, b) -- (b a power of two)
-	local n = ent.GetBodyBits and ent:GetBodyBits() or 0
-	return n % (b * 2) >= b
-end
+local function bits(ent) return ent.GetBodyBits and ent:GetBodyBits() or 0 end
+local function on(n, b) return n % (b * 2) >= b end -- (b a power of two)
+local function has(ent, b) return on(bits(ent), b) end
 
-function Actor.push(ent)
-	if has(ent, Actor.NOBODY) then return nil end
-	local b = row(ent)
-	return b.ph, b.r, b.h, has(ent, Actor.FIXED) and 0 or has(ent, Actor.HEAVY) and Actor.HEAVY_W or b.w
+function Actor.body(name, n)
+	if on(n, Actor.NOBODY) then return nil end
+	local b = ROWS[name] or DEFAULT
+	return b.ph, b.r, b.h, on(n, Actor.FIXED) and 0 or on(n, Actor.HEAVY) and Actor.HEAVY_W or b.w
 end
+function Actor.push(ent) return Actor.body(ent.GetBossName and ent:GetBossName() or "", bits(ent)) end
 function Actor.target(ent) return row(ent).target end
 function Actor.target_up(name) return (ROWS[name] or DEFAULT).target.up end -- (by the boss's name: core/bossgen.lua)
 function Actor.hurt(ent) local b = ROWS[ent.GetBossName and ent:GetBossName() or ""] return b and b.hurt or nil end
 function Actor.lockable(ent) return not has(ent, Actor.NOLOCK) end
 function Actor.attached(ent) return has(ent, Actor.ATTACHED) end
+function Actor.gone(ent) return has(ent, Actor.GONE) end
 function Actor.auto(ent) return not has(ent, Actor.NOLOCK) and not has(ent, Actor.NOAUTO) end
 
 function Actor.place_now(ent) return CLIENT and ent:GetNetworkOrigin() or ent:GetPos() end

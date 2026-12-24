@@ -52,16 +52,34 @@ check.run("the script's triggers nobody starts: one line at the fight's start, d
 			fighters = { 1 }, rng = 7, pos = function() return 0, 0, 0 end, registry = BdxCall, log = function(l) if l:find("triggers", 1, true) then out[#out + 1] = l end end })
 		return table.concat(out, "|")
 	end
-	check.eq(said({ [0] = "init", [1] = "main", [6] = "main", [11] = "main", [13] = "main", [14] = "main", [15] = "main", [16] = "main" }), "")
+	check.eq(said({ [0] = "init", [1] = "main", [6] = "main", [11] = "main", [13] = "main", [14] = "main", [15] = "main", [16] = "main", [17] = "main" }), "")
 	check.eq(said({ [0] = "init", [1] = "main", [19] = "main", [7] = "main" }), "kh2sora: BOSS script triggers not run: 7, 19")
 end)
 
-local path = os.getenv("KH2SORA_GEN")
-if path then
-	check.run("his real table: nothing is ignored that is not on the list", function()
-		local known = { range2 = 1, range23 = 1, trigger31 = 1 }
-		for _, e in ipairs(BossObj.gaps(dofile(path))) do
-			check.eq(known[e.kind .. e.type] ~= nil, true, e.kind .. " " .. e.type .. " is ignored and not on the list") -- (31: the pad's vibration, the mod has none)
-		end
+-- a real table of each boss: what may stay ignored, and why
+local KNOWN = {
+	range2 = "Sora may walk again (obj+0x18C bit 4): captures only; here he is free when the capture ends (D-BOSS-33)",
+	range12 = "obj+0x18C bit 11: found only in the update of an object that belongs to another one (EXE)",
+	range23 = "a picture script of the model (EXE): his face, Data Axel plan Task 18; Roxas: in Sora's captures only (D-BOSS-33)",
+	trigger31 = "the pad's vibration (EXE); the mod has none",
+}
+for _, env in ipairs({ "KH2SORA_GEN", "KH2SORA_AXEL_GEN" }) do
+	local path = os.getenv(env)
+	if path then
+		check.run(env .. ": his real table: nothing is ignored that is not on the list", function()
+			for _, e in ipairs(BossObj.gaps(dofile(path))) do
+				check.eq(KNOWN[e.kind .. e.type] ~= nil, true, e.kind .. " " .. e.type .. " is ignored and not on the list")
+			end
+		end)
+	end
+end
+-- REAL (Data Axel plan Task 7): his script's calls nobody answers. None
+if os.getenv("KH2SORA_AXEL_GEN") then
+	check.run("KH2SORA_AXEL_GEN: the calls and triggers of his script that nobody answers", function()
+		local BdxCall, BdxVM = require("kh2sora.core.bdxcall"), require("kh2sora.core.bdxvm")
+		for _, m in ipairs({ "math", "obj", "battle", "world" }) do require("kh2sora.core.bdxcall." .. m) end
+		local prog = BdxVM.load(dofile(os.getenv("KH2SORA_AXEL_GEN")).ai)
+		check.eq(table.concat(BdxCall.missing(prog), "; "), "")
+		check.eq(table.concat(BossObj.script_gaps(prog.triggers), ","), "")
 	end)
 end

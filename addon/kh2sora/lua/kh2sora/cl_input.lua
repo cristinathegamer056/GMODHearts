@@ -424,6 +424,11 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 	local lp = 0
 	if cmd:CommandNumber() ~= 0 and KH2Sora.TakeLivePress then lp = KH2Sora.TakeLivePress() end
 	introInput(cmd, ply, lp)
+	if KH2Sora.BossIntroHolds and KH2Sora.BossIntroHolds() then -- KH2's start scene: an idle command (a press that skips it, just above, is not held any more)
+		castIdle(); Limit.react_off(reactL)
+		cmd:ClearMovement(); cmd:ClearButtons(); cmd:SetImpulse(0)
+		return
+	end
 	if KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then -- HUD H4: the ability screen is open: an idle command
 		castIdle(); Limit.react_off(reactL)
 		cmd:ClearMovement()
@@ -597,6 +602,7 @@ hook.Add("Think", "kh2sora_joystick", function()
 	if not c or c:GetString() == "0" then return end
 	KH2Sora.JoyWarned = true -- once per session (kept in KH2Sora across a Lua refresh)
 	KH2Sora.Log("JOY warning: joystick=%s while Sora (set joystick 0)", c:GetString())
-	chat.AddText(Color(255, 200, 80), "[KH2 Sora] ", color_white,
-		"GMod's joystick layer is on and reads your controller too. Type  joystick 0  in the console to turn it off.")
+	local line = "GMod's joystick layer is on and reads your controller too. Type  joystick 0  in the console to turn it off."
+	chat.AddText(Color(255, 200, 80), "[KH2 Sora] ", color_white, line)
+	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end
 end)

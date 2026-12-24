@@ -10,12 +10,19 @@ push, alpha } } } } }, cm in the packs' frame (fxdata.place), core/smear.lua dra
 import os
 import struct
 
+from boss import roster   # (builder/ is on sys.path: this package is found there)
+
 from . import combatdata, fxdata, ppp
 
 DISC, MODEL = 160, 238
 CALLS = 320     # ours: longer than any of them
 FILES = {"sora": "obj/P_EX100.a.us", "valor": "obj/P_EX100_BTLF.a.us", "wisdom": "obj/P_EX100_MAGF.a.us", "final": "obj/P_EX100_ULTF.a.us",
-         "master": "obj/P_EX100_TRIF.a.us", "limit": "obj/P_EX100_KH1F.a.us", "anti": "obj/P_EX100_HTLF.a.us", "bex390": "obj/B_EX390.a.us"}
+         "master": "obj/P_EX100_TRIF.a.us", "limit": "obj/P_EX100_KH1F.a.us", "anti": "obj/P_EX100_HTLF.a.us"}
+
+
+def files():
+    """{recording prefix: effect file}: FILES, then the bosses' own"""
+    return dict(FILES, **{b.fx: "obj/%s.a.us" % b.obj for b in roster.BOSSES.values()})
 
 
 def radius(model):
@@ -97,7 +104,7 @@ def build(out, kh2, log=print):
     if os.path.isfile(path):
         os.remove(path)
     el = {}
-    for pre, rel in FILES.items():
+    for pre, rel in files().items():
         raw = fxdata.in_extract(kh2, rel) if kh2 else None
         if raw is None:
             continue

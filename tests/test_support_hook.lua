@@ -237,6 +237,39 @@ check.run("hook_second_chance", function()
 	hit(s, 19.9, CLUB, zombie())
 	check.eq(s.hp, 1, "19.9: 19 and 0.9 kept: not deadly"); check.eq(lines("^SUPPORT"), 0)
 end)
+-- Data Axel plan Task 10, fix round 1: sv_boss.lua BossOneHp = the health the burning floor leaves (KH2's 1 HP x kh2sora_hp_scale); only its fighters have one
+check.run("a fight with a burning floor: at KH2's 1 HP its smallest hit beats him, whatever he wears; Once More in a combo does not let it; above it, and everybody else, as ever", function()
+	local Floor, Damage = require("kh2sora.core.bossfloor"), require("kh2sora.core.damage")
+	for _, scale in ipairs({ 0.5, 1, 1.5, 2, 3, 5 }) do
+		for _, n in ipairs({ 1, 4, 8 }) do
+			reset(); cv.kh2sora_hp_scale = scale
+			local one, small = Floor.take(1000, 10000, scale, 0), Damage.to_gmod(1, scale)
+			local inside = {}
+			KH2Sora.BossOneHp = function(p) return inside[p] and one or nil end
+			for i = 1, n do
+				local w = ("scale %g, fighter %d of %d"):format(scale, i, n)
+				for _, abil in ipairs({ {}, { secondchance = 1 }, { damagecontrol = 1 }, { damagecontrol = 2, secondchance = 1, oncemore = 1 }, { oncemore = 1 } }) do
+					local s = sora("idle", { hp = one, max = 120 * scale, abil = abil }); inside[s] = true
+					hit(s, small, CLUB, zombie()); check.eq(s.hp <= 0, true, w .. ": " .. s.hp .. " left")
+				end
+				local s = sora("flinch", { hp = one, max = 120 * scale, abil = { oncemore = 1, damagecontrol = 1 } }); inside[s] = true
+				hit(s, 10 * small, CLUB, zombie()); check.eq(s.hp, one, w .. ": Once More, in a combo")
+				for _, isIn in ipairs({ true, false }) do -- above it
+					s = sora("idle", { hp = 20 * one, max = 80 * one, abil = { secondchance = 1 } }); inside[s] = isIn
+					hit(s, 50 * one, CLUB, zombie()); check.eq(s.hp, 1, w .. ": Second Chance")
+					s = sora("idle", { hp = 20 * one, max = 80 * one, abil = { damagecontrol = 1 } }); inside[s] = isIn
+					hit(s, 10 * one, CLUB, zombie()); check.eq(s.hp, 15 * one, w .. ": Damage Control")
+					s = sora("flinch", { hp = 20 * one, max = 80 * one, abil = { oncemore = 1 } }); inside[s] = isIn
+					hit(s, 50 * one, CLUB, zombie()); check.eq(s.hp, 1, w .. ": Once More")
+				end
+				if one > 1 then -- no fighter of such a fight (a Roxas fight, no fight at all): today's rule
+					s = sora("idle", { hp = one, max = 120 * scale, abil = { secondchance = 1 } }); hit(s, small, CLUB, zombie()); check.eq(s.hp, 1, w .. ": not in it")
+				end
+			end
+			KH2Sora.BossOneHp = nil
+		end
+	end
+end)
 check.run("hook_once_more_mode", function()
 	reset()
 	local s = sora("flinch", { hp = 1, abil = { oncemore = 1 } })
@@ -686,9 +719,9 @@ check.run("bvol_explosion", function()
 		local s = sora("idle")
 		local a, b, c = dummy(), dummy{ pos = V(-60, 0, 0) }, dummy{ pos = V(0, 60, 0) }
 		local l = swing(s, "a315", 3, { a, b, c })
-		check.eq(bv(), 15, "5 each, af " .. af); check.eq(lines("^HIT swing"), 15, "nothing from the Keyblade's path")
-		check.eq(#a.took, 5); check.eq(#b.took, 5); check.eq(#c.took, 5)
-		check.eq(l:find("win=202 atkp=912", 1, true) ~= nil, true, l); check.eq(l:find(" g=57 bvol=19$") ~= nil, true, l)
+		check.eq(bv(), 18, "6 each (912 twice: core/rehit.lua twins), af " .. af); check.eq(lines("^HIT swing"), 18, "nothing from the Keyblade's path")
+		check.eq(#a.took, 6); check.eq(#b.took, 6); check.eq(#c.took, 6)
+		check.eq(l:find("win=202 atkp=912", 1, true) ~= nil, true, l); check.eq(l:find(" g=5[78] bvol=19$") ~= nil, true, l)
 		check.eq(lines("^BVOL data"), af == 0 and 1 or 0, "once")
 	end
 end)
@@ -714,7 +747,7 @@ check.run("bvol_rehit_clock", function() -- master3 work's Rehit frees a target'
 	Rehit.land = function(book, key, g, interval, now) seen[#seen + 1] = now or false; return real(book, key, g, interval) end
 	swing(sora("idle"), "a315", 3, dummy())
 	Rehit.land = real
-	check.eq(#seen, 5)
+	check.eq(#seen, 6)
 	for i, n in ipairs(seen) do check.eq(type(n), "number", "hit " .. i) end
 end)
 check.run("bvol_killed", function()
@@ -779,7 +812,7 @@ check.run("bvol_boost", function() -- Combo Boost reaches Explosion (DATA: 911 /
 	reset()
 	cv.kh2sora_feature_abilities_b = 1
 	swing(sora("idle", { abil = { comboboost = 1 } }), "a315", 3, dummy())
-	check.eq(lines("^SUPPORT boost swing=a315 d74=3 pct=30"), 5)
+	check.eq(lines("^SUPPORT boost swing=a315 d74=3 pct=30"), 6)
 end)
 
 check.run("bvol_reach", function() -- KH cm -> units, and the query sphere holds the whole shape
@@ -797,7 +830,7 @@ check.run("bvol_reach", function() -- KH cm -> units, and the query sphere holds
 		return o
 	end
 	local ok, err = pcall(function()
-		for _, t in ipairs({ { 138, 40, 5 }, { 140, 40, 0 }, { 20, 117, 5 }, { 20, 119, 0 } }) do -- r 350 cm = 137.8 u, top 300 cm = 118.1 u
+		for _, t in ipairs({ { 138, 40, 6 }, { 140, 40, 0 }, { 20, 117, 6 }, { 20, 119, 0 } }) do -- r 350 cm = 137.8 u, top 300 cm = 118.1 u
 			local e = thin(t[1], t[2])
 			swing(sora("idle"), "a315", 3, e)
 			check.eq(#e.took, t[3], t[1] .. "," .. t[2])
@@ -813,7 +846,7 @@ check.run("bvol_swing_number_again", function() -- a Loco reset restarts the swi
 	swing(s, "a315", 3, t)
 	s.swing = s.swing - 1
 	swing(s, "a315", 3, t)
-	check.eq(#t.took, 10)
+	check.eq(#t.took, 12)
 end)
 
 -- ---------------------------------------------------------------- bossboost work: the boss path

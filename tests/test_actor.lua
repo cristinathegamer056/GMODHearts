@@ -74,6 +74,8 @@ check.run("KH2's rules -> the bits: script flags 1, 2, 3, 5, 19, 28, an attach, 
 	local function has(b, n) return bit.band(b, n) ~= 0 end
 	check.eq(bits(), 0)
 	check.eq(bits(function(o) BossObj.set_flag(o, 1) end), Actor.NOBODY, "EXE")
+	check.eq(bits(function(o) BossObj.set_flag(o, 0) end), 0)
+	check.eq(bits(function(o) BossObj.set_flag(o, 0); BossObj.set_flag(o, 1) end), Actor.NOBODY + Actor.GONE, "Axel in the wall of fire")
 	check.eq(bits(function(o) BossObj.set_flag(o, 2) end), Actor.FIXED, "EXE: Roxas' atk_keyblade")
 	check.eq(bits(function(o) BossObj.set_flag(o, 3) end), Actor.NOAUTO, "EXE")
 	check.eq(bits(function(o) BossObj.set_flag(o, 5) end), Actor.NOLOCK, "EXE")
@@ -96,4 +98,13 @@ check.run("a fighter's push moves his object with his own move, once, and throug
 	check.near(asked[1], 4, 1e-9); check.near(asked[3], -4, 1e-9); check.near(o.pos.x, 2, 1e-9, "his wall decides")
 	check.near(o.wish_move[1], 4, 1e-9, "obj+0xA28 = the sum with obj+0xA48")
 	BossObj.move(o, 1, nil); check.near(o.pos.x, 2, 1e-9, "one frame (EXE zeroes obj+0xA48)")
+end)
+
+check.run("Axel's body is his own (DATA B_EX110_LV99.mdlx, 00objentry 0x9C4 +0x50)", function()
+	local b = Boss.new(V, { pos = V(0, 0, 0) }); b.name = "axel"
+	local ph, r, h, w = Actor.push(b)
+	check.eq(ph, 120); check.eq(r, 60); check.eq(h, 100); check.eq(w, 500)
+	local t = Actor.target(b)
+	check.eq(t.r, 50); check.eq(t.h, 80); check.eq(t.up, 121); check.eq(t.bone, "b096"); check.eq(t.x, 4)
+	check.eq(Actor.hurt(b), nil, "never Roxas' balls on him")
 end)

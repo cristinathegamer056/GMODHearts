@@ -54,7 +54,7 @@ function M.new(o)
 		return _G.GetConVar(n)
 	end
 	_G.hook = { Add = function(ev, name, fn) S.hooks[ev .. "/" .. name] = fn end }
-	_G.net = { Receive = function(n, fn) S.nets[n] = fn end, ReadUInt = function() return table.remove(S.msg, 1) end,
+	_G.net = { Receive = function(n, fn) S.nets[n] = fn end, ReadUInt = function() return table.remove(S.msg, 1) end, ReadBool = function() return table.remove(S.msg, 1) == true end,
 		ReadInt = function() return table.remove(S.msg, 1) end }
 	_G.IsValid = function(e) return e ~= nil and e ~= false and not e.nul and not e.gone end
 	_G.CurTime, _G.RealTime = function() return S.now end, function() return S.now end

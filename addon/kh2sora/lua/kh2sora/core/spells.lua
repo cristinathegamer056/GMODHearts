@@ -542,8 +542,9 @@ function Spells.reflect_tier(count)
 	return (count or 0) <= 0 and 0 or count >= t[2] and 3 or count >= t[1] and 2 or 1
 end
 
+function Spells.reflect_up(o) return not o.done and o.barrier == true and o.gfr < Params.reflectLife.value end -- is its barrier there?
 function Spells.reflect_take(o, dmg, tick)
-	if o.done or not o.barrier or o.gfr >= Params.reflectLife.value then return "pass" end
+	if not Spells.reflect_up(o) then return "pass" end
 	if not Guard.blockable(dmg.type, dmg.has_source) then return "void" end
 	o.seen = o.seen or {}
 	local id = dmg.src_id or 0

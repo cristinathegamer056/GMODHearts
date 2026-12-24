@@ -87,3 +87,31 @@ check.run("who may call one: -1 = everyone, on a dedicated server admins; 0 = ev
 	end
 	check.eq(BossSpawn.refuse_line("admins"), "Only admins can call a boss on this server.")
 end)
+
+check.run("a boss with one fight only (Axel: Data): the other is refused as no such fight, before anything about a later update", function()
+	local slot = BossSpawn.new()
+	for _, dev in ipairs({ true, false }) do
+		check.eq(select(2, BossSpawn.try(slot, req({ name = "axel", mode = "story", modes = { data = true }, story = dev }), 1)), "mode")
+	end
+	check.eq(select(2, BossSpawn.try(slot, req({ name = "axel", mode = "data", modes = { data = true }, known = false, off = true }), 1)), "bossoff")
+	check.eq(BossSpawn.refuse_line("bossoff"), "This boss is switched off on this server.")
+	check.eq(slot.busy, nil)
+	check.eq((BossSpawn.try(slot, req({ name = "axel", mode = "data", modes = { data = true } }), 1)), true)
+end)
+
+check.run("the one who called him always fights, when he may at all: in place of the farthest; else the list is as it was", function()
+	local inside = function(p) return p.x < 1000 end
+	local function list(n, o) local c = {}; for i = 1, n do c[i] = { id = i, x = 10 * i, y = 0, sora = true, alive = true } end for k, v in pairs(o or {}) do c[n][k] = v end return c end
+	local function ids(c, max, caller) local f, push = BossSpawn.fighters(c, inside, max, caller); return table.concat(f, " ") .. " | " .. table.concat(push, " ") end
+	check.eq(ids(list(10), 8, 10), "1 2 3 4 5 6 7 10 | 8 9"); check.eq(ids(list(10), 8, 3), "1 2 3 4 5 6 7 8 | 9 10")
+	check.eq(ids(list(10), 8, nil), "1 2 3 4 5 6 7 8 | 9 10", "the console"); check.eq(ids(list(4), 8, 4), "1 2 3 4 | "); check.eq(ids(list(3), 1, 3), "3 | 1 2"); check.eq(ids(list(1), 8, 1), "1 | ")
+	for _, o in ipairs({ { sora = false }, { alive = false }, { duel = true } }) do check.eq(ids(list(10, o), 8, 10), "1 2 3 4 5 6 7 8 | 10 9") end
+	check.eq(ids(list(10, { x = 5000 }), 8, 10), "1 2 3 4 5 6 7 8 | 9", "he stands outside")
+end)
+
+check.run("whoever asked for it is told when the one fight begins and ends (sv_boss.lua: the clients' menus)", function()
+	local told = {}
+	local slot = BossSpawn.new(function(on) told[#told + 1] = tostring(on) end)
+	BossSpawn.try(slot, req({ admins = true }), 1); check.eq(#told, 0, "a refusal says nothing")
+	BossSpawn.try(slot, req(), 1); BossSpawn.try(slot, req(), 2); check.eq(table.concat(told, " "), "true"); BossSpawn.release(slot); check.eq(table.concat(told, " "), "true false")
+end)

@@ -8,13 +8,30 @@ PS2-disc build.
 """
 import multiprocessing
 import os
-import struct
 
 import numpy as np
 
 from . import ppp
 
 LIMIT = 100   # cm, rounded and cut to it: a batch has a signed byte for it (fxpack); a shift along the owner's axes has 3 x 16 bits
+
+
+def pushes_of(player, frame):
+    """one frame's [[n corners, push] ..]"""
+    row = []
+    for state, rows in frame:
+        if state[2] & ppp.LEFT_OUT or not len(rows):
+            continue
+        p = np.rint(rows[:, 9])
+        p = np.where(p >= ppp.ALONG, p, np.clip(p, -LIMIT, LIMIT)).astype(int)
+        cut = [0, *(np.flatnonzero(np.diff(p)) + 1).tolist(), len(p)]
+        for a, b in zip(cut, cut[1:]):
+            v = int(p[a]) if p[a] < ppp.ALONG else tuple(round(x) for x in player.shifts[p[a] - ppp.ALONG])
+            if row and row[-1][1] == v:
+                row[-1][0] += b - a
+            else:
+                row.append([b - a, v])
+    return row
 
 
 def runs(player, frames, tail=None):
@@ -27,21 +44,28 @@ def runs(player, frames, tail=None):
             f = player.frame()
             if f is None:
                 break
-            row = []
-            for state, rows in f if tail is None or len(out) >= tail else ():
-                if state[2] & ppp.LEFT_OUT or not len(rows):
-                    continue
-                p = np.rint(rows[:, 9])
-                p = np.where(p >= ppp.ALONG, p, np.clip(p, -LIMIT, LIMIT)).astype(int)
-                cut = [0, *(np.flatnonzero(np.diff(p)) + 1).tolist(), len(p)]
-                for a, b in zip(cut, cut[1:]):
-                    v = int(p[a]) if p[a] < ppp.ALONG else tuple(round(x) for x in player.shifts[p[a] - ppp.ALONG])
-                    if row and row[-1][1] == v:
-                        row[-1][0] += b - a
-                    else:
-                        row.append([b - a, v])
+            row = pushes_of(player, f if tail is None or len(out) >= tail else ())
             out.append(row if any(v for _n, v in row) else None)
     return out
+
+
+WAIT = 300          # s without an answer from the processes: one was killed
+
+
+def spread(job, start, args, todo, jobs):
+    """[job(t) for t in todo] by `jobs` processes, each begun with start(*args). Never raises and never waits for ever (Pool does, for a job whose process is
+    gone): what was not answered is a text that says why, as the jobs themselves answer when something goes wrong"""
+    got = []
+    try:
+        with multiprocessing.Pool(jobs, start, args) as pool:
+            runs = pool.imap(job, todo)     # no chunks: with them imap gives a plain generator, without next(timeout)
+            for _ in todo:
+                got.append(runs.next(timeout=WAIT))
+    except multiprocessing.TimeoutError:
+        why = "no answer for %d s" % WAIT
+    except Exception as e:   # noqa: BLE001 (whatever it is: effects are optional)
+        why = "%s: %s" % (type(e).__name__, e)
+    return got + [why] * (len(todo) - len(got)) if len(got) < len(todo) else got
 
 
 W = {}
@@ -59,7 +83,7 @@ def _job(job):
             W["pax"] = {rel: ppp.Pax(ppprec.read(W["kh2"], rel))}
         pax = W["pax"][rel]
         return runs(ppp.Player(pax.effect(ident), element=pax.element(ident)), frames, tail)
-    except (ValueError, KeyError, struct.error, IndexError, OSError) as e:
+    except Exception as e:
         return "%s: %s" % (type(e).__name__, e)
 
 
@@ -74,8 +98,7 @@ def pushes(kh2, effects, want, jobs=0, log=print):
             todo.append((n, (rel, int(ident), int(tail) if tail else None, frames)))
     jobs = jobs or max(1, min(6, (os.cpu_count() or 2) - 1))
     if jobs > 1 and len(todo) > 8:
-        with multiprocessing.Pool(jobs, _start, (kh2,)) as pool:
-            got = pool.map(_job, [j for _n, j in todo], 4)
+        got = spread(_job, _start, (kh2,), [j for _n, j in todo], jobs)
     else:
         _start(kh2)
         got = [_job(j) for _n, j in todo]
@@ -86,7 +109,7 @@ def pushes(kh2, effects, want, jobs=0, log=print):
         elif any(g):
             out[n] = g
     if bad:
-        log("fx: no depth for %d elements: %s" % (len(bad), "; ".join(bad[:4])))
+        log("WARNING fx: no depth for %d elements: %s" % (len(bad), "; ".join(bad[:4])))
     return out
 
 

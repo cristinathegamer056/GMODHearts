@@ -236,9 +236,11 @@ check.run("Reflect: starts with the press, takes everything, bursts by the count
 	local p = r.players[1]
 	local z = npc(r, { pos = V(500, 0, 0) })
 	tick(r, 5)
+	check.eq(r.K.ReflectUp(p), false)
 	press(p, REFLECT)
 	tick(r, 3)
 	check.eq(p.nw2.kh2sora_mp, 90)
+	check.eq(r.K.ReflectUp(p), true, "nothing can hurt him (sv_hurt.lua HurtStar)"); check.eq(r.K.ReflectUp(z), false)
 	local L = table.concat(r.logs, "\n")
 	check.eq(L:find("CAST start") < L:find("CAST shot"), true, "the start's line first")
 	for _ = 1, 8 do check.eq(r.hurt(p, 5, BULLET, z), false) end -- one shotgun blast
@@ -253,6 +255,7 @@ check.run("Reflect: starts with the press, takes everything, bursts by the count
 	tick(r, 110)
 	check.eq(#logs(r, "REFLECT burst .*tier=2 count=5"), 1); check.eq(Spells.unpack(p.nw2.kh2sora_spell1).burst, 2)
 	check.eq(#near.hits, 1); check.eq(#at.hits, 4, "28 GFR every 10, then the last one"); check.eq(#z.hits, 0)
+	check.eq(r.K.ReflectUp(p), false)
 	check.eq(r.hurt(p, 5, CLUB, z), true, "over: it hurts again")
 end)
 

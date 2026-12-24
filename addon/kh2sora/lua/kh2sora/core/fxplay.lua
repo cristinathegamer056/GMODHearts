@@ -16,6 +16,9 @@
 --   FX.clear(player, ownerPools) -> n   (review I3) ownerPools = true: drops every owner-pool instance (sparks stay); a
 --       function(inst): only the owner-pool ones it says true for
 --       ends (finalfx, optional) = function(elemName) -> seconds | nil: this one ends too, loop or not, in its own time (core/fxbind.lua)
+--       extra.turn = n: it never ends by itself; past its last frame it goes round in the last n (core/fxbind.lua turn). extra.mix = m: its last m
+--       frames run into those before the place it goes back to: two rows of FX.frames for the one instance meanwhile; extra.last = l: only its first l frames count
+--   FX.drop(player, gone) -> n   takes away at once every instance gone(inst) says true for
 --   FX.cut(player, owner, tag, now, fade, all, ends) -> n   (fxhook) ends the LOOP instances (E.loop; all = the others too) of that owner + tag: fade <= 0
 --       removes them, else they fade out linearly over fade seconds from now (a fading one is not cut again)
 --   FX.hold(player, who, dt) -> n   the instances who(inst) says true for do not age in these dt seconds (a scene on slowed time, D-BOSS-74)
@@ -98,7 +101,7 @@ function FX.spawn(p, name, pos, yaw, now, follow, extra)
 		end
 	end
 	live[#live + 1] = { elem = name, e = e, pos = pos, yaw = yaw, t0 = now, follow = follow,
-		owner = owner, tag = extra and extra.tag, bone = extra and extra.bone, up = extra and extra.up, noturn = extra and extra.noturn, cap = cap, pool = pool }
+		owner = owner, tag = extra and extra.tag, bone = extra and extra.bone, up = extra and extra.up, noturn = extra and extra.noturn, cap = cap, pool = pool, turn = extra and extra.turn, mix = extra and extra.mix, last = extra and extra.last }
 	return true
 end
 
@@ -120,6 +123,20 @@ function FX.clear(p, ownerPools)
 	end
 	p.live = keep
 	return n
+end
+
+function FX.drop(p, gone)
+	local live, kept = p and p.live or {}, 0
+	local n = #live
+	for i = 1, n do
+		local inst = live[i]
+		if not gone(inst) then
+			kept = kept + 1
+			live[kept] = inst
+		end
+	end
+	for i = n, kept + 1, -1 do live[i] = nil end
+	return n - kept
 end
 
 function FX.cut(p, owner, tag, now, fade, all, ends)
@@ -163,6 +180,16 @@ function FX.frames(p, now)
 		local t = (now - inst.t0) * hz
 		local f = floor(t)
 		if f < 0 then t, f = 0, 0 end
+		local all, round, over = #inst.e.frames, nil, 0
+		if inst.turn then
+			all = min(inst.last or all, all)
+			round = min(inst.turn, all)
+			if f >= all then
+				local to = all - round + (f - all) % round
+				t, f = t - f + to, to
+			end
+			if inst.mix and f >= all - inst.mix and f - round >= 0 then over = (t - (all - inst.mix)) / inst.mix end
+		end
 		local alpha = 1
 		if inst.fade0 then alpha = 1 - (now - inst.fade0) / inst.fadeLen end
 		if alpha > 1 then alpha = 1 end
@@ -176,6 +203,15 @@ function FX.frames(p, now)
 			o.bound, o.frame_data, o.scale = inst.e.bound and true or false, inst.e.frames[f + 1], inst.scale
 			n = n + 1
 			out[n] = o
+			if over > 0 then
+				local o2 = inst.row2 or { elem = inst.elem, inst = inst }
+				inst.row2 = o2
+				o.alpha = alpha * (1 - over)
+				o2.frame, o2.u, o2.pos, o2.yaw, o2.alpha, o2.t, o2.hz = f - round, t - f, o.pos, o.yaw, alpha * over, now, hz
+				o2.bound, o2.frame_data, o2.scale = o.bound, inst.e.frames[f - round + 1], o.scale
+				n = n + 1
+				out[n] = o2
+			end
 		end
 	end
 	for i = #live, kept + 1, -1 do live[i] = nil end
@@ -481,6 +517,61 @@ end
 -- (-down, right)). The way at a line = from it to the next one, at the last line the one before; as long as it lies across the view.
 -- built: buf has every point in the world already (a smooth one); else all of it is written here, each line worked out once
 local LX, LY, LZ, NX, NY, NZ, WR, WU, LINK = {}, {}, {}, {}, {}, {}, {}, {}, {}
+-- KH2 keeps 30 places of a ribbon a second and lays a natural cubic curve through them (EXE; builder/gmod/ppp.py spline, at). The lines here lie on his
+-- real way: where he darts it has a corner, KH2's bends. rounded(m) moves the m lines of one strip in S (x, y, z; AGE = quarter frames) onto that curve
+local NOTE = 8 -- a place every 2 frames
+local S, AGE, PLACE, BEND, W = { {}, {}, {} }, {}, {}, {}, {}
+local AL, AN = {}, {} -- the ages of a segment's two lines
+local function rounded(m)
+	local a0, a1 = AGE[1], AGE[m]
+	local n = floor((a1 - a0) / NOTE + 0.5) + 1
+	if n < 3 then return end
+	for d = 1, 3 do
+		local x, i = S[d], 1
+		for k = 1, n do -- the places, out of the lines
+			local a = min(a0 + (k - 1) * NOTE, a1)
+			while i < m - 1 and AGE[i + 1] <= a do i = i + 1 end
+			local span = AGE[i + 1] - AGE[i]
+			PLACE[k] = x[i] + (x[i + 1] - x[i]) * (span > 0 and (a - AGE[i]) / span or 0)
+		end
+		BEND[1], BEND[n], W[2] = 0, 0, 4
+		BEND[2] = PLACE[3] - 2 * PLACE[2] + PLACE[1]
+		for k = 3, n - 1 do
+			local c = 1 / W[k - 1]
+			BEND[k], W[k] = PLACE[k + 1] - 2 * PLACE[k] + PLACE[k - 1] - BEND[k - 1] * c, 4 - c
+		end
+		for k = n - 1, 2, -1 do BEND[k] = (BEND[k] - BEND[k + 1]) / W[k] end
+		for l = 1, m do
+			local at = min((AGE[l] - a0) / NOTE, n - 1)
+			local k = min(floor(at), n - 2)
+			local u, a, b = at - k, BEND[k + 1], BEND[k + 2]
+			x[l] = (((b - a) * u + a * 3) * u + PLACE[k + 2] - PLACE[k + 1] - a * 2 - b) * u + PLACE[k + 1]
+		end
+	end
+end
+-- every strip of the ribbon just laid out (LX .. LINK, 1 .. n) rounded, and its width across its new way (k: build_ribbon's)
+local function round_strips(n, k, rx, ry, rz, ux, uy, uz)
+	local X, Y, Z = S[1], S[2], S[3]
+	local from = 1
+	while from <= n do
+		local to = from
+		while LINK[to + 1] do to = to + 1 end
+		X[1], Y[1], Z[1], AGE[1] = LX[from], LY[from], LZ[from], AL[from]
+		for i = from, to do
+			local l = i - from + 2
+			X[l], Y[l], Z[l], AGE[l] = NX[i], NY[i], NZ[i], AN[i]
+		end
+		rounded(to - from + 2)
+		for i = from, to do
+			local l = i - from + 1
+			LX[i], LY[i], LZ[i], NX[i], NY[i], NZ[i] = X[l], Y[l], Z[l], X[l + 1], Y[l + 1], Z[l + 1]
+			local x, y, z = LX[i] - NX[i], LY[i] - NY[i], LZ[i] - NZ[i]
+			local l2 = sqrt(x * x + y * y + z * z)
+			if l2 > 1e-6 then WR[i], WU[i] = (x * ux + y * uy + z * uz) * k / l2, -(x * rx + y * ry + z * rz) * k / l2 end
+		end
+		from = to + 1
+	end
+end
 local function build_ribbon(buf, b, f, R, U, scale, basis, built)
 	local seg = b.seg
 	if not seg then
@@ -494,6 +585,7 @@ local function build_ribbon(buf, b, f, R, U, scale, basis, built)
 	local px, py, pz = f.pos.x, f.pos.y, f.pos.z
 	local h = as and f.inst and f.inst.trace
 	local t, step = h and f.t - f.u / f.hz, h and 1 / (4 * f.hz)
+	local lasting = as and f.inst and f.inst.turn and (h or built) -- (built: left_behind has put the lines on his way already)
 	local function line(v) -- vertex v's point in the world
 		if built then return buf[v * 9 + 1], buf[v * 9 + 2], buf[v * 9 + 3] end
 		local a1, a2, a3, a4, a5, a6 = byte(ps, v * 10 + 1, v * 10 + 6)
@@ -518,9 +610,11 @@ local function build_ribbon(buf, b, f, R, U, scale, basis, built)
 			elseif s == 1 then WR[n], WU[n] = WR[n - 1], WU[n - 1]
 			else WR[n], WU[n] = 0, 0 end
 			LINK[n] = s == 1
+			if lasting then AL[n], AN[n] = byte(as, q * 6 + 1), byte(as, q * 6 + 2) end
 		end
 	end
 	LINK[n + 1] = false
+	if lasting then round_strips(n, k, rx, ry, rz, ux, uy, uz) end
 	local white = f.alpha or 1
 	local i = 0
 	local x0, y0, z0, x1, y1, z1, X0, Y0, Z0, X1, Y1, Z1
@@ -581,15 +675,40 @@ local function turned(e, f, basis, right, up, ground)
 end
 
 -- KH2's floors are flat; GMod's are not, and a light 1 cm over a flat floor is half inside a slope (ours).
--- FX.ground(pos, probe) -> { x, y, z = the ground's up under an effect, lift } | nil (it hangs in the air, or too steep). probe(x, y, z) -> the floor's
+-- FX.ground(pos, probe, rim) -> { x, y, z = the ground's up under an effect, lift } | nil (it hangs in the air, or too steep). probe(x, y, z) -> the floor's
 -- height at x, y near z | nil. Five looks: the middle and RIM u to each side; lift = how far the ground stands out of that plane, at most
 -- FX.LIFT (more is a step or a wall: the light ends there)
-local RIM, NEAR = 48, 4
+-- rim (u; nil or up to RIM: as said) = the picture goes that far (his burning floor: 7 m): the plane (least squares) through SPOKES x CIRCLES places all over
+-- it, as far as they are the same floor (WIDE: what a boss's ring takes, core/ring.lua FLAT)
+local RIM, NEAR, WIDE = 48, 4, Units.khcm_to_u(40)
+local SPOKES, CIRCLES = 16, 5
 FX.LIFT = 4
-function FX.ground(pos, probe)
+local function wide(x, y, z, c, probe, rim)
+	local at, n = { { 0, 0, c - z } }, 1
+	local X, Y, Z, XX, XY, YY, XZ, YZ = 0, 0, c - z, 0, 0, 0, 0, 0
+	for i = 0, SPOKES * CIRCLES - 1 do
+		local a, r = i % SPOKES * 2 * math.pi / SPOKES, (floor(i / SPOKES) + 1) / CIRCLES * rim
+		local px, py = cos(a) * r, sin(a) * r
+		local h = probe(x + px, y + py, z)
+		h = h and h - z
+		if h and abs(h) <= WIDE then
+			n = n + 1
+			at[n] = { px, py, h }
+			X, Y, Z, XX, XY, YY, XZ, YZ = X + px, Y + py, Z + h, XX + px * px, XY + px * py, YY + py * py, XZ + px * h, YZ + py * h
+		end
+	end
+	XX, XY, YY, XZ, YZ = XX - X * X / n, XY - X * Y / n, YY - Y * Y / n, XZ - X * Z / n, YZ - Y * Z / n
+	local d, sx, sy, lift = XX * YY - XY * XY, 0, 0, 0
+	if d > 1e-3 * rim ^ 4 then sx, sy = (XZ * YY - YZ * XY) / d, (YZ * XX - XZ * XY) / d end -- (else they lie in one line: level)
+	for i = 1, n do lift = max(lift, at[i][3] - sx * at[i][1] - sy * at[i][2]) end
+	local l = sqrt(sx * sx + sy * sy + 1)
+	return { x = -sx / l, y = -sy / l, z = 1 / l, lift = min(lift, FX.LIFT) }
+end
+function FX.ground(pos, probe, rim)
 	local x, y, z = pos.x, pos.y, pos.z
 	local c = probe(x, y, z)
 	if not c or abs(c - z) > NEAR then return nil end
+	if rim and rim > RIM then return wide(x, y, z, c, probe, rim) end
 	local a1, a2, b1, b2 = probe(x + RIM, y, z), probe(x - RIM, y, z), probe(x, y + RIM, z), probe(x, y - RIM, z)
 	local function lean(p, m)
 		local i, j = p and (p - c) / RIM, m and (c - m) / RIM
@@ -606,28 +725,55 @@ function FX.ground(pos, probe)
 end
 
 -- a picture of the world's own axes that lies on its owner's floor (a landing ring, a magic circle): no higher than 12 cm, no thicker than 2. Looked at once
-function FX.flat(b)
+-- lie (the element's e.lie): also one that is marked as a sprite but has no offset in it (his packs do that with the later frames of a flat one, D-BOSS-181).
+-- b.reach = how far it goes from the middle, u
+function FX.flat(b, lie)
 	if b.lies == nil then
 		b.lies = false
-		if (b.flags or 0) % 2 == 1 or b.a then return false end
-		local lo, hi, n, q = 1e9, -1e9, b.p and b.n or #b.verts / STRIDE, b.p and b.q[1]
+		local sprite = (b.flags or 0) % 2 == 1
+		if sprite and not lie or b.a then return false end
+		local lo, hi, far, n, q = 1e9, -1e9, 0, b.p and b.n or #b.verts / STRIDE, b.p and b.q[1]
 		for i = 0, n - 1 do
-			local y
+			local x, y, z
 			if q then
-				local l, h = byte(b.p, i * 10 + 3, i * 10 + 4)
-				y = (l + ((h + 128) % 256 - 128) * 256) * q
+				local x1, x2, l, h, z1, z2, a1, a2, a3, a4 = byte(b.p, i * 10 + 1, i * 10 + 10)
+				if sprite and a1 + a2 + a3 + a4 > 0 then return false end
+				x, y, z = (x1 + ((x2 + 128) % 256 - 128) * 256) * q, (l + ((h + 128) % 256 - 128) * 256) * q, (z1 + ((z2 + 128) % 256 - 128) * 256) * q
 			else
-				y = b.verts[i * STRIDE + 2]
+				local v, k = b.verts, i * STRIDE
+				if sprite and (v[k + 4] ~= 0 or v[k + 5] ~= 0) then return false end
+				x, y, z = v[k + 1], v[k + 2], v[k + 3]
 			end
-			lo, hi = min(lo, y), max(hi, y)
+			lo, hi, far = min(lo, y), max(hi, y), max(far, x * x + z * z)
 			if lo < -1 or hi > 12 or hi - lo > 2 then return false end
 		end
-		b.lies = n > 0
+		b.lies, b.reach = n > 0, sqrt(far) / KHCM
 	end
 	return b.lies
 end
 -- does a batch of this element want to know the ground under it?
-function FX.grounded(e, b) return e.up ~= nil and floor((b.flags or 0) / 4) % 2 == 1 or FX.flat(b) end
+function FX.grounded(e, b) return e.up ~= nil and floor((b.flags or 0) / 4) % 2 == 1 or FX.flat(b, e.lie) end
+
+-- FX.mask(batches, i) -> "depth" | "nothing" | nil   (only for an element with e.lie) KH2's mask over the part of the burning disc that the fire has not
+-- reached: an opaque ring without a picture that writes depth (DATA the recorded state of bex110.11: dest ZERO, depth write 1) a little over the disc, which
+-- is drawn after it and so is hidden there. Its colour is never seen (FOOTAGE ax_ps4 29.5 to 29.8 s: the glass goes on there); a pack has it as two draws, black
+-- over it and its colour added: the first is to write depth only, the second is nothing.
+-- (At the next change of the packs' format: a mark of its own from the builder, fxdata.boss_batches, instead of this look at it.)
+function FX.mask(bs, i)
+	local b, c = bs[i], bs[i + 1]
+	if b.masks == nil then
+		b.masks = false
+		if not b.tex and b.blend == 1 and b.p and c and not c.tex and c.blend == 0 and c.p == b.p then
+			local black = true
+			for k = 0, b.n - 1 do
+				local r, g, l, a = byte(b.c, k * 8 + 5, k * 8 + 8)
+				if r + g + l > 0 or a < 255 then black = false break end
+			end
+			if black then b.masks, c.masks = "depth", "nothing" end
+		end
+	end
+	return b.masks or nil
+end
 
 -- FX.lay(f, b, basis) -> pos, basis   where a batch is drawn: a flat one goes along with the ground (f.inst.ground), any other stays
 function FX.lay(f, b, basis)
@@ -635,7 +781,7 @@ function FX.lay(f, b, basis)
 	if not g then return f.pos, basis end
 	if not FX.grounded(f.inst.e, b) then return f.pos, basis end
 	local pos = g.lift > 0 and { x = f.pos.x, y = f.pos.y, z = f.pos.z + g.lift } or f.pos
-	if (b.flags or 0) % 2 == 1 or g.z == 1 then return pos, basis end
+	if (b.flags or 0) % 2 == 1 and not b.lies or g.z == 1 then return pos, basis end
 	local xx, xy, xz, yx, yy, yz, zx, zy, zz = axes9(f.yaw or 0, basis)
 	if xy * xy + yy * yy > zy * zy * 0.02 then return f.pos, basis end -- its owner lies on the side
 	local kx, ky, K = -g.x / g.z, -g.y / g.z, KHCM

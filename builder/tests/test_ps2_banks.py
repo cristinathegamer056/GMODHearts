@@ -263,6 +263,16 @@ class ShippedListTests(unittest.TestCase):
         self.assertEqual(r["vsb"], dict(self.AFM, bar_type=34))
         self.assertEqual((r["count"] == r["pc_count"] == r["max_id"], r["ps2_present"], r["excluded_ids"]), (True, 22, []))
 
+    def test_axels_banks_and_the_thrown_blades_cue(self):
+        """Data Axel plan Task 19: both of his banks, with as many sounds as on the PC, and cue 14 (Burst Frontier's blade) in all 28 Keyblade banks"""
+        afm = {"file": "obj/B_EX110_LV99.a.us", "ps2": "KH2/obj/B_EX110_LV99.a.fm"}
+        se, vo = self.lst["banks"]["se/se262.win32.scd"], self.lst["banks"]["voice/us/battle/n_axel_re.win32.scd"]
+        self.assertEqual((se["proven"], se["seb"], se["max_id"], se["used"], se["excluded_ids"]), (True, dict(afm, bar_type=31), 69, 43, [16]), "16: the PC has no audio for it")
+        self.assertEqual((vo["proven"], vo["vsb"], vo["ps2_present"], vo["excluded_ids"]), (True, dict(afm, bar_type=34), 26, []))
+        for b in range(500, 528):
+            r = self.lst["banks"]["se/se%d.win32.scd" % b]
+            self.assertTrue(r["proven"] and r["max_id"] > 14 and 14 not in r["excluded_ids"], b)
+
     def test_every_source_is_unpacked(self):
         """each bank's files are rows of the list (files or sources), so unpack.py brings them"""
         have = {x[1] for x in self.lst["files"] + self.lst["sources"]}

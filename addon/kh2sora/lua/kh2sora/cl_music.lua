@@ -2,8 +2,8 @@
 -- battle mode (KS_bmode, core/bstance.lua); with another distance than KH2's (kh2sora_music_range) the server tells him in NW2Int
 -- kh2sora_music_fight (sh_move.lua musicStep; -1 = KS_bmode counts). Rules and the loop: core/music.lua.
 --
--- Plays with kh2sora_feature_music 1 (the host) AND kh2sora_music 1 (this player's own switch, GMODHearts menu, default 0: music
--- in a video can be claimed) while this player is Sora. Files: gen/music.lua + sound/kh2sora_music/ from Convert-Sora.
+-- Plays with kh2sora_feature_music 1 (the host) AND this player's own kh2sora_music (GMODHearts menu) while this player is Sora: 1 = always, -1 (the
+-- default: user 2026-12-23) = a boss's song in his fight and nothing else, not even loaded, 0 = off. Music in a video can be claimed. Files: gen/music.lua + sound/kh2sora_music/ from Convert-Sora.
 -- Volume = KH2's 75 % x kh2sora_music_volume; GMod's main volume applies to every channel by itself. GMod's music slider
 -- (snd_musicvolume) does not count: it made 100 % here play at 24 % for the user (s13).
 -- A PS2 build's files have the 75 % in them already (gen.level): it counts once.
@@ -14,14 +14,18 @@
 -- Boss fights (plan 3 Task 6, spec rule 11): a fighter (NW2Entity kh2sora_boss, sv_boss.lua; to the end of the finish scene:
 -- KH2Sora.BossFinishSong, cl_boss.lua) hears the boss's song (core/bossgen.lua BossGen.SONGS) for field and battle; the music
 -- before it goes out in BOSS_FADE and stops, the song starts from 0 s; after the fight the same back to the world's set (from
--- 0 s). A watcher hears the world's music. A song this build lacks: the world's music, one line.
--- Logs: MUSIC none ... | load <id> | field start | battle | battle back | field | dead | leave | join <n> off=<ms> | stop <why> |
+-- 0 s). A watcher hears the world's music. A song this build lacks: the world's music, one line. With -1 there is no world's music: silence.
+-- A saved 0 may be a choice or just what an older version saved (D-BOSS-141): such a player is told once, in his first boss fight after the start scene, where
+-- the song is switched on (decided, 2026-12-23). Remembered in data/kh2sora/boss_song_told.txt on his own PC. His setting is not touched.
+-- Who switches the music off while this runs has seen the setting: remembered as told, no line.
+-- Logs: MUSIC told | none ... | load <id> | field start | battle | battle back | field | dead | leave | join <n> off=<ms> | stop <why> |
 -- boss <song> | boss end | boss song <n> is not in this build ... | ERROR ...
 if not CLIENT then return end
 
 local Music = include("kh2sora/core/music.lua")
 local Params = include("kh2sora/core/params.lua")
 local BossGen = include("kh2sora/core/bossgen.lua")
+local BossIntro = include("kh2sora/core/bossintro.lua")
 -- s: the music before / after a boss's song goes out (KH2's area change fades 4.0 or 1.0 s, EXE; which one his
 -- room uses is not read: GUESS 1.0, D-BOSS-24); a director told "other" fades both its tracks out in 1 s (core/music.lua)
 local BOSS_FADE = 1
@@ -45,6 +49,9 @@ local fading = {}         -- directors going out after a boss's song came or wen
 local lacks = {}          -- boss songs this build lacks (their line was written)
 
 local function featureOn() return cvFeature ~= nil and cvFeature:GetBool() end
+local function wanted() -- > 0 always, < 0 only a boss's song, 0 off
+	return cvOn and cvOn:GetFloat() or 0
+end
 local function log(fmt, ...) KH2Sora.Log("MUSIC " .. fmt, ...) end
 
 local function stop(why)
@@ -106,15 +113,19 @@ local function inFight(ply)
 	return ply:GetKS_bmode() == 1
 end
 
--- this player's boss song (a fighter, or his finish scene still on) when this build has it
-local function bossSong(ply)
+-- this player's boss song (a fighter, or his finish scene still on)
+local function hisSong(ply)
 	local song = KH2Sora.BossFinishSong and KH2Sora.BossFinishSong() or nil
 	if not song and ply.GetNW2Entity then
 		local e = ply:GetNW2Entity("kh2sora_boss")
 		if IsValid(e) and e.GetBossName then song = BossGen.SONGS[e:GetBossName()] end
 	end
+	return song
+end
+local function bossSong(ply) -- when this build has it
+	local song = hisSong(ply)
 	if song and not Music.boss(gen, song) then
-		if not lacks[song] then lacks[song] = true; log("boss song %s is not in this build: the world's music", song) end
+		if not lacks[song] then lacks[song] = true; log("boss song %s is not in this build: %s", song, wanted() < 0 and "no music" or "the world's music") end
 		return nil
 	end
 	return song
@@ -139,8 +150,19 @@ local function fadeTick(vol)
 	end
 end
 
+local TOLD = "kh2sora/boss_song_told.txt"
+local told, before -- he knows where the setting is; its value at the last look
+local function remember()
+	told = true
+	file.CreateDir("kh2sora")
+	file.Write(TOLD, "1")
+end
+
 local function update()
-	if not (featureOn() and cvOn and cvOn:GetBool()) then
+	if before and before ~= 0 and wanted() == 0 and not told then remember() end -- he switched it off himself
+	before = wanted()
+	local only = wanted() < 0
+	if not featureOn() or wanted() == 0 then
 		if status or #fading > 0 then stop("off") end
 		return
 	end
@@ -149,11 +171,18 @@ local function update()
 	local sora = KH2Sora.IsSora(ply)
 	if #fading > 0 then fadeTick(Params.musVol.value / (gen and gen.level or 1) * cvVol:GetFloat()) end
 	if not director then
+		if only and not loading and not hisSong(ply) then
+			status = nil -- (an error: the next fight tries again)
+			return
+		end
 		if not sora or status then return end -- loading, or an error: the switch tries again
 		readGen()
 		if not gen then return end
-		return begin(bossSong(ply))
+		local song = bossSong(ply)
+		if song or not only then begin(song) end
+		return
 	end
+	if only and songOf(setId) == "" then return stop("off") end -- the world's
 	local song = bossSong(ply)
 	if choice(song) ~= setId then
 		if songOf(setId) == (song or "") then return stop("set") end
@@ -161,7 +190,8 @@ local function update()
 		log(song and "boss %s" or "boss end", song)
 		fading[#fading + 1] = { d = director, last = SysTime(), left = BOSS_FADE }
 		director, status, last = nil, nil, nil
-		return begin(song)
+		if song or not only then begin(song) end
+		return
 	end
 	if not director:ok() then return fail("a channel died") end
 	local t = SysTime()
@@ -176,9 +206,32 @@ local function update()
 	end
 end
 
+local AFTER = 0.5 -- s after the start scene (ours)
+local function tell()
+	if told or wanted() ~= 0 or not featureOn() then return end
+	local ply = LocalPlayer()
+	local e = IsValid(ply) and ply.GetNW2Entity and ply:GetNW2Entity("kh2sora_boss")
+	local song = IsValid(e) and e.GetBossName and BossGen.SONGS[e:GetBossName()]
+	if not song or not KH2Sora.IsSora(ply) then return end
+	local begun = ply:GetNW2Float("kh2sora_introt", 0)
+	if begun <= 0 or CurTime() < begun + BossIntro.read(ply:GetNW2String("kh2sora_intro", ""), begun).len + AFTER or KH2Sora.BossHold and KH2Sora.BossHold(ply) then return end
+	if told == nil then
+		told = file.Read(TOLD, "DATA") ~= nil
+		if told then return end
+	end
+	readGen()
+	if not Music.boss(gen, song) then return end -- (not read yet, or not in this build)
+	remember()
+	local line = "This boss has his own song, but your music is off. To hear it: hold Q, then Utilities, GMODHearts, KH2 music: \"Only in boss fights\". You are told this only once."
+	chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
+	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end
+	log("told")
+end
+
 hook.Add("Think", "kh2sora_music", function()
 	thought = true
 	update()
+	tell() -- (after it: it sees that he has just switched it off)
 end)
 -- Think stops in the single player pause menu (measured), this hook does not. KH2's pause menu leaves the music and its fades
 -- alone (no pause code among the callers of EXE), so everything goes on from here
@@ -212,7 +265,17 @@ function KH2Sora.MusicStatus()
 	if not featureOn() then return "Turned off by the host (kh2sora_feature_music 0)" end -- and the build's table stays unread
 	if gen == nil then readGen() end
 	if gen == false then return "Not in your build" end
-	return status or (cvOn and cvOn:GetBool() and "Plays while you are Sora" or "Off")
+	local w = wanted()
+	if status then return status end
+	if w >= 0 then return w > 0 and "Plays while you are Sora" or "Off" end
+	if not gen then return "Plays in boss fights" end -- (not read yet)
+	local ply = LocalPlayer()
+	local song = IsValid(ply) and hisSong(ply)
+	if song then return Music.boss(gen, song) and "Plays in boss fights" or "This boss's song is not in your build" end
+	for _, n in pairs(BossGen.SONGS) do
+		if Music.boss(gen, n) then return "Plays in boss fights" end
+	end
+	return "No boss's song is in your build"
 end
 
 function KH2Sora.MusicSets()

@@ -55,3 +55,65 @@ check.run("test_bossgen_refuses_a_gen_without_fx_el", function()
 	d, why = BossGen.def("roxas", t)
 	check.eq(d, nil); check.eq(why, WHY)
 end)
+
+-- Data Axel plan Task 6
+check.run("groups0, the collision groups that are on by default, reaches the def; a gen without it: nil (group 0)", function()
+	local t = gen()
+	check.eq(BossGen.def("axel", t).groups0, nil)
+	t.groups0 = 2097155; check.eq(BossGen.def("axel", t).groups0, 2097155)
+end)
+
+-- Data Axel plan Task 3: every number of one boss sits under his name; another boss gets none of it
+local function keys(t) local o = {}; for k, v in pairs(t or {}) do if v == true then o[#o + 1] = k end end table.sort(o); return table.concat(o, " ") end
+check.run("Roxas' reaction-command slots and The End reach his def; Axel and any other boss have none", function()
+	local d = assert(BossGen.def("roxas", gen()))
+	check.eq(keys(d.rc_slots), "242 246 247"); check.eq(d.the_end, 242)
+	for _, name in ipairs({ "axel", "other" }) do
+		local o = assert(BossGen.def(name, gen()))
+		check.eq(o.rc_slots, nil, name); check.eq(o.the_end, nil, name); check.eq(o.clash_slot, nil, name); check.eq(o.clash_rows, nil, name)
+	end
+end)
+
+check.run("Axel's own numbers: name, song, the stopped slice, only Data, his ring; Roxas has both fights and the host's ring", function()
+	check.eq(table.concat(BossGen.LIST, " "), "roxas axel")
+	check.eq(BossGen.FEATURE.axel, "kh2sora_feature_axel"); check.eq(BossGen.FEATURE.roxas, nil)
+	local a, r = assert(BossGen.def("axel", gen())), assert(BossGen.def("roxas", gen()))
+	check.eq(a.label, "Axel"); check.eq(BossGen.SONGS.axel, "151")
+	check.eq(a.reflect[1982].push, -1); check.eq(a.reflect[1982].act, "mode_revenge"); check.eq(a.reflect[1820], nil)
+	check.eq(keys(a.modes), "data"); check.eq(r.modes, nil)
+	check.eq(a.ring, 700, "cm"); check.eq(r.ring, nil); check.eq(a.stop, 607); check.eq(r.stop, 1156)
+	check.eq(BossGen.STOP.axel, 607, "cm"); check.eq(BossGen.CAMERA.axel, 675); check.eq(BossGen.CAMERA.roxas, nil, "DATA eh21: no wall for the camera")
+	check.eq(a.target_height, 121); check.eq(r.target_height, 72)
+end)
+
+-- Data Axel plan Task 7
+check.run("no_hurting: only a Roxas build from before his weapons, whose script never hears of a hurt motion of ours", function()
+	local new = gen(); new.ally = { light = { ai = "x", motions = {} } }
+	check.eq(BossGen.def("roxas", gen()).no_hurting, true); check.eq(BossGen.def("roxas", new).no_hurting, nil); check.eq(BossGen.def("axel", gen()).no_hurting, nil)
+end)
+
+-- Data Axel plan Task 12b
+check.run("how far fighters go: 114 cm before the edge of Roxas' ring whatever its size, 200 to 3000 u, never nearer than the start scene's places nor over the ring; Axel 607; both of them stop there too on their own steps", function()
+	check.near(BossGen.stop("roxas", 1270), 1156, 1e-9, "KH2's own size")
+	for _, u in ipairs({ 200, 300, 500, 1000, 3000 }) do
+		local r = u * 2.54
+		check.near(r - BossGen.stop("roxas", r), 114, 1e-9, u .. " u"); check.eq(BossGen.stop("axel", r), 607)
+	end
+	local far = 0 -- the start scene's places for eight, and for as many as there are
+	for _, p in ipairs(require("kh2sora.core.bossintro").spots(BossGen.START.roxas, 0)) do far = math.max(far, math.sqrt(p.x ^ 2 + p.z ^ 2)) end
+	check.eq(far <= BossGen.STOP_MIN and BossGen.STOP_MIN < 508 - 114, true, "places up to " .. far)
+	check.eq(BossGen.stop("roxas", 420), 390); check.eq(BossGen.stop("roxas", 300), 300, "not over the ring"); check.eq(BossGen.stop("test", 1270), nil, "no row: to the edge")
+	check.eq(BossGen.def("axel", gen()).stop_self, true); check.eq(BossGen.def("roxas", gen()).stop_self, true)
+end)
+
+check.run("Data Axel plan Task 20: the start scene and KH2's two places reach the def of either boss, only when the build has the scene", function()
+	for name, at in pairs({ axel = "165 185", roxas = "170 180" }) do
+		local t = gen()
+		local d = BossGen.def(name, t); check.eq(d.start, nil); check.eq(d.start_at, nil, "a build from before")
+		t.start = require("lib.startcam")()
+		d = BossGen.def(name, t); check.eq(d.start, t.start); check.eq(table.concat(d.start_at, " "), at)
+		t.start = {}; check.eq(BossGen.def(name, t).start_at, nil)
+	end
+	local t = gen(); t.start = require("lib.startcam")()
+	check.eq(BossGen.def("other", t).start_at, nil)
+end)

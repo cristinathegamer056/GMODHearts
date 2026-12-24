@@ -29,6 +29,15 @@
 --     they are made from his live bones each drawn frame (core/bossribbon.lua, D-BOSS-29) out of gen/fxdrive.lua
 --     boss.<name>.ribbon[id]. Not drawn while his Keyblades are hidden; one starts again after a warp, a facing snap, a time
 --     out of sight or a frame he was not drawn in, so none is drawn across a jump.
+--   His burning floor (Data Axel plan Task 10; core/bossgen.lua FLOOR): an effect's start is sent once, so who joins later, or gets him into sight later,
+--     has none. NetworkVar FloorT0 on him says since when it burns: a loop of it that is not there is started here, as old as it is; its own start, should it
+--     still come, takes that one's place. FloorT0 0: what is left of the fire goes out as his script puts it out;
+--     in his end scene at once: it stands still for its first 104 GFR, and nobody can be beaten on fire in KH2 (ours).
+--   His fire columns at the wall come for every fighter (core/bossgen.lua FEW): each viewer has the nearest three of a round drawn, by where he himself
+--     stands (a watcher: whom he watches). The server hits with all. They have no sound of their own. D-BOSS-180.
+--   A fighter his fire hits burns (EXE; gen/fxdrive.lua boss.<name>.hit_body = { [EffectOnHit] = element }): on his middle, for as long
+--     as the element is, one fire a fighter: the next hit starts it anew. In KH2 also for a hit his invulnerable frames refuse. It goes on when the boss is gone.
+--   A boss with a floor has flat pictures as wide as his ring: all of his lie along the ground (E.lie, core/fxplay.lua).
 --   Decoding (core/bossfxload.lua): from the moment he is seen, in slices under the frame budget all effect decoders share
 --     (KH2Sora.FX.budget), or, while he still lacks what he needs, under his own (FX.boss_budget). The small ones whole, the first frames of the large ones, then more as far as its byte limit goes; what
 --     plays is decoded ahead of its frame, what his motion's frame triggers (gen motions ft, type 1) say is coming before that,
@@ -67,6 +76,8 @@ local Load = need("kh2sora/core/bossfxload.lua")
 local BossFxNet = need("kh2sora/core/bossfxnet.lua")
 local SndTrig = need("kh2sora/core/sndtrig.lua")
 local BossCmd = need("kh2sora/core/bosscmd.lua")
+local BossGen = need("kh2sora/core/bossgen.lua")
+local Params = need("kh2sora/core/params.lua")
 
 local cvBosses = GetConVar("kh2sora_feature_bosses")
 local cvFx = GetConVar("kh2sora_feature_fx")
@@ -259,9 +270,10 @@ local function setup(ent)
 		once("pack " .. name, "FX boss no pack boss=%s (run Setup)", name)
 		return nil
 	end
-	S = { q = Play.new(BOSS_CAP), el = fx.el, names = set.el, tails = {}, ribbons = type(set.ribbon) == "table" and set.ribbon or {}, name = name, pre = tostring(set.pack) .. ".", index = ent:EntIndex(), cut = 0,
+	S = { q = Play.new(BOSS_CAP, BossGen.FEW[name], BossGen.lasting(name)), el = fx.el, names = set.el, tails = {}, ribbons = type(set.ribbon) == "table" and set.ribbon or {}, name = name, pre = tostring(set.pack) .. ".", index = ent:EntIndex(), cut = 0,
 		cap = type(set.cap) == "table" and set.cap or {}, layer = type(set.layer) == "table" and set.layer or nil }
 	S.motions, S.sets = gen.motions, gen.motion_sets
+	S.floor = BossGen.FLOOR[name] and BossGen.FLOOR[name].loops
 	local ids = {}
 	for id, n in pairs(set.el) do
 		packOf[n] = set.pack
@@ -295,6 +307,21 @@ local function killed(ent, inst, why)
 	if debug() then KH2Sora.Log("FX boss kill ent=%d h=%d id=%d why=%s", ent:EntIndex(), inst.handle, inst.id, why) end
 end
 
+-- the camera and its axes as a free element's recording has them (x = to the left, y up, z ahead) | nil: it is not in his ring
+local function eyeIn(ent)
+	local x, y, _, r = Ring.of(ent)
+	local e, ang = EyePos(), EyeAngles()
+	if not x or (e.x - x) ^ 2 + (e.y - y) ^ 2 > r * r then return nil end
+	local right = ang:Right()
+	return e, { x = { x = -right.x, y = -right.y, z = -right.z }, y = ang:Up(), z = ang:Forward() }
+end
+local function gone(ent, S, old)
+	for _, o in ipairs(old) do
+		killed(ent, o, o.why)
+		if o.why == "full" then once("full", "FX boss full boss=%s: more than %d effects at once, the oldest go", S.name, BOSS_CAP) end
+	end
+end
+
 local heldBone, boneOf -- below
 local function apply(ent, S, rec)
 	-- (se / voice records, and the elements' own sounds: cl_bosssnd.lua, which keeps its own list)
@@ -305,17 +332,16 @@ local function apply(ent, S, rec)
 			local who = Entity(inst.on)
 			if IsValid(who) and not who:IsDormant() then Play.hit_at(inst, who.kh2sora_boss and KH2Sora.BossPlace(who) or KH2Sora.FX.place(who)) else inst.nobody = true end
 		end
-		for _, o in ipairs(old) do
-			killed(ent, o, o.why)
-			if o.why == "full" then once("full", "FX boss full boss=%s: more than %d effects at once, the oldest go", S.name, BOSS_CAP) end
-		end
+		gone(ent, S, old)
 		if KH2Sora.Smear and not S.who and (ent == LocalPlayer() or not ent:IsPlayer()) then -- his own passes over the picture, or those on the Sora he holds: his screen only
+			local free = Play.on_view(inst.row) and not inst.tied -- the heat over his burning floor: before the camera, for who is in the ring
 			KH2Sora.Smear(S.pre .. inst.id, UnPredictedCurTime() - (KH2Sora.BossDrawnTime() - inst.t0), function()
 				if not IsValid(ent) or ent:IsDormant() then return nil end
+				if free then return eyeIn(ent) end
 				for _, l in ipairs(S.q.live) do
 					if l == inst then return (S.bone_of or boneOf)(ent, inst, KH2Sora.BossDrawnTime()) end
 				end
-			end)
+			end, free and inst.row.loop and function() return IsValid(ent) and not inst.over end or nil)
 		end
 		local n = S.names[inst.id]
 		if not n and not S.ribbons[inst.id] then once("element " .. S.name .. inst.id, "FX boss no element boss=%s ids=%d", S.name, inst.id) end
@@ -336,6 +362,45 @@ local function hidden(ent, inst)
 	if inst.other then who = Entity(inst.other) end
 	return not IsValid(who) or who:IsDormant()
 end
+-- his burning floor (header). S.fire = { t0, seen = { [element] = it has been here }, off = it is out since (this client's time) }
+local FIRE_H = 0x100000 -- + the element: handles of ours, over the server's (16 bits)
+local FIRE_NEAR = 0.5 / 60 -- s: the same KH2 frame
+local function fireOut(ent, S, F, now)
+	for i, id in ipairs(S.floor) do
+		for k = #S.q.live, 1, -1 do
+			local inst = S.q.live[k]
+			if inst.id == id and math.abs(inst.t0 - F.t0) < FIRE_NEAR and not (inst.ended or inst.fade) then -- DATA his script: the disc fades over 1 GFR, 12 plays its end
+				apply(ent, S, { op = now and BossFxNet.OP.kill or i == 1 and BossFxNet.OP.fade or BossFxNet.OP.loop_end, handle = inst.handle, t = now or F.off, n = 1 })
+			end
+		end
+	end
+end
+local function floorFx(ent, S, t)
+	if not (S.floor and ent.GetFloorT0) then return end
+	local t0, F = ent:GetFloorT0() or 0, S.fire
+	if type(S.q.scene) == "number" then -- (core/bossfxplay.lua q.scene)
+		if F then fireOut(ent, S, F, t) end
+		S.fire = nil
+		return
+	end
+	if F and F.t0 ~= t0 then
+		F.off = F.off or CurTime() -- (he is drawn a little behind: his own records for it come first)
+		if t < F.off then return end
+		fireOut(ent, S, F)
+		S.fire, F = nil, nil
+	end
+	if t0 <= 0 or t < t0 then return end
+	if not F then F = { t0 = t0, seen = {} }; S.fire = F end
+	for _, id in ipairs(S.floor) do
+		local sent, ours
+		for _, inst in ipairs(S.q.live) do
+			if inst.id == id and math.abs(inst.t0 - t0) < FIRE_NEAR then if inst.handle == FIRE_H + id then ours = true else sent = true end end
+		end
+		if sent and ours then apply(ent, S, { op = BossFxNet.OP.kill, handle = FIRE_H + id, t = t })
+		elseif not (sent or F.seen[id]) then apply(ent, S, { op = BossFxNet.OP.start, handle = FIRE_H + id, id = id, t = t0 }) end
+		F.seen[id] = true
+	end
+end
 local function advance(ent, S, t)
 	local slow = ent.GetSlow and ent:GetSlow() or 0 -- D-BOSS-83: he has beaten the last one
 	if slow > 0 then Play.slow(S.q, slow) end
@@ -343,6 +408,12 @@ local function advance(ent, S, t)
 	local fin = ent.GetFinish and ent:GetFinish() or not ent.kh2sora_boss and ent.GetNW2Float and ent:GetNW2Float("kh2sora_finish", 0) or 0
 	if fin > 0 then S.q.scene = S.q.scene or fin end
 	for _, rec in ipairs(Play.due(S.q, t)) do apply(ent, S, rec) end
+	if S.q.fresh > 0 then -- his columns
+		local me, x, y = LocalPlayer(), Ring.of(ent)
+		local p = x and IsValid(me) and me:GetPos()
+		gone(ent, S, Play.few(S.q, p and (y - p.y) * Units.KHCM_PER_UNIT or 0, p and (p.x - x) * Units.KHCM_PER_UNIT or 0))
+	end
+	floorFx(ent, S, t)
 	Play.sweep(S.q, t)
 	for _, inst in ipairs(Play.unseen(S.q, hidden, ent)) do
 		if debug() then KH2Sora.Log("FX boss lost ent=%d h=%d id=%d why=unseen", ent:EntIndex(), inst.handle, inst.id) end
@@ -439,7 +510,9 @@ end
 -- the records of one message; also before his first draw (the queue waits for the drawn time)
 -- D-BOSS-46: his hits. The server names the row's EffectOnHit; which element that is says this PC's own build (gen/fxdrive.lua
 -- boss.<name>.hit, EXE; a build from before has none: nothing shows). Each gets a handle of its own, below the server's
+-- .. and what burns on the struck one's body (header): one handle a fighter
 local hitN = 0
+local BODY = 0x20000
 local function hitElements(ent, recs)
 	local map, out = nil, nil
 	for i, rec in ipairs(recs) do
@@ -447,13 +520,15 @@ local function hitElements(ent, recs)
 			if map == nil then
 				local ix = index()
 				local set = ix and type(ix.boss) == "table" and ix.boss[ent:GetBossName()]
-				map = set and { [false] = type(set.hit) == "table" and set.hit or NONE, [true] = type(set.hit_off) == "table" and set.hit_off or NONE } or false
+				map = set and { body = type(set.hit_body) == "table" and set.hit_body or NONE, [false] = type(set.hit) == "table" and set.hit or NONE, [true] = type(set.hit_off) == "table" and set.hit_off or NONE } or false
 			end
 			local id = map and map[rec.off == true][rec.id]
 			if not out then -- (from the first one on: a list without those that show nothing)
 				out = {}
 				for k = 1, i - 1 do out[k] = recs[k] end
 			end
+			local fire = map and map.body[rec.id]
+			if fire then out[#out + 1] = { op = BossFxNet.OP.bind_other, handle = -(BODY + rec.ent), id = fire, ent = rec.ent, t = rec.t, burn = true } end
 			if id then
 				hitN = hitN % 65536 + 1
 				rec.id, rec.handle = id, -hitN
@@ -607,14 +682,17 @@ function heldBone(ply, inst) -- a bone of the body drawn (cl_fx.lua: a Drive for
 	return p or at, root
 end
 
+local BODY_BONE, BODY_UP = 0x4001, Units.khcm_to_u(Params.cureRingUp.value) -- his middle, the turn is his place's (EXE)
 -- KH2's bone of an instance as drawn this frame -> place, the recording's axes there (cl_fx.lua bone_basis) | nil
 function boneOf(ent, inst, t)
 	local who = ent
 	if inst.other then who = Entity(inst.other) end
 	if who ~= ent then
 		if not IsValid(who) then return nil end
-		-- on another object only its own place (0x4000): his element 70 (DATA); another bone word would stand there too (GUESS)
-		return rootOf(who)
+		-- on another object only its own place (0x4000): his element 70 (DATA), or its middle; another bone word would stand there too (GUESS)
+		local at, root = rootOf(who)
+		if inst.row.bone == BODY_BONE then at = Vector(at.x, at.y, at.z + BODY_UP) end
+		return at, root
 	end
 	local b = FxDrive.bone_name(inst.row.bone)
 	local m = b and b:sub(1, 1) == "b" and KH2Sora.BossBone(ent, b)
@@ -777,6 +855,7 @@ local function show(ent, S, inst, t, seen, ring)
 	local have = E and #E.frames or 0
 	if have == 0 then return end
 	if frame >= have then frame = have - 1 end -- not decoded that far: the newest there is
+	if S.floor then E.lie = true end
 	if not E.flow and not FxDrive.visible(E) then return end
 	if inst.at and not ring then
 		return once("ring", "FX boss no ring from the server: effects at a point are not drawn")
@@ -806,9 +885,8 @@ local function before(a, b) -- KH2's order; the same key: as they started
 	return a.ord < b.ord
 end
 
-hook.Add("PostDrawTranslucentRenderables", "kh2sora_bossfx", function(depth, sky, sky3d)
-	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
-	if depth or sky or sky3d or not was or not on() or notInWater("boss", hisPlaces) then return end
+local function picture()
+	if not was or not on() or notInWater("boss", hisPlaces) then return end
 	local t = KH2Sora.BossDrawnTime()
 	eye, ahead = EyePos(), EyeAngles():Forward()
 	for i = #fxp.live, 1, -1 do fxp.live[i] = nil end -- what is drawn is built again from the instances
@@ -838,4 +916,10 @@ hook.Add("PostDrawTranslucentRenderables", "kh2sora_bossfx", function(depth, sky
 		local d = bands[i]
 		if #d.v > 0 then KH2Sora.FX.draw_quads(d.row, d.v) end
 	end
+end
+hook.Add("PostDrawTranslucentRenderables", "kh2sora_bossfx", function(depth, sky, sky3d)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
+	if depth or sky or sky3d then return end
+	picture()
+	if KH2Sora.BossWallNear then KH2Sora.BossWallNear() end -- who looks from outside: the wall's near side is before all of this (cl_bosswall.lua)
 end)

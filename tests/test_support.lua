@@ -86,6 +86,31 @@ check.run("take_order", function()
 	d, w, c = Support.take({ dmg = 10, hp = 5, max = 100, ddc = 0 })
 	check.eq(d, 10, "nothing equipped"); check.eq(w, nil); check.eq(c, nil)
 end)
+check.run("one: the health that counts as KH2's 1 HP (a fight with a burning floor): no way past a hit there, but Once More in a combo; above it as ever; without it nothing changes", function()
+	local take = Support.take
+	for _, one in ipairs({ 1, 2, 3, 5 }) do
+		for hp = 1, one do
+			for _, dmg in ipairs({ one, 2 * one, 90 }) do
+				local w = ("one %d, hp %d, dmg %d"):format(one, hp, dmg)
+				local d, how, c = take({ dmg = dmg, hp = hp, max = 100, ddc = 0.5, second = true, once = true, one = one })
+				check.eq(d >= hp, true, w); check.eq(how, nil, w); check.eq(c, nil, w)
+				d, how = take({ dmg = dmg, hp = hp, max = 100, ddc = 0.5, once = true, in_combo = true, one = one })
+				check.eq(d, 0, w .. ": Once More at KH2's 1 HP: no damage"); check.eq(how, "once")
+				check.eq(take({ dmg = dmg, hp = hp, max = 200, ddc = 0, once = true, in_combo = true, one = one, map = true }) >= hp, true, w .. ", map damage")
+			end
+		end
+		for _, hp in ipairs({ one + 1, 2 * one + 3, 20 }) do
+			for _, c in ipairs({ { second = true }, { once = true, in_combo = true }, { ddc = 0.5 }, { ddc = 0.25, second = true }, {} }) do
+				local a, b = { dmg = 30, hp = hp, max = 100 }, { dmg = 30, hp = hp, max = 100, one = one }
+				for k, v in pairs(c) do a[k], b[k] = v, v end
+				local d, how, dc2 = take(a)
+				local e, how2, dc3 = take(b)
+				check.eq(e, d, "one " .. one .. ", hp " .. hp); check.eq(how2, how); check.eq(dc3, dc2)
+			end
+		end
+	end
+	check.eq(take({ dmg = 3, hp = 5, max = 100, ddc = 0.5 }), 2, "without: as before")
+end)
 check.run("in_combo_rules", function()
 	for _, m in ipairs({ "flinch", "airflinch", "blow", "blowland" }) do
 		check.eq(Support.in_combo({ hurt_mode = m }), true, m)
@@ -125,7 +150,11 @@ check.run("boost_air_bit", function()
 end)
 check.run("boost_reaction_bit", function()
 	local k, p = Support.boost(10, 4, 3, lim({ comboboost = 1, aircomboboost = 1 }))
-	check.eq(k, 10, "bit 2 = Reaction Boost: not in this stage"); check.eq(p, 0)
+	check.eq(k, 10, "bit 2 = Reaction Boost: he has none"); check.eq(p, 0)
+	local l = lim({ comboboost = 1, aircomboboost = 1 }); l.reactionUp = 50
+	k, p = Support.boost(9, 4, 0, l); check.eq(k, 14, "9 + ceil(4.5), whatever the combo"); check.eq(p, 50)
+	k, p = Support.boost(10, 1, 3, l); check.eq(k, 13, "a finisher's row: the Combo Boost"); check.eq(p, 30)
+	k, p = Support.boost(10, 0, 3, l); check.eq(k, 10); check.eq(p, 0)
 end)
 check.run("boost_d74_zero", function()
 	local k, p = Support.boost(10, 1, 0, lim({ comboboost = 1 }))

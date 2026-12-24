@@ -4,6 +4,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,6 +21,33 @@ def pushed(z, kind=1):
     key[0xE] = 0x20
     g["commands"][-1:] = [(125, [struct.pack("<I6fB3x", 0, 0, 0, z, 1, 1, 1, kind)], (0x70, 0)), (142, [bytes(key)], g["commands"][-1][2])]
     return g
+
+
+def job(what):
+    """run in a process of its own"""
+    if what == "die":
+        os._exit(1)      # as one that Windows ends for want of memory
+    return what * 2
+
+
+def ready(_):
+    pass
+
+
+class Spread(unittest.TestCase):
+    def test_answers_in_order(self):
+        self.assertEqual(fxpush.spread(job, ready, (0,), [1, 2, 3], 2), [2, 4, 6])
+
+    def test_a_process_that_dies_is_not_waited_for_for_ever(self):
+        with mock.patch.object(fxpush, "WAIT", 8):
+            got = fxpush.spread(job, ready, (0,), [1, "die", 3], 2)
+        self.assertEqual((got[0], len(got)), (2, 3))
+        self.assertIn("no answer", got[1])
+
+    def test_no_pool_at_all(self):
+        with mock.patch("multiprocessing.Pool", side_effect=OSError("no more processes")):
+            got = fxpush.spread(job, ready, (0,), [1, 2], 2)
+        self.assertEqual(got, ["OSError: no more processes"] * 2)
 
 
 class Push(unittest.TestCase):

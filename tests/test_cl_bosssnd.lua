@@ -294,6 +294,43 @@ check.run("the long combo says four lines, not six; the stagger's cry still cuts
 	end
 end)
 
+-- Data Axel's storm (tests/test_bosssnd.lua): the script's 23 and the record of 205 come together, the blend's 5 GFR first
+check.run("the storm: 23, then 17 twice, not four times, and no 12; 22 in the run-up", function()
+	local LEN = { [23] = 1.843, [17] = 0.45, [12] = 0.6, [22] = 0.623 }
+	for _, fps in ipairs({ 20, 30, 60, 144 }) do
+		load({ gen = function(t)
+			for c, s in pairs(LEN) do
+				t.boss.roxas.voice[c] = VO .. c
+				t.files[VO .. c] = { file = "kh2sora/v" .. c .. ".wav", vol = 0.6, dur = s }
+			end
+			t.boss.roxas.trig.roxas_205 = { { 105, "voice", 17 }, { 121, "voice", 17 }, { 142, "voice", 17 }, { 158, "voice", 17 }, { 177, "voice", 12 } }
+			t.boss.roxas.trig.roxas_216 = { { 20, "voice", 22 } }
+			t.boss.roxas.len.roxas_205, t.boss.roxas.len.roxas_216 = { 228, 228 }, { 176, 176 }
+		end })
+		local e = boss(1)
+		at(10)
+		send(e, rec("voice", 0, 11, { cue = 23, prio = 0 }))
+		e.nw.MSlot, e.nw.MStart, e.nw.MSpeed, e.nw.MBlend = 205, 11, 0, 8
+		run(11.05, fps)
+		e.nw.MStart, e.nw.MSpeed = 11 + 5 / 60, 1
+		run(11 + 230 / 60, fps)
+		check.eq(names(), "v23 v17 v17", fps)
+		check.near(played[2].t - LERP, 11 + 126 / 60, 1.01 / fps); check.near(played[3].t - LERP, 11 + 163 / 60, 1.01 / fps)
+		e.nw.MSlot, e.nw.MStart, e.nw.MBlend = 216, 11 + 233 / 60, 0
+		run(15.5, fps); check.eq(names(), "v23 v17 v17 v22", fps)
+	end
+end)
+
+check.run("an effect that stays for minutes makes its sound once, a looping element too (his floor: 10, 11, 7)", function()
+	load()
+	EL[10], EL[11] = row(393017, { total = 240 }), row(393018, { loop = true, total = 120, tail = 90 })
+	local e = boss(1)
+	at(10)
+	send(e, rec("start", 1, 11, { id = 10 }), rec("start", 2, 11, { id = 11 }))
+	run(131, 20); check.eq(names(), "se17 se18", "two minutes")
+	send(e, rec("loop_end", 2, 132, {})); run(136, 20); check.eq(#played, 2, "nor when it goes out")
+end)
+
 check.run("se393 cues 37 / 51 / 61 / 62 and a voice cue without a clip are silent without an error; that cue ends the line before it", function()
 	load({ gen = function(t)
 		t.boss.roxas.trig.roxas_202 = { { 0, "voice", 29 } }
@@ -627,6 +664,15 @@ check.run("a switch off, a stand-in, the test boss: silent", function()
 	check.eq(names(), "v9", "his name comes a moment later")
 end)
 
+check.run("Data Axel plan Task 19: each message goes on to the map's darkness, with the sounds off too", function()
+	load()
+	local e, got = boss(1), 0
+	KH2Sora.BossDimEvents = function(ent, recs) check.eq(ent, e); got = got + #recs end
+	local l = rec("light", 1, 11, { r = 80, g = 80, b = 80, n = 60, out = false })
+	send(e, l); cv.kh2sora_feature_sound = 0; send(e, l); check.eq(got, 2)
+	cv.kh2sora_feature_sound = 1; at(10.9); send(e, l); run(12); check.eq(#played, 0, "it is no sound"); check.eq(#logs > 0 and count("rror"), 0)
+end)
+
 check.run("D-BOSS-55: a weapon of his has his cues; its motions' sounds come as the server's", function()
 	load(); local e = boss(1, "roxas_light"); e.kh2sora_boss, e.kh2sora_ally = nil, true
 	KH2Sora.BossList = function(a) return a and { e } or {} end; at(10)
@@ -643,4 +689,28 @@ check.run("the files are sent to the clients and loaded after cl_boss and cl_sou
 	end
 	local i = init:find('include("kh2sora/cl_bosssnd.lua")', 1, true)
 	check.eq(i > init:find('include("kh2sora/cl_sound.lua")', 1, true) and i > init:find('include("kh2sora/cl_boss.lua")', 1, true), true)
+end)
+
+check.run("Task 15, fix round 1: 8 fighters at the wall: his columns (47, no sound) take no place in the sound list; the floor's loop is never pushed out", function()
+	load(); EL[11], EL[47] = row(393018, { loop = true, total = 120, tail = 90 }), row(-1, { total = 140 })
+	local G = KH2Sora.GenLoad.read(nil, "kh2sora/gen/sounds.lua"); G.boss.axel = G.boss.roxas
+	local e, f = boss(1, "axel"), fighter(2); at(10)
+	local Play = require("kh2sora.core.bossfxplay"); local step, new, starts, q = Play.step, Play.new, {}, nil
+	Play.step = function(q_, r, el) q = q_; if r.id then starts[r.id] = (starts[r.id] or 0) + 1 end return step(q_, r, el) end
+	local ok, err = pcall(function()
+		send(e, rec("start", 1, 11, { id = 11 }))
+		for k = 0, 9 do
+			local l = {}
+			for i = 1, 8 do l[#l + 1] = rec("start", 100 + k * 8 + i, 11.5 + k / 2, { id = 47 }); l[#l + 1] = rec("set_pos", 100 + k * 8 + i, 11.5 + k / 2, { x = 0, y = 0, z = 0 }) end
+			for i = 1, 40 do l[#l + 1] = rec("hit", -(k * 40 + i), 11.5 + k / 2, { id = 38, ent = 2, x = 0, y = 0, z = 0, yaw = 0 }) end
+			send(e, unpack(l))
+		end
+		run(16.2)
+	end)
+	Play.step = step
+	if not ok then error(err, 0) end
+	check.eq(starts[47], nil); check.eq(starts[38], 400); check.eq(#q.live, 64); check.eq(Play.map(q, 1) ~= nil, true, "the floor")
+	-- a column that had a sound would be heard
+	load(); EL[47] = row(393018, { total = 140 }); G = KH2Sora.GenLoad.read(nil, "kh2sora/gen/sounds.lua"); G.boss.axel = G.boss.roxas
+	e = boss(1, "axel"); at(10); send(e, rec("start", 1, 11, { id = 47 })); run(12); check.eq(names(), "se18")
 end)

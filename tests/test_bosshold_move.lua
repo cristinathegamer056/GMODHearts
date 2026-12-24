@@ -115,6 +115,29 @@ check.run("D-BOSS-80, review: he hangs in deep water, on a ladder and in noclip 
 	end
 end)
 
+check.run("Data Axel plan Task 7b, fix 1: one who is held in deep water, noclip or on a ladder is held there too; free, the engine moves him", function()
+	for _, server in ipairs({ true, false }) do
+		for _, how in ipairs({ "water", "noclip", "ladder" }) do
+			local W = world(server)
+			local p = W.player({ id = 1 })
+			nw2(p)
+			W.KH.BossHolding = function(q) return (q.nw2.kh2sora_cap or 0) > 0 end
+			for _ = 1, 5 do W.tick({ [p] = {} }) end
+			if how == "water" then p.WaterLevel = function() return 3 end else p.GetMoveType = function() return how == "noclip" and 8 or 9 end end
+			local mv = { SetVelocity = function(s, v) s.v = v end }
+			local hook_ = W.hooks["Move/kh2sora_move"]
+			check.eq(hook_(p, mv), nil, how .. ": the engine's")
+			p.nw2.kh2sora_cap = 252
+			check.eq(hook_(p, mv), true, how .. ": held"); check.eq(mv.v.z, 0)
+			p.nw2.kh2sora_cap = 0
+			check.eq(hook_(p, mv), nil, how .. ": free again")
+			p.nw2.kh2sora_cap = 252
+			p.Alive = function() return false end
+			check.eq(hook_(p, mv), nil, "dead: GMod's")
+		end
+	end
+end)
+
 check.run("T7 fix: sh_move.lua leaves sh_keyblade.lua's KH2Sora.HeldSlot alone", function()
 	local W = world(true)
 	check.eq(W.KH.HeldSlot, nil, "KH2Sora.HeldSlot is the form-slot Keyblade (sh_keyblade.lua), not the boss hold")
@@ -192,14 +215,16 @@ end)
 -- gives it back; he presses again. A fighter who is not held keeps his.
 check.run("a hold drops the held fighter's lock, whatever the boss's switches say when he is let go; a new press locks again", function()
 	for _, server in ipairs({ true, false }) do
-		for _, n in ipairs({ 1, 3 }) do
+		for _, n in ipairs({ 1, 4, 8 }) do
 			local W = world(server)
 			W.KH.BossHolding = function(q) return (q.nw2.kh2sora_cap or 0) > 0 end
 			local b = W.box({ pos = V(80, 0, 0) })
 			b.kh2sora_boss = true
+			local bits = 0
+			b.GetBodyBits = function() return bits end
 			local ps, press, none = {}, {}, {}
 			for i = 1, n do
-				local p = W.player({ id = i, pos = V(0, (i - 1) * 40, 0) })
+				local p = W.player({ id = i, pos = V(0, (i - 1) * 20, 0) })
 				nw2(p); ps[i] = p
 			end
 			for i, p in ipairs(ps) do press[p], none[p] = { down = { [IN_ALT1] = true } }, {} end
@@ -214,11 +239,15 @@ check.run("a hold drops the held fighter's lock, whatever the boss's switches sa
 			for _ = 1, 4 do W.tick(none) end
 			local tag = (server and "server" or "client") .. " n=" .. n
 			for _, p in ipairs(ps) do check.eq(p:GetLockTarget(), b, tag .. ": locked") end
-			ps[1].nw2.kh2sora_cap = 253
+			-- FOOTAGE (Data Axel, 55.0 .. 55.6 s): Burst Frontier holds him with Axel far away: the lock stays (EXE asks for the attach)
+			ps[1].nw2.kh2sora_cap = 252
+			for _ = 1, 10 do W.tick(none) end
+			check.eq(ps[1]:GetLockTarget(), b, tag .. ": held from afar: locked")
+			ps[1].nw2.kh2sora_cap, bits = 253, 32
 			W.tick(none)
-			check.eq(ps[1]:GetLockTarget(), NULL, tag .. ": held: no lock"); check.eq(ps[1]:GetAutoTarget(), NULL)
+			check.eq(ps[1]:GetLockTarget(), NULL, tag .. ": he hangs on him: no lock"); check.eq(ps[1]:GetAutoTarget(), NULL)
 			for _ = 1, 20 do W.tick(none) end
-			ps[1].nw2.kh2sora_cap = 0
+			ps[1].nw2.kh2sora_cap, bits = 0, 0
 			for _ = 1, 20 do W.tick(none) end
 			check.eq(ps[1]:GetLockTarget(), NULL, tag .. ": let go: not given back")
 			for i = 2, n do check.eq(ps[i]:GetLockTarget(), b, tag .. ": another fighter keeps his") end
@@ -281,4 +310,47 @@ check.run("the blow that ends a hold (D-BOSS-21): let go and struck in one tick 
 			check.eq(blow, true, "thrown"); check.eq(top > 5, true, "up: " .. top); check.eq(p:GetKS_form(), form)
 		end
 	end
+end)
+
+check.run("KH2Sora.InAir: from the jump's first frame in the air to the landing; not standing, walking, nor with the engine moving him", function()
+	for _, server in ipairs({ true, false }) do
+		local W = world(server)
+		local p = W.player({ id = 1 })
+		nw2(p)
+		check.eq(W.KH.InAir(p), false, "no state yet")
+		for _ = 1, 10 do W.tick({ [p] = { y = 1 } }) end
+		check.eq(W.KH.InAir(p), false, "he walks")
+		local up, down = false, false
+		for i = 1, 200 do
+			W.tick({ [p] = { down = i < 4 and { [IN_JUMP] = true } or {} } })
+			if p.pos.z > 1 then up = true; check.eq(W.KH.InAir(p), true, "at " .. p.pos.z) elseif up then down = true end
+		end
+		check.eq(up and down, true); check.eq(W.KH.InAir(p), false, "he stands again")
+	end
+	local Pack = require("kh2sora.core.loco_pack")
+	local W = world(true)
+	local p = W.player({ id = 1 })
+	nw2(p)
+	W.tick({ [p] = {} })
+	for m, air in pairs({ fall = true, blow = true, airattack = true, airflinch = true, glide = true, idle = false, attack = false, flinch = false, blowland = false, land = false, guard = false, roll = false }) do
+		p:SetMode(Pack.mode_id(m)); p:SetKS_atk(0)
+		check.eq(W.KH.InAir(p), air, m)
+	end
+	p:SetMode(Pack.mode_id("roll")); p:SetKS_roll_air(true); check.eq(W.KH.InAir(p), true, "a roll over an edge")
+	check.eq(world(true).KH.InAir({ GetMode = function() return 1 end }), false, "no Sora")
+end)
+
+check.run("held: E is dropped too, so he climbs into no vehicle; free: every key is his", function()
+	IN_USE, IN_RELOAD = IN_USE or 32, IN_RELOAD or 8192 -- (GMod's numbers: move_stub.lua has none)
+	local W = world(true)
+	local p = W.player({ id = 1 })
+	nw2(p)
+	local fn = W.hooks["StartCommand/kh2sora_held"]
+	local all = bit.bor(IN_ATTACK, IN_ATTACK2, IN_RELOAD, IN_USE, IN_JUMP)
+	local function cmd()
+		local c = { b = all }
+		c.GetButtons, c.SetButtons = function() return c.b end, function(_, v) c.b = v end
+		fn(p, c); return c.b
+	end
+	check.eq(cmd(), all, "free"); p.nw2.kh2sora_cap = 252; check.eq(cmd(), IN_JUMP, "held")
 end)

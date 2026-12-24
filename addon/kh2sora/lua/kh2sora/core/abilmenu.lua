@@ -5,6 +5,7 @@
 --     abilities 1, or 0 while their feature is off }. Level 0 = no row, no AP, no request; what is equipped stays so.
 --   lo (a loadout) = { set = { [name] = copies; growth 0 | 1 }, order = { name .. } one entry per equipped copy }
 --   AbilMenu.new_loadout(set) -> lo           from the starting set (the ConVars); growth is on unless set[name] is 0
+--   AbilMenu.start(set, ctx) -> lo   the same, but only what fits, in Abil.START's order: too dear = left out, a cheaper one after it may still come
 --   AbilMenu.used(lo, ctx) -> AP
 --   AbilMenu.rows(lo, ctx, order_of) -> { { name, copy, on, cost, cat, grey } .. } one row per copy, by category (Action,
 --     Growth, Support) then order_of(name) = 03system's place; grey = off and too dear (KH2 greys it)
@@ -12,9 +13,11 @@
 --     "none" | "ap". KH2's rule: used + cost <= AP max (EXE via Kairi sora_camp_abil.h:146).
 --     Off takes the last copy out
 --   AbilMenu.load(lo, { { name, copies } .. }, ctx) -> copies kept   the list replaces the loadout, in order, what fits; a
---     growth ability it does not name is on when it fits
+--     growth ability it does not name is on when it fits; one it names as on has its place kept, wherever it stands
+--   AbilMenu.lost(had, set, level) -> { name .. }   what counts now (level) and is on in fewer copies than in had
 --   AbilMenu.trim(lo, ctx, fresh) -> { names taken out }   until it fits: first what is in fresh = { [name] = true } (rows that
---     did not count before: they start switched off, what he equipped stays; ours), then from the end of the equip order (GUESS: Kairi)
+--     did not count before: they start switched off, what he equipped stays; ours), then from the end of the equip order (GUESS: Kairi),
+--     the growth abilities, what he moves with, after everything else (ours)
 --   AbilMenu.encode(lo) -> "163=2,560=1,564=0"   item id = copies in equip order, growth off = 0 (NW2String and file)
 --   AbilMenu.decode(s) -> set, list | nil        nil = empty, malformed or too long; unknown ids dropped, copies capped
 --   AbilMenu.save(s, name, n, up, has) -> s   the player's saved string after a pick of his was answered with n copies: up = at
@@ -63,6 +66,30 @@ function AbilMenu.new_loadout(set)
 		for _ = 1, math.min(math.floor(n), maxOf(d)) do add(lo, name) end
 	end
 	return lo
+end
+
+local startOrder
+function AbilMenu.start(set, ctx)
+	if not startOrder then
+		local seen = {}
+		startOrder = {}
+		for _, l in ipairs({ Abil.START, Abil.menu_names() }) do
+			for _, name in ipairs(l) do if not seen[name] then seen[name] = true; startOrder[#startOrder + 1] = name end end
+		end
+	end
+	local want, list = AbilMenu.new_loadout(set), {}
+	for _, name in ipairs(startOrder) do list[#list + 1] = { name, want.set[name] or 0 } end
+	local lo = { set = {}, order = {} }
+	AbilMenu.load(lo, list, ctx)
+	return lo
+end
+
+function AbilMenu.lost(had, set, level)
+	local out = {}
+	for _, name in ipairs(Abil.menu_names()) do
+		if (level(name) or 0) > 0 and (set[name] or 0) < math.min(had[name] or 0, maxOf(Abil.DEFS[name])) then out[#out + 1] = name end
+	end
+	return out
 end
 
 -- what one copy costs now; nil = it does not count (no row)
@@ -137,13 +164,20 @@ function AbilMenu.load(lo, list, ctx)
 		end
 		return (AbilMenu.request(lo, { name = name, on = true }, ctx))
 	end
+	local kept4 = 0 -- AP of the growth abilities the list still has to come to
+	local function growthCost(e)
+		local d = type(e) == "table" and def(e[1])
+		return d and d.growth and (tonumber(e[2]) or 0) >= 1 and counts(e[1], ctx) or 0
+	end
+	for _, e in ipairs(list or {}) do kept4 = kept4 + growthCost(e) end
 	for _, e in ipairs(list or {}) do
 		local name = type(e) == "table" and e[1]
 		local d = def(name)
 		if d then
 			said[name] = true
+			kept4 = kept4 - growthCost(e)
 			for _ = 1, math.min(math.floor(tonumber(e[2]) or 0), maxOf(d)) do
-				if one(name) then kept = kept + 1 end
+				if (d.growth or AbilMenu.used(lo, ctx) + (counts(name, ctx) or 0) + kept4 <= ctx.ap_max) and one(name) then kept = kept + 1 end
 			end
 		end
 	end
@@ -155,16 +189,17 @@ end
 
 function AbilMenu.trim(lo, ctx, fresh)
 	local gone = {}
-	local function pass(only)
+	local function pass(only, growth)
 		local i = #lo.order
 		while i >= 1 and AbilMenu.used(lo, ctx) > ctx.ap_max do
 			local name = lo.order[i]
-			if (not only or only[name]) and (counts(name, ctx) or 0) > 0 then gone[#gone + 1] = take(lo, i) end
+			if (not only or only[name]) and (growth or not Abil.DEFS[name].growth) and (counts(name, ctx) or 0) > 0 then gone[#gone + 1] = take(lo, i) end
 			i = i - 1
 		end
 	end
-	if fresh then pass(fresh) end
+	if fresh then pass(fresh, true) end
 	pass()
+	pass(nil, true)
 	return gone
 end
 

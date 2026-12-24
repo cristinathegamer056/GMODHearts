@@ -318,7 +318,7 @@ end)
 -- ---------------------------------------------------------------- the whole path (GMod stubs)
 local logs, chat, g2, cmds, hooks, cbs, nets = {}, {}, {}, {}, {}, {}, {}
 local cv = {
-	kh2sora_feature_bosses = "1", kh2sora_boss_admins = "0", kh2sora_boss_level = "49", kh2sora_sora_level = "50", kh2sora_sora_level_data = "99",
+	kh2sora_feature_bosses = "1", kh2sora_boss_admins = "0", kh2sora_boss_level = "49", kh2sora_sora_level = "50", kh2sora_sora_level_data = "99", kh2sora_power_boosts = "0",
 	kh2sora_boss_ring = "900", kh2sora_boss_max = "8", kh2sora_debug_boss = "1", kh2sora_debug_tools = "1", kh2sora_hp_scale = "1",
 	kh2sora_feature_hurt = "1", kh2sora_feature_guard = "1", kh2sora_debug_move = "1",
 }
@@ -395,6 +395,7 @@ local function mkply(id, x, y, yaw)
 	function p:IsListenServerHost() return self.id == 1 end
 	function p:IsPlayer() return true end
 	function p:SetNW2Entity() end -- plan 3 Task 5 (sv_boss.lua: the boss a fighter fights)
+	function p:SetNW2String() end -- (Data Axel plan Task 20: the start scene's length and his place)
 	function p:SetNW2Float(k, v) self.nw2f = self.nw2f or {}; self.nw2f[k] = v end -- D-BOSS-32: the intro camera's start
 	function p:GetNW2Float(k, d) return self.nw2f and self.nw2f[k] or d end
 	function p:IsNPC() return false end
@@ -1003,6 +1004,65 @@ local HITS = { -- power; Data HP before, after; Story HP before, after (his atta
 	{ 150, 45, 12, 24, 11, "the spin's first hit" }, { 25, 8, 2, 4, 2, "its middle hits, the long combo's later ones" }, { 50, 15, 4, 8, 4, "its last" },
 	{ 100, 30, 8, 16, 7, "a swing, an orb, a pillar" }, { 200, 60, 16, 32, 14, "the charge" }, { 250, 75, 20, 40, 18, "the clash, the recapture" },
 }
+check.run("the host's Power Boosts make the fight's Sora stronger, Data and Story, at once", function()
+	for _, mode in ipairs({ "data", "story" }) do
+		fresh(); cv.kh2sora_power_boosts = "0"
+		dataSpawn(a, "t0", mode)
+		local boss = made[#made]
+		local function dmg()
+			logs = {}; KH2Sora.BossTakeHit(boss, a, { power = 1000 }, 3, 0)
+			return tonumber((has("^BOSS hit by=1 ") or ""):match("dmg=(%d+)"))
+		end
+		cv.kh2sora_debug_boss = "1"
+		check.eq(dmg(), 70, "30 + 3 - 26"); cv.kh2sora_power_boosts = "7"; check.eq(dmg(), 140)
+		cmds.kh2sora_dbg_boss_end(a)
+	end
+	cv.kh2sora_power_boosts = "0"
+end)
+
+check.run("a Data fight at a low level: one plain line, for him who may change it and for him who may not; none in Story, at 99, or when he stands nearly as many blows", function()
+	local keep, keepHp, keepAttack = soralevel.lv, soralevel.hpl, KH2Sora.HeldRow
+	soralevel.lv, soralevel.hpl = {}, {}
+	for l = 1, 99 do soralevel.lv[l] = { str = 90, mag = 80, def = l < 60 and 2 or 53 }; soralevel.hpl[l] = l < 60 and 10 or 110 end -- strong hits: only his health is low
+	for _, c in ipairs({ { 1, "data", a, 1, "You can raise the level in the settings." }, { 1, "data", b, 1, "The host can raise the level." }, { 99, "data", a, 0 }, { 60, "data", a, 0 }, { 1, "story", a, 0 } }) do
+		cv.kh2sora_sora_level_data = tostring(c[1])
+		fresh(); chat = {}
+		dataSpawn(c[3], "t0", c[2]); check.eq(#chat, c[4], c[1] .. " " .. c[2] .. ": " .. table.concat(chat, " | "))
+		if c[5] then check.eq(chat[1], c[3].id .. ": Sora is only level 1 in Data fights, with little health and Defense: Data t0 beats him with a few hits. " .. c[5]) end
+		cmds.kh2sora_dbg_boss_end(a)
+	end
+	cv.kh2sora_sora_level_data = "99"; soralevel.lv, soralevel.hpl = keep, keepHp
+end)
+
+-- a boss who strikes himself for the nearest fighter with the attack rows 1839 (a reaction command's: boost 4) and 5, once each
+check.run("Reaction Boost: half as much again on a reaction command's row, from Sora's level 33 on; not on another row", function()
+	local A = require("lib.bdxasm")
+	local function strike(row)
+		return { "push.d.wp", 8 }, { "push", row }, { "push", -1 }, { "push", 0 }, { "syscall", 2, 10 }, { "pop.wp", 28 },
+			{ "push.d.wp", 28 }, { "push.wp", 0 }, { "push", 0 }, { "push", 0 }, { "syscall", 2, 17 }
+	end
+	local code = { "init", { "pop.wp", 4 }, { "push.wp", 0 }, { "push", 1 }, { "push", 0 }, { "syscall", 2, 9 }, { "ret" },
+		"main", { "syscall", 1, 3 }, { "pop.wp", 8 } }
+	for _, r in ipairs({ 1839, 5 }) do for _, i in ipairs({ strike(r) }) do code[#code + 1] = i end end
+	for _, i in ipairs({ "wait", { "halt" }, { "b", "wait" } }) do code[#code + 1] = i end
+	local def = BossTest.def()
+	def.name, def.label, def.bdx = "rb", "rb", A.asm(code, { triggers = { [0] = "init", [1] = "main" }, work = 64 })
+	def.tables.atkp = { [1839] = { power = 100, react = 0, revenge = 0, boost = 4 }, [5] = { power = 100, react = 0, revenge = 0, boost = 0 } }
+	for l = 1, 99 do def.tables.lv[l] = { 100, 45, 26, 16, 5 } end
+	KH2Sora.BossRegister("rb", def)
+	for lv, want in pairs({ [99] = 11, [33] = 11, [32] = 7 }) do -- 30 + 3 - 26 = 7, + ceil(3.5)
+		fresh(); cv.kh2sora_sora_level_data = tostring(lv)
+		dataSpawn(a, "rb", "data")
+		local boss = made[#made]
+		for _ = 1, 5 do now = now + 1 / 60; tick = tick + 1; boss:Think() end
+		local got = {}
+		for _, l in ipairs(logs) do got[#got + 1] = tonumber(l:match("^BOSS hit by=%d dmg=(%d+) %(mod rc%)")) end
+		check.eq(table.concat(got, " "), want .. " 7", "level " .. lv .. ": " .. table.concat(logs, " | "))
+		cmds.kh2sora_dbg_boss_end(a)
+	end
+	cv.kh2sora_sora_level_data = "99"
+end)
+
 check.run("D-BOSS-38: worn armour: Defense added, the general resistance item by item in slot order, each step rounded up (EXE)", function()
 	for mode, F in pairs(FIGHT) do
 		local def, general = BossHits.worn(mode, F.def)
@@ -1189,4 +1249,43 @@ check.run("a hit on one a boss holds (sv_hurt.lua): the hold ends before the blo
 	local ba = blow(4)
 	check.eq(a.hseq, 2); check.eq(a.health, 84); check.eq(ba.refused, true, "a hit for his attack, as invulnerable frames")
 	KH2Sora.BossHitHeld = real
+end)
+
+check.run("kh2sora_dbg_boss_round: round the ring's real middle, thrown ones come back to their spot, who is out counts no more, off", function()
+	_G.hook.Remove = function(ev, id) hooks[ev .. "/" .. id] = nil end
+	local HOOK = "Tick/kh2sora_dbg_boss_round"
+	for _, p in ipairs(players) do
+		p.SetLocalVelocity, p.IsBot = function() end, function() return false end
+		p.SetEyeAngles, p.EyeAngles = function(s, v) s.eye = v end, function(s) return s.eye end
+		p.OBBMins, p.OBBMaxs = function() return Vector(-16, -16, 0) end, function() return Vector(16, 16, 72) end
+	end
+	local air = {}
+	KH2Sora.InAir = function(p) return air[p] == true end
+	local function secs(n) for _ = 1, 60 * n + 1 do now = now + 1 / 60; if hooks[HOOK] then hooks[HOOK]() end end end
+	fresh(); logs = {}
+	cmds.kh2sora_dbg_boss_round(a, nil, { "300" }); check.eq(has("BOSS no fight") ~= nil, true); check.eq(hooks[HOOK], nil)
+	spawn(a, "t0"); logs = {}
+	for _, bad in ipairs({ { "x" }, { "300", "0" }, { "99999" } }) do cmds.kh2sora_dbg_boss_round(a, nil, bad) end
+	check.eq(count("BOSS ERROR"), 3); check.eq(hooks[HOOK], nil)
+	cmds.kh2sora_dbg_boss_round(a, nil, { "300", "9000" })
+	local n = #players
+	local x, y = has("dbg round cm=300 mid="):match("mid=(%-?%d+),(%-?%d+) n=" .. n)
+	x, y = tonumber(x), tonumber(y)
+	for _, p in ipairs(players) do
+		check.near(math.sqrt((p.pos.x - x) ^ 2 + (p.pos.y - y) ^ 2), 300 / 2.54, 1); check.eq(p.health, 9000)
+		check.near(math.sin(math.rad(p.eye.y)) * 300 / 2.54, y - p.pos.y, 1, "he looks at the middle")
+	end
+	check.near(a.pos.x, x, 1); check.eq(a.pos.y > y, true, "the first on the +y side")
+	secs(1); check.eq(has(("in=%d there=%d floor=%d back=0"):format(n, n, n)) ~= nil, true, table.concat(logs, " | "))
+	local bx, by = b.pos.x, b.pos.y
+	b.pos, b.health, air[b], logs = Vector(bx + 60, by, 50), 5, true, {}
+	secs(1)
+	check.near(b.pos.x, bx, 0.01); check.near(b.pos.y, by, 0.01); check.eq(b.pos.z, 50, "his height stays his"); check.eq(b.health, 9000)
+	check.eq(has(("in=%d there=%d floor=%d back=1"):format(n, n - 1, n - 1)) ~= nil, true, table.concat(logs, " | "))
+	c.alive = false; hooks["PlayerDeath/kh2sora_boss"](c); c.pos, logs = Vector(1, 2, 0), {}
+	secs(1); check.eq(has(("in=%d there=%d"):format(n - 1, n - 1)) ~= nil, true, table.concat(logs, " | ")); check.eq(c.pos.x, 1, "out: left alone")
+	cmds.kh2sora_dbg_boss_round(a, nil, { "off" }); check.eq(hooks[HOOK], nil)
+	cmds.kh2sora_dbg_boss_round(a, nil, { "300" }); check.eq(hooks[HOOK] ~= nil, true)
+	cmds.kh2sora_dbg_boss_end(a); hooks[HOOK](); check.eq(hooks[HOOK], nil, "over with the fight")
+	KH2Sora.InAir = nil; for _, p in ipairs(players) do p.maxh = nil end; fresh()
 end)

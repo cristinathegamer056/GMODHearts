@@ -31,6 +31,9 @@
 --   Keyblade's only (W6); a gun's lock turns the shoulder camera off (SC.wanted: no lock) and runs this camera.
 --   Logs: "kh2sora: LCAM on ent=..", "LCAM switch ent=..", every 30 steps "LCAM t=.. yaw yawT dist hand fT fS framing
 --   view tgt=x,y" (tgt = the target's screen position 0..1, last drawn frame), "LCAM off hand=..".
+-- A boss's camera_watch (Data Axel plan Task 7; KH2 camera mode 3, EXE): while KH2Sora.BossWatch() (cl_boss.lua) names a place, the lock
+--   camera runs with it as its target and the watch params (core/lockcam.lua), before a lock-on and before the shoulder camera; then whatever
+--   would run without it goes on from its eye. camera_reset (KH2Sora.BossCamReset) = R3, on the next frame of the field camera.
 -- Shoulder camera (weapons plan task 9, spec 6.5, G11): while KH2Sora.ShoulderCamOn(LocalPlayer()) (sh_weapons.lua:
 --   kh2sora_feature_weapons 1 and a gun out, alive, no vehicle / noclip / ladder / water, no lock) the view blends over
 --   SC.BLEND s (weight w, core/shouldercam.lua) to an over-the-shoulder eye SC.eye(feet, view yaw, view pitch), angles
@@ -182,7 +185,27 @@ local function holeBefore(gf, gt, half, off)
 	return best and gf + way * best or nil
 end
 
-local function makeCollide(margin)
+-- The wall for the camera in a boss's room (BossGen.CAMERA, D-BOSS-111), on the glass and on the map alike: S.room = { ring, r } this frame | nil.
+-- from = where the eye was when it began to count for him (the fight's start, an eased end of a hold's): from there the wall closes
+-- in (ours; KH2's camera is in the room from the start). The watch camera is tested as the others (KH2's mode 3, EXE case 3)
+local ROOM_EASE = 30 -- KH2 frames
+local Ring = include("kh2sora/core/ring.lua")
+local function room(ply, n)
+	local ring = KH2Sora.BossRing and KH2Sora.BossRing(ply) or nil
+	if not (ring and ring.cam) then S.room = nil return end
+	local R = S.room
+	if not R or R.ent ~= ring.ent then
+		local eye = S.cur and S.cur.eye or S.eased and toG(S.cam.eye)
+		R = { ent = ring.ent, t = 0, from = eye and math.sqrt((eye.x - ring.x) ^ 2 + (eye.y - ring.y) ^ 2) or 0 }
+		S.room = R
+	end
+	S.eased = nil
+	R.t = R.t + n
+	local k = math.min(1, R.t / ROOM_EASE)
+	R.ring, R.r = ring, ring.cam + math.max(0, R.from - ring.cam) * (1 - k * k * (3 - 2 * k))
+end
+
+local function mapWalls(margin)
 	-- pass 1 (EXE, look target -> eye target): the hull. pass 2 (EXE case 0, look -> followed eye):
 	-- KH2's line check.
 	return function(from, to, pass)
@@ -202,6 +225,18 @@ local function makeCollide(margin)
 		return true, toKH(to2)
 	end
 end
+local function makeCollide(margin)
+	local walls = mapWalls(margin)
+	return function(from, to, pass)
+		local hit, at = walls(from, to, pass)
+		local R = S.room
+		if not R then return hit, at end
+		local gf, gt = toG(from), toG(hit and at or to)
+		local x, y, z = Ring.eye(R.ring, R.r, gf.x, gf.y, gf.z, gt.x, gt.y, gt.z)
+		if not x then return hit, at end
+		return true, toKH(Vector(x, y, z))
+	end
+end
 
 -- ---- shoulder camera state (task 9): w = blend weight, on = KH2Sora.ShoulderCamOn last frame
 local SH = { w = 0, on = false, frame = -1, logT = 0 }
@@ -219,7 +254,7 @@ local function shoulderStep(ply)
 	local f = FrameNumber()
 	if f == SH.frame then return end
 	SH.frame = f
-	local on = KH2Sora.ShoulderCamOn ~= nil and KH2Sora.ShoulderCamOn(ply) or false
+	local on = KH2Sora.ShoulderCamOn ~= nil and KH2Sora.ShoulderCamOn(ply) and not (KH2Sora.BossWatch and KH2Sora.BossWatch()) or false
 	local changed = on ~= SH.on
 	if changed then
 		SH.on = on
@@ -276,7 +311,7 @@ local function begin(ply)
 		hitsT = 0, hits = 0, maxJump = 0, spot = ply:GetNW2Int("kh2sora_camspot", 0),
 	}
 	S.collide = makeCollide(Units.khcm_to_u(S.p.wallMargin))
-	S.lp = LockCam.params(S.p)
+	S.lp, S.wp = LockCam.params(S.p), LockCam.params(S.p, true)
 	-- the lock camera's chest -> eye line (EXE): pass 2's line check
 	S.lockCollide = function(from, to) return S.collide(from, to, 2) end
 	log("CAM on (preset 0: dist %.0f [%.0f, %.0f] cm, fov %.2f rad, fovy %.1f deg)", S.p.distDef, S.p.distMin,
@@ -372,7 +407,7 @@ local function update(ply)
 		-- camera the field camera starts anew behind the player, there at once (EXE), at its normal
 		-- distance, whatever it had before (EXE writes +0xCC, the default 420, into +0x58)
 		S.afterHold, S.cam, S.prev, S.cur, S.lastFeet, S.lock, S.lockEnt = nil, FieldCam.new(), nil, nil, nil, nil, nil
-		S.lastEyeKH = nil
+		S.lastEyeKH, S.room = nil, nil
 		S.face = MM.cam_yaw(KH2Sora.DrawYaw and KH2Sora.DrawYaw(ply) or ply:EyeAngles().y)
 		FieldCam.behind(S.cam, toKH(KH2Sora.DrawOrigin and KH2Sora.DrawOrigin(ply) or ply:GetPos()), S.face, S.p)
 		mouseX, mouseY = 0, 0 -- (moved while the other view was on)
@@ -380,6 +415,7 @@ local function update(ply)
 		if last and last.ease then -- it goes over from that camera's last picture: only what is shown, the aims are set (EXE)
 			S.cam.eye, S.cam.look = toKH(last.eye), toKH(last.look)
 			S.cam.fov, S.cam.roll = last.fov * DEG, last.roll * DEG
+			S.eased = true
 		end
 		log("CAM behind after a hold face=%.1f dist=%.0f", S.face / DEG, S.cam.dist)
 	end
@@ -393,6 +429,7 @@ local function update(ply)
 	local mdx, mdy = MM.cam_mouse(mouseX, mouseY, GetConVarNumber("m_yaw"), GetConVarNumber("m_pitch"),
 		GetConVarNumber("sensitivity"))
 	mouseX, mouseY = 0, 0
+	if KH2Sora.BossIntroHolds and KH2Sora.BossIntroHolds() then pad, mdx, mdy = nil, 0, 0 end -- (KH2's start scene: this camera waits behind him, unseen)
 	-- one input for all n substeps (as FieldCam.run: the mouse and the R3 edge only on the first)
 	local s = sampleInput(ply, pad, mdx, mdy)
 	local resetBehind = S.resetPending
@@ -400,6 +437,10 @@ local function update(ply)
 	-- lock mode (phase 3 task 11): KH2 camera mode 2 while the lock holds
 	local le = ply.GetLockTarget and ply:GetLockTarget() or NULL
 	local lockOn = cvLockon and cvLockon:GetBool() and IsValid(le) and S.cur ~= nil
+	local watch = S.cur ~= nil and KH2Sora.BossWatch and KH2Sora.BossWatch() or nil
+	if watch then lockOn, le = true, "watch" end -- (a target of its own for what follows)
+	room(ply, n)
+	if KH2Sora.BossCamReset and KH2Sora.BossCamReset() then S.camReset = true end -- (KH2: only the field camera asks for it, EXE)
 	if lockOn and (not S.lock or S.lockEnt ~= le) then
 		if not S.lock then
 			S.lock = LockCam.new()
@@ -417,7 +458,7 @@ local function update(ply)
 		S.lock, S.lockEnt = nil, nil
 	end
 	if S.lock then
-		local c = KH2Sora.BossCenter and KH2Sora.BossCenter(le) or le:LocalToWorld(le:OBBCenter())
+		local c = watch or KH2Sora.BossCenter and KH2Sora.BossCenter(le) or le:LocalToWorld(le:OBBCenter())
 		local tgt = toKH(c)
 		-- W6 (weapons task 10): only the Keyblade's mouse 2 is the lock sweep; another weapon's mouse 2 is
 		-- its secondary and leaves the camera's mouse turn alone
@@ -429,7 +470,7 @@ local function update(ply)
 			mouse_dx = mouse2 and 0 or s.mouse_dx, -- mouse 2 held: a sweep is the switch (cl_input.lua)
 		}
 		local opts = {
-			p = S.lp, run = s.run, fovyDeg = FieldCam.fovy_deg(S.p), aspect = ScrW() / math.max(ScrH(), 1),
+			p = watch and S.wp or S.lp, run = s.run, fovyDeg = FieldCam.fovy_deg(S.p), aspect = ScrW() / math.max(ScrH(), 1),
 			collide = S.lockCollide,
 		}
 		for i = 1, n do
@@ -455,6 +496,11 @@ local function update(ply)
 			s.face_yaw = S.face
 		end
 		log("CAM reset behind (shoulder off) face=%.1f", KH2Sora.DrawYaw and KH2Sora.DrawYaw(ply) or 0)
+	end
+	if S.camReset then
+		S.camReset, s.reset = nil, true
+		if KH2Sora.DrawYaw then S.face = MM.cam_yaw(KH2Sora.DrawYaw(ply)); s.face_yaw = S.face end
+		log("CAM reset by the boss")
 	end
 	for i = 1, n do
 		local si = s

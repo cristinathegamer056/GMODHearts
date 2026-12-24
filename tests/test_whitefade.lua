@@ -35,6 +35,7 @@ check.run("the glue: the strongest of all that ask, once, over the whole HUD (Po
 	draw(); check.eq(#rects, 1); check.eq(rects[1][1] .. ":" .. rects[1][4], "255:64")
 	b = 1; draw(); check.eq(#rects, 2); check.eq(rects[2][4], 255)
 	a, b = 0, nil; draw(); check.eq(#rects, 2)
+	b = 0.5; KH2Sora.WhiteAdd("b", function() return b, true end); draw(); check.eq(rects[3][1] .. ":" .. rects[3][3] .. ":" .. rects[3][4], "0:0:128", "black"); rects[3] = nil
 	KH2Sora.WhiteAdd("b", function() error("oops") end)
 	a = 1; draw(); draw(); check.eq(#rects, 4, "the other one still shows")
 	check.eq(open, 0, "every Start2D ended")

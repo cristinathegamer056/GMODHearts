@@ -64,8 +64,8 @@ local function setv(vm, a, x, y, z, w)
 end
 local function getv(vm, a) return b2f(peek(vm, a)), b2f(peek(vm, a + 4)), b2f(peek(vm, a + 8)), b2f(peek(vm, a + 12)) end
 
-check.run("the groups are registered (28 calls)", function()
-	local want = { bghit = 5, bg = 2, effect = 9, screen = 2, camera = 1, status = 2, area = 1, event = 1, tutorial = 1,
+check.run("the groups are registered (34 calls)", function()
+	local want = { bghit = 5, bg = 2, effect = 9, screen = 2, camera = 3, light = 4, status = 2, area = 1, event = 1, tutorial = 1,
 		command = 1, player = 1, magic = 1, thread = 1 }
 	local got, n = {}, 0
 	for _, d in ipairs(World.DEFS) do
@@ -74,7 +74,7 @@ check.run("the groups are registered (28 calls)", function()
 		n = n + 1
 		check.eq(r.tag == "GUESS" or r.tag:find(check.EXE) ~= nil, true, "tag of " .. d[1] .. "," .. d[2])
 	end
-	check.eq(n, 28)
+	check.eq(n, 34)
 	for g, k in pairs(want) do check.eq(got[g], k, g) end
 end)
 
@@ -299,4 +299,34 @@ check.run("thread_start / magic_start_thread over the context cap answer 0", fun
 	check.eq(call(vm, ctx, "trap_thread_start", { 0, 300, 0, 0 })[1], 0)
 	check.eq(call(vm, ctx, "trap_magic_start_thread", { 400, 5 })[1], 0)
 	check.eq(#vm.threads, n)
+end)
+
+-- Data Axel plan Task 7
+check.run("camera_watch(obj) / camera_reset(): events", function()
+	local vm, o, ctx = setup({})
+	call(vm, ctx, "trap_camera_watch", { OBJ }); call(vm, ctx, "trap_camera_reset", {})
+	local e = BossObj.drain(o)
+	check.eq(#e, 2); check.eq(e[1][1], "camera_watch"); check.eq(e[1][2], o.handle); check.eq(e[2][1], "camera_reset")
+end)
+
+check.run("the map's light: made, switched on (flag 1), a colour of 128 in so many GFR, faded out; each has its own number", function()
+	local vm, o, ctx = setup({})
+	local a = call(vm, ctx, "trap_light_create", { 0 })[1]
+	call(vm, ctx, "trap_light_set_color", { a, 80, 81, 82, f2b(60) })
+	check.eq(#BossObj.drain(o), 0, "without flag 1 KH2 shows nothing (EXE)")
+	call(vm, ctx, "trap_light_set_flag", { a, 1 })
+	call(vm, ctx, "trap_light_set_color", { a, 80, 81, 82, f2b(60) })
+	call(vm, ctx, "trap_light_fadeout", { a, f2b(30) })
+	local e = BossObj.drain(o)
+	check.eq(#e, 2)
+	check.eq(table.concat(e[1], " "), "light 80 81 82 60"); check.eq(e[1].n, 1)
+	check.eq(table.concat(e[2], " "), "light fade 30"); check.eq(e[2].n, 1)
+	call(vm, ctx, "trap_light_fadeout", { a, f2b(30) }); check.eq(#BossObj.drain(o), 0, "gone: it can go only once")
+	local c = call(vm, ctx, "trap_light_create", { 0 })[1]
+	check.eq(c ~= a and c ~= 0, true)
+	call(vm, ctx, "trap_light_set_flag", { c, 1 }); call(vm, ctx, "trap_light_set_color", { c, 0, 0, 0, f2b(0) })
+	check.eq(BossObj.drain(o)[1].n, 2)
+	for _, n in ipairs({ "set_flag", "set_color", "fadeout" }) do call(vm, ctx, "trap_light_" .. n, { 0, 1, 1, 1, 0 }) end -- (no light: KH2 has no such case)
+	check.eq(#BossObj.drain(o), 0)
+	check.eq(World.line({ "light", 80, 81, 82, 60, n = 1 }), "BOSS light 80 81 82 60")
 end)

@@ -179,6 +179,14 @@ function Abil.move_of(motion)
 	return nil
 end
 
+-- What a player without a saved list starts with, while it fits his Ability Points (ours; KH2's Sora puts on what he has learned himself): what he
+-- moves with first, then what keeps him alive, then longer combos, then the finishers. What is not named comes after, by item id
+Abil.START = { "dodgeroll", "highjump", "quickrun", "aerialdodge",
+	"aerialrecovery", "leafbracer", "counterguard", "secondchance", "oncemore",
+	"comboplus", "aircomboplus",
+	"guardbreak", "explosion", "aerialfinish", "upperslash", "aerialsweep", "aerialspiral", "horizontalslash", "slapshot", "dodgeslash", "slidedash",
+	"retaliatingslash", "finishingleap", "finishingplus", "comboboost", "aircomboboost" }
+
 local names, byItem = nil, nil
 local function scan()
 	names, byItem = {}, {}

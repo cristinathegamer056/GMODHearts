@@ -204,6 +204,38 @@ check.run("test_cl_cmenu_draw", function()
 	me.kb = false; polys = 0; paint(); check.eq(polys, 0, "another weapon: nothing")
 end)
 
+-- EXE: a command with Flags bit 3 (Clear Light) runs group 3 in the slot, the one with "COMBO!" over it; a bake without it: as the others
+check.run("the Reaction slot: a combo command has its own group, from its first frame, again when the next one comes", function()
+	local HS, R = require("kh2sora.core.hudseq"), S.Hud.data.pieces.rcslot
+	local quads0, seen = HS.quads, {}
+	HS.quads = function(d, seq, ag, f) seen[ag] = seen[ag] or f; return quads0(d, seq, ag, f) end
+	local function drawn() seen = {}; hooks["HUDPaint/kh2sora_cmenu"](); return seen end
+	local own, ags = R.ag_flag or 7, S.Hud.data.seqs.command.agroups
+	ags[own] = ags[own] or ags[R.ag_offered] -- (the made-up bake has two groups)
+	local was = R.ag_flag
+	fresh(); _G.SLOT = nil; drawn()
+	R.ag_flag = own
+	_G.SLOT = { id = "boss_rc", text = "Overtaker", glyph = true }
+	local a = drawn(); check.eq(a[R.ag_offered] ~= nil, true)
+	for _ = 1, 20 do drawn() end
+	_G.SLOT = { id = "boss_rc", text = "Clear Light", glyph = true, combo = true }
+	a = drawn(); check.eq(a[own] ~= nil and a[own] <= 1, true, "its own group, from the start")
+	R.ag_flag = 9999; a = drawn(); check.eq(a[R.ag_offered] ~= nil, true, "a bake without it")
+	R.ag_flag = was; _G.SLOT = nil; HS.quads = quads0
+end)
+
+check.run("the Reaction slot: a command he cannot use now is drawn darker, nothing after it is (D-HUD-68)", function()
+	local HD = S.HudDraw
+	local lit0, poly0, most = HD.lit, HD.poly, nil
+	HD.lit = function(mat, sheet, p, ox, oy, unit, c, ...) most = math.max(most or 0, HD.shade and c[1] or 0); return lit0(mat, sheet, p, ox, oy, unit, c, ...) end
+	fresh(); _G.SLOT = { id = "boss_rc", text = "Burst Frontier", glyph = true }
+	hooks["HUDPaint/kh2sora_cmenu"](); check.eq(most, 0, "usable: no shade")
+	_G.SLOT = { id = "boss_rc", text = "Burst Frontier", glyph = true, dim = true }
+	hooks["HUDPaint/kh2sora_cmenu"](); check.eq(most > 0 and most <= 0.6001, true, "its frame: " .. most)
+	check.eq(HD.shade, nil, "nobody else's")
+	HD.lit, HD.poly, _G.SLOT = lit0, poly0, nil
+end)
+
 check.run("test_cl_cmenu_bright", function() -- user 2026-12-15: the menu's art over 1.0 as KH2 has it, in every page; the test ConVar 0 = clamped
 	local HD, HS = S.HudDraw, require("kh2sora.core.hudseq")
 	local over, added, lit0, quads0 = 0, 0, HD.lit, HS.quads
@@ -391,7 +423,7 @@ check.run("test_cl_cmenu_rc_place", function() -- EXE: text_x of the slot's grou
 	for _ = 1, 10 do paintMenu() end -- its opening is over
 	row[11] = 0; local i0, t0 = xs()
 	row[11] = 1; local i1, t1 = xs()
-	-- a long name ends inside that slot's shorter frame (86 units, the others 111; + the last cell's empty margin), also right after a change of look
+	-- a long name ends inside the look's own slot (MenuStyle.rcWidth; + the last cell's empty margin), in both builds' art, also right after a change of look
 	local function wide()
 		local _, list = drawn(paintMenu)
 		local a, z, on = 1e9, -1e9, false
@@ -402,11 +434,24 @@ check.run("test_cl_cmenu_rc_place", function() -- EXE: text_x of the slot's grou
 		return (z - a) / u
 	end
 	_G.SLOT.text = ("Duel "):rep(12)
-	local w1 = wide(); row[11] = 0; local w0 = wide(); row[11] = 1; local w2 = wide()
-	check.eq(w1 <= 90 and w1 > 50, true, string.format("short frame: %.1f", w1)); check.near(w2, w1, 0.01, "again")
-	check.eq(w0 > w1 and w0 <= 118, true, string.format("long frame: %.1f", w0))
-	_G.SLOT.text = "Duel"
 	row[11] = real
+	local MS = require("kh2sora.core.menustyle")
+	local function fits(key)
+		local sh = key == "tt0" and S.Hud.data.sheets.command or S.Hud.look.data.sheets.command
+		local was = sh.scale
+		for _, scale in ipairs({ 2, 1 }) do
+			sh.scale = scale
+			local w, room = wide(), MS.rcWidth(key, scale)
+			check.eq(w > room * 0.75 and w <= room + 7, true, string.format("%s, scale %d: %.1f in %d", key, scale, w, room))
+		end
+		sh.scale = was
+	end
+	for _, key in ipairs({ "zz0", "lm0", "hb1", "tt0", "zz0" }) do
+		if key ~= "tt0" then looks[key] = true end
+		look(key); check.eq(S.CMenuLook(), key, "the look"); fits(key)
+	end
+	d = S.Hud.look.data; row = d.seqs.command.agroups[R.ag_offered] -- (loaded anew)
+	_G.SLOT.text = "Duel"
 	check.near(t0 - t1, 35 * u, 0.01, "text"); check.near(i0 - i1, 35 * u, 0.01, "the button follows")
 	look("tt0"); for _ = 1, 10 do paintMenu() end
 	local i2 = xs()

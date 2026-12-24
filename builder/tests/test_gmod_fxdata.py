@@ -901,6 +901,96 @@ class Boss(unittest.TestCase):
             self.assertEqual(pack_elems(gen1, pk), pack_elems(gen2, pk))
 
 
+def second_boss(**kw):
+    import test_boss_roster as r
+    return unittest.mock.patch.dict(fxdata.BOSSES, made=r.ONE._replace(**kw))
+
+
+class MoreBosses(unittest.TestCase):
+    """Data Axel plan Task 14: any boss of the roster gets his pack and his index, by his row alone; those before him keep theirs"""
+    def build(self, *pres):
+        fx = boss_effects()
+        look = fx["bex390.71"][0][0]
+        unseen = fx["bex390.73"][0][0]
+        for pre in pres:
+            fx[pre + ".7"] = ([look] * 90, {"bone": 3, "flags": 1})
+            fx[pre + ".12"] = ([unseen] * 90, {"loops": 1, "bone": 0})
+            fx[pre + ".21"] = ([look] * 600, {"loops": 1, "bone": 0})
+            fx[pre + ".21~60"] = ([[]] * 60 + [look] * 9, {"bone": 0})
+        with tempfile.TemporaryDirectory() as d:
+            bake = make_bake(os.path.join(d, "bake"), fx)
+            write_recipe(bake, json_loops={n: 0 if "~" in n else v[1].get("loops", 0) for n, v in fx.items()})
+            for n in ("roxas", "axel", "made"):
+                os.makedirs(os.path.join(bake, "out", "boss", n))
+                with open(os.path.join(bake, "out", "boss", n, n + ".json"), "w") as f:
+                    json.dump({"captures": {"254": {"ft": [[1, 40, [7]]]}}, "fx": {"el": {"21": {"loop": True, "total": 120}}}}, f)
+            r, gen, msgs = run_build(bake, os.path.join(d, "addon"))
+            self.assertEqual(r, "ok")
+            t = read_index(gen)
+            packs = {}
+            for pk, p in t["packs"].items():
+                with open(os.path.join(d, "addon", *p["file"].split("/")), "rb") as f:
+                    packs[pk] = f.read()
+        return t, packs, msgs
+
+    def test_a_third_boss_needs_no_code(self):
+        from test_boss_roster import second
+        with second():
+            t, packs, msgs = self.build("bex110", "bmade")
+        self.assertEqual((sorted(t["boss"]), sorted(packs)), (["axel", "made", "roxas"], ["bex110", "bex390", "bmade"]))
+        for n, pre in (("axel", "bex110"), ("made", "bmade")):
+            self.assertEqual(t["boss"][n], {"pack": pre, "el": {"7": pre + ".7", "21": pre + ".21"}, "tail": {"21": pre + ".21~60"}, "kb": [], "cap": {"254": [[40, 7]]}})
+            self.assertEqual(len([m for m in msgs if pre + ".12" in m]), 1, "it draws nothing: one line")
+        self.assertEqual([m for m in msgs if "WARNING" in m and "no ribbons" not in m], [], "(there is no KH2 extract here)")
+
+    def test_elements_our_player_makes(self):
+        """a row's `played`: those elements' frames come from ppprec.own; when it cannot make them, one WARNING and the recording's stay"""
+        from unittest import mock
+        import test_boss_roster as r
+        from gmod import ppprec
+        other = frame_blob([batch(0, 1, 2, [vert(k, 9, 9 * k, 0, 0, 0, 0.0, 0.0) for k in range(3)])])
+        asked = []
+        def own(src, name, pax, ident, tail=None):   # noqa: E306
+            asked.append((name, pax, ident, tail))
+            n = src.effects[name][1]
+            return struct.pack("<%dI" % (n + 1), *[k * len(other) for k in range(n + 1)]) + other * n
+        with mock.patch.dict(fxdata.BOSSES, made=r.ONE._replace(played=(21,))), mock.patch.object(ppprec, "own", own), \
+                mock.patch.object(fxdata, "in_extract", lambda kh2, rel: b"x" if rel == "obj/B_MADE.a.us" else None), mock.patch("gmod.ppp.Pax", lambda raw: "pax"), \
+                mock.patch.multiple(fxdata, boss_ribbons=lambda *a: {}, boss_screen=lambda *a: [], boss_layers=lambda *a: {}, boss_hits=lambda *a: {}):
+            _t, packs, msgs = self.build("bmade")
+        self.assertEqual(asked, [("bmade.21", "pax", 21, None), ("bmade.21~60", "pax", 21, 60)])
+        self.assertEqual([m for m in msgs if "WARNING" in m], [])
+        with second_boss(played=(21,)):
+            _t, lost, msgs = self.build("bmade")
+        self.assertEqual(len([m for m in msgs if re.match("WARNING fx: made: .*recording", m)]), 1, msgs)
+        self.assertNotEqual(packs["bmade"], lost["bmade"])
+        with second_boss():
+            self.assertEqual(self.build("bmade")[1]["bmade"], lost["bmade"], "the recording's own")
+        self.assertEqual(packs["bex390"], lost["bex390"])
+        # whatever goes wrong, the file's reading too, costs his trails only: a line, the build goes on
+        real = fxdata.in_extract
+        def unreadable(kh2, rel):   # noqa: E306
+            if rel == "obj/B_MADE.a.us" and not asked:
+                asked.append(rel)
+                raise PermissionError("held by another program")
+            return real(kh2, rel)
+        def broken(*a):   # noqa: E306
+            raise TypeError("not a kind our player knows")
+        for what in ("file", "player", "pax"):
+            asked[:] = [] if what == "file" else [0]
+            with mock.patch.dict(fxdata.BOSSES, made=r.ONE._replace(played=(21,))), mock.patch.object(ppprec, "own", broken if what == "player" else own), \
+                    mock.patch.object(fxdata, "in_extract", unreadable if what == "file" else lambda kh2, rel: b"x" if rel == "obj/B_MADE.a.us" else None), \
+                    mock.patch("gmod.ppp.Pax", broken if what == "pax" else lambda raw: "pax"), \
+                    mock.patch.multiple(fxdata, boss_ribbons=lambda *a: {}, boss_screen=lambda *a: [], boss_layers=lambda *a: {}, boss_hits=lambda *a: {}):
+                _t, one, msgs = self.build("bmade")
+            self.assertEqual(one, lost, what)
+            self.assertEqual(len([m for m in msgs if re.match("WARNING fx: made: ", m)]), 2 if what == "player" else 1, (what, msgs))
+
+    def test_roxas_stays(self):
+        one, two = self.build(), self.build("bex110")
+        self.assertEqual((one[0]["boss"]["roxas"], one[1]["bex390"]), (two[0]["boss"]["roxas"], two[1]["bex390"]))
+
+
 def ribbon_files(kh2, moved=1, command=200, hit=(0, 0), stem="B_EX390"):
     """a made-up B_EX390.a.us (element 19: PAX flag 0x10000, points on bones 1 / 2) and .mdlx (3 joints, +0x1C = 10 / 20 / 30)"""
     d = os.path.join(kh2, "kh2_fifth", "original", "obj")
@@ -982,6 +1072,9 @@ class Ribbon(unittest.TestCase):
         self.assertEqual(self.build(hit=(1, 8))["hit"], {"4": 19})
         self.assertEqual(self.build(hit=(6, 2))["hit_off"], {"2": 19})
         self.assertNotIn("hit", self.build(hit=(0x100, 2)))
+        b = self.build(hit=(0xC00, 8))
+        self.assertEqual((b.get("hit_body"), "hit" in b), ({"4": 19}, False), "0x400: on the struck player's own body (EXE)")
+        self.assertNotIn("hit_body", self.build(hit=(0x801, 8)))
         self.assertNotIn("hit", self.build())
 
     def test_offsets_only_when_the_row_says_so(self):

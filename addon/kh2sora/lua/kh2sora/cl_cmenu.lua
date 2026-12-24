@@ -282,10 +282,8 @@ end)
 -- ---------------------------------------------------------------- text
 local FONT_H = Params.cmenuFont.value
 local BASE_UP = 0.583 -- the text cell's top above the row's middle / its height (Kairi sora_hud.c labels_flush, GUESS)
-local RC_TEXT_DX, RC_TEXT_DX_LEFT = 10, -25 -- the Reaction text's start; -25 when the slot's group has text_x (EXE; DATA only lm0)
-local RC_TEXT_W_LEFT = 86 -- that slot's inner width (lm0, measured on a live shot: the seahorse on its right end)
-local RC_TEXT_W, RC_SQUEEZE = 111, 0.6 -- slot-local text start (Kairi RC_ICON_X comment: 46 - 36), width to
-	-- the frame's inner right edge (measured on a shot of comw ag 2), the narrowest letters for a long name (GUESS)
+local RC_TEXT_DX, RC_TEXT_DX_LEFT = 10, -25 -- the Reaction text's start; -25 when the slot's group has text_x (EXE; DATA: lm0, the disc's al0)
+local RC_SQUEEZE = 0.6 -- the narrowest letters (GUESS); the slot's room, per look and build: MenuStyle.rcWidth
 local RC_GLYPH_DX = -21 -- the button cell's left edge from the text start (EXE, tt0command)
 local RC_SUB_Y, RC_SUB_H = -41, 16 -- the decline hint's line, over the slot's frame (GUESS place / size)
 
@@ -296,6 +294,8 @@ COL[1], COL[6] = COL[5], COL[5] -- 1 (nothing usable inside, as Items in the air
 local SEL = { [0] = tcol(0xe6, 0xe6, 0xe6), [2] = tcol(0xff, 0xa7, 0), [5] = tcol(0x96, 0x96, 0x96) }
 SEL[1], SEL[6] = SEL[5], SEL[5] -- 1: FOOTAGE (DC 275.3 s, the cursor on a dim "Drive"). GUESS: 6
 local WHITE = { 1, 1, 1, 1 }
+local RC_DIM = 0.6 -- a reaction command he cannot use now: its frame and button this dark, its name COL[5] (FOOTAGE: 73 / 123, 93 / 155, 107 / 182 of 255; name 91)
+local SHADE = { RC_DIM, RC_DIM, RC_DIM, 1 }
 
 -- one cell of a cell sheet (font / icons) as a polygon, its top left at (x, y), sx / sy units per PS2 px
 local function cellPoly(sheetInfo, cell, x, y, sx, sy)
@@ -546,7 +546,7 @@ function KH2Sora.CMenuRcUsed()
 	if KH2Sora.Hud.ok2 then start("flash", KH2Sora.Hud.data.pieces[style.rc].ag_flash, true) end
 end
 
-local function rcGlyph(x, y, unit)
+local function rcGlyph(x, y, unit, c)
 	local Hud = KH2Sora.Hud
 	local icons = Hud.data.icons
 	local dev = device()
@@ -570,7 +570,7 @@ local function rcGlyph(x, y, unit)
 		p = cellPoly(icons, cell, -icons.cell[1] * k / 2, -FONT_H / 2, k, k)
 		iconPolys[cell] = p
 	end
-	KH2Sora.HudDraw.poly(Hud.mats.icon, Hud.data.sheets.icon, p, x, y, unit, WHITE, 0)
+	KH2Sora.HudDraw.poly(Hud.mats.icon, Hud.data.sheets.icon, p, x, y, unit, c or WHITE, 0)
 end
 
 -- the same button elsewhere on the screen, h of KH2's units high (a boss's prompt: cl_bosshud.lua)
@@ -588,22 +588,27 @@ local function rcSlot(n, dt)
 	local y = R.y0 - R.row_step * n
 	local sx, sy = ox + R.x * ux, oy + y * unit
 	local e = KH2Sora.ReactionSlot and KH2Sora.ReactionSlot.top()
-	local key = e and e.id or nil
+	-- EXE: a command with Flags bit 3 has a group of its own, with "COMBO!" over it for its first 42 frames (DATA comw ag 3, in every look)
+	local combo = e and e.combo and R.ag_flag and HudData.has(KH2Sora.HudBake(style.seq), style.seq, { R.ag_flag }) and R.ag_flag or nil
+	local key = e and (combo and e.id .. "+" or e.id) or nil
 	if key ~= rcKey then
 		rcKey = key
-		if key then start("rc", R.ag_offered) end
+		if key then start("rc", combo or R.ag_offered) end
 	end
 	if e then
+		KH2Sora.HudDraw.shade = e.dim and RC_DIM or nil
 		local an = group("rc", R.x, y, dt)
-		local g = HudData.agroup(KH2Sora.HudBake(style.seq), style.seq, R.ag_offered)
-		local left = g and (g[11] or 0) ~= 0
-		local dx, tw = left and RC_TEXT_DX_LEFT or RC_TEXT_DX, left and RC_TEXT_W_LEFT or RC_TEXT_W
+		KH2Sora.HudDraw.shade = nil
+		local bake = KH2Sora.HudBake(style.seq)
+		local g = HudData.agroup(bake, style.seq, R.ag_offered)
+		local dx = g and (g[11] or 0) ~= 0 and RC_TEXT_DX_LEFT or RC_TEXT_DX
+		local tw = MenuStyle.rcWidth(KH2Sora.CMenuLook(), bake.sheets[R.sheet].scale)
 		if tw ~= rcW then rcW, rcText, rcSub = tw, nil, nil end -- another look
 		local tx, ty = sx + ((an and an.x or 0) + dx) * ux, sy + (an and an.y or 0) * unit
-		if e.glyph then rcGlyph(tx + (RC_GLYPH_DX + MenuStyle.get(KH2Sora.CMenuLook()).rc_dx + FONT_H / 2) * ux, ty, unit) end
+		if e.glyph then rcGlyph(tx + (RC_GLYPH_DX + MenuStyle.get(KH2Sora.CMenuLook()).rc_dx + FONT_H / 2) * ux, ty, unit, e.dim and SHADE) end
 		local text = e.text or ""
 		if text ~= rcText then rcText, mText = text, buildText(text, FONT_H, tw) end
-		drawText(mText, tx, ty, unit, SEL[0])
+		drawText(mText, tx, ty, unit, e.dim and COL[5] or SEL[0])
 		if e.sub then
 			if e.sub ~= rcSub then rcSub, mSub = e.sub, buildText(e.sub, RC_SUB_H, tw) end
 			drawText(mSub, tx, ty + (RC_SUB_Y + BASE_UP * RC_SUB_H) * unit, unit, COL[0])
@@ -625,7 +630,7 @@ local function pv(ag, x, y)
 	return KH2Sora.HudDraw.seq(style.seq, ag, f, ox + x * ux, oy + y * unit, unit, 1)
 end
 
--- what the menu may cover (any look, the Reaction slot too): its top, left and right edge, px; nil = this build has no menu (cl_chatup.lua)
+-- what the menu may cover (any look, the Reaction slot too): its top, left and right edge, px; nil = this build has no menu (cl_ownlines.lua)
 function KH2Sora.CMenuTop()
 	if not KH2Sora.Hud.ok2 then return nil end
 	local L = HudLayout.frame(ScrW(), ScrH())
@@ -701,6 +706,7 @@ local function paint()
 	rcSlot(#rows, dt)
 end
 hook.Add("HUDPaint", "kh2sora_cmenu", function()
+	if KH2Sora.HudDraw then KH2Sora.HudDraw.shade = nil end -- (left over if the slot's drawing broke)
 	if not KH2Sora.CMenuActive() then
 		was = false
 		return

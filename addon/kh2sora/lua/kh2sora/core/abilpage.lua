@@ -8,17 +8,20 @@
 --   Page.route(p, view, ev) -> out    ev: up down prev next (category) confirm cancel toggle, wheel = notches (> 0 up),
 --     hover = the row under the mouse pointer (list / popup / Keyblade row)
 --     out = { sound = a Sound.play_ui name | nil, send = { name, on } | nil, kb = set | nil, close = bool }
+--     p.short = the name of the row whose press was just refused for want of AP: its help line says so (ours), till he goes on
 --   Page.fix(p, view)                 after the rows changed
 --   Page.held(st, dir, dt) -> dir | 0 a held direction: at once, then repeating (Params.campRepeat); st.wait = nothing until
 --     no direction is held
 --   Page.nodes(p, view, data, G) -> { title, window, ap, prompt, help, popup | nil } core/camp.lua nodes (data = the bake,
 --     G = Params.campAbil.value; pop_age / cur_age = node ages, set by the caller in p and read when drawn: the nodes stay
 --     good while Page.same(p, view, data) says so)
-local Params
+local Params, KH2Text
 if include then
 	Params = include("kh2sora/core/params.lua")
+	KH2Text = include("kh2sora/core/kh2text.lua")
 else
 	Params = require("kh2sora.core.params")
+	KH2Text = require("kh2sora.core.kh2text")
 end
 
 local Page = {}
@@ -68,6 +71,7 @@ function Page.route(p, v, ev)
 	local out = { close = false }
 	Page.fix(p, v)
 	local rows = v.rows
+	local at0, short = p.cur, p.short
 	local n = p.mode == "pop" and 2 or p.mode == "kb" and #v.kb or #rows
 	local key = p.mode == "pop" and "pop" or p.mode == "kb" and "kb" or "cur"
 	local was = p[key]
@@ -97,6 +101,7 @@ function Page.route(p, v, ev)
 	elseif ev.confirm and p.mode == "kb" then
 		if v.kb_locked then out.sound = "error" else out.kb, out.sound, p.mode = v.kb[p.kb].set, "decide", "list" end
 	elseif ev.confirm then
+		if r and r.grey then short = r.name end
 		if not r or r.grey or r.fixed and #v.kb == 0 then
 			out.sound = "error"
 		elseif r.fixed then
@@ -106,12 +111,14 @@ function Page.route(p, v, ev)
 			p.mode, p.pop, out.sound = "pop", r.on and 1 or 2, "submenu"
 		end
 	elseif ev.toggle and p.mode == "list" then
+		if r and r.grey then short = r.name end
 		if not r or r.grey or r.fixed then out.sound = "error" else ask(not r.on) end
 	elseif ev.cancel then
 		out.sound, out.close = "cancel", p.mode == "list"
 		p.mode = "list"
 	end
 	Page.fix(p, v)
+	p.short = (p.cur == at0 or r and short == r.name and r.grey) and p.mode == "list" and short or nil
 	return out
 end
 
@@ -144,9 +151,13 @@ local seen = {}
 function Page.same(p, v, data)
 	local s = seen
 	if s.p == p and s.rows == v.rows and s.data == data and s.mode == p.mode and s.cur == p.cur and s.top == p.top and s.pop == p.pop
-		and s.kb == p.kb and s.kbtop == p.kbtop then return true end
-	s.p, s.rows, s.data, s.mode, s.cur, s.top, s.pop, s.kb, s.kbtop = p, v.rows, data, p.mode, p.cur, p.top, p.pop, p.kb, p.kbtop
+		and s.kb == p.kb and s.kbtop == p.kbtop and s.short == p.short then return true end
+	s.p, s.rows, s.data, s.mode, s.cur, s.top, s.pop, s.kb, s.kbtop, s.short = p, v.rows, data, p.mode, p.cur, p.top, p.pop, p.kb, p.kbtop, p.short
 	return false
+end
+
+function Page.short(cost, free)
+	return ("This needs %d Ability Points, %d %s free.\nSwitch another ability off first."):format(cost, math.max(0, free), free == 1 and "is" or "are")
 end
 
 local POP = { action = 2, growth = 3, support = 4 } -- Params.campAbil rows
@@ -184,6 +195,7 @@ function Page.nodes(p, v, data, G)
 			kids = apBar(p, v, r, C) },
 		help = { x = P.help_x, y = P.help_y, loop = C.help, text = r and r.desc, white = true },
 	}
+	if r and r.grey and p.mode == "list" and p.short == r.name then out.help.text = KH2Text.codes(Page.short(r.cost, v.max - v.used)) end
 	local titles = { L.camp_abilities.codes, "Sora", p.mode ~= "list" and r and L["abil_" .. (kb and "weapons" or r.cat)].codes or nil }
 	for i, t in ipairs(titles) do
 		out.title[i] = { start = C.title, loop = C.title_l, index = i - 1, stack_x = true, text = t, white = true, text_tx = true }

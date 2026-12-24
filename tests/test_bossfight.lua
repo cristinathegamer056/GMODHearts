@@ -261,3 +261,25 @@ check.run("task 10 fix 3: peek8 reads back the sheet's element bytes", function(
 	check.eq(BossFight.peek8(vm, a + 0x1AE), 100)
 	check.eq(BdxVM ~= nil, true)
 end)
+
+-- the floor and the cap of what a hit on him counts (sheet +0x1A4 / +0x1A0, EXE: enmp words x max HP / 10000), from KH2's
+-- max HP, not from the one our rule 6 makes for many players
+check.run("bounds: 9 to 27 out of 3400 HP, the same with 1, 4 and 8 fighters; none without the words", function()
+	for _, n in ipairs({ 1, 4, 8 }) do
+		local ids, dist = {}, {}
+		for i = 1, n do ids[i], dist[i] = i, 100 * i end
+		local fight, _, _, vm = setup(ids, dist)
+		check.eq(BossFight.bounds(fight), nil, "no sheet yet")
+		local e = fight.tables.enmp[213]
+		e.hp[1], e.w44, e.w46 = 1878, 79, 26
+		fight.tables.lv[49][1] = 181
+		local said = ""; fight.log = function(l) said = l end
+		local a = BossFight.set_sheet(fight, vm, 213)
+		check.eq(peek(vm, a + 4), math.floor(3400 * BossFight.hp_scale(n) + 0.5)); check.eq(said:find("HP " .. peek(vm, a + 4) .. " ", 1, true) ~= nil, true, said)
+		local lo, hi = BossFight.bounds(fight)
+		check.eq(lo, 9, n .. " fighters"); check.eq(hi, 27, n .. " fighters")
+		e.w44, e.w46 = nil, nil
+		BossFight.set_sheet(fight, vm, 213)
+		lo, hi = BossFight.bounds(fight); check.eq(lo, nil, "a gen without them"); check.eq(hi, nil)
+	end
+end)

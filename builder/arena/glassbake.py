@@ -12,7 +12,9 @@ known disc) are apart from sorabuild's on purpose: there one changed file (a pla
 copy, a mod) are used if they read as KH2's floor: PIECES pieces laid on a flat circle of RADIUS, all their pictures square and of one size. Only a
 missing or unreadable file means no platform. Either way one line that starts with TELL, in plain words: tools/Setup.ps1 shows those to the player.
 
-arena.json = {"v": 1, "roxas": {glass: "<png>", side: px, r: cm, source: "pc" | "ps2",
+Data Axel's room (map/tt20.map, no glass: a floor and a ceiling in layers) is read by roombake.py and written beside it; each room is optional alone.
+
+arena.json = {"v": 1, "axel": roombake.py's entry, "roxas": {glass: "<png>", side: px, r: cm, source: "pc" | "ps2",
     glow: {pic, r, strength},                                a blurred copy, for added light over the glass: strength x its colour
     clouds: {pics: ["<png>"..], layers: [{pic (0-based), solid, add, u, v (pictures per GFR), tris: [x, up, z, u, v, light, alpha, ..]}]},
     wall: the same, all solid and still: the tower the glass is the top of, r 1213 to 1250 cm, 124 m down into the dark (its light goes to 0)}}
@@ -35,10 +37,11 @@ from PIL import Image, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(HERE))
-from arena import kh2map  # noqa: E402
+from arena import kh2map, roombake  # noqa: E402
 
 MAP = "kh2_fifth/original/map/eh21.map"
 HD = "kh2_fifth/remastered/map/eh21.map/-%d.dds"
+AXELS = "/map/tt20.map"   # Data Axel's room, in the same lists (Data Axel plan Task 4)
 TELL = "glass platform: "
 PIECES, RADIUS = 16, 1250.0          # DATA map/eh21.map
 SIDE = {"pc": 4096, "ps2": 1024}     # the glass put together: its 4 x 4 pictures of 1024 / 256 px in about their own sharpness
@@ -91,10 +94,12 @@ def _list(ps2):
         return [[r[0], r[-2], r[-1]] for r in json.load(f)["files"]]
 
 
-def changed(kh2, ps2):
-    """the files that are there but are not the list's"""
+def changed(kh2, ps2, axels=False):
+    """the glass platform's files (axels: his room's) that are there but are not the list's"""
     out = []
     for rel, size, sha in _list(ps2):
+        if (AXELS in rel) != axels:
+            continue
         p = os.path.join(kh2, *rel.split("/"))
         if os.path.isfile(p):
             with open(p, "rb") as f:
@@ -221,25 +226,63 @@ def _roxas(kh2, out, ps2):
                      "layers": [dict(x, pic=sides.index(x["pic"])) for x in below]}}
 
 
-def bake(kh2, out, ps2=False, log=print):
-    """"pc" | "ps2" | "none" | "failed"; the last two leave no folder"""
-    shutil.rmtree(out, ignore_errors=True)
-    if not os.path.isfile(os.path.join(kh2, *MAP.split("/"))):
-        log(TELL + "its file was not found in your game, so the fight against Roxas takes place on the normal map")
+def _axel(kh2, out, ps2, log):
+    os.makedirs(out)
+    return roombake.bake(kh2, out, ps2, log)
+
+
+def _room(name, kh2, out, ps2, log):
+    """one boss's room, made in a folder of its own, then its pictures moved to out -> its entry | "none" | "failed", and the player's line when it is not there"""
+    where, make, start = {"roxas": (MAP, lambda *a: _roxas(*a[:3]), "its file was"), "axel": (roombake.MAP, _axel, "the file of Axel's room was")}[name]
+    boss, it = name.capitalize(), "it" if name == "roxas" else "Axel's room"
+    if not os.path.isfile(os.path.join(kh2, *where.split("/"))):
+        log(TELL + "%s not found in your game, so the fight against %s takes place on the normal map" % (start, boss))
         return "none"
+    part, moved = os.path.join(out, name), []
     try:
-        row = _roxas(kh2, out, ps2)
-        with open(os.path.join(out, "arena.json"), "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"v": 1, "roxas": row}, f, separators=(",", ":"))
+        row = make(kh2, part, ps2, log)
+        json.dumps(row, allow_nan=False)
+        for f in os.listdir(part):
+            os.replace(os.path.join(part, f), os.path.join(out, f))
+            moved.append(f)
     except Exception as e:   # cosmetic: whatever a changed file does, the build goes on
-        shutil.rmtree(out, ignore_errors=True)
-        log(TELL + "your game's files for it are missing or cannot be read, so the fight against Roxas takes place on the normal map (%s: %s)" % (type(e).__name__, e))
+        log(TELL + "your game's files for %s are missing or cannot be read, so the fight against %s takes place on the normal map (%s: %s)" % (
+            it, boss, type(e).__name__, e))
+        for f in moved:
+            try:
+                os.remove(os.path.join(out, f))
+            except OSError:   # (held by another program: a picture nobody asks for)
+                pass
         return "failed"
-    if changed(kh2, ps2):
-        log(TELL + "your game's files for it are not the ones this was made with (another edition, or a mod); they read well and are used")
-    log("arena: glass platform from the %s, %d px, r %.0f cm, %d cloud layers" % (
-        "PS2 disc" if ps2 else "PC's files", row["side"], row["r"], len(row["clouds"]["layers"])))
-    return row["source"]
+    finally:
+        shutil.rmtree(part, ignore_errors=True)
+    if changed(kh2, ps2, name == "axel"):
+        log(TELL + "your game's files for %s are not the ones this was made with (another edition, or a mod); they read well and are used" % it)
+    source = "PS2 disc" if ps2 else "PC's files"
+    if name == "roxas":
+        log("arena: glass platform from the %s, %d px, r %.0f cm, %d cloud layers" % (source, row["side"], row["r"], len(row["clouds"]["layers"])))
+    else:
+        log("arena: Axel's room from the %s, r %.0f cm, %d layers, %d triangles, %d fans" % (
+            source, row["r"], len(row["layers"]), sum(len(l["tris"]) // 27 for l in row["layers"]), len(row.get("fans", {}).get("at", ()))))
+    return row
+
+
+def bake(kh2, out, ps2=False, log=print):
+    """"pc" | "ps2" = at least one room is made | "none" | "failed"; the last two leave no folder. A room that cannot be made costs only itself"""
+    shutil.rmtree(out, ignore_errors=True)
+    rows, bad = {}, []
+    for name in ("roxas", "axel"):
+        row = _room(name, kh2, out, ps2, log)
+        if isinstance(row, dict):
+            rows[name] = row
+        else:
+            bad.append(row)
+    if not rows:
+        shutil.rmtree(out, ignore_errors=True)
+        return "failed" if "failed" in bad else "none"
+    with open(os.path.join(out, "arena.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(dict({"v": 1}, **rows), f, separators=(",", ":"))
+    return "ps2" if ps2 else "pc"
 
 
 # ---- the files out of the player's game

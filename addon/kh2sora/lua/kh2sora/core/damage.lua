@@ -1,7 +1,9 @@
 -- KH2 damage of a hit and its scale to GMod HP (phase 3 task 6), pure.
 -- Under GMod: local Damage = include("kh2sora/core/damage.lua").
---   Damage.kh2(power, str, def[, res_a, res_b]) -> int   Power x (Str - Def) / 100, rounded UP (EXE); res_a /
---     res_b (task 10 fix 3): the victim's element bytes in % (nil = 100): ceil(res_a x res_b x Power x stat / 1e6)
+--   Damage.kh2(power, str, def[, res_a, res_b, lo, hi]) -> int   Power x (Str - Def) / 100, rounded UP (EXE); res_a /
+--     res_b (task 10 fix 3): the victim's element bytes in % (nil = 100): ceil(res_a x res_b x Power x stat / 1e6);
+--     lo / hi: the victim's own floor and cap of Str - Def (a boss: BossFight.bounds); nil = 1 / none
+--   Damage.stat(str, def, lo, hi) -> int   that Str - Def, held between them
 --   Damage.sora_str(attack) -> int       Sora's Str + his Keyblades' Attack (nil = the main Kingdom Key: 2 + 3 = 5; a form
 --     with its own Keyblade adds that one's: Forms.attack, 8 with Star Seeker; EXE)
 --   Damage.sora_mag(mag) -> int          Sora's Magic + his Keyblade's (nil = the Kingdom Key's: 6 + 1 = 7), for a row with stat 1 (CriticalAdjust 1)
@@ -11,8 +13,9 @@
 --
 -- Step 0 (Ghidra, read-only, EXE): the general case computes
 --   (resistA x resistB x Power x stat + 999999) / 1000000 with both resist bytes 100 (= no resistance): that is
---   ceil(Power x stat / 100), EXE. stat = Str - Def clamped between two per-actor bounds (a cap and a floor read from
---   the stat blocks: not traced) -> the floor of 1 for Str <= Def is GUESS (stat floor 1). Power 0 deals 0.
+--   ceil(Power x stat / 100), EXE. stat = Str - Def, first cut to the smaller cap of the two (attacker +0x198, victim +0x1A0),
+--   then raised to the bigger floor (attacker +0x19C, victim +0x1A4). Sora's sheet has 99999 and 1 in both pairs (EXE;
+--   EXE, which fills it, writes neither): so 1 for everybody without a floor of his own. An enemy's: EXE. Power 0 deals 0.
 --   Not modelled (no source row yet): the elemental / difficulty / combo-count scalings after the base damage.
 local Params
 if include then
@@ -24,7 +27,7 @@ end
 
 local Damage = {}
 
-local STAT_FLOOR = 1 -- GUESS: the EXE clamps Str - Def to a per-actor floor, its value was not read
+local STAT_FLOOR = 1 -- EXE: Sora's own +0x19C
 
 function Damage.sora_str(attack)
 	return Params.soraStr.value + (attack or Params.keyAttack.value)
@@ -34,11 +37,17 @@ function Damage.sora_mag(mag)
 	return Params.soraMag.value + (mag or Params.keyMag.value)
 end
 
-function Damage.kh2(power, str, def, res_a, res_b)
+function Damage.stat(str, def, lo, hi)
+	local stat = str - (def or 0)
+	if hi then stat = math.min(stat, hi) end
+	return math.max(stat, lo or STAT_FLOOR, STAT_FLOOR)
+end
+
+function Damage.kh2(power, str, def, res_a, res_b, lo, hi)
 	if power <= 0 then
 		return 0
 	end
-	local stat = math.max(str - (def or 0), STAT_FLOOR)
+	local stat = Damage.stat(str, def, lo, hi)
 	if res_a or res_b then -- task 10 fix 3: EXE's general case, both resist bytes
 		return math.floor(((res_a or 100) * (res_b or 100) * power * stat + 999999) / 1000000)
 	end

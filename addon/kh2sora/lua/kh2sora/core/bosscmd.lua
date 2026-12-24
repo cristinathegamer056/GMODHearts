@@ -34,7 +34,11 @@
 --       what comes next).
 --       late (frames, D-BOSS-94): a command that went at most so long ago counts as well, while key is still the same: the player pressed it
 --       while it was on his screen. -> true, how many frames late. Never a 104. Without late: only what is there now
---   BossCmd.late_frames(ping) -> frames   ping in s: the way to his screen and back + LATE_SLACK (+ LATE_LINE with ping), never over LATE_MAX
+--       veto() -> why | nil: asked last, about a press that would count: a reason refuses it and the offer stays (core/bossrun.lua)
+--   BossCmd.late_frames(ping) -> frames   how late a press may come that was made while the command was on his screen; ping in s. The news that it is gone needs half
+--       a ping, his press the other half; both are reliable messages, and one of those waits until the last one is confirmed, up to a ping each (GUESS from the
+--       live times: the presses came in two groups a ping apart). So LATE_WAYS pings, and LATE_SLACK for the ticks, pictures and packets between; never over
+--       LATE_MAX. An honest client never presses what is not on its screen (cl_bosshud.lua), so this limit is only for one that lies
 --   BossCmd.tick(fight)   once per KH2 frame, after the scripts ran: drops stale offers and every offer of an out fighter
 --   BossCmd.view(fight, who) -> rc, t1, t2, t3, t4   what his client shows (0 = nothing; t1..t4 all 0 = no override)
 --   BossCmd.key(fight, who) -> string   the view as one string (the glue sends it when it changed)
@@ -67,6 +71,7 @@
 --   BossCmd.cam_text({ t, x, y, z, yaw, name[, cancel, ease] }) -> string, BossCmd.cam_read(string) -> the same | nil   a camera his
 --     script started on a fighter, as ONE network value (its parts can never arrive apart). t = start, cancel = when the script ended it
 --     (0 = not): server times, rounded to 32 bits like the hold's NW2Floats, so both begin in the same picture
+--   BossCmd.hold_root(root, frame) -> left, up, ahead (cm), yaw (rad)   how far the capture motion itself has taken him
 --   BossCmd.hold_view(me, boss, yaw) -> eye, look   the held fighter's camera (GUESS framing: KH2 runs a camera motion
 --     from the boss's files, obj_camera_start "00" / "80" / "10", not in the build): from his side of the pair, off the
 --     line between them, looking at their middle. me / boss = feet {x, y, z}; yaw = his GMod facing (used when on one spot)
@@ -85,15 +90,24 @@ function BossFight.over(fight)
 end
 
 BossCmd.STALE = 1 -- frames an offer outlives its last renewal (GUESS, see the header)
-BossCmd.LATE_SLACK, BossCmd.LATE_LINE, BossCmd.LATE_MAX = 0.1, 0.05, 0.3 -- s (ours). LINE: half his ping more, up to this (0.1 alone lost the last visible frames at ping 108, live); alone, ping 0, nothing more
+BossCmd.LATE_WAYS, BossCmd.LATE_SLACK, BossCmd.LATE_MAX = 3, 0.1, 0.7 -- pings, s, s (ours): 200 ms is the longest line that gets all of it
 BossCmd.RC = 0 -- the reaction slot
 BossCmd.ROWS = 4 -- the command menu's top rows (EXE: four)
 BossCmd.NOTHING = { [104] = true } -- DATA 03system cmd 104: Execute 0
 -- the prompt on the target while a command is offered: groups of tt0field 'fiel' (DATA 03system cmd Mark: 675 = 5 -> EXE table EXE = 58; its going =
 -- id - 1; "PUSH!" = 77 and the button 30 high on it: EXE). 672 (The End) is a menu row, no reaction: none
-BossCmd.MARK = { [675] = { on = 58, off = 57, push = 77, button = 30 } }
+-- Axel's: Mark 3 / 4 / 8 -> 54 / 56 / 64 in the same table; EXE puts a button and a "PUSH!" (64: 80) on 58 to 66 only, so 54 and 56 have none
+BossCmd.MARK = { [675] = { on = 58, off = 57, push = 77, button = 30 },
+	[444] = { on = 54, off = 53 }, [490] = { on = 56, off = 55 }, [443] = { on = 64, off = 63, push = 80, button = 30, at = { 666, 550, 150 } } }
+-- at: the sign's place, cm to his left, up, ahead: KH2 puts it on the type 3 collision row of the command's own group (EXE,
+-- EXE). Only group 21 has one (DATA B_EX110_LV99.mdlx row 38: 666, -430, -150, ph 120), and Sora is there by then (FOOTAGE,
+-- 57.68 s); else his lock-on part, group 0
+-- "COMBO!" over the row: 03system cmd Flags bit 3 (EXE); of the bosses' commands only Clear Light has it (DATA)
+function BossCmd.combo(row) return row ~= nil and row.flags ~= nil and math.floor(row.flags / 8) % 2 == 1 end
 BossCmd.LIT = 1.03 -- s a used command stays in the slot (PUBLIC: measured twice, +-0.03; KH2's rule not traced)
-BossCmd.NAME = { [672] = "The End", [675] = "Reversal", [104] = "?" } -- PUBLIC (header)
+BossCmd.LIT_OF = { [444] = 1.23, [443] = 3.2 } -- those that stay longer (FOOTAGE: Data Axel, 1.23 once and 1.2 twice until the next one took its place; 3.2 three times)
+BossCmd.NAME = { [672] = "The End", [675] = "Reversal", [104] = "?", -- PUBLIC (header)
+	[444] = "Burst Frontier", [490] = "Overtaker", [443] = "Clear Light" } -- Axel's, PUBLIC
 
 local function state(fight)
 	local s = fight.cmd
@@ -120,8 +134,7 @@ local function over(s, who, slot, e)
 end
 
 function BossCmd.late_frames(ping)
-	ping = math.max(ping, 0)
-	return math.min(ping + BossCmd.LATE_SLACK + math.min(ping / 2, BossCmd.LATE_LINE), BossCmd.LATE_MAX) * BossCmd.GFR_PER_SECOND
+	return math.min(BossCmd.LATE_WAYS * math.max(ping, 0) + BossCmd.LATE_SLACK, BossCmd.LATE_MAX) * BossCmd.GFR_PER_SECOND
 end
 
 function BossCmd.offer(fight, who, cmd, slot, key)
@@ -146,7 +159,7 @@ end
 
 local function live(s, e) return e ~= nil and e.frame >= s.frame - BossCmd.STALE end
 
-function BossCmd.take(fight, who, cmd, slot, late, key)
+function BossCmd.take(fight, who, cmd, slot, late, key, veto)
 	-- boss fix wave B8: no press once the fight is over (HP 0 or every fighter out): "over"
 	if BossFight.over(fight) then return false, "over" end
 	if not (who and BossFight.is_in(fight, who)) then return false, "out" end
@@ -160,6 +173,8 @@ function BossCmd.take(fight, who, cmd, slot, late, key)
 		if not (p and p.cmd == cmd and p.key == key and by <= late) then return false, live(s, e) and "cmd" or "none" end
 	end
 	if BossCmd.NOTHING[cmd] then return false, "nothing" end
+	local no = veto and veto()
+	if no then return false, no end
 	s.by[who], s.past[who] = nil, nil
 	return true, math.max(by, 0)
 end
@@ -237,6 +252,16 @@ function BossCmd.hold_frame(len, t0, now)
 		return f, f / len
 	end
 	return 0, 0
+end
+
+-- the capture motion's root at that frame (gen captures[slot].root, 0-based by GFR; Data Axel plan Task 9): KH2 moves his object with it (EXE
+-- EXE), our sequences have it taken out -> left, up, ahead (KH cm, in the facing he was put in), yaw (rad, to the left)
+function BossCmd.hold_root(r, f)
+	local n = #r.z
+	local a = math.max(0, math.min(math.floor(f), n))
+	local b, k = math.min(a + 1, n), math.max(0, math.min(f - a, 1))
+	local function at(t) return t[a] + (t[b] - t[a]) * k end
+	return at(r.x), at(r.y), at(r.z), at(r.yaw)
 end
 
 function BossCmd.hold_seq(boss, slot) return tostring(boss) .. "_cap" .. tostring(slot) end
@@ -335,6 +360,34 @@ function BossCmd.release_spot(px, py, bx, by, rp, rb, yaw)
 		dx, dy, len = -math.cos(r), -math.sin(r), 1
 	end
 	return bx + dx / len * need, by + dy / len * need
+end
+
+-- The hint in a fight (decided, 2026-12-24: beat him down to his last health, saw no way on; D-BOSS-217), at most one of each kind a fight, ours:
+--   BossCmd.hint(st, now, spared, fire) -> kind | nil   asked at every hit on him. st = {} kept for the fight; spared = it left him his last HP; fire = his floor burns,
+--       so nothing beats him. HINT_FIRE: the first such hit. HINT_LAST: only a last blow is missing, and has been for HINT_WAIT s (in every fight some of a
+--       combo's hits come before its last one: that is nobody stuck)
+--   BossCmd.hint_text(kind, name, button) -> string | nil
+BossCmd.HINT_FIRE, BossCmd.HINT_LAST, BossCmd.HINT_WAIT = 1, 2, 10
+BossCmd.BUTTON = { ps = "Triangle", xbox = "Y" } -- (a keyboard: the key of +use)
+function BossCmd.hint(st, now, spared, fire)
+	if not spared then return nil end
+	if fire then
+		st.since = nil
+		if st.fire then return nil end
+		st.fire = true
+		return BossCmd.HINT_FIRE
+	end
+	st.since = st.since or now
+	if st.last or now - st.since < BossCmd.HINT_WAIT then return nil end
+	st.last = true
+	return BossCmd.HINT_LAST
+end
+function BossCmd.hint_text(kind, name, button)
+	if kind == BossCmd.HINT_FIRE then
+		return ("The floor is burning: %s can't be beaten now. Keep hitting him, and when he vanishes into the flames, go to the middle and press %s for Burst Frontier."):format(name, button)
+	elseif kind == BossCmd.HINT_LAST then
+		return ("Plain hits can't beat %s now. Land a whole combo, to its last blow."):format(name)
+	end
 end
 
 return BossCmd

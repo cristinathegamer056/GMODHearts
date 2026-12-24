@@ -20,7 +20,8 @@
 # + all of P_EX100.a.us (Drive, abilities), the six Drive form sets P_EX100_{BTLF,MAGF,ULTF,TRIF,KH1F,HTLF}.a.us and the spells
 # magic\<SPELL>_<1..3>.mag (ids: steps\fxrec.py KEEP); fxdata packs them into <Out>\data_static\kh2sora\fx\{drive,valor,wisdom,final,
 # master,limit,anti,ground,air,magic}.dat (builder\gmod\fxpack.py) + the index gen\fxdrive.lua. A failed recording (one WARNING line
-# with the cause, e.g. a page the extract lacks: run Build-KH2) keeps the bake's earlier kh2_fx.bin
+# with the cause, e.g. a page the extract lacks: run Build-KH2) keeps the bake's earlier kh2_fx.bin;
+# one in which only a Keyblade's or a boss's own file failed (one WARNING each) replaces it: those effects are then missing, all others are there
 # (the KH2 install and the extract <Bake>.work\kh2 are only read). Needs the PC exe (the bake's `KH2 exe:` line). A PS2 bake (`source: PS2`)
 # needs none: builder\gmod\ppprec.py plays the disc's own effect files into the same two files. -NoFx leaves the step out. Same heavy lock.
 # Uses the copy's studiomdl.exe / vtex.exe with -game games\g<N>\garrysmod (never the real install), takes the heavy lock.

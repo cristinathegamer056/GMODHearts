@@ -257,7 +257,7 @@ check.run("unit_arg answers the spawn argument; a record with another handle is 
 end)
 
 check.run("every obj / sysobj / act call of Roxas is registered with a source tag", function()
-	check.eq(#BdxObj.DEFS, 88, "83 of Roxas + check_flag + obj_detach (plan 4 Task 4 fix 1) + hide, show, hide_shadow (his weapons)")
+	check.eq(#BdxObj.DEFS, 96, "83 of Roxas + check_flag + obj_detach (plan 4 Task 4 fix 1) + hide, show, hide_shadow (his weapons) + Axel: disable_, reset_collision, add_hp, jump_direct, camera_start_global, texanm_start, _stop, sysobj_party")
 	for _, d in ipairs(BdxObj.DEFS) do
 		local r = BdxCall.get(d[1], d[2])
 		local name = BdxVM.CALLS[d[1]][d[2]].name
@@ -469,4 +469,227 @@ check.run("obj_apply_bone_matrix with 0x4000 (the object itself): +x his left, +
 	check.near(x, 1300, EPS); check.near(z, 2050, EPS)
 	at(2, 0, 1, 1, 1)
 	check.eq(#log, 1); check.eq(log[1], "BDX guess trap_obj_apply_bone_matrix")
+end)
+
+check.run("obj_disable_collision / obj_reset_collision (1,53 / 1,54): that object's group, until it is given back (EXE)", function()
+	local vm, o, ctx = setup({ groups0 = 0x100001 }) -- groups 0, 20
+	local other = BossObj.new({ handle = 77, groups0 = 0x100001 })
+	ctx.world.obj = function(h) return h == 77 and other or nil end
+	poke(vm, W + 0x600 + 4, 77)
+	local function do_it(name, obj, g) check.eq(#call(vm, ctx, name, { obj, g }), 0, "answers nothing") end
+	do_it("method_obj_disable_collision", OBJ, 20)
+	check.eq(BossObj.group_on(o, 20), false); check.eq(BossObj.group_on(o, 0), true, "only that group"); check.eq(BossObj.group_on(other, 20), true, "only that object")
+	do_it("method_obj_disable_collision", OBJ, 20); do_it("method_obj_reset_collision", OBJ, 0)
+	check.eq(BossObj.group_on(o, 20), false)
+	do_it("method_obj_reset_collision", OBJ, 20)
+	check.eq(BossObj.group_on(o, 20), true, "shut twice, one reset: a bit, no count")
+	do_it("method_obj_disable_collision", W + 0x600, 0)
+	check.eq(BossObj.group_on(other, 0), false); check.eq(BossObj.group_on(o, 0), true)
+	poke(vm, W + 0x610 + 4, 99); do_it("method_obj_disable_collision", W + 0x610, 0); do_it("method_obj_reset_collision", W + 0x610, 0) -- no such object
+end)
+
+-- Data Axel plan Task 7
+check.run("obj_jump_direct with (0, 0, 0): his fly ends and he falls from where he is, no sideways way left (EXE)", function()
+	local vm, o, ctx = setup({ pos = { 0, -300, 0 } })
+	local V = W + 0x600
+	local world = { ground = function() return 0 end }
+	setv(vm, V, 0, 0, 5, 9)
+	call(vm, ctx, "trap_obj_fly", { OBJ, V, f2b(1) })
+	BossObj.tick(o, 1, world)
+	check.eq(o.flying ~= nil, true); check.near(o.pos.y, -300, EPS)
+	local z = o.pos.z
+	check.eq(z > 1, true, "he flies")
+	setv(vm, V, 0, 0, 0, 1)
+	call(vm, ctx, "trap_obj_jump_direct", { OBJ, V })
+	check.eq(o.flying, nil); check.eq(o.air, true)
+	local last = o.pos.y
+	for _ = 1, 200 do
+		BossObj.tick(o, 1, world)
+		check.eq(o.pos.y >= last, true, "down, never up"); last = o.pos.y
+	end
+	check.near(o.pos.y, 0, EPS, "on the floor"); check.near(o.pos.z, z, EPS, "straight down"); check.eq(o.air, false)
+	call(vm, ctx, "trap_obj_jump_direct", { W + 0x500, V }) -- an object that is not there
+end)
+
+check.run("obj_jump_direct with a way: up by y, then along (x, z) at w a GFR", function()
+	local vm, o, ctx = setup()
+	setv(vm, W + 0x600, 0, 100, 2, 4)
+	call(vm, ctx, "trap_obj_jump_direct", { OBJ, W + 0x600 })
+	BossObj.tick(o, 1)
+	check.eq(o.pos.y < 0, true); check.eq(o.pos.z > 0, true); check.near(o.pos.x, 0, EPS)
+end)
+
+check.run("obj_texanm_start / _stop: a face event of the boss, on and off", function()
+	local vm, o, ctx = setup()
+	call(vm, ctx, "trap_obj_texanm_start", { OBJ, 33 })
+	call(vm, ctx, "trap_obj_texanm_stop", { OBJ, 33 })
+	local e = BossObj.drain(o)
+	check.eq(#e, 2)
+	check.eq(e[1][1], "face"); check.eq(e[1][2], 33); check.eq(e[1][3], true)
+	check.eq(e[2][1], "face"); check.eq(e[2][2], 33); check.eq(e[2][3], false)
+end)
+
+check.run("a picture script ends with the act that started it when its stop never came; one stopped, or another act's, is left alone", function()
+	local vm, o, ctx, L = setup()
+	call(vm, ctx, "trap_act_table_init", { T })
+	for _, n in ipairs({ "a", "b" }) do add(vm, ctx, n, 100, 1, L.cb2, 0, 0) end
+	call(vm, ctx, "trap_obj_set_act_table", { OBJ, T })
+	local function faces() local t = {}; for _, e in ipairs(BossObj.drain(o)) do if e[1] == "face" then t[#t + 1] = e[2] .. (e[3] and "+" or "-") end end return table.concat(t, " ") end
+	local function start(n) call(vm, ctx, "trap_obj_act_start", { OBJ, NM[n] }) end
+	local function face(on, id) call(vm, ctx, on and "trap_obj_texanm_start" or "trap_obj_texanm_stop", { OBJ, id }) end
+	start("a"); face(true, 33); check.eq(faces(), "33+")
+	start("b"); check.eq(faces(), "33-", "cut off"); start("a"); check.eq(faces(), "", "once")
+	face(true, 33); face(false, 33); start("b"); check.eq(faces(), "33+ 33-", "its own stop: nothing more")
+	face(true, 33); BossObj.act_engine(o, "a"); check.eq(faces(), "33+ 33-", "the engine's own start (he is beaten) too")
+	start("b"); face(true, 33); BossObj.update(o, 1); BossObj.update(o, 1); check.eq(o.act, nil); check.eq(faces(), "33+ 33-", "the act came to its end without a stop")
+	face(true, 12); start("a"); start("b"); check.eq(faces(), "12+", "started outside an act: no act ends it")
+end)
+
+-- the calls about a fighter need a real fight: n fighters, a made-up def, the last one held in capture 253 (range 27 on in GFR 0 to 19)
+local BossRun, BossFight = require("kh2sora.core.bossrun"), require("kh2sora.core.bossfight")
+for _, m in ipairs({ "math", "battle", "world" }) do require("kh2sora.core.bdxcall." .. m).install(BdxCall) end -- (a test above has reset the list)
+local BossTest = require("kh2sora.core.bosstest")
+NAMES.trap_obj_camera_start = { 1, 157 } -- (another set has a call of that name)
+local function fightOf(n, opt)
+	local def, ids = BossTest.def(), {}
+	for i = 1, n do ids[i] = i end
+	def.captures = { [253] = { len = 40, loop_top = 40, rg = { { 27, 0, 20, {} } } } }
+	def.no_hurting = opt and opt.no_hurting
+	local o = { bytes = def.bdx, def = def, mode = "data", fighters = ids, rng = 7, registry = BdxCall, pos = function(id) return 100 * id, 0, 0 end }
+	for k, v in pairs(opt or {}) do o[k] = v end
+	return BossRun.new(o)
+end
+local function ask(run, name, id, ...) -- the call on fighter id's own record
+	return call(run.vm, run.ctx, name, { id == 0 and run.boss.handle or BossFight.handle(run.fight, id), ... })[1]
+end
+
+check.run("obj_is_star: held where nothing hits him, or what the glue says (a roll, after a block); not a free, a flinching or an out one, not the boss; 1, 4 and 8", function()
+	local fn, tag = BdxCall.get(1, 225).fn, BdxCall.get(1, 225).tag
+	check.eq(fn ~= nil and tag:find(check.EXE) ~= nil, true, "the tag: " .. tag)
+	for _, n in ipairs({ 1, 4, 8 }) do
+		for who = 1, n do
+			local star, hurt = {}, {}
+			local run = fightOf(n, { star = function(id) return star[id] or false end, hurting = function(id) return hurt[id] or false end })
+			local function all(want, what) for i = 1, n do check.eq(ask(run, "trap_obj_is_star", i), i == who and want or 0, ("%s: %d of %d"):format(what, i, n)) end end
+			all(0, "free")
+			star[who] = true; all(1, "a roll, or the 80 GFR after a block")
+			star[who] = nil; hurt[who] = true; all(0, "a flinch")
+			hurt[who] = nil
+			BossObj.capture(run.world.obj(BossFight.handle(run.fight, who)), 253, 0, 1)
+			BossRun.frame(run); all(1, "held in range 27")
+			for _ = 1, 25 do BossRun.frame(run) end
+			all(0, "held, the range is over")
+			check.eq(ask(run, "trap_obj_is_star", 0), 0, "the boss")
+			star[who] = true; BossRun.out(run, who, "dead"); all(0, "out")
+		end
+	end
+	check.eq(ask(fightOf(2), "trap_obj_is_star", 1), 0, "a caller without the option")
+	check.eq(ask(fightOf(2, { no_hurting = true, star = function() return true end }), "trap_obj_is_star", 1), 1, "every boss is told, Roxas too, with an old build as well")
+end)
+
+check.run("enemy_ / obj_is_damage_motion on a fighter: he plays a hurt motion (the glue says it); a caller who names his motions: their number alone; 1, 4 and 8", function()
+	for _, name in ipairs({ "trap_enemy_is_damage_motion", "trap_obj_is_damage_motion" }) do
+		for _, n in ipairs({ 1, 4, 8 }) do
+			local hurt = {}
+			local run = fightOf(n, { hurting = function(id) return hurt[id] or false end })
+			for who = 1, n do
+				hurt = { [who] = true }
+				for i = 1, n do check.eq(ask(run, name, i), i == who and 1 or 0, ("%s %d of %d"):format(name, i, n)) end
+			end
+			hurt = {}
+			for i = 1, n do check.eq(ask(run, name, i), 0) end
+		end
+		local slot = 43 -- (thrown against a wall: a hurt mode of ours, not one of KH2's hurt motions)
+		local run = fightOf(1, { hurting = function() return true end, motion = function() return slot, 0, false end })
+		check.eq(ask(run, name, 1), 0); slot = 16; check.eq(ask(run, name, 1), 1)
+		for _, n in ipairs({ 1, 4, 8 }) do -- Roxas from a build before his weapons: nobody names the motions, and he hears no, as ever
+			run = fightOf(n, { no_hurting = true, hurting = function() return true end })
+			for i = 1, n do check.eq(ask(run, name, i), 0, "def.no_hurting") end
+		end
+	end
+end)
+
+check.run("obj_add_hp: an event for the glue with the fighter's handle and how much; a fighter has no sheet, so the script's own floor finds 0 HP", function()
+	for _, n in ipairs({ 1, 4, 8 }) do
+		local run = fightOf(n)
+		BossObj.drain(run.boss)
+		check.eq(call(run.vm, run.ctx, "trap_sheet_hp", { ask(run, "trap_obj_sheet", n), 0 })[1], 0, "his sheet: 0")
+		ask(run, "trap_obj_add_hp", n, -6, 0, 0)
+		local e = BossObj.drain(run.boss)
+		check.eq(#e, 1); check.eq(e[1][1], "hp"); check.eq(e[1][2], BossFight.handle(run.fight, n)); check.eq(e[1][3], -6)
+		BossRun.out(run, n, "dead")
+		ask(run, "trap_obj_add_hp", n, -6, 0, 0)
+		check.eq(#BossObj.drain(run.boss), 0, "an out one: nothing")
+	end
+end)
+
+check.run("obj_camera_start_global: his camera in the room's frame, on the one he holds, the same wherever that one stands; obj_camera_start as before; 1, 4 and 8", function()
+	for _, n in ipairs({ 1, 4, 8 }) do
+		for who = 1, n do
+			for _, at in ipairs({ { 0, 0 }, { 640, -210 } }) do
+				local run = fightOf(n, { pos = function(id) return at[1] + 10 * id, 0, at[2] end })
+				local name = BdxVM.SCRATCH + 0x700000
+				str(run.vm, name, "10")
+				local function hold() BossObj.capture(run.world.obj(BossFight.handle(run.fight, who)), 253, 0, 1); run.fight.captured = BossFight.handle(run.fight, who) end
+				ask(run, "trap_obj_camera_start_global", 0, name) -- (KH2's order: the camera, then the capture)
+				hold()
+				BossRun.frame(run)
+				local c = BossRun.cams(run)
+				for i = 1, n do check.eq(c[i] ~= nil, i == who, i .. " of " .. n) end
+				check.eq(c[who].name, "10"); check.eq(c[who].n, 1)
+				check.eq(table.concat(c[who].at, ","), "0,0,0"); check.near(c[who].dir, math.pi, EPS)
+				check.eq(BossRun.holds(run)[who].cam, "10")
+				str(run.vm, name, "00")
+				ask(run, "trap_obj_camera_start", 0, name, BossFight.handle(run.fight, who))
+				BossRun.frame(run)
+				c = BossRun.cams(run)[who]
+				check.eq(c.name, "00"); check.eq(c.n, 2); check.eq(c.at, nil, "1,157: his own place, as ever"); check.eq(c.dir, nil)
+			end
+		end
+	end
+	local run = fightOf(4) -- nobody held: nobody's screen
+	str(run.vm, BdxVM.SCRATCH + 0x700000, "10")
+	ask(run, "trap_obj_camera_start_global", 0, BdxVM.SCRATCH + 0x700000)
+	BossRun.frame(run)
+	check.eq(next(BossRun.cams(run)), nil)
+end)
+
+check.run("camera_watch: only the one he holds then, for that hold, until the reset; 1, 4 and 8", function()
+	for _, n in ipairs({ 1, 4, 8 }) do
+		for who = 1, n do
+			local run = fightOf(n)
+			local function hold(id) BossObj.capture(run.world.obj(BossFight.handle(run.fight, id)), 253, 0, 1); run.fight.captured = BossFight.handle(run.fight, id) end
+			local function watched()
+				local t = {}
+				for id, h in pairs(BossRun.holds(run)) do if h.watch then t[#t + 1] = id end end
+				return table.concat(t, ",")
+			end
+			ask(run, "trap_camera_watch", 0); hold(who) -- (KH2's order: watch, then the capture)
+			BossRun.frame(run)
+			check.eq(watched(), tostring(who), n .. " fighters")
+			for _ = 1, 10 do BossRun.frame(run) end
+			check.eq(watched(), tostring(who), "it lasts")
+			if n > 1 then hold(who % n + 1); BossRun.frame(run); check.eq(watched(), tostring(who), "another one held without it: not him") end
+			for _ = 1, 40 do BossRun.frame(run) end
+			check.eq(watched(), "", "the hold is over")
+			hold(who); BossRun.frame(run); check.eq(watched(), "", "his next hold is another one")
+			ask(run, "trap_camera_watch", 0); BossRun.frame(run); check.eq(watched(), tostring(who), "asked in the middle of a hold")
+			check.eq(BossRun.cam_resets(run)[who], nil)
+			call(run.vm, run.ctx, "trap_camera_reset", {}); BossRun.frame(run)
+			check.eq(watched(), "", "the reset ends it")
+			for i = 1, n do check.eq(BossRun.cam_resets(run)[i], i == who and 1 or nil, "the reset is his alone") end
+			if n > 1 then
+				for _ = 1, 40 do BossRun.frame(run) end
+				hold(who % n + 1); BossRun.frame(run); ask(run, "trap_camera_watch", 0); hold(who); BossRun.frame(run)
+				check.eq(BossRun.holds(run)[who % n + 1] ~= nil, true, "two held at once"); check.eq(watched(), tostring(who), "the one it was called for")
+			end
+			BossRun.let_go(run, who); hold(who); ask(run, "trap_camera_watch", 0); BossRun.frame(run); BossRun.out(run, who, "dead")
+			check.eq(watched(), "", "out"); check.eq(BossRun.cam_resets(run)[who], nil)
+		end
+	end
+	local run = fightOf(4)
+	ask(run, "trap_camera_watch", 0); BossRun.frame(run)
+	BossObj.capture(run.world.obj(BossFight.handle(run.fight, 2)), 253, 0, 1); run.fight.captured = BossFight.handle(run.fight, 2)
+	BossRun.frame(run)
+	check.eq(BossRun.holds(run)[2].watch, nil, "nobody held in that frame: it is gone")
 end)

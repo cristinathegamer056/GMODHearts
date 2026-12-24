@@ -724,7 +724,7 @@ local function pushBody(ent)
 	-- client drew them). Measured mppush3b / 3c: not fewer predicted-client corrections than 0, so 0 stays default.
 	local p = (CLIENT and not CV.PushLag:GetBool()) and ent:GetNetworkOrigin() or ent:GetPos()
 	if ent:IsPlayer() and KH2Sora.IsSora(ent) then
-		return p + Vector(0, 0, PUSH_PH), PUSH_R, PUSH_H, PUSH_W, true
+		return p + Vector(0, 0, PUSH_PH), PUSH_R, PUSH_H, CV.onMark(ent, p) and 0 or PUSH_W, true
 	end
 	if Actor.boss(ent) then -- his own KH2 body and weight; his place, not where a motion draws him (row 1 is on the object: bone 0x4000)
 		local ph, r, h, w = Actor.push(ent)
@@ -779,7 +779,19 @@ end
 -- shadowPush (below) / the touch record in actorPush
 local PUSH_JUMP_SLACK = SP.SLACK -- u (core/shadowpull.lua)
 local pushShoves = {} -- reused: the NPC shares of one actorPush call, applied after the lag compensation ends
+-- A fighter on his mark of KH2's start scene (sv_boss.lua NW2 kh2sora_introt / _intro; core/bossintro.lua) is moved by nobody until it is over, whoever skipped and
+-- walks into him. Both realms read the same values. MARK: how near counts as on it (ours: the first step of who leaves is more)
+CV.MARK, CV.marks = 1, setmetatable({}, { __mode = "k" })
+CV.Intro = include("kh2sora/core/bossintro.lua")
+function CV.onMark(p, pos)
+	local t0 = p:GetNW2Float("kh2sora_introt", 0)
+	if t0 <= 0 then return false end
+	local text, m = p:GetNW2String("kh2sora_intro", ""), CV.marks[p]
+	if not m or m.text ~= text or m.t0 ~= t0 then m = CV.Intro.read(text, t0); m.text, m.t0 = text, t0; CV.marks[p] = m end
+	return m.at ~= nil and CurTime() < t0 + m.len and (pos.x - m.at[1]) ^ 2 + (pos.y - m.at[2]) ^ 2 < CV.MARK ^ 2
+end
 local function actorPush(ply, pos)
+	if CV.onMark(ply, pos) then return 0, 0 end
 	local c = pos + Vector(0, 0, PUSH_PH)
 	local sx, sy = 0, 0
 	local near = ents.FindInSphere(c, PUSH_FIND + 64) -- (+64 u: an actor that lag compensation moves back into reach)
@@ -1065,6 +1077,12 @@ function KH2Sora.DriveState(ply)
 	return Loco.drive_state(load(ply))
 end
 
+-- is he in the air by KH2's own word (sv_boss.lua: Burst Frontier and Overtaker are not for him then)? false with no state (Mode 0: the engine moves him)
+function KH2Sora.InAir(ply)
+	if not KH2Sora.IsSora(ply) or not ply.GetKS_y or ply:GetMode() == 0 then return false end
+	return Loco.in_air(load(ply)) and true or false
+end
+
 KH2Sora.ItemState = Loco.item_state -- items task 3 (sh_items.lua's gate)
 -- the same of the networked state (a menu pick and the Items row, every frame: cl_items.lua) -> grounded, busy. Only the fields that
 -- Loco.item_state reads, in one kept table: no garbage (tests/test_sh_move_itemstate.lua holds it against the whole state)
@@ -1290,20 +1308,21 @@ local function heldMove(ply, mv) -- true = held: this tick's move is done
 	-- presses again. Here, not at the first step after the hold: by then the boss may be free already, and the lock lived on or not by chance
 	-- (a lock on somebody else has nothing to do with it and stays)
 	local lt, at = ply:GetLockTarget(), ply:GetAutoTarget()
-	if IsValid(lt) and lt.kh2sora_boss then
+	-- (one who holds him from afar can still be locked: Axel in Burst Frontier, FOOTAGE)
+	if IsValid(lt) and lt.kh2sora_boss and Actor.attached(lt) then
 		if SERVER then KH2Sora.Log("LOCK off reason=held") end
 		ply:SetLockTarget(NULL)
 	end
-	if IsValid(at) and at.kh2sora_boss then ply:SetAutoTarget(NULL); ply:SetAutoHold(0) end
+	if IsValid(at) and at.kh2sora_boss and Actor.attached(at) then ply:SetAutoTarget(NULL); ply:SetAutoHold(0) end
 	mv:SetVelocity(Vector(0, 0, 0))
 	return true
 end
 if SERVER then
 	-- a GMod weapon out (kh2sora_feature_weapons) fires from the command's own buttons, outside the Move step: dropped while
-	-- held. Server only: the client's command menu reads IN_ATTACK in CreateMove (cl_input.lua), the server decides the shot
+	-- held; E too, or he would climb into a vehicle. Server only: the client's command menu reads IN_ATTACK in CreateMove (cl_input.lua), the server decides the shot
 	hook.Add("StartCommand", "kh2sora_held", function(ply, cmd)
 		if heldSlot(ply) > 0 and KH2Sora.IsSora(ply) then
-			cmd:SetButtons(bit.band(cmd:GetButtons(), bit.bnot(bit.bor(IN_ATTACK, IN_ATTACK2, IN_BULLRUSH, IN_RELOAD))))
+			cmd:SetButtons(bit.band(cmd:GetButtons(), bit.bnot(bit.bor(IN_ATTACK, IN_ATTACK2, IN_BULLRUSH, IN_RELOAD, IN_USE))))
 		end
 	end)
 end
@@ -1352,6 +1371,7 @@ end)
 hook.Add("Move", "kh2sora_move", function(ply, mv)
 	if not KH2Sora.IsSora(ply) or not ply.GetKS_y then return end
 	if KH2Sora.DownT0 and KH2Sora.DownT0(ply) > 0 and ply:Alive() and heldMove(ply, mv) then return true end -- D-BOSS-80: in water, on a ladder, in noclip too
+	if heldSlot(ply) > 0 and ply:Alive() and heldMove(ply, mv) then return true end -- held by a boss: the same (Data Axel plan Task 7b)
 	if engineMoves(ply) then
 		if ply:GetMode() ~= 0 then ply:SetMode(0) end
 		ply:SetHitDone(ply:GetHitSeq()) -- a hit queued while the engine moves him is dropped, not kept for later
@@ -1372,7 +1392,6 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 		end
 		return
 	end
-	if heldMove(ply, mv) then return true end -- plan 4 Task 7
 	local tickS, scene = engine.TickInterval(), KH2Sora.BossScene(ply)
 	if scene then tickS = CV.sceneStep(ply, scene, tickS) end -- D-BOSS-71
 	local origin = mv:GetOrigin()

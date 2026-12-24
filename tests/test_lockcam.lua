@@ -262,3 +262,15 @@ check.run("the lock starts from the field camera's own distance and yaw, not fro
 	LockCam.start(c, V(300, 100, -40), V(0, 170, 0), V(0, 0, 0), p)
 	check.near(c.dist, math.sqrt(300 ^ 2 + 40 ^ 2), 1e-9, "not told: as it is shown")
 end)
+
+-- Data Axel plan Task 7: camera_watch = KH2's camera mode 3 (EXE): the lock-on camera's own framing, but it looks at the target itself
+check.run("the watch camera: params(preset, true) differs in the look point alone, which is the target", function()
+	local w, n = LockCam.params(nil, true), 0
+	for k, v in pairs(p) do if w[k] ~= v then n = n + 1; check.eq(k, "frac") end end
+	check.eq(n, 1); check.eq(w.frac, 1, "EXE")
+	local c = LockCam.new()
+	LockCam.start(c, eye0, look0, V(0, 0, 0), w)
+	for _ = 1, 300 do LockCam.frame(c, { feet = V(0, 0, 0), target = V(0, 250, 500) }, w) end
+	check.near(c.look.x, 0, 1); check.near(c.look.y, 250, 1); check.near(c.look.z, 500, 1)
+	check.eq(c.eye.z < 0, true, "from behind Sora")
+end)

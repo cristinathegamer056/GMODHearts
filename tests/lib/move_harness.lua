@@ -87,7 +87,7 @@ local function player(env, name)
 		EyeAngles = function(s) return { y = s.eye, p = 0, r = 0 } end, Health = function(s) return s.health end,
 		SetHealth = function(s, h) s.health = h end, GetMaxHealth = function(s) return s.maxhealth end,
 		GetOwner = function() return nil end, GetParent = function() return nil end, IsSolid = function() return true end,
-		SetNW2String = function(s, k, x) s.nw2[k] = x end, WorldSpaceCenter = function(s) return s.pos + V(0, 0, 36) end,
+		SetNW2String = function(s, k, x) s.nw2[k] = x end, GetNW2String = function(s, k, d) return s.nw2[k] or d end, GetNetworkOrigin = function(s) return s.pos end, WorldSpaceCenter = function(s) return s.pos + V(0, 0, 36) end,
 		WorldSpaceAABB = function(s) return s.pos + V(-16, -16, 0), s.pos + V(16, 16, 72) end, OBBMins = function() return V(-16, -16, 0) end,
 		OBBMaxs = function() return V(16, 16, 72) end, GetWeapon = function() return nil end, GetActiveWeapon = function() return nil end,
 		GetSolid = function() return 2 end, IsOnFire = function() return false end, Nick = function(s) return s.name end,

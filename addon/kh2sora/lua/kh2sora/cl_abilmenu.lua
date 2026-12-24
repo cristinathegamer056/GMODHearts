@@ -12,6 +12,9 @@
 -- File data/kh2sora/abil.txt = the player's own loadout (AbilMenu.encode): every own pick the server answers within SAVE_WAIT
 --   goes into it (AbilMenu.save: the rest of the list stays, also what this server cut or does not know), never a starting
 --   set, an AP trim or a load; sent once after each become, when the server's first loadout has arrived.
+-- Chat lines (tell): once ever, that not all abilities fit and where to choose (no list of his own yet); once ever, that his list from an older version
+--   has Dodge Roll off (up to 1.2.0 the starting set lost it for want of room, and his first pick saved that: it looks the same as switching it off
+--   himself, so it is said and not changed; file data/kh2sora/abil_told.txt); each time something he had on went off for want of room
 -- Keyblades (sh_keyblade.lua, when that feature is there): KbAbilityRow = the Weapons group's fixed row, confirm on it =
 --   KbPickList, picked with kh2sora_menu_keyblade. KH2Sora.AbilText(item) -> KH2's name of an ability item | nil.
 --   KH2Sora.AbilMenuOpen() -> bool
@@ -39,6 +42,7 @@ assert(Abil and AbilMenu and Page and Camp and Gate and Glyph and Btn and HudCli
 
 local SEQ, C = "camp1", Params.campAbil.value
 local FILE = "kh2sora/abil.txt"
+local TOLD = "kh2sora/abil_told.txt" -- which lines he has had (once)
 local HURT = { flinch = true, airflinch = true, blow = true, blowland = true } -- core/loco.lua HURT (as cl_cmenu.lua)
 local DIM = 0.6 -- black over the world behind the page (GUESS: KH2 stops the world and blurs it; here it runs on)
 local SHADOW = { 0, 0, 0, 0.75 } -- text shadow, 1.5 units down right (Kairi sora_camp_seq.h cs_draw_node_, measured there)
@@ -147,6 +151,7 @@ end
 -- ---------------------------------------------------------------- asking the server
 local asked = {} -- [name] = { at, n = copies seen last, up, down = asked for }
 
+local said -- the last line about what went off (below); a pick that puts something on lets it come again
 local function pick(name, on, src)
 	local ok, why = AbilMenu.request(loadout(), { name = name, on = on }, ctx())
 	KH2Sora.Log("ABIL pick %s on=%d ok=%d why=%s src=%s", tostring(name), on and 1 or 0, ok and 1 or 0, why or "-", src)
@@ -155,6 +160,7 @@ local function pick(name, on, src)
 		return
 	end
 	play("decide")
+	if on then said = nil end
 	local now, a = RealTime(), asked[name]
 	if not a or now - a.at >= SAVE_WAIT then
 		a = { n = loadout().set[name] or 0 }
@@ -169,11 +175,82 @@ local function pick(name, on, src)
 end
 
 local seen, loaded = nil, false
+local had, checkAt -- what he should have on; when to look whether he has
+local waits, askAt = nil, 0 -- his own list (text) is on its way: nothing is judged before the server's answer to it is here, however long that takes
+local told = {} -- once() in this game, should its file not be writable
+local LATE = 30 -- s after a pick in which a change of that ability is still taken for its answer (ours)
+local WHERE = "the ability screen (a short press of OPTIONS, Xbox: Menu, or Abilities in the settings)"
+local function tell(line, ...)
+	line = string.format(line, ...)
+	chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
+	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end -- (cl_ownlines.lua: the chat lies on the command menu)
+end
+local function once(word)
+	if told[word] then return false end
+	told[word] = true
+	local t = file.Read(TOLD, "DATA") or ""
+	if (" " .. t .. " "):find("%s" .. word .. "%s") then return false end
+	file.CreateDir("kh2sora")
+	file.Write(TOLD, t == "" and word or t .. " " .. word)
+	return true
+end
+local function called(name) return KH2Sora.AbilText(Abil.item(name, math.max(1, KH2Sora.AbilLevel(name)))) or name end
+local function checkLost(set)
+	checkAt = nil
+	local out = AbilMenu.lost(had, set, KH2Sora.AbilLevel)
+	had = set
+	if #out == 0 then return end
+	local n, l = #out, {}
+	for i = 1, math.min(n, 6) do l[i] = called(out[i]) end
+	if n > 6 then l[7] = (n - 6) .. " more" end
+	cvMax = cvMax or GetConVar("kh2sora_ap_max")
+	local line = ("Not enough Ability Points for all you had on (the limit here is %d). Off now: %s."):format(cvMax and cvMax:GetInt() or 0, table.concat(l, ", "))
+	if line ~= said then said = line; tell("%s", line) end -- (his own list on a stricter server: not at every become)
+end
+-- the published set is what the server makes of his list (its rule on the same numbers; a server with others: never, and nothing is said)
+local function answered(set)
+	local _, list = AbilMenu.decode(waits)
+	local lo = AbilMenu.new_loadout({})
+	AbilMenu.load(lo, list or {}, ctx())
+	for _, name in ipairs(Abil.menu_names()) do if (lo.set[name] or 0) ~= (set[name] or 0) then return false end end
+	return true
+end
+local greet -- { his list as saved | nil, the set he was given }: said once his screen is there (ok4), so nobody is sent to one he cannot open
+local OLD = { "dodgeroll", "secondchance", "oncemore" } -- what the versions up to 1.2.0 took off that a new player has now
+local function hello(f, set) -- his first loadout here
+	if AbilMenu.lost({ dodgeroll = 1 }, {}, KH2Sora.AbilLevel)[1] and once("roll") and f then
+		local own, list = AbilMenu.decode(f)
+		if own.dodgeroll == 0 then
+			local c, lo, names, need = ctx(), AbilMenu.new_loadout({}), {}, 0
+			AbilMenu.load(lo, list, c)
+			for _, name in ipairs(OLD) do
+				if KH2Sora.AbilLevel(name) > 0 and (own[name] or 0) == 0 and c.cost(name) then names[#names + 1] = called(name); need = need + c.cost(name) end
+			end
+			local one, last = #names <= 1, table.remove(names)
+			local line = ("%s %s off in your saved abilities. Older versions could switch %s off by themselves. You can put %s on again on %s."):format(
+				#names > 0 and table.concat(names, ", ") .. " and " .. last or last or called("dodgeroll"), one and "is" or "are", one and "it" or "them", one and "it" or "them", WHERE)
+			if AbilMenu.used(lo, c) + need > c.ap_max then
+				line = line .. (one and " Switch another ability off first: it needs %d Ability Points." or " Switch others off first: together they need %d Ability Points."):format(need)
+			end
+			tell("%s", line)
+		end
+	end
+	if not f and AbilMenu.lost(AbilMenu.new_loadout(KH2Sora.AbilConvars()).set, set, KH2Sora.AbilLevel)[1] and once("start") then
+		tell("Not all abilities can be on at once: your Ability Points are full. Choose your own on %s.", WHERE)
+	end
+end
 local function persist(me)
 	if not KH2Sora.IsSora(me) then
-		seen, loaded, asked = nil, false, {}
+		seen, loaded, asked, had, checkAt, waits, greet = nil, false, {}, nil, nil, nil, nil
 		return
 	end
+	local screen = KH2Sora.HudOn() and KH2Sora.Hud.ok4
+	if greet and screen then hello(greet.f, greet.set); greet = nil end
+	if screen and waits and RealTime() >= askAt then
+		askAt = RealTime() + 1
+		if answered(loadout().set) then waits, checkAt = nil, RealTime() end
+	end
+	if screen and checkAt and RealTime() >= checkAt then checkLost(loadout().set) end
 	local s = mine()
 	if s == "" or s == seen then return end
 	seen = s
@@ -181,8 +258,10 @@ local function persist(me)
 	f = f and f:match("^%s*(.-)%s*$")
 	if not AbilMenu.decode(f) then f = nil end
 	local out, lo = f or s, loadout()
+	if had and not waits then checkAt = RealTime() + SAVE_WAIT end
 	for name, a in pairs(asked) do
 		local n = lo.set[name] or 0
+		if had and RealTime() - a.at < LATE and (n > a.n and a.up or n < a.n and a.down) then had[name] = n end
 		if RealTime() - a.at >= SAVE_WAIT then
 			asked[name] = nil
 		elseif n > a.n and a.up or n < a.n and a.down then
@@ -192,12 +271,17 @@ local function persist(me)
 				file.Write(FILE, out)
 				KH2Sora.Log("ABIL file saved")
 				f = out
+				if waits then waits = out end
 			end
 		end
 		a.n = n
 	end
 	if not loaded then
 		loaded = true
+		local own = f and AbilMenu.decode(f) or nil
+		greet = { f = f, set = lo.set }
+		if screen then hello(f, lo.set); greet = nil end
+		had, waits, askAt = own or lo.set, own and f or nil, 0
 		if not f or f == s then return end
 		net.Start("kh2sora_abil")
 		net.WriteUInt(2, 2)

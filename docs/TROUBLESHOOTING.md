@@ -10,19 +10,38 @@ window and in `build\setup.log`.
 |---|---|---|
 | `BECOME 1 model=kleiner fallback=1` (Sora shows as Kleiner or an ERROR model) | This PC has no GMODHearts build (no `models\kh2sora\sora_body.mdl` in the addon). | Run `Setup.cmd`, restart Garry's Mod. |
 | `GMODHearts is not built on this server yet, ...` or `The GMODHearts build on this server is incomplete ...` (players read `This server has no GMODHearts build ...` in the chat) | The server has no complete build: Sora does not work there for anyone. | Run `Setup.cmd` on the server, or copy the `addons\kh2sora` folder you built on your own PC to it; restart the server. |
+| `BOSS axel none (no gen/boss_axel.lua in this server's build: run Setup.cmd again)` | The build of this game or server has no Data Axel: he is not on the page **Boss battles**. Everything else, Data Roxas too, works without him. | Run `Setup.cmd` again. If Setup says at its end that he could not be made, follow that line. |
 | `combat: no combo data (gen/combat.lua missing): no attacks` | The build has no combo table. | Run `Setup.cmd` again. |
 | `FX no data (run Setup)` | No effects table (`gen/fx.lua`) in your build: no trail, sparks or Guard spark. | Run `Setup.cmd` again. |
 | `FX no gen/blade.lua: no trail, no hit spark (run Setup)` | The build lacks the Keyblade's blade table. | Run `Setup.cmd` again. |
 | `SOUND off (no gen/sounds.lua; run Build-KH2 + Convert-Sora)` | The build has no sound table: Sora is silent. | Run `Setup.cmd` again. |
+| A Drive Form works, but Sora keeps his normal clothes; `PARTS form ... body=1` | Another addon stops GMODHearts from drawing the form. 1.3.0 steps in where it can; a line `DRAWHOOK ...` names the hook and its file. | Update to 1.3.0. If it still happens, switch your other addons off, restart, then switch them on again a few at a time to find the one. Please tell us its name. |
+| The same, with `PARTS form ... body=0` | The form's model is not in your build. | Run `Setup.cmd` again. |
 | `SOUND off (files missing in sound/kh2sora)` | The sound table is there but its sound files are not. | Run `Setup.cmd` again; do not move files out of the addon. |
 | `PARTS no kh2sora/gen/scalekeys.lua: KH2 bone scale off (run tools\Convert-Sora.ps1)` | The build lacks KH2's animated bone scale: Sora's pose is slightly off. | Run `Setup.cmd` again. |
 | `JOY warning: joystick=1 while Sora (set joystick 0)` | Garry's Mod's own joystick layer reads the pad a second time. | Type `joystick 0` in the console. |
 | `GEN differ rel=... here=... server=...` | Your build's table differs from the server's (another game version, a PS2 build, or another GMODHearts version). That table is not predicted on your side; play goes on. | Nothing needed; for the smoothest play build from the same game version and the same GMODHearts version as the server. |
-| Chat: `Your GMODHearts build is not the same as this server's ...` (console `BUILD own=differ`) | You and the server built from different versions. Your own swings show a little late; the rest works. | Ask the server's owner which version he uses, then run `Setup.cmd` again with that one. |
+| Chat: `Your GMODHearts build is not the same as this server's ...` (console `BUILD own=differ`) | You and the server built from different versions. Your own swings show a little late, and what is new in the server's version may be missing on your PC. | Ask the server's owner which version he uses, then run `Setup.cmd` again with that one. |
 | Chat: `Your GMODHearts build has no Sora model ...` (console `BUILD own=nomodel`) | `models\kh2sora\sora_body.mdl` is missing on this PC: Sora players are drawn as a stock model. | Run `Setup.cmd` again, restart Garry's Mod. |
+| Chat: `Your GMODHearts build has no Data Axel, so you see a stand-in ...` (console `BUILD own=noboss boss=axel`; the same for any other boss) | Your build is from before this boss, or he could not be made. You see a stand-in figure, and you cannot see or hear the attacks that hurt you. | Get the newest GMODHearts, run `Setup.cmd`, restart Garry's Mod. If Setup says at its end that the boss could not be made, follow that line. |
+| Chat: `The game may run slower this time. ...` (console `JIT client place for fast code: none, ...`) | Garry's Mod found no room for its fast code at this start. That is bad luck, not a broken build. GMODHearts looks for room again every 30 seconds. | If it lags, close Garry's Mod and start it again: that can help. |
+| Chat: `Dodge Roll is off in your saved abilities. ...` | Older versions could switch it off by themselves. | Put it on again on the ability screen (press OPTIONS shortly, or **Abilities** in the GMODHearts settings). |
+| Chat: `Not enough Ability Points for all you had on ...` | This server allows fewer Ability Points than your abilities need. | Choose the ones you want on the ability screen. The host can raise **Ability Points** (settings, page **Gameplay**). |
 | Chat: `Your PC has no GMODHearts build ...` / `Your GMODHearts build is incomplete ...` (console `BUILD own=missing` / `half`) | Setup was not run on this PC, or files are missing. | Run `Setup.cmd`, restart Garry's Mod. |
 | `GEN missing rel=...` | Your PC has no build: no prediction for that table. | Run `Setup.cmd`. |
 | `no local build: stand-in model for Sora players (...)` | Your PC has no build: Sora players are drawn as a stock model. | Run `Setup.cmd` to see Sora. |
+
+## It lags
+Try these in this order, one at a time:
+1. **Switch your other addons off to test** (Garry's Mod's main menu > **Addons**; move folders you put into `garrysmod\addons` yourself out of it
+   for the test). If it runs well then, switch them on again a few at a time until you find the one.
+2. **Use the 64-bit Garry's Mod**: Steam > Garry's Mod > Properties > Betas > `x86-64`.
+3. Check that **More room for fast code** is on (GMODHearts settings > **Screen and controls**).
+4. In boss fights, switch off **Shadows in the boss arena** (same page). It helps most with many players.
+5. **Close Garry's Mod and start it again.** Now and then one start is slower than the next.
+
+**Steam Deck and Linux:** we have not tested them. One player told us that GMODHearts runs on a Steam Deck, sometimes well and sometimes slowly, from one start to
+the next. Setup itself needs Windows.
 
 ## Setup
 

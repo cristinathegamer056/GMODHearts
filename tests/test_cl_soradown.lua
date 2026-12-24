@@ -69,6 +69,16 @@ check.run("a wall, no room, no camera in this build, KH2's camera off; a second 
 	check.eq(frame(), 0, "he pressed before the white: none")
 end)
 
+check.run("D-BOSS-111: the room's camera wall holds this camera too (its file has record 0x46), for the boss who beat him", function()
+	now = now + 5; down = now
+	local asked
+	KH2Sora.BossRoomEye = function(name, look, eye) asked = { name, look, eye }; return Vector(1, 2, 3) end
+	local _, v = frame()
+	check.eq(asked and asked[1], "roxas"); check.near(asked[2].z, 120 / 2.54, 1e-6, "from what it looks at"); check.eq(v.origin.x, 1)
+	hit = "wall"; frame(); check.eq(asked[3].x, 9, "the map's wall first"); hit = nil
+	KH2Sora.BossRoomEye = nil; down = 0; frame()
+end)
+
 check.run("D-BOSS-84: his own effects are slowed with him, on every screen; a friend's are not", function()
 	local other, t0 = {}, 0
 	KH2Sora.DownT0 = function(p) return p == other and t0 or 0 end

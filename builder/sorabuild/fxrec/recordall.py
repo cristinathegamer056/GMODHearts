@@ -26,6 +26,9 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(os.path.normpath(os.path.join(HERE, "..", "..")))   # builder/
+from boss import roster  # noqa: E402
+
 # the KH2 FM exes fxrec has an address table for (fxrec_ldr.h KH2_RVAS)
 EXE_SHA1 = {"2548F1191FE6587A34947952763CE6BB4F3B5C1A": "Steam", "F9758C7782C4DD03C5BF8A4BCCE9D897CB21CD62": "Epic"}
 PKGS = ["kh2_first", "kh2_second", "kh2_third", "kh2_fourth", "kh2_fifth", "kh2_sixth"]
@@ -137,7 +140,8 @@ def read_list(path):
 
 
 # GMODHEARTS CHANGE (D-BOSS-55): files whose loops another object's script ends. Not in loopend.py: its text is in every file's signature
-SCRIPT_OF = {"obj/W_EX010_ROXAS_LIGHT.a.us": "obj/B_EX390.a.us", "obj/W_EX010_ROXAS_DARK.a.us": "obj/B_EX390.a.us"}
+# (a boss's weapons: his script)
+SCRIPT_OF = {"obj/%s.a.us" % m: "obj/%s.a.us" % b.obj for b in roster.BOSSES.values() for m in b.hands.values()}
 
 
 def script_of(name):
@@ -156,6 +160,17 @@ def sort_out(rows, optional):
     bad = [pre for _n, pre, st, _s in rows if st not in ("ok", "skipped (done)")]
     out = {p for p in bad if p in optional}
     return len(bad) - len(out), out
+
+
+def lost_one(err, files, optional):
+    """the optional file phf2write.py stopped at, by its last words ("HD asset missing: <file>/<page>", "<file> not found ..", "<prefix>.<id>: ..",
+    "<prefix>: .."): a row of files; None = they name another one, or none (GMODHEARTS CHANGE, Data Axel plan Task 2)"""
+    said = ([ln for ln in (err or "").splitlines() if ln.startswith("phf2write: ")] or [""])[-1]
+    for f in files:
+        name, pre = map(re.escape, f[:2])
+        if f[1] in optional and re.match(r"phf2write: (HD asset missing: %s/|%s not found |%s[.:])" % (name, name, pre), said):
+            return f
+    return None
 
 
 def find_sh(want):
@@ -307,9 +322,12 @@ def main():
         for name, pre, st, secs in ex.map(one, files):
             print("FILE %-28s %-14s %s (%d s)" % (name, pre, st, secs), flush=True)
             rows.append((name, pre, st, secs))
-    bad, out = sort_out(rows, (keep or {}).get("optional", ()))
-    for pre in sorted(out):
-        print("recordall: WARNING %s could not be recorded: left out" % pre, flush=True)
+    optional = (keep or {}).get("optional", ())
+    bad, out = sort_out(rows, optional)
+    left = "recordall: WARNING %s (%s) could not be recorded: left out"
+    for name, pre, _st, _s in rows:
+        if pre in out:
+            print(left % (name, pre), flush=True)
     files = [f for f in files if f[1] not in out]
     if bad:
         raise SystemExit("recordall: %d file(s) failed, kh2_fx.bin not written" % bad)
@@ -320,11 +338,18 @@ def main():
         if n not in ("kh2_fx.bin", "kh2_fx.json", "kh2_fx.bin.new", "kh2_fx.bin.bodies.tmp", "kh2_fx.json.new"):
             raise SystemExit("recordall: %s is not an empty fxrec out dir (found %s)" % (outd, n))
         os.remove(os.path.join(outd, n))
-    cmd = [sys.executable, "-E", "-P", os.path.join(HERE, "phf2write.py"), "--out", outd] + \
-          ["%s=%s" % (os.path.join(rec, pre), pre) for _, pre, _h in files]
-    r = subprocess.run(cmd, env=env)
-    if r.returncode:
-        raise SystemExit("recordall: phf2write.py failed")
+    while True:
+        cmd = [sys.executable, "-E", "-P", os.path.join(HERE, "phf2write.py"), "--out", outd] + \
+              ["%s=%s" % (os.path.join(rec, pre), pre) for _, pre, _h in files]
+        r = subprocess.run(cmd, env=env, stderr=subprocess.PIPE, text=True, errors="replace")
+        print(r.stderr or "", end="", file=sys.stderr, flush=True)
+        if not r.returncode:
+            break
+        lost = lost_one(r.stderr, files, optional)
+        if not lost:
+            raise SystemExit("recordall: phf2write.py failed")
+        print(left % lost[:2], flush=True)
+        files.remove(lost)   # and write the others
     print("recordall: wrote %s/kh2_fx.bin + kh2_fx.json" % outd)
 
 

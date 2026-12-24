@@ -318,6 +318,7 @@ setInt("kh2sora_set_boss_admins", "kh2sora_boss_admins", -1, 1, "boss admins onl
 setInt("kh2sora_set_boss_level", "kh2sora_boss_level", 1, 99, "boss level")
 setInt("kh2sora_set_sora_level", "kh2sora_sora_level", 1, 99, "sora level")
 setInt("kh2sora_set_sora_level_data", "kh2sora_sora_level_data", 1, 99, "data sora level")
+setInt("kh2sora_set_power_boosts", "kh2sora_power_boosts", 0, 100, "power boosts")
 setInt("kh2sora_set_boss_ring", "kh2sora_boss_ring", 200, 3000, "boss ring")
 setInt("kh2sora_set_boss_max", "kh2sora_boss_max", 1, 8, "boss max")
 local FormsK = include("kh2sora/core/forms.lua")

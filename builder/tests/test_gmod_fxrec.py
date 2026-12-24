@@ -72,7 +72,7 @@ class FxRecTests(unittest.TestCase):
         want = dict(base, **{"P_EX100.a.us": sora, "P_EX100_BTLF.a.us": valor, "P_EX100_MAGF.a.us": wisdom,
                              "P_EX100_ULTF.a.us": final, "P_EX100_TRIF.a.us": master, "P_EX100_KH1F.a.us": limit,
                              "P_EX100_HTLF.a.us": anti, "B_EX390.a.us": self.ROXAS, "W_EX010_ROXAS_LIGHT.a.us": self.KB_LIGHT,
-                             "W_EX010_ROXAS_DARK.a.us": self.KB_DARK}, **{f: [0, 1, 2, 3, 10] for f in KB_FILES})
+                             "W_EX010_ROXAS_DARK.a.us": self.KB_DARK, "B_EX110_LV99.a.us": self.AXEL}, **{f: [0, 1, 2, 3, 10] for f in KB_FILES})
         self.assertEqual({k: v for k, v in fxrec.keep_list().items() if not k.endswith(".mag")}, want)
         k = fxrec.keep_list()
         k["W_EX010.a.us"].append(99)   # a copy: callers cannot change the list
@@ -81,7 +81,7 @@ class FxRecTests(unittest.TestCase):
         self.assertEqual({p: v for p, v in kj["elements"].items() if "_" not in p or p == "w_ex010"},
                          {"w_ex010": [0, 1, 2, 3, 10], "system": [0, 1, 2, 3, 4, 11, 12, 13], "sora": sora, "valor": valor, "wisdom": wisdom, "final": final,
                           "master": master, "limit": limit, "anti": anti, "bex390": self.ROXAS, "rxkbl": self.KB_LIGHT,
-                          "rxkbd": self.KB_DARK})
+                          "rxkbd": self.KB_DARK, "bex110": self.AXEL})
 
     # plan 5 Task 3: Roxas the boss and his two Keyblades. The ids his motions and script name (DATA roxas.json fx.ids), the
     # death burst 0, the script's L1761 ranges and his capture motions' effects
@@ -109,7 +109,19 @@ class FxRecTests(unittest.TestCase):
         self.assertEqual(tails, dict({"bex390.%d" % i: [60] for i in self.ROXAS_LOOPS}, **{"bex390.21": [400]},
                                      **{"rxkb%s.%d" % (h, i): [at] for h in "ld" for i, at in ((5, 40), (11, 20), (12, 20), (13, 40), (14, 40))}),
                          "21 is let go at GFR 678 of its life: from 400 on its end looks the same, before 278 it plays its first round out")
-        self.assertEqual(fxrec.ROXAS_TAIL_LATE, roxas.FX_TAIL_AT, "the same frame as the played tails")
+        self.assertEqual(roxas.FX_TAIL_AT, {21: 400}, "the same frame as the played tails")
+
+    # Data Axel plan Task 14: his whole PAX table (68 elements, DATA B_EX110_LV99.a.us) but the two for Roxas' body
+    AXEL = [i for i in range(68) if i not in (55, 56)]
+    AXEL_LOOPS = [0, 11, 12, 14, 39, 40, 41, 42, 43, 44, 48, 49, 50, 54]   # DATA the PAX's DPD flags bit 0
+
+    def test_keep_axel(self):
+        kj = fxrec.keep_json()
+        self.assertEqual(kj["elements"].get("bex110"), self.AXEL)
+        self.assertEqual({k: v for k, v in kj["tails"].items() if k.startswith("bex110.")}, {"bex110.%d" % i: [60] for i in self.AXEL_LOOPS})
+        self.assertEqual(fxrec.FILES["B_EX110_LV99.a.us"], ("kh2_fifth/original/obj/B_EX110_LV99.a.us", "bex110"))
+        self.assertRegex("obj/B_EX110_LV99.a.us", fxrec.ONLY)
+        self.assertNotRegex("obj/B_EX110.a.us", fxrec.ONLY, "the Story fight's file")
 
     def test_loop_end_of_his_keyblades(self):
         """the recorder asks a file's own script whether it ends a loop; his Keyblades have none, his does it for them"""
@@ -132,7 +144,7 @@ class FxRecTests(unittest.TestCase):
     def test_a_keyblade_that_cannot_be_recorded_costs_only_itself(self):
         """its file is left out of the recording with a warning (the addon shows the Kingdom Key's then); any other file's failure stops it"""
         optional = fxrec.keep_json()["optional"]
-        self.assertEqual(optional, ["w_ex010_" + st for st, _i, _n in forms.KEYBLADES if st != "00"])
+        self.assertEqual(optional, ["w_ex010_" + st for st, _i, _n in forms.KEYBLADES if st != "00"] + ["bex390", "rxkbl", "rxkbd", "bex110"])   # and the bosses'
         rows = [("obj/a", "sora", "ok", 1), ("obj/n", "w_ex010_n0", "RUN FAILED (see x)", 1), ("obj/b", "w_ex010_10", "skipped (done)", 0)]
         self.assertEqual(recordall.sort_out(rows, optional), (0, {"w_ex010_n0"}))
         self.assertEqual(recordall.sort_out(rows, []), (1, set()))
@@ -156,7 +168,8 @@ class FxRecTests(unittest.TestCase):
         new = fxrec.record_list()
         self.assertTrue(new.startswith(old))
         self.assertEqual(new[len(old):].split("\n"), ["obj/B_EX390.a.us bex390", "obj/W_EX010_ROXAS_LIGHT.a.us rxkbl",
-                                                      "obj/W_EX010_ROXAS_DARK.a.us rxkbd", ""])
+                                                      "obj/W_EX010_ROXAS_DARK.a.us rxkbd", "obj/B_EX110_LV99.a.us bex110", ""],
+                         "behind Roxas', whose pictures keep their numbers")
 
     # magic task 3: the 18 spell effect files, every element of each file's PAX table (DATA PAX), cast-glow tails
     MAG_IDS = {"FIRE": list(range(0, 13)), "BLIZZARD": list(range(0, 8)), "THUNDER": list(range(0, 5)), "CURE": list(range(0, 5)),
@@ -186,7 +199,7 @@ class FxRecTests(unittest.TestCase):
     def test_keep_magic_tails(self):
         kj = fxrec.keep_json()
         want = {"%s_%d.0" % (sp, lv): ats for sp, ats in self.MAG_TAILS.items() for lv in (1, 2, 3)}
-        self.assertEqual({k: v for k, v in kj["tails"].items() if not k.startswith(("bex390.", "rxkb"))}, want)
+        self.assertEqual({k: v for k, v in kj["tails"].items() if not k.startswith(("bex390.", "rxkb", "bex110."))}, want)
         for k in [k for k in kj["tails"] if not k.startswith("rxkb")]:   # (Roxas' own: test_keep_roxas_tails)
             self.assertIn(0, kj["elements"][k.split(".")[0]])
 
@@ -213,7 +226,7 @@ class FxRecTests(unittest.TestCase):
             self.assertEqual({n for n in names if n.startswith(d) and n.endswith(".dds")}, {"%s-%d.dds" % (d, i) for i in range(c)})
         # plan 5 Task 3: Roxas and his Keyblades, exactly the pages the packages have (DATA kh2pick probe: -46 / -6 / -8 are not there)
         for d, c in (("kh2_fifth/remastered/obj/B_EX390.a.us", 46), ("kh2_sixth/remastered/obj/W_EX010_ROXAS_LIGHT.a.us", 6),
-                     ("kh2_sixth/remastered/obj/W_EX010_ROXAS_DARK.a.us", 8)):
+                     ("kh2_sixth/remastered/obj/W_EX010_ROXAS_DARK.a.us", 8), ("kh2_fifth/remastered/obj/B_EX110_LV99.a.us", 21)):
             self.assertEqual({n for n in names if n.startswith(d + "/")}, {"%s/-%d.dds" % (d, i) for i in range(c)})
 
     def test_kit_list_header_matches_its_files(self):
@@ -258,10 +271,10 @@ class FxRecTests(unittest.TestCase):
         # only the kept files of the list match the --only filter
         names = [ln.split()[0] for ln in fxrec.record_list().splitlines() if ln.strip() and not ln.startswith("#")]
         self.assertEqual(sorted(n for n in names if re.search(c[c.index("--only") + 1], n) and not n.startswith("magic/")),
-                         sorted(["obj/" + f for f in KB_FILES] + ["00effect.bar", "obj/B_EX390.a.us", "obj/P_EX100.a.us", "obj/P_EX100_BTLF.a.us", "obj/P_EX100_HTLF.a.us", "obj/P_EX100_KH1F.a.us",
+                         sorted(["obj/" + f for f in KB_FILES] + ["00effect.bar", "obj/B_EX110_LV99.a.us", "obj/B_EX390.a.us", "obj/P_EX100.a.us", "obj/P_EX100_BTLF.a.us", "obj/P_EX100_HTLF.a.us", "obj/P_EX100_KH1F.a.us",
                           "obj/P_EX100_MAGF.a.us", "obj/P_EX100_TRIF.a.us", "obj/P_EX100_ULTF.a.us",
                           "obj/W_EX010_ROXAS_DARK.a.us", "obj/W_EX010_ROXAS_LIGHT.a.us"]))
-        self.assertEqual(len([n for n in names if re.search(c[c.index("--only") + 1], n)]), 30 + 23)
+        self.assertEqual(len([n for n in names if re.search(c[c.index("--only") + 1], n)]), 31 + 23)
 
     def test_run_writes_bin_and_json(self):
         with tempfile.TemporaryDirectory() as t:
@@ -379,6 +392,21 @@ class FxRecTests(unittest.TestCase):
         self.assertIn("HD asset missing: obj/P_EX100.a.us/-8.dds", lines[0])
         self.assertIn("run Build-KH2", lines[0])
         self.assertIn("FILE a ok", shown.getvalue())   # the recorder's progress is still shown
+
+    def test_an_optional_file_gets_no_blame(self):
+        """Sora's own file failed; a boss's that is lacking too was only left out: the line must not name his"""
+        def stopped(*last):
+            return fxrec.failed_because(fxrec.Ran(1, ["FILE obj/B_EX390.a.us   bex390   NOT IN KH2 EXTRACT (0 s)", "phf2write: HD asset missing: obj/W_EX010_ROXAS_DARK.a.us/-2.dds",
+                                                      "recordall: WARNING obj/B_EX390.a.us (bex390) could not be recorded: left out",
+                                                      "recordall: WARNING obj/W_EX010_ROXAS_DARK.a.us (rxkbd) could not be recorded: left out", *last]))
+        self.assertEqual(stopped("recordall: 1 file(s) failed, kh2_fx.bin not written"), "recordall: 1 file(s) failed, kh2_fx.bin not written (exit 1)")
+        got = stopped("phf2write: HD asset missing: obj/P_EX100.a.us/-8.dds", "recordall: phf2write.py failed")
+        self.assertIn("obj/P_EX100.a.us/-8.dds", got)
+        self.assertNotIn("ROXAS", got)
+        self.assertNotIn("B_EX390", got)
+        with open(os.path.join(fxrec.FXREC, "recordall.py"), encoding="utf-8") as f:
+            says = re.search(r'left = "(.*)"', f.read()).group(1)
+        self.assertRegex(says % ("obj/X.a.us", "x"), fxrec.LEFT_OUT, "recordall.py's own words")
 
     def test_new_recording_replaces_the_old_one(self):
         r, lines, left = self.failed(Fake())

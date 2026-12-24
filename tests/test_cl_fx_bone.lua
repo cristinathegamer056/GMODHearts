@@ -32,7 +32,7 @@ local parts = { keyblade = model({ kb02 = 500 }), keyblade_l = model({ kc02 = 60
 local env = setmetatable({
 	Vector = V, FxBind = B, FxDrive = FxDrive, Units = Units, Params = Params, TRAIL_BONE = "kb02", TRAIL_BONE_L = "kc02",
 	IsValid = function(e) return e ~= nil end, dbg = function() end, at = function(p) return p.pos end, yawOf = function(p) return p.yaw end,
-	Pub = { tip = function() return V(550, 0, 0) end },
+	Pub = { light = {}, tip = function() return V(550, 0, 0) end },
 	KH2Sora = { BladeDrawn = function() return true end, FormDrawn = function() return form and "final" or nil end,
 		PartEnt = function(_, what) if what == "body" then return form end return parts[what] end },
 }, { __index = _G })
@@ -87,7 +87,7 @@ check.run("the appearing Keyblade hangs on its own bone 2 the same way, each dra
 	local per, list, drawnList = {}, {}, nil
 	local denv = setmetatable({ FrameNumber = function() return 1 end, UnPredictedCurTime = function() return 0 end, per = per, fxp = {},
 		fxData = { elements = {} }, FX = { frames = function() return list end }, cvSmooth = { GetBool = function() return false end },
-		boneBasis = boneBasis, stand = stand, Pub = { draw = function(l) drawnList = l end } }, { __index = env })
+		boneBasis = boneBasis, stand = stand, Pub = { light = { show = function() end }, draw = function(l) drawnList = l end } }, { __index = env })
 	local drawPass = setfenv(assert(loadstring(src:sub(from, to) .. " return drawPass")), denv)()
 	for i = 1, 4 do
 		local p = sora(30 * i)

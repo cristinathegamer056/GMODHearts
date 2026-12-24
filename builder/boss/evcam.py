@@ -13,13 +13,17 @@ File = records {u16 size (with these 4 bytes), u16 type, payload}, size 0 = the 
         facing at that moment, then only his place runs on), 2 = the beaten boss (kind 4: the same, the place = his death effect's)
   0     from byte 10 on: the event's name
   0x31  s16 frame, s16 0: at the end the player's camera eases over from the last picture instead of a cut (EXE)
+        s16 1: from that frame to the end the picture goes over to the player's own camera, eye, look, roll and fov each on a Hermite curve
+        that begins and ends at rest (EXE: two keys a channel, curve 2, slopes 0); its own keys count no more
+  0x3C  s16 frame, s16 element, s16 0: a screen effect of the file's own PAX starts there and stays to the end (EXE): the trail
+The scene at a fight's start (Data Axel plan Task 20) is the mission's "re_13-..".
 Values: KH cm in the player's own frame where he stood when it began (EXE kind 2), +x his left, +y up, +z ahead (KH2 turns y and z
 over itself, EXE); roll and fov in degrees, fov = up and down (EXE with 1).
 """
 import struct
 
 CHANNELS = ("ex", "ey", "ez", "lx", "ly", "lz", "roll", "fov")
-T_NAME, T_END, T_SHOW, T_FADE, T_CAMERA, T_EASE, T_ON = 0, 8, 6, 0x12, 0x13, 0x31, 0x51
+T_NAME, T_END, T_SHOW, T_FADE, T_CAMERA, T_EASE, T_SMEAR, T_ON = 0, 8, 6, 0x12, 0x13, 0x31, 0x3C, 0x51
 NAME_AT = 10
 KEYS_AT, KEY = 0x28, struct.Struct("<I3f")
 GFR = 2     # a frame of an event file
@@ -83,12 +87,28 @@ def name(data):
     return ""
 
 
+def _find(bar, stem):
+    """the bytes of a file's first event called <stem>-..; None: there is none"""
+    return next((e for t, _nm, e in bar if t == 0x16 and name(e).split("-")[0] == stem), None)
+
+
+def scene(bar, stem):
+    """named() of a fight's start scene, with "home" (GFR: from there on the picture goes over to the player's own camera) and "smear" (GFR:
+    the trail begins), each only when the event has it"""
+    e = _find(bar, stem)
+    out = parse(e) if e else None
+    for kind, rec in records(e) if out else ():
+        if kind == T_EASE and struct.unpack_from("<h", rec, 6)[0] == 1:
+            out["home"] = struct.unpack_from("<h", rec, 4)[0] * GFR
+        elif kind == T_SMEAR and struct.unpack_from("<h", rec, 8)[0] == 0:
+            out["smear"] = struct.unpack_from("<h", rec, 4)[0] * GFR
+    return out
+
+
 def named(bar, stem):
     """parse() of a file's first event called <stem>-..; None: there is none"""
-    for t, _nm, e in bar:
-        if t == 0x16 and name(e).split("-")[0] == stem:
-            return parse(e)
-    return None
+    e = _find(bar, stem)
+    return parse(e) if e else None
 
 
 def cameras(bar):

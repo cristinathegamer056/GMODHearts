@@ -462,3 +462,28 @@ check.run("D-BOSS-32: every action button tells the intro camera, and still does
 	KH2Sora.BossIntroPress, KH2Sora.BossIntroOn = nil, nil
 	tick(0); tick(IN_JUMP) -- without the boss files: no error
 end)
+
+check.run("KH2's start scene (Data Axel plan Task 20): the held player's commands are empty; the press that skips it goes through, and everything after it", function()
+	fresh(); on = false
+	local holds, taps = true, 0
+	KH2Sora.BossIntroOn, KH2Sora.BossIntroPress, KH2Sora.BossIntroHolds = function() return true end, function() taps = taps + 1; holds = false end, function() return holds end
+	local function send(k, pad)
+		padButtons = pad
+		local c = cmd(k); local moved = true
+		c.ClearMovement, c.ClearButtons = function() moved = false end, function(s) s:SetButtons(0) end
+		c:SetImpulse(7)
+		move(c); return moved, c:GetButtons(), c.raw
+	end
+	send(0)
+	for _, k in ipairs({ IN_FORWARD, IN_WALK, 0 }) do
+		local moved, b, imp = send(k); check.eq(moved, false); check.eq(b, 0); check.eq(imp, 0); check.eq(taps, 0, "going is no skip")
+	end
+	for _, k in ipairs({ IN_ATTACK, IN_JUMP, IN_ATTACK2 }) do
+		holds, taps = true, 0; send(0); send(0)
+		local moved, b = send(k); check.eq(taps, 1); check.eq(moved, true, "free with that command")
+		if k == IN_ATTACK then check.eq(bit.band(b, IN_ATTACK) ~= 0, true, "and it is an attack, as before") end
+		moved = send(IN_FORWARD); check.eq(moved, true)
+	end
+	KH2Sora.BossIntroOn, KH2Sora.BossIntroPress, KH2Sora.BossIntroHolds = nil, nil, nil
+	padButtons = nil; tick(0)
+end)

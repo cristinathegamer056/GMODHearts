@@ -30,6 +30,8 @@ try {
     Put "$pl\addon\kh2sora\addon.json" '{}'
     Put "$pl\addon\kh2sora\lua\autorun\kh2sora_init.lua" 'new'
     Put "$pl\builder\x.py" 'pass'
+    # the builder's list of bosses, with one more whose effects are not recorded yet (an empty keep)
+    Put "$pl\builder\boss\__init__.py" ''; Put "$pl\builder\boss\roster.py" ([IO.File]::ReadAllText("$repo\builder\boss\roster.py").Replace("FILES = [`"ai.bdx`"", "BOSSES = {'roxas': BOSSES['roxas'], 'axel': BOSSES['roxas']._replace(fx='bmade', keep=[], hands={}, fx_hands={})}`nFILES = [`"ai.bdx`""))
     foreach ($f in 'kit.json', 'python\python.exe', 'dotnet\dotnet.exe', 'vgmstream\vgmstream-cli.exe') { Put "$pl\kit\$f" '{}' }
     $setup = "$pl\tools\Setup.ps1"
 
@@ -124,9 +126,15 @@ $Kh2Accepted[(Get-FileHash -Algorithm SHA1 -LiteralPath $f).Hash] = "Epic"; "D "
     Check 'setup_cmd run from inside the zip says unzip first' ($r.Code -eq 2 -and $r.Out -match 'unzip|extract')
 
     # fake build scripts: the order of the steps, what is copied, what a second run does
-    Put "$pl\tools\Build-KH2.ps1" 'param($KH2,$PS2Iso,$Out,$Kit,$Work,$Music,$FacesFrom); [IO.File]::WriteAllText("$PSScriptRoot\music.txt","music=$Music"); [IO.File]::WriteAllText("$PSScriptRoot\faces.txt","faces=$FacesFrom"); [IO.Directory]::CreateDirectory($Out) | Out-Null; [IO.File]::WriteAllText("$Out\skel.txt","s"); [IO.File]::WriteAllText("$Out\build-info.txt","source: PC x y"); Write-Output "[progress] 1/2 sora_model 3 s"; Write-Output "glass platform: another copy, used"; Add-Content "$PSScriptRoot\calls.txt" "build"; if (Test-Path "$PSScriptRoot\fail.txt") { Write-Output "Build-KH2: FAILED: boom"; exit 1 }; exit 0'
+    Put "$pl\tools\Build-KH2.ps1" 'param($KH2,$PS2Iso,$Out,$Kit,$Work,$Music,$FacesFrom); [IO.File]::WriteAllText("$PSScriptRoot\music.txt","music=$Music"); [IO.File]::WriteAllText("$PSScriptRoot\faces.txt","faces=$FacesFrom"); [IO.Directory]::CreateDirectory($Out) | Out-Null; [IO.File]::WriteAllText("$Out\skel.txt","s"); [IO.File]::WriteAllText("$Out\build-info.txt","source: PC x y"); Write-Output "[progress] 1/2 sora_model 3 s"; Write-Output "glass platform: another copy, used"; Write-Output "wall of fire: small pictures, used"; if ($PS2Iso) { Write-Output "Build-KH2: making the music from the disc" }; Add-Content "$PSScriptRoot\calls.txt" "build"; if (Test-Path "$PSScriptRoot\fail.txt") { Write-Output "Build-KH2: FAILED: boom"; exit 1 }; exit 0'
     Add-Content "$pl\tools\Build-KH2.ps1" "`n`$OptForms = @('wisdom', 'final')"
-    Put "$pl\tools\Convert-Sora.ps1" 'param($GMod,$Bake,$Kit,$Work,$KH2,$Out); $o=$(if ($Out) { $Out } else { "$GMod\garrysmod\addons\kh2sora" }); if (Test-Path -LiteralPath "$o\sound\kh2sora") { Remove-Item -LiteralPath "$o\sound\kh2sora" -Recurse }; New-Item -ItemType Directory -Force "$o\sound\kh2sora" | Out-Null; [IO.File]::WriteAllText("$o\sound\kh2sora\a.wav","a"); New-Item -ItemType Directory -Force "$o\models\kh2sora","$o\lua\kh2sora\gen" | Out-Null; [IO.File]::WriteAllText("$o\models\kh2sora\sora_body.mdl","m"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\combat.lua","c"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\final_combat.lua","c"); if (Test-Path "$PSScriptRoot\glass.txt") { [IO.File]::WriteAllText("$o\lua\kh2sora\gen\arena.lua","a") }; if (-not (Test-Path "$PSScriptRoot\nohud.txt")) { [IO.File]::WriteAllText("$o\lua\kh2sora\gen\hud.lua","h") }; Write-Output "recordall: 3 files (0 heavy, run alone), 1 at a time"; Write-Output "FILE obj/X.a.us   sora   ok (7 s)"; Write-Output "convert: root motion x"; Write-Output "convert: glass platform: packing"; Start-Sleep 4; Add-Content "$PSScriptRoot\calls.txt" "convert code=$(Test-Path -LiteralPath "$GMod\garrysmod\addons\kh2sora\lua\autorun\kh2sora_init.lua")"; exit 0'
+    Put "$pl\tools\Convert-Sora.ps1" 'param($GMod,$Bake,$Kit,$Work,$KH2,$Out); $o=$(if ($Out) { $Out } else { "$GMod\garrysmod\addons\kh2sora" }); if (Test-Path -LiteralPath "$o\sound\kh2sora") { Remove-Item -LiteralPath "$o\sound\kh2sora" -Recurse }; New-Item -ItemType Directory -Force "$o\sound\kh2sora" | Out-Null; [IO.File]::WriteAllText("$o\sound\kh2sora\a.wav","a"); New-Item -ItemType Directory -Force "$o\models\kh2sora","$o\lua\kh2sora\gen" | Out-Null; [IO.File]::WriteAllText("$o\models\kh2sora\sora_body.mdl","m"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\combat.lua","c"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\final_combat.lua","c"); if (Test-Path "$PSScriptRoot\glass.txt") { [IO.File]::Copy("$PSScriptRoot\glass.txt","$o\lua\kh2sora\gen\arena.lua",$true) }; if (-not (Test-Path "$PSScriptRoot\nohud.txt")) { [IO.File]::WriteAllText("$o\lua\kh2sora\gen\hud.lua","h") }; Write-Output "recordall: 3 files (0 heavy, run alone), 1 at a time"; Write-Output "FILE obj/X.a.us   sora   ok (7 s)"; $beat = [bool]$env:GMODHEARTS_BEAT; Write-Output "convert: root motion x"; if ($beat) { Start-Sleep 3 }; Write-Output "convert: fx: x draws nothing"; Write-Output "convert: fx: ok"; Write-Output "convert: glass platform: packing"; if ($beat) { Start-Sleep 3 }; 1, 2 | ForEach-Object { Write-Output "convert: run `"C:\Games\GMODHearts\bin\win64\studiomdl.exe`" -nop4 $_.qc" }; if ($beat) { Start-Sleep 2 }; Add-Content "$PSScriptRoot\calls.txt" "convert code=$(Test-Path -LiteralPath "$GMod\garrysmod\addons\kh2sora\lua\autorun\kh2sora_init.lua")"; exit 0'
+    # what the converter makes of the bosses: tools\gen\*. Setup asks the kit's python who there is: the core of the real kit's one (no kit on this PC = left out)
+    Put "$pl\tools\Convert-Sora.ps1" ([IO.File]::ReadAllText("$pl\tools\Convert-Sora.ps1").Replace('Write-Output "recordall:', 'if (Test-Path "$PSScriptRoot\gen") { Copy-Item "$PSScriptRoot\gen\*" "$o\lua\kh2sora\gen" }; if (Test-Path "$PSScriptRoot\bossmdl") { [void](New-Item -ItemType Directory -Force "$o\models\kh2sora\boss"); Copy-Item "$PSScriptRoot\bossmdl\*" "$o\models\kh2sora\boss" }; Write-Output "recordall:'))
+    $realKit = & { . "$repo\tools\Common.ps1"; if ($env:GMODSORA_KIT) { $env:GMODSORA_KIT } else { $DefaultKit } }
+    $pyCore = @(Get-ChildItem -LiteralPath "$realKit\python" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(python\.exe|python3\d*\.(dll|zip|_pth)|vcruntime140(_1)?\.dll)$' })
+    foreach ($f in $pyCore) { [IO.File]::Copy($f.FullName, "$pl\kit\python\$($f.Name)", $true) }
+    function Check-Bosses($name, $ok) { if ($pyCore) { Check $name $ok } else { Write-Host "SKIP: $name (no builder kit on this PC)" } }
     $dst = "$gmod\garrysmod\addons\kh2sora"
     $oldSrc = "$pl\addon\kh2sora\lua\kh2sora\old_file.lua"; Put $oldSrc 'old'   # a code file the next version no longer has
     Put "$dst\lua\autorun\my_own_binds.lua" 'mine'
@@ -145,19 +153,40 @@ $Kh2Accepted[(Get-FileHash -Algorithm SHA1 -LiteralPath $f).Hash] = "Epic"; "D "
     Check 'setup builds, copies the code, converts' ($r.Code -eq 0 -and $calls -eq 'build,convert code=False' -and $r.Out.Contains("Setup done: GMODHearts built into $dst"))
     Check 'progress lines' ($r.Out -match 'part 1 of 2 done' -and $r.Out -match 'effects: 1 of 3 ready')
     Check 'a form that could not be built is named, a built one is not' ($r.Out.Contains('(Wisdom Form could not be made') -and $r.Out -notmatch 'Final Form')
+    Check-Bosses 'end: bosses that could not be built are named' ($r.Out -match '(?m)^\(The boss fight against Roxas, Axel could not be made\. To try again' -and $r.Out -notmatch 'Light effects of')
+    Check 'end: several parts missing: no line says that everything else works' ($r.Out -match '(?m)^\(Wisdom Form could not be made\. To try again' -and $r.Out -match 'takes place on the normal map\. Another' -and $r.Out -notmatch 'everything else')
     Check 'what the build says about the glass platform is shown as it is' ($r.Out -match '(?m)^\s+glass platform: another copy, used')
+    Check 'what the build says about Axel''s wall of fire is shown as it is' ($r.Out -match '(?m)^\s+wall of fire: small pictures, used')
     Check 'end: a build without the glass platform says so plainly' ($r.Out -match 'KH2''s glass platform .*could not be made.*normal map' -and $r.Out.Contains("To try again, delete the folder $pl\build and start Setup again. Details:"))
     Check 'the long part of the glass platform is announced' ($r.Out -match '(?m)^\s+glass platform: packing')
-    Check 'still_working: repeated while the models compile' ([regex]::Matches($r.Out, 'still working: compiling the models takes about 5 minutes').Count -ge 2)
+    Check 'still_working: repeated, and it says what is being made' ([regex]::Matches($r.Out, 'still working: the light effects \(about 10 minutes\)').Count -ge 2 -and $r.Out -match 'still working: faces, motions and sounds' -and $r.Out -match 'still working: the models')
+    Check 'each part is announced once, in order' ($r.Out -match '(?s)now the light effects.*now the faces, motions and sounds.*glass platform: packing.*now the models' -and [regex]::Matches($r.Out, 'now the models').Count -eq 1 -and [regex]::Matches($r.Out, 'now the faces').Count -eq 1)
     Check 'end: how to switch on what is off, only that' ($r.Out -match 'kh2sora_feature_hud 1 ' -and $r.Out -notmatch 'kh2sora_feature_drive')
     Check 'end: the build folder may be deleted, and what that costs' ($r.Out.Contains("You may delete the folder $pl\build (") -and $r.Out -match 'takes longer')
     $env:GMODHEARTS_BEAT = ''
-    Put "$pl\tools\nohud.txt"; Put "$pl\tools\glass.txt"; $r0 = $r; $r = Run-Ps $setup @()
+    Put "$pl\tools\gen\fx.lua"; Put "$pl\tools\bossmdl\roxas.mdl"; Put "$pl\tools\bossmdl\axel.mdl"; Put "$pl\tools\bossmdl\roxas_light.mdl"; Put "$pl\tools\bossmdl\roxas_dark.mdl"
+    Put "$pl\tools\gen\boss_roxas.lua"; Put "$pl\tools\gen\boss_axel.lua"; Put "$pl\tools\gen\fxdrive.lua" 'return {el={[1]="bex390.1",[3]="rxkbl.3"}}'
+    Put "$pl\tools\nohud.txt"; Put "$pl\tools\glass.txt" 'return {v=1,axel={r=830},roxas={r=1250}}'; $r0 = $r; $r = Run-Ps $setup @()
     Check 'end: no word about the glass platform when it is there' ($r.Code -eq 0 -and $r.Out -notmatch 'could not be made.*normal map')
-    Remove-Item "$pl\tools\glass.txt"
+    Check-Bosses 'end: a boss without all of his effects is named, one whose effects are not recorded yet is not' ($r.Out -match '(?m)^\(Light effects of the boss Roxas are missing; the fight works without them\. To try again, start Setup again\.' -and $r.Out -notmatch 'everything else' -and $r.Out.Contains("delete the folder $pl\build first") -and $r.Out -notmatch 'Axel|boss fight against|look of')
+    Remove-Item "$pl\tools\bossmdl\axel.mdl", "$pl\tools\bossmdl\roxas_dark.mdl"
+    Put "$pl\tools\glass.txt" 'return {v=1,axel={r=830,back={1,2,3}}}'; $r1 = $r; $r = Run-Ps $setup @()
+    Check 'end: only one of the arenas there: the other one is named' ($r.Out -match "glass platform for the fight against Roxas could not be made" -and $r.Out -notmatch 'fight against Axel could not be made')
+    Check-Bosses 'end: a boss whose model could not be made is named, one with a model is not' ($r.Out -match '(?m)^\(The look of the boss Axel could not be made: in that fight you see a stand-in figure\.' -and $r.Out.Contains("delete the folder $pl\build and start Setup again. Details:"))
+    Check-Bosses 'end: a boss''s own weapon without a model is named, one with a model is not' ($r.Out -match "(?m)^\(The look of the boss's own weapons roxas_dark could not be made: when they fight for you, you do not see them\. To try again, delete the folder" -and $r.Out -notmatch 'roxas_light|everything else')
+    Put "$pl\tools\bossmdl\axel.mdl"; Put "$pl\tools\bossmdl\roxas_dark.mdl"; Remove-Item "$pl\tools\gen\fx.lua"
+    Put "$pl\tools\glass.txt" 'return {v=1,roxas={r=1250}}'; $r = Run-Ps $setup @()
+    Check-Bosses 'end: without any light effects Setup does not say that everything else works' ($r.Out -notmatch 'everything else' -and $r.Out -match 'The Keyblade light effects could not be made' -and $r.Out -match '(?m)^\(Light effects of the boss Roxas are missing; the fight works without them\. To try again' -and $r.Out -notmatch 'look of')
+    Check 'end: and the other way round' ($r.Out -match "room for the fight against Axel could not be made; that fight takes place on the normal map" -and $r.Out -notmatch 'glass platform for the fight'); $r = $r1
+    Put "$pl\tools\glass.txt" 'return {v=1,axel={r=830},roxas={r=1250}}'; Put "$pl\tools\gen\fx.lua"; Put "$pl\tools\gen\fxdrive.lua" 'return {el={[1]="bex390.1",[3]="rxkbl.3",[4]="rxkbd.3"}}'
     Check 'end: no word about the HUD when the build has none (PS2 disc)' ($r.Code -eq 0 -and $r.Out -notmatch 'kh2sora_feature_hud')
     Remove-Item "$pl\tools\nohud.txt"; Put "$pl\addon\kh2sora\lua\kh2sora\core\hostset.lua"; $r = Run-Ps $setup @()
     Check 'end: with switches on the settings page Setup names the page' ($r.Code -eq 0 -and $r.Out.Contains('Utilities > GMODHearts > Open GMODHearts settings > "Features on / off"') -and $r.Out -notmatch 'kh2sora_feature_')
+    Check-Bosses 'end: no word about the bosses when they are whole' ($r.Code -eq 0 -and $r.Out -notmatch 'Light effects of|boss fight against|look of the boss')
+    Check-Bosses 'end: one part alone missing: everything else works' ($r.Out -match '(?m)^\(Wisdom Form could not be made; everything else works\. To try again')
+    Put "$pl\tools\gen\wisdom_combat.lua"; Put "$pl\tools\gen\fxdrive.lua" 'return {el={[1]="bex390.1",[3]="rxkbl.3"}}'; $r = Run-Ps $setup @()
+    Check-Bosses 'end: only light effects missing: the fight and everything else work' ($r.Out -match '(?m)^\(Light effects of the boss Roxas are missing; the fight and everything else work\. To try again' -and $r.Out -notmatch 'could not be made')
+    foreach ($f in $pyCore) { Remove-Item -LiteralPath "$pl\kit\python\$($f.Name)" }; Put "$pl\kit\python\python.exe" '{}'; Remove-Item -LiteralPath "$pl\tools\gen", "$pl\tools\bossmdl", "$pl\tools\glass.txt" -Recurse
     Remove-Item "$pl\addon\kh2sora\lua\kh2sora\core\hostset.lua"; $r = $r0
     Check 'C1_link: a file behind a junction is never deleted' ((Test-Path "$root\outside\precious.lua") -and (Test-Path "$dst\lua\dev"))
     Check 'I1_own: the player''s own Lua files stay and Setup says so' ((Test-Path "$dst\lua\autorun\my_own_binds.lua") -and (Test-Path "$dst\lua\kh2sora\mine_too.lua") -and $r.Out -match 'my_own_binds\.lua')
@@ -251,6 +280,7 @@ $Kh2Accepted[(Get-FileHash -Algorithm SHA1 -LiteralPath $f).Hash] = "Epic"; "D "
 
     # I4: a PS2 disc and the PC game never share a work folder
     $r = Run-Ps $setup @('-PS2Iso', $iso)
+    Check 'a PS2 disc: the music is announced, it takes minutes' ($r.Out -match '(?m)^\s+making the music from the disc \(about 5 minutes\)')
     Check 'ps2iso: Build-KH2 gets the PC copy for the portraits' ([IO.File]::ReadAllText("$pl\tools\faces.txt") -match '^faces=.+')
     Check 'I4_ps2: its own folder, the PC build stays' ($r.Code -eq 0 -and (Test-Path "$pl\build\kh2-ps2\skel.txt") -and (Test-Path "$pl\build\kh2\skel.txt"))
     Remove-Item "$pl\tools\calls.txt"
@@ -274,8 +304,8 @@ $Kh2Accepted[(Get-FileHash -Algorithm SHA1 -LiteralPath $f).Hash] = "Epic"; "D "
     $env:GMODSORA_FREE = "$pl=0.1;$gmod=9"
     $r = Run-Ps $setup @('-WhatIf')
     Check 'space: checked when the build exists too' ($r.Code -eq 2 -and $r.Out -match 'too little free space')
-    # what a whole build takes on the way (measured for 1.2.0): PC 12.6 GB + 0.6 for the addon, PS2 disc 4.4 + 0.5; -Work: a folder with nothing in it
-    foreach ($c in @(@('PC, work folder too small', "$root=12.5;$gmod=1", $false, 2, '12\D5 GB free, Setup needs about 12\D6 GB'), @('PC, enough on both', "$root=12.7;$gmod=0.7", $false, 0, 'only a preview'),
+    # what a whole build takes on the way (measured for Data Axel): PC 12.8 GB + 0.6 for the addon, PS2 disc 4.4 + 0.5; -Work: a folder with nothing in it
+    foreach ($c in @(@('PC, work folder too small', "$root=12.7;$gmod=1", $false, 2, '12\D7 GB free, Setup needs about 12\D8 GB'), @('PC, enough on both', "$root=12.9;$gmod=0.7", $false, 0, 'only a preview'),
                      @('PC, addon too small', "$root=20;$gmod=0.5", $false, 2, '0\D5 GB free, Setup needs about 0\D6 GB'),
                      @('disc, work folder too small', "$root=4.3;$gmod=1", $true, 2, '4\D3 GB free, Setup needs about 4\D4 GB'), @('disc, enough', "$root=4.5;$gmod=0.6", $true, 0, 'only a preview'))) {
         # (the longer path wins: Garry's Mod's folder lies below $root)
@@ -283,16 +313,16 @@ $Kh2Accepted[(Get-FileHash -Algorithm SHA1 -LiteralPath $f).Hash] = "Epic"; "D "
         $r = Run-Ps $setup $(if ($c[2]) { @('-WhatIf', '-Work', "$root\w9", '-PS2Iso', $iso) } else { @('-WhatIf', '-Work', "$root\w9") })
         Check "space: $($c[0])" ($r.Code -eq $c[3] -and $r.Out -match $c[4])
     }
-    $env:GMODSORA_FREE = "$root=13.1"   # one drive for both: the sum, 13.2
+    $env:GMODSORA_FREE = "$root=13.3"   # one drive for both: the sum, 13.4
     $r = Run-Ps $setup @('-WhatIf', '-Work', "$root\w9")
-    Check 'space: one drive for both, the sum' ($r.Code -eq 2 -and $r.Out -match '13\D1 GB free, Setup needs about 13\D2 GB' -and $r.Out.Contains("drive $root"))
+    Check 'space: one drive for both, the sum' ($r.Code -eq 2 -and $r.Out -match '13\D3 GB free, Setup needs about 13\D4 GB' -and $r.Out.Contains("drive $root"))
     # an older build is replaced as Setup goes on: its size counts for the player (a file of 3 GB without content; NTFS)
     Put "$root\w8\kh2\big.bin"; $fs = [IO.File]::OpenWrite("$root\w8\kh2\big.bin"); $fs.Close(); $null = fsutil sparse setflag "$root\w8\kh2\big.bin"
     $fs = [IO.File]::OpenWrite("$root\w8\kh2\big.bin"); $fs.SetLength(3GB); $fs.Close(); Put "$root\w8\kh2\skel.txt"; Put "$root\w8\kh2\gmodhearts-build.txt"
-    foreach ($c in @(@(10.1, 2), @(10.3, 0))) {
+    foreach ($c in @(@(10.3, 2), @(10.5, 0))) {
         $env:GMODSORA_FREE = "$root=$($c[0].ToString([Globalization.CultureInfo]::InvariantCulture))"
         $r = Run-Ps $setup @('-WhatIf', '-Work', "$root\w8")
-        Check "space: an old build of 3 GB is replaced, $($c[0]) GB free" ($r.Code -eq $c[1] -and ($r.Out -match 'needs about 10\D2 GB') -eq ($c[1] -eq 2))
+        Check "space: an old build of 3 GB is replaced, $($c[0]) GB free" ($r.Code -eq $c[1] -and ($r.Out -match 'needs about 10\D4 GB') -eq ($c[1] -eq 2))
     }
     Remove-Item "$root\w8" -Recurse -Force
     $env:GMODSORA_FREE = $null

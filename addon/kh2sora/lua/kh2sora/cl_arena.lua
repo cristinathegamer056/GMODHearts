@@ -1,31 +1,39 @@
 -- The glass platform of a boss fight (D-BOSS-97; user 2026-12-22): on a fighter's own screen the map is gone and KH2's own stained glass lies in
 -- the ring, under KH2's clouds. Nothing in the world changes: the ground, the hits and everybody else's screen are the map's.
 -- How: the engine draws the map as always. Before the first of our own effects the picture and its depth are wiped; then come clouds, tower,
--- glass, glow and the fighters (no shadows: KH2 has none on this glass, FOOTAGE), and after them our effects as ever. A fighter's own draw in the
+-- glass, their shadows on it (cl_arenashadow.lua), glow and the fighters, and after them our effects as ever. A fighter's own draw in the
 -- solid pass is put off till then (ArenaSkip), so nothing is drawn twice, and whoever the engine leaves out (first person, out of sight) stays out.
 -- The map's fog and exposure are off for all of it.
+-- A boss whose table has a room of layers instead of a glass (Data Axel, builder/arena/roombake.py) gets that: floor and ceiling at KH2's own size,
+-- its plain colour behind them; all else is the same.
 -- With nobody fighting nothing here runs and no picture is loaded: KH2Sora.BossAdd (cl_boss.lua) wakes it, it ends with the last boss.
 --   KH2Sora.ArenaWake()                 a boss is here
 --   KH2Sora.ArenaWarm(add, boss)        cl_fxready.lua: add(key, fn) for the table and each picture
 --   KH2Sora.ArenaDraw(depth, sky, sky3d) | nil    every effect hook of PostDrawTranslucentRenderables calls it first; the first one draws. nil = no glass
 --   KH2Sora.ArenaSkip(key, fn, a, b) -> true | nil   "not now": fn(a, b) is called on the glass, once for a key (an entity, a name). The field is nil = no glass
 --   KH2Sora.ArenaHides(ply) -> bool | nil   he is not seen on this screen now (outside the ring): his name must not show either. nil = no glass
+--   KH2Sora.ArenaLoads() -> bool            it is wanted and not there yet (KH2's start scene stays black until then: cl_boss.lua)
+--   KH2Sora.ArenaBegan -> s | nil           when this glass began to come out of the black (core/arena.lua fade), 0 = it was there at once (cl_bosswall.lua)
 -- Setting: kh2sora_boss_arena 1 = the glass platform, 0 = the normal map; read every frame. Log: "ARENA on ..", "ARENA off why=..", "ARENA <what is missing>"
 local Arena = include("kh2sora/core/arena.lua")
 local ArenaData = include("kh2sora/core/arenadata.lua")
 assert(Arena and ArenaData, "kh2sora: a core file of cl_arena.lua did not load")
+if not KH2Sora.ArenaShadow then include("kh2sora/cl_arenashadow.lua") end
+local Shadow = KH2Sora.ArenaShadow
 
-local cv = CreateClientConVar("kh2sora_boss_arena", "1", true, false, "Boss fights: 1 = on KH2's glass platform, 0 = on the normal map (this client only)", 0, 1)
+local cv = CreateClientConVar("kh2sora_boss_arena", "1", true, false, "Boss fights: 1 = in KH2's own arena, 0 = on the normal map (this client only)", 0, 1)
 local HOOK = "kh2sora_arena"
--- building: ms a frame, or half of a long frame up to MOST (a slow PC, a game that still loads), MOST in any case after LATE s; corners between two looks at the clock
+-- building: ms a frame, or half of a long frame up to MOST (a slow PC, a game that still loads), MOST in any case after LATE s and behind the black of KH2's start scene; corners between two looks at the clock
 local SLICE, MOST, LATE, PIECE = 4, 50, 1, 400
 local OPENING = 10 -- s: built so soon after the fight's start it fades in; the setting changed later = there at once
+local SHADE = 160 -- u past the ring that the floor's heights are taken: a fighter HALF outside has his shadow's box to 2 HALF there (core/arenashadow.lua). The box of what
+-- he throws (ROUND) may go farther: on uneven ground that part is not laid (core/arena.lua patch)
 local LIGHT = 1 -- the fighters as their pictures are, from every side, whatever the map's light is (FOOTAGE, by one picture: hair and skin nearly as in the video, his black shorts lighter)
 local DRAWN_LATE = { "beam" } -- of the map's own things these are drawn after us: hidden while the glass is there
 
 local data = nil -- gen/arena.lua's | false = none; read at the first boss
 local place = nil -- the fight he is or was in: { ent, name, x, y, z, r, yaw }
-local on = nil -- the glass on his screen now: { place, E, k, glass, glow, clouds, wall = { { mat, mesh, layer } }, world }
+local on = nil -- the glass on his screen now: { place, E, k, glass, glow, clouds, wall, floor, high = { { mat, mesh, layer } }, world }
 local bad = nil -- the boss entity whose glass did not work: his fight stays on the map
 local pending, missed = false, 0
 local queue, n, queued = {}, 0, {}
@@ -68,6 +76,7 @@ local function drop(why)
 	local o = on
 	on, pending, missed, n, queue, queued = nil, false, 0, 0, {}, {}
 	KH2Sora.ArenaDraw, KH2Sora.ArenaSkip, KH2Sora.ArenaHides = nil, nil, nil
+	KH2Sora.ArenaBegan = nil
 	hook.Remove("PreDrawOpaqueRenderables", HOOK)
 	hook.Remove("PrePlayerDraw", HOOK)
 	hook.Remove("PostDrawTranslucentRenderables", HOOK)
@@ -94,11 +103,62 @@ local function build(o, piece)
 	local c, s = math.cos(math.rad(p.yaw)), math.sin(math.rad(p.yaw))
 	local R, high = E.r * k, ground(p)
 	local asked = 0
-	local glass, glow, low = Arena.mesh(R, E.glow and E.glow.r * k or R, function(x, y)
+	local function height(x, y)
 		asked = asked + 1
 		if asked % 50 == 0 then piece("ground") end
 		return high(p.x + x * c - y * s, p.y + x * s + y * c)
-	end)
+	end
+	o.world = Matrix()
+	o.world:SetTranslation(Vector(p.x, p.y, p.z))
+	o.world:SetAngles(Angle(0, p.yaw, 0))
+	o.lifted = Matrix()
+	o.lifted:SetTranslation(Vector(p.x, p.y, p.z + Arena.LIFT))
+	o.lifted:SetAngles(Angle(0, p.yaw, 0))
+	-- the shadows' floor is the room's own; Roxas' glass is another net on the same ground, so there they lie a little higher
+	o.over = Matrix()
+	o.over:SetTranslation(Vector(p.x, p.y, p.z + (E.layers and Arena.LIFT or 1)))
+	o.over:SetAngles(Angle(0, p.yaw, 0))
+	local seen = {}
+	local function known(x, y) -- (all layers and the shadows lie on the same ground: asked once)
+		local key = x .. " " .. y
+		if seen[key] == nil then seen[key] = height(x, y) or false end
+		return seen[key] or nil
+	end
+	o.surf = Arena.surface(known, p.r + SHADE, p.r)
+	piece("ground")
+	if E.layers then -- a room: its floor and its ceiling, each in the table's order
+		o.floor, o.high, o.top, o.flat = {}, {}, math.huge, true
+		for _, l in ipairs(E.layers) do
+			local t, flat = Arena.lay(l.tris, k, l.low <= 1 and known or nil, piece, p.r)
+			o.flat = o.flat and flat
+			piece("table")
+			for i, v in ipairs(t) do
+				t[i] = { pos = Vector(v.x, v.y, v.z), u = v.u, v = v.v, color = Color(v.r, v.g, v.b, v.a) }
+				if i % PIECE == 0 then piece("corners") end
+			end
+			local mat = material(l.mat)
+			piece(l.mat)
+			local to = l.low <= 1 and o.floor or o.high
+			to[#to + 1] = { mat = mat, mesh = keep(meshOf(mat, t)), layer = l, move = Matrix() }
+			if to == o.high then o.top = math.min(o.top, l.low * k) end
+			piece("mesh")
+		end
+		local f = E.fans
+		if E.fansWhy then log("ARENA %s", E.fansWhy) end
+		local mat = f and Material(f.mat)
+		if f and mat:IsError() then log("ARENA the picture %s did not load: no fans", f.mat) f = nil end
+		if f then
+			piece(f.mat)
+			local t = {}
+			for i, v in ipairs(Arena.lay(f.tris, k)) do t[i] = { pos = Vector(v.x, v.y, v.z), u = v.u, v = v.v, color = Color(v.r, v.g, v.b, v.a) } end
+			o.fans = { mat = mat, mesh = keep(meshOf(mat, t)), at = f.at, turn = f.turn, move = Matrix() }
+			piece("fans")
+		end
+		o.ready = true
+		return
+	end
+	local glass, glow, low, flat = Arena.mesh(R, E.glow and E.glow.r * k or R, height)
+	o.flat = flat
 	piece("mesh")
 	o.glassMat = material(E.glass)
 	piece("glass")
@@ -129,9 +189,6 @@ local function build(o, piece)
 	o.under = Matrix()
 	o.under:SetTranslation(Vector(p.x, p.y, p.z + low))
 	o.under:SetAngles(Angle(0, p.yaw, 0))
-	o.world = Matrix()
-	o.world:SetTranslation(Vector(p.x, p.y, p.z))
-	o.world:SetAngles(Angle(0, p.yaw, 0))
 	o.sky = Matrix()
 	o.ready = true
 end
@@ -148,11 +205,79 @@ local function push(m) cam.PushModelMatrix(m) pushed = pushed + 1 end
 local function pop() pushed = pushed - 1 cam.PopModelMatrix() end
 
 local SHIFT = Vector(0, 0, 0)
-local function floor(o, light)
+local function shades(light)
 	local r, g, b = light, light, light
 	local dr, dg, db = 1, 1, 1
 	if KH2Sora.MapDim then dr, dg, db = KH2Sora.MapDim() end -- a Limit and a Drive make the map darker, and this is the map now
 	if dr then r, g, b = r * dr, g * dg, b * db end
+	return r, g, b
+end
+
+-- an error in the shadows costs only them
+local function shaded(o, what, ...)
+	if o.noShade then return end
+	local was = pushed
+	local ok, err = pcall(Shadow[what], ...)
+	if ok then return end
+	o.noShade = true
+	while pushed > was do pop() end
+	Shadow.clean()
+	log("ARENA shadows: error: %s: none in this fight", tostring(err))
+end
+
+local FULL = 255 / 128 -- a room's colours are KH2's own, 128 = the picture as it is
+local function room(o, r, g, b)
+	local gfr = CurTime() * 60
+	local function lay(list, add)
+		for _, l in ipairs(list) do
+			if l.layer.add == add then
+				SHIFT.x, SHIFT.y = ArenaData.shift(l.layer, gfr)
+				l.move:SetTranslation(SHIFT)
+				l.mat:SetMatrix("$basetexturetransform", l.move)
+				tint(l.mat, Arena.gain(r * FULL), Arena.gain(g * FULL), Arena.gain(b * FULL))
+				render.SetMaterial(l.mat)
+				if list == o.floor and not add then -- the lines take none (DATA map/tt20.map, their pieces' flag); they are the only ones that move
+					shaded(o, "mark", l.layer.u == 0 and l.layer.v == 0)
+				end
+				l.mesh:Draw()
+			end
+		end
+	end
+	local under = EyePos().z < o.place.z + o.top -- from over the ceiling (KH2's camera never is) it would hide the fight
+	push(o.world)
+	lay(o.floor, false)
+	shaded(o, "lay", o, push, pop)
+	if under then lay(o.high, false) end
+	pop()
+	if under and o.fans then -- over the grids, in the dark behind them
+		local f, p = o.fans, o.place
+		tint(f.mat, Arena.gain(r * FULL), Arena.gain(g * FULL), Arena.gain(b * FULL))
+		render.SetMaterial(f.mat)
+		for _, at in ipairs(f.at) do
+			local x, y, z, deg = Arena.fan(at, f.turn, o.k, p.yaw, gfr)
+			f.move:SetTranslation(Vector(p.x + x, p.y + y, p.z + z))
+			f.move:SetAngles(Angle(0, deg, 0))
+			push(f.move)
+			f.mesh:Draw()
+			pop()
+		end
+	end
+	-- the floor's lights lie on it, or 0.08 u over it. A flat floor hides nothing of itself: without the depth test they never flicker into it. On uneven
+	-- ground a hump hides what is behind it: with the test, a little higher
+	push(o.flat and o.world or o.lifted)
+	cam.IgnoreZ(o.flat)
+	lay(o.floor, true)
+	cam.IgnoreZ(false)
+	pop()
+	if not under then return end
+	push(o.world)
+	lay(o.high, true)
+	pop()
+end
+
+local function floor(o, light)
+	local r, g, b = shades(light)
+	if o.E.layers then return room(o, r, g, b) end
 	local p, eye, gfr = o.place, EyePos(), CurTime() * 60
 	if #o.clouds > 0 then
 		local x, y, z, s = Arena.near(eye.x, eye.y, eye.z, p.x, p.y, p.z)
@@ -187,14 +312,20 @@ local function floor(o, light)
 	push(o.world)
 	tint(o.glassMat, r, g, b)
 	render.SetMaterial(o.glassMat)
+	shaded(o, "mark", true)
 	o.glass:Draw()
+	shaded(o, "mark", nil)
 	if o.glow then
 		local w = o.E.glow.strength
 		tint(o.glowMat, r * w, g * w, b * w)
+		-- from far above it flickered into the glass as thin lines (decided): over flat glass nothing drawn so far is in front of it, so without the depth test
+		cam.IgnoreZ(o.flat and eye.z > p.z + Arena.OFF + Arena.LIFT)
 		render.SetMaterial(o.glowMat)
 		o.glow:Draw()
+		cam.IgnoreZ(false)
 	end
 	pop()
+	shaded(o, "lay", o, push, pop)
 end
 
 local function weapon(p) -- what a fighter holds: an entity of its own, drawn in the solid pass and wiped with it
@@ -206,22 +337,54 @@ local function weapon(p) -- what a fighter holds: an entity of its own, drawn in
 end
 
 -- NPCs and NextBots that walked into the ring: they can hit, so they are seen (the engine's own draw of them was wiped)
-local function others(o)
+local function other(e)
+	if e.RenderOverride then e:RenderOverride() elseif e.Draw then e:Draw() else e:DrawModel() end
+	if e.GetActiveWeapon then weapon(e) end
+end
+local function others(o, fn)
 	local p = o.place
 	for _, e in ipairs(near) do
 		if IsValid(e) and not e:GetNoDraw() and not e:IsDormant() then
 			local at = e:GetPos()
-			if (at.x - p.x) ^ 2 + (at.y - p.y) ^ 2 <= (p.r + ArenaData.OVER) ^ 2 then
-				if e.RenderOverride then e:RenderOverride() elseif e.Draw then e:Draw() else e:DrawModel() end
-				if e.GetActiveWeapon then weapon(e) end
-			end
+			if (at.x - p.x) ^ 2 + (at.y - p.y) ^ 2 <= (p.r + ArenaData.OVER) ^ 2 then fn(e) end
 		end
 	end
 end
 
+-- who has a shadow: the fighters, the boss and his weapons that are out, NPCs, Keyblades in the air (Strike Raid); each with how he is drawn
+local function casters(o)
+	local list = {}
+	for i = 1, n do
+		local q = queue[i]
+		local e = q.key
+		if e == "limit" then
+			for _, b in ipairs(KH2Sora.LimitThrown and KH2Sora.LimitThrown() or {}) do list[#list + 1] = { at = b.at, kind = "weapon", draw = b.draw } end
+		elseif type(e) ~= "string" and IsValid(e) and (e:IsPlayer() or e.kh2sora_boss or e.kh2sora_ally and not (e.GetMHide and e:GetMHide() == 1)) then
+			local a = e.kh2sora_boss and KH2Sora.BossAlpha and KH2Sora.BossAlpha(e) or 1
+			if a > 0 then list[#list + 1] = { ent = e, alpha = a, kind = e.kh2sora_ally and "weapon" or e.kh2sora_boss and e.GetBossName and e:GetBossName() or "fighter", draw = function()
+				if a < 1 then KH2Sora.BossDraw(e, true) else q.fn(q.a, q.b) end
+				if e:IsPlayer() then weapon(e) end
+			end } end
+		end
+	end
+	others(o, function(e)
+		if not (e.kh2sora_boss or e.kh2sora_ally) then list[#list + 1] = { ent = e, kind = "fighter", draw = function() other(e) end } end
+	end)
+	return list
+end
+
+local NOBODY = {}
 local function all(o)
 	local black, light = Arena.fade(CurTime(), o.t0)
-	if black >= 1 then render.Clear(0, 0, 0, 255, true, true) else
+	if black >= 1 then
+		local r, g, b = 0, 0, 0
+		if o.E.layers then
+			local back = o.E.back
+			r, g, b = shades(light)
+			r, g, b = math.floor(back[1] * r + 0.5), math.floor(back[2] * g + 0.5), math.floor(back[3] * b + 0.5)
+		end
+		render.Clear(r, g, b, 255, true, true)
+	else
 		cam.Start2D()
 		surface.SetDrawColor(0, 0, 0, math.floor(black * 255 + 0.5))
 		surface.DrawRect(0, 0, ScrW(), ScrH())
@@ -229,7 +392,10 @@ local function all(o)
 		render.ClearDepth()
 	end
 	render.SetToneMappingScaleLinear(Vector(1, 1, 1)) -- the map's exposure is not this place's
-	if black >= 1 then floor(o, light) end
+	if black >= 1 then
+		if not o.noShade then shaded(o, "take", o, Shadow.wanted() and casters(o) or NOBODY) end
+		floor(o, light)
+	end
 	render.SuppressEngineLighting(true)
 	render.ResetModelLighting(LIGHT, LIGHT, LIGHT)
 	for i = 1, n do
@@ -239,7 +405,7 @@ local function all(o)
 			if type(q.key) ~= "string" and q.key:IsPlayer() then weapon(q.key) end
 		end
 	end
-	others(o)
+	others(o, other)
 end
 
 local function draw(depth, sky, sky3d)
@@ -257,6 +423,7 @@ local function draw(depth, sky, sky3d)
 	while pushed > 0 do pop() end
 	render.OverrideDepthEnable(false)
 	cam.IgnoreZ(false)
+	Shadow.clean()
 	fail("error: " .. tostring(err))
 end
 
@@ -282,10 +449,14 @@ local function skip(key, fn, a, b)
 	return true
 end
 
+local function scened() return KH2Sora.BossIntroHolds ~= nil and KH2Sora.BossIntroHolds() end -- KH2's start scene has this screen
+
 local function show(o) -- it is all there: from here on this screen is the glass's
 	local begun = LocalPlayer():GetNW2Float("kh2sora_introt", 0)
-	o.t0 = not o.place.seen and begun > 0 and o.born - begun < OPENING and CurTime() or 0 -- it fades in at the fight's start only
+	-- it fades in at the fight's start only; not under KH2's start scene: that has its own way out of black, as KH2's room
+	o.t0 = not o.place.seen and begun > 0 and o.born - begun < OPENING and not scened() and CurTime() or 0
 	o.place.seen = true
+	KH2Sora.ArenaBegan = o.t0
 	KH2Sora.ArenaDraw, KH2Sora.ArenaSkip, KH2Sora.ArenaHides = draw, skip, hides
 	hook.Add("PreDrawOpaqueRenderables", HOOK, function(depth, sky, sky3d)
 		if not mainPass(depth, sky, sky3d) then return end
@@ -312,7 +483,7 @@ end
 
 local function step() -- the next pieces of it
 	local o, t0 = on, SysTime()
-	local t, most = 0, CurTime() - o.born > LATE and MOST or math.max(SLICE, math.min(MOST, RealFrameTime() * 500))
+	local t, most = 0, (CurTime() - o.born > LATE or scened()) and MOST or math.max(SLICE, math.min(MOST, RealFrameTime() * 500))
 	repeat
 		local was = t
 		local ok, name = coroutine.resume(o.co, o, coroutine.yield)
@@ -356,11 +527,7 @@ function KH2Sora.ArenaWarm(add, boss)
 	warmed = boss
 	local E = data and ArenaData.entry(data, boss)
 	if not E then return end
-	local function one(name) add(name, function() Material(name) end) end
-	one(E.glass)
-	if E.glow then one(E.glow.mat) end
-	for _, l in ipairs(E.clouds) do one(l.mat) end
-	for _, l in ipairs(E.wall or {}) do one(l.mat) end
+	for _, name in ipairs(ArenaData.mats(E)) do add(name, function() Material(name) end) end
 end
 
 local function think()
@@ -389,6 +556,11 @@ local function think()
 		place, bad = nil, nil
 		if #KH2Sora.BossList() == 0 then hook.Remove("Think", HOOK) end
 	end
+end
+
+function KH2Sora.ArenaLoads()
+	if on then return not on.ready end
+	return cv:GetBool() and data ~= false and not (place and bad == place.ent)
 end
 
 function KH2Sora.ArenaWake() hook.Add("Think", HOOK, think) end

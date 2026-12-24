@@ -75,5 +75,6 @@ function KH2Sora.DownView()
 	local tr = util.TraceLine({ start = Vector(st.at.x, st.at.y, st.at.z + CHEST), endpos = eye, mask = MASK_SOLID, filter = function(e) return not Actor.is(e) end })
 	if tr.StartSolid then return nil end
 	if tr.Hit then eye = tr.HitPos + tr.HitNormal * GAP end
+	if KH2Sora.BossRoomEye then eye = KH2Sora.BossRoomEye(LocalPlayer():GetNW2String("kh2sora_downb", ""), look, eye) end -- (D-BOSS-111)
 	return { origin = eye, angles = ang, fov = v.fov, drawviewer = true }
 end

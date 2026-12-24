@@ -87,15 +87,15 @@ def score(sv, cl, actors, warps=None, starts=None):
             r["skipped"] += 1
             continue
         count[ent] = count.get(ent, 0) + 1
-        if a[0] != b[0] and any(abs(float(t) - s) <= START_WIN for s in starts):
+        d = abs(a[1] - b[1])
+        span = a[3] if a[3] else SPAN.get(a[0], 1e9)
+        gfr, units = (BOSS_GFR, BOSS_UNITS) if a[6] else (GFR, UNITS)
+        if (a[0] != b[0] or min(d, abs(span - d)) > gfr) and any(abs(float(t) - s) <= START_WIN for s in starts):   # (the same motion again, too)
             r["starts"] += 1
             continue
         if a[0] != b[0]:
             r["slot"] += 1
             continue
-        d = abs(a[1] - b[1])
-        span = a[3] if a[3] else SPAN.get(a[0], 1e9)
-        gfr, units = (BOSS_GFR, BOSS_UNITS) if a[6] else (GFR, UNITS)
         r["frame"] = max(r["frame"], min(d, abs(span - d)) * GFR / gfr)
         dist = sum((p - q) ** 2 for p, q in zip(a[2], b[2])) ** 0.5
         r["raw"] = max(r["raw"], dist)

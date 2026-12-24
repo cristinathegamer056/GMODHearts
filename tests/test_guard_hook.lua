@@ -752,3 +752,23 @@ check.run("hook_rebound", function()
 	consent = true
 	cvars.kh2sora_feature_aerialrecovery = nil
 end)
+
+-- Data Axel plan Task 7: KH2's "nothing can hurt him" for a boss's script (EXE)
+check.run("HurtStar: a roll, the 80 GFR after a block (from the block on), Reflect's barrier, Leaf Bracer; not a free, a guarding or a flinching one", function()
+	local K = _G.KH2Sora
+	local guard = cvars.kh2sora_feature_guard
+	cvars.kh2sora_feature_guard = 1
+	check.eq(K.HurtStar(sora("idle", 5)), false); check.eq(K.HurtStar(sora("flinch", 5)), false)
+	check.eq(K.HurtStar(sora("guard", 10)), false, "holding his Guard: KH2's fire burns him")
+	local s = sora("roll", 5); s.iframes = 12; check.eq(K.HurtStar(s), true, "a roll")
+	K.LimitStale = function(p) return p == s end; check.eq(K.HurtStar(s), false, "a Limit whose player has gone quiet"); K.LimitStale = nil
+	check.eq(K.HurtStar(sora("guard", 45, 40)), true, "after a block")
+	s = sora("guard", 10); s.bseq, s.bdone, s.kh2sora_block_tick = 1, 0, tick; check.eq(K.HurtStar(s), true, "a block of this tick")
+	s.bdone = 1; check.eq(K.HurtStar(s), false)
+	for _, n in ipairs({ "ReflectUp", "LeafOn" }) do
+		s = sora("idle", 5)
+		K[n] = function(p) return p == s end; check.eq(K.HurtStar(s), true, n); check.eq(K.HurtStar(sora("idle", 5)), false, "another one's"); K[n] = nil
+	end
+	check.eq(K.HurtStar(ent({ player = true })), false, "no Sora")
+	cvars.kh2sora_feature_guard = guard
+end)

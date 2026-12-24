@@ -293,6 +293,59 @@ check.run("the wall for a fighter's step: a start up to 4 u outside is inside (t
 	check.eq(Ring.hold(ring, { x = 304.1, y = 0 }, { x = 310, y = 0 }), nil)
 end)
 
+check.run("a room whose fighters stop before its edge: who stands farther out comes in, a little each step; nobody else's business changes", function()
+	local ring = { x = 10, y = 0, z = 0, r = 300, stop = 240 }
+	local function hold(a, b) return (Ring.hold(ring, { x = 10 + a, y = 0 }, { x = 10 + b, y = 0 })) end
+	check.eq(hold(200, 239), nil); check.near(hold(200, 280), 250, 0.02); check.near(hold(239.99, 260), 250, 0.02)
+	check.near(hold(290, 290), 10 + 290 - Ring.IN, 0.02, "he stands still: in he comes"); check.near(hold(290, 299), 10 + 290 - Ring.IN, 0.02, "or runs outward")
+	check.eq(hold(290, 280), nil, "faster inward by himself"); check.near(hold(303.9, 303.9), 10 + 303.9 - Ring.IN, 0.02); check.eq(hold(304.1, 310), nil)
+	local d, n = 299, 0
+	while hold(d, d) do d, n = hold(d, d) - 10, n + 1 end
+	check.near(d, 240, 0.02); check.eq(n <= 21, true, n .. " steps")
+	check.eq(Ring.inside(ring, { x = 300, y = 0, z = 0 }), true, "in the ring all the same: he may join"); check.near(Ring.clamp(ring, nil, { x = 900, y = 0, z = 0 }).x, 310, 0.02, "the boss goes to the edge")
+end)
+
+check.run("the boss's own steps in such a room: he stops there too, unless his script has taken him out of the map's collision (flag 0); farther out he only comes in", function()
+	local K = Units.KHCM_PER_UNIT
+	local ring = { x = 0, y = 0, z = 0, r = 700 / K, stop = 607 / K }
+	local w = Ring.world(ring)
+	local function step(x, z, dx, dz, flag, o)
+		o = o or {}
+		o.pos, o.flags = { x = x, y = 0, z = z }, { [0] = flag or 0 }
+		local nx, ny, nz = w.move(o, dx, 0, dz)
+		check.near(ny, 0, 1e-6)
+		return math.sqrt(nx * nx + nz * nz), nx, nz
+	end
+	check.near(step(600, 0, 5, 0), 605, 1e-6); check.near(step(600, 0, 50, 0), 607, 0.05, "walks into it"); check.near(step(0, 600, 0, 500), 607, 0.05, "is pushed into it")
+	local _, _, z = step(606.9, 0, 5, 30)
+	check.near(z, 30, 0.3, "along it he keeps moving")
+	check.near(step(600, 0, 50, 0, 1), 650, 1e-6, "flag 0: out he goes"); check.near(step(650, 0, 500, 0, 1), 700, 0.05, "to the ring's edge, as ever")
+	check.near(step(600, 0, 50, 0, 2 + 8 + 32), 607, 0.05, "the other flags do not matter")
+	-- put at 700 by his script, the flag gone: he walks in from there, no jump; not out again
+	check.near(step(699, 0, -8, 0), 691, 0.05); check.near(step(660, 0, 20, 0), 660, 0.05); check.near(step(660, 0, 0, 0), 660, 0.05)
+	check.near(step(600, 0, 50, 0, 0, { air = true }), 607, 0.05, "in the air as on the ground")
+	-- through his flames and on (BossGen.LEAP), flag 0 only; when it goes he is inside again at once
+	ring.leap = 1100 / K
+	check.near(step(650, 0, 100, 0, 1), 750, 1e-6); check.near(step(1000, 0, 500, 0, 1), 1100, 0.05, "not into nowhere")
+	check.near(step(650, 0, 100, 0, 0), 650, 0.05, "without it as ever"); check.near(step(1004, 0, 0, 0, 0), 700, 0.05)
+	ring.leap = nil
+	ring.stop = nil
+	check.near(step(600, 0, 500, 0), 700, 0.05, "a room without: to the edge")
+end)
+
+check.run("the camera's wall: the way from inside to the eye ends on it; the height on the way", function()
+	local ring = { x = 100, y = 0, z = 0 }
+	check.eq(Ring.eye(ring, 200, 150, 0, 60, 290, 0, 80), nil, "inside")
+	local x, y, z = Ring.eye(ring, 200, 200, 0, 60, 400, 0, 100)
+	check.near(x, 300, 1e-6); check.near(y, 0, 1e-6); check.near(z, 80, 1e-6)
+	x, y = Ring.eye(ring, 200, 100, 150, 0, 300, 150, 0)
+	check.near((x - 100) ^ 2 + y ^ 2, 200 ^ 2, 1e-3); check.near(y, 150, 1e-6); check.eq(x > 100, true)
+	-- (a boss beaten at the rim) the look point itself outside: the eye comes straight in, never past the wall
+	x, y, z = Ring.eye(ring, 200, 320, 0, 0, 400, 0, 7); check.near(x, 300, 1e-9); check.near(y, 0, 1e-9); check.eq(z, 7)
+	x, y = Ring.eye(ring, 200, 310, 0, 0, 310, 300, 0); check.near((x - 100) ^ 2 + y ^ 2, 200 ^ 2, 1e-6); check.near(y / (x - 100), 300 / 210, 1e-9)
+	check.eq(Ring.eye(ring, 200, 320, 0, 0, 150, 0, 0), nil, "the eye inside: as it is")
+end)
+
 check.run("the nearest good place when the one asked for is not: gm_flatgrass, a platform of 2048 u with a drop of 512 round it (read from the map)", function()
 	local EDGE = 1024
 	local function try(c)
@@ -324,4 +377,33 @@ check.run("the search: the place itself when it is good, nothing else asked; the
 	local none, why = Ring.search({ x = 0, y = 0, z = 0 }, count(function() return false end), 100, yes)
 	check.eq(none, nil); check.eq(why, "uneven"); check.eq(#asked, 1 + 14 * 16)
 	check.eq(Ring.refuse_line("uneven"), "Not enough flat ground here. Try a more open place.")
+end)
+
+-- Data Axel's high dive (Task 15, the comparison): his script puts him 350 cm up behind the wall, unseen, waits there, and only then starts the motion. KH2: flag 0 = no map
+-- collision (EXE)
+check.run("the boss's step with his flag 0 set: the floor does not pull him down, nor does he sink under it; without the flag as ever", function()
+	local w = Ring.world({ x = 100, y = 200, z = 10, r = 500 })
+	local o = { pos = { x = 0, y = -350, z = 200 }, flags = { [0] = 1 } }
+	local x, y, z = w.move(o, 0, 0, 0); check.near(y, -350, 1e-6, "he waits up there"); check.near(z, 200, 1e-6)
+	_, y = w.move(o, 5, -20, 0); check.near(y, -370, 1e-6)
+	o.pos.y = -10; _, y = w.move(o, 0, 30, 0); check.near(y, 0, 1e-6, "not under the floor")
+	o.pos.y = 0; _, y = w.move(o, 10, 0, 0); check.near(y, 0, 1e-6)
+	o.flags[0] = 2; o.pos.y = -350; _, y = w.move(o, 0, 0, 0); check.near(y, 0, 1e-6, "another flag: down to the floor")
+	o.flags = nil; _, y = w.move(o, 0, 0, 0); check.near(y, 0, 1e-6)
+end)
+
+check.run("flag 0 on a map's ground that rises and falls: up to 40 cm over the ring's middle and under it he is never below it, and the wait keeps its height", function()
+	local ring = { x = 0, y = 0, z = 0, r = 276 }
+	local function hill(x) return x / 276 * 40 / Units.KHCM_PER_UNIT end
+	local function trace(ax, ay, az, bx, by, bz) -- a slope along x, solid under it
+		local da, db = az - hill(ax), bz - hill(bx)
+		if da < 0 then return true, ax, ay, az, 0, 0, 1, true end
+		if db >= 0 then return false end
+		local t = da / (da - db)
+		return true, ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t, 0, 0, 1
+	end
+	local w = Ring.world(ring, trace)
+	local o = { pos = { x = 0, y = 0, z = 0 }, flags = { [0] = 1 } }
+	for _ = 1, 80 do local x, y, z = w.move(o, 0, 0, 8); o.pos = { x = x, y = y, z = z }; local gx, _, gz = Ring.to_gmod(ring, x, y, z); check.eq(gz >= hill(gx) - 0.01, true, "not below: " .. gz .. " at " .. gx) end
+	o.pos.y = -350; for _ = 1, 30 do local x, y, z = w.move(o, 0, 0, 0); o.pos = { x = x, y = y, z = z } end check.near(o.pos.y, -350, 1e-6)
 end)

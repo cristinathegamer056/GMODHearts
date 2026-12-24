@@ -70,7 +70,7 @@ return function(M, D) -- D = { sendPlace, setRec, queueFx, flushFx }
 				D.queueFx(a.ent, run, M.BossObj.drain(o), t, o.fx0)
 			else M.BossObj.drain(o) end
 		end
-		if not A.was or not balls then return out end
+		if not M.BossRun.ally_swings(run) or not balls then return out end
 		for _, h in ipairs(M.BossRun.ally_hits(run, balls)) do
 			h.at = Vector(M.Ring.to_gmod(f.ring, h.pos[1], h.pos[2], h.pos[3]))
 			out[#out + 1] = h

@@ -107,7 +107,7 @@ local function script()
 	), { triggers = { [0] = "init", [1] = "main", [6] = "dmg" }, work = 64 })
 end
 
-local AT = { { 0, 0, 200 }, { 173, 0, -100 }, { -173, 0, -100 } } -- 3 fighters 200 cm around him (KH2 cm)
+local AT = { { 0, 0, 200 }, { 173, 0, -100 }, { -173, 0, -100 }, { 200, 0, 0 }, { -200, 0, 0 }, { 0, 0, -200 }, { 141, 0, 141 }, { -141, 0, 141 } } -- 200 cm around him (KH2 cm)
 local function setup(opt)
 	opt = opt or {}
 	local bytes, labels = script()
@@ -116,7 +116,10 @@ local function setup(opt)
 	local g = assert(BossGen.def("roxas", gen()))
 	if not opt.vanilla_off then def.btl_bits, def.patn, def.patn_order = g.btl_bits, g.patn, g.patn_order end
 	if not opt.no_clash then def.clash_slot = g.clash_slot end -- final fix wave item 4: Roxas' (B_EX390) only
-	local run = BossRun.new({ bytes = bytes, def = def, mode = "story", level = 49, fighters = { 1, 2, 3 }, rng = 7,
+	if not opt.no_rc then def.rc_slots, def.the_end = g.rc_slots, g.the_end end -- Data Axel plan Task 3: his too
+	local ids = {}
+	for i = 1, opt.n or 3 do ids[i] = i end
+	local run = BossRun.new({ bytes = bytes, def = def, mode = "story", level = 49, fighters = ids, rng = 7,
 		pos = function(id) local p = AT[id]; if p then return p[1], p[2], p[3] end end,
 		registry = BdxCall, world = Ring.world({ x = 0, y = 0, z = 0, r = 2000 }) })
 	for i, n in ipairs(NAMES) do
@@ -390,6 +393,28 @@ for _, slot in ipairs({ 242, 246, 247 }) do
 		check.eq(BossObj.hurt_slot(o.motion.slot), true, "A's hit flinches " .. o.motion.slot)
 	end)
 end
+
+check.run("a boss without rc_slots (Axel's 242 is his Clear Light): every hit in 242 / 246 / 247 counts, whoever hits", function()
+	-- 1, 4 and 8 fighters, each of them hits; Roxas beside it: only the one with the offer moves him
+	for _, n in ipairs({ 1, 4, 8 }) do
+		for _, slot in ipairs({ 242, 246, 247 }) do
+			for id = 1, n do
+				for _, no_rc in ipairs({ true, false }) do
+					local run, o = setup({ no_rc = no_rc, n = n })
+					frames(run, 34)
+					BossObj.motion_start(o, slot, 0)
+					frames(run, 2)
+					BossCmd.offer(run.fight, 1, 675, BossCmd.RC); run.fight.pick = 1
+					local what = ("%s, %d fighters, slot %d, hit by %d"):format(no_rc and "Axel" or "Roxas", n, slot, id)
+					local free = no_rc or id == 1
+					check.eq(BossRun.hit_skips(run, id), not free and "rc" or nil, what)
+					BossRun.hit_boss(run, id, 5, 10, 3)
+					if free then check.eq(BossObj.hurt_slot(o.motion.slot), true, what .. ": flinches") else check.eq(o.motion.slot, slot, what .. ": goes on") end
+				end
+			end
+		end
+	end
+end)
 
 check.run("the clash skip is Roxas' (def.clash_slot) only: another boss's 241 is an ordinary motion", function()
 	check.eq(assert(BossGen.def("roxas", gen())).clash_slot, 241, "B_EX390 (EXE)")

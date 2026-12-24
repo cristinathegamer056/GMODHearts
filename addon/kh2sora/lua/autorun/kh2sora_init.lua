@@ -193,18 +193,20 @@ CreateConVar("kh2sora_mp_max", "300", FCVAR_REPLICATED, "Sora's max MP, 10..999 
 -- Default 0 = exactly main (GMod's HUD, stage 1's Drive gauge piece); no bake = the same + one "HUD fallback" line
 CreateConVar("kh2sora_feature_hud", "1", FCVAR_REPLICATED, "1 = KH2's field HUD (HP gauge, Drive gauge, command menu, enemy bar, ability screen) from the HUD bake; GMod's health / ammo / crosshair hidden while it draws", 0, 1)
 CreateConVar("kh2sora_hp_max", "100", FCVAR_REPLICATED, "Every Sora's full health, 10..999 (100 = KH2's new game, 20 HP at kh2sora_hp_scale 5; in a boss fight a percentage of his KH2 HP there, 100 / 120; the GMODHearts menu slider sets it, host / admin)", 10, 999)
-CreateConVar("kh2sora_ap_max", "68", FCVAR_REPLICATED, "Ability AP max for every Sora (GUESS 68 = Kairi's level-99 rule 2 + DATA 00battle lvup Ap 66; the GMODHearts menu slider sets it, host / admin)", 0, 999)
+CreateConVar("kh2sora_ap_max", "68", FCVAR_REPLICATED, "Ability AP max for every Sora (68 = KH2's level 99 without AP Boosts: 2, DATA plrp, + 66, DATA lvup; the GMODHearts menu slider sets it, host / admin)", 0, 999)
 CreateConVar("kh2sora_debug_hud", "0", FCVAR_REPLICATED, "1 = log the KH2 HUD's state changes (kh2sora: HUD ..., CMENU ..., EHUD ..., ABIL ...)", 0, 1)
 -- items plan: KH2's items (sh_items.lua, sv_items.lua, cl_items.lua); 0 = exactly main
 CreateConVar("kh2sora_feature_items", "1", FCVAR_REPLICATED, "1 = KH2 items: fill item slots, use them from the command menu (refill on respawn)", 0, 1)
 CreateConVar("kh2sora_item_uses", "1", FCVAR_REPLICATED, "How often a filled item slot can be used in one life, 1..9 (the GMODHearts menu slider sets it; counts from the next respawn)", 1, 9)
 CreateConVar("kh2sora_ability_itemboost", "1", FCVAR_REPLICATED, "N = copies of Item Boost equipped (KH2 item 411: healing items + 50% each; the ability menu replaces this)", 0, 3)
 CreateConVar("kh2sora_debug_items", "0", FCVAR_REPLICATED, "1 = log every item use, heal and refusal (kh2sora: ITEM ...)", 0, 1)
--- music plan task 4: KH2's field / battle music (cl_music.lua). Needs this AND the player's own kh2sora_music, which stays 0 until
--- he turns it on himself: recordings and streams with this music can be claimed
-CreateConVar("kh2sora_feature_music", "1", FCVAR_REPLICATED, "1 = Sora players can hear KH2's field and battle music from their own build (each player turns it on himself: kh2sora_music)", 0, 1)
+-- music plan task 4: KH2's field / battle music (cl_music.lua). Needs this AND the player's own kh2sora_music: a new player hears a boss's song in a
+-- boss fight and nothing else (decided, 2026-12-23), as recordings and streams with this music can be claimed.
+-- GMod saves every archived ConVar when it closes, also one nobody touched (cfg/client.vdf), and what is saved goes before the default here: who has played
+-- a version up to 1.2.0 (0 or 1, default 0) keeps his 0 or 1. -1, not 2: a server that still runs one of those makes it 0 (off), not 1 (everywhere)
+CreateConVar("kh2sora_feature_music", "1", FCVAR_REPLICATED, "1 = Sora players can hear KH2's field and battle music from their own build (each player's own setting: kh2sora_music)", 0, 1)
 if CLIENT then
-	CreateClientConVar("kh2sora_music", "0", true, false, "1 = play KH2's music while you are Sora (videos and streams with it can be claimed)", 0, 1)
+	CreateClientConVar("kh2sora_music", "-1", true, false, "KH2's music while you are Sora: -1 = only a boss's song in his fight, 1 = always, 0 = off (videos and streams with it can be claimed)", -1, 1)
 	CreateClientConVar("kh2sora_music_volume", "1", true, false, "KH2 music volume 0..1 (1 = KH2's own level)", 0, 1)
 	-- user info: the server measures it for him (sh_move.lua musicStep)
 	CreateClientConVar("kh2sora_music_range", "12", true, true, "KH2 music: how near an enemy must be for the battle music, 3..50 metres (12 = KH2's 1200 cm)", 3, 50)
@@ -216,12 +218,14 @@ end
 -- plan 2 Task 7: Organization XIII bosses, the shared base (sv_boss.lua, entities/kh2sora_boss.lua; spec
 -- our notes). 0 = nothing of it runs (one "BOSS off" line), no spawn-menu list
 CreateConVar("kh2sora_feature_bosses", "1", FCVAR_REPLICATED, "1 = Organization XIII bosses: spawn one from the GMODHearts spawn-menu page and fight him in a ring (one fight per server)", 0, 1)
+CreateConVar("kh2sora_feature_axel", "1", FCVAR_REPLICATED, "1 = Data Axel can be called too (needs kh2sora_feature_bosses 1 and a build with him); 0 = only Data Roxas", 0, 1)
 CreateConVar("kh2sora_boss_admins", "-1", FCVAR_REPLICATED, "Who can call a boss: -1 = everyone, but on a dedicated server only admins; 0 = everyone; 1 = only admins (the GMODHearts settings set it, host / admin)", -1, 1)
 CreateConVar("kh2sora_boss_level", "49", FCVAR_REPLICATED, "DEVELOPER (the story fight comes in a later update): level of a Story boss, 1..99 (49 = Roxas' own world level in KH2; Data bosses stay 99)", 1, 99)
-CreateConVar("kh2sora_sora_level_data", "99", FCVAR_REPLICATED, "Sora's KH2 level in DATA boss fights, 1..99 (default 99: Data Roxas has Defense 51 and a level 50 Sora does 1 damage a hit)", 1, 99)
+CreateConVar("kh2sora_sora_level_data", "99", FCVAR_REPLICATED, "Sora's KH2 level in DATA boss fights, 1..99 (default 99; a lower one has less health and Defense; his own hits on a Data boss hardly change)", 1, 99)
+CreateConVar("kh2sora_power_boosts", "0", FCVAR_REPLICATED, "Power Boosts Sora has used, 0..100: +1 Strength each in every boss fight (KH2's item, 100 at the most; 0 = a Sora without items)", 0, 100)
 CreateConVar("kh2sora_sora_level", "50", FCVAR_REPLICATED, "DEVELOPER (the story fight comes in a later update): Sora's KH2 level in Story boss fights, 1..99: KH2's own Strength / Defense / max HP for that level from the build (50 is a guess matched to Story Roxas)", 1, 99)
 CreateConVar("kh2sora_boss_ring", "500", FCVAR_REPLICATED, "Boss ring radius in GMod units, 200..3000 (500 = KH2's own room: the 12.7 m circle of his stained glass platform)", 200, 3000)
-CreateConVar("kh2sora_boss_max", "8", FCVAR_REPLICATED, "Most fighters in one boss ring, 1..8 (the Sora / Roxas players nearest the boss when the ring forms)", 1, 8)
+CreateConVar("kh2sora_boss_max", "8", FCVAR_REPLICATED, "Most fighters in one boss ring, 1..8 (the caller and the Sora / Roxas players nearest the boss when the ring forms)", 1, 8)
 CreateConVar("kh2sora_fast_code_server", "1", FCVAR_REPLICATED, "1 = more room for LuaJIT's compiled code on the server (sh_fastcode.lua): boss fights cost it less; counts for all the server's addons. 0 = as LuaJIT has it", 0, 1)
 CreateConVar("kh2sora_debug_boss", "0", FCVAR_REPLICATED, "1 = log the boss fight in detail (kh2sora: BOSS ..., BDX say ...)", 0, 1)
 
@@ -230,6 +234,7 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/genload.lua") -- release task 1: every gen table is read through it
 	AddCSLuaFile("kh2sora/sh_fastcode.lua")
 	AddCSLuaFile("kh2sora/core/fastcode.lua")
+	AddCSLuaFile("kh2sora/core/fastroom.lua")
 	AddCSLuaFile("kh2sora/sh_gen.lua")
 	AddCSLuaFile("kh2sora/core/standin.lua") -- release task 2: the stand-in model (cl_standin.lua)
 	AddCSLuaFile("kh2sora/cl_standin.lua")
@@ -255,12 +260,15 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/bosssnd.lua") -- plan 5 Task 7: a boss's sounds (cl_bosssnd.lua)
 	AddCSLuaFile("kh2sora/core/ring.lua")
 	AddCSLuaFile("kh2sora/cl_bosssnd.lua")
+	AddCSLuaFile("kh2sora/cl_bossdim.lua") -- Data Axel plan Task 19
 	AddCSLuaFile("kh2sora/core/bosscmd.lua") -- plan 3 Task 5: a boss's reaction commands, menu override, HP bar (cl_bosshud.lua)
 	AddCSLuaFile("kh2sora/cl_bosshud.lua")
 	AddCSLuaFile("kh2sora/core/bossfinish.lua") -- plan 3 Task 6: finish A (cl_boss.lua)
 	AddCSLuaFile("kh2sora/core/bossgen.lua") -- plan 3 Task 6: his song (BossGen.SONGS, cl_boss.lua / cl_music.lua)
 	AddCSLuaFile("kh2sora/core/nobuild.lua") -- a player is told when his own build is missing or different
 	AddCSLuaFile("kh2sora/cl_buildtell.lua")
+	AddCSLuaFile("kh2sora/core/drawhook.lua") -- other addons' hooks on the drawing of a player (cl_parts, cl_drawhook)
+	AddCSLuaFile("kh2sora/cl_drawhook.lua")
 	AddCSLuaFile("kh2sora/sh_player_class.lua")
 	AddCSLuaFile("kh2sora/sh_anim.lua")
 	AddCSLuaFile("kh2sora/cl_parts.lua")
@@ -277,6 +285,8 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/abilmenu.lua") -- HUD H4: the ability screen's rules
 	AddCSLuaFile("kh2sora/core/drive.lua") -- drive task 4
 	AddCSLuaFile("kh2sora/core/setmenu.lua") -- the settings screen
+	AddCSLuaFile("kh2sora/core/bosspage.lua") -- calling a boss: the settings' page and the spawn menu's buttons
+	AddCSLuaFile("kh2sora/core/bossspawn.lua") -- (its words)
 	AddCSLuaFile("kh2sora/cl_setmenu.lua")
 	AddCSLuaFile("kh2sora/core/hostset.lua") -- the page's host switches (cl_menu.lua)
 	AddCSLuaFile("kh2sora/core/forms.lua") -- drive task 5
@@ -440,6 +450,7 @@ if SERVER then
 	AddCSLuaFile("kh2sora/sh_sheath.lua")
 	AddCSLuaFile("kh2sora/sh_crown.lua")
 	AddCSLuaFile("kh2sora/core/character.lua") -- Sora or Roxas
+	AddCSLuaFile("kh2sora/core/hem.lua") -- the hem of Roxas' jacket
 	AddCSLuaFile("kh2sora/sh_character.lua")
 	AddCSLuaFile("kh2sora/core/respawn.lua") -- comforts: respawn with any button, Sora remembered
 	AddCSLuaFile("kh2sora/core/remember.lua")
@@ -449,11 +460,17 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/face.lua") -- the moving face (gen/face.lua stays on each PC)
 	AddCSLuaFile("kh2sora/core/arena.lua") -- the glass platform of a boss fight
 	AddCSLuaFile("kh2sora/cl_arena.lua")
+	AddCSLuaFile("kh2sora/cl_arenashadow.lua")
+	AddCSLuaFile("kh2sora/core/arenashadow.lua")
+	AddCSLuaFile("kh2sora/cl_bosswall.lua") -- the wall of fire round Data Axel's ring (gen/bosswall.lua stays on each PC)
 	AddCSLuaFile("kh2sora/core/arenadata.lua") -- the glass platform's table (gen/arena.lua stays on each PC)
 	AddCSLuaFile("kh2sora/cl_face.lua")
+	AddCSLuaFile("kh2sora/core/bossface.lua") -- a boss's (cl_bossface.lua)
+	AddCSLuaFile("kh2sora/cl_bossface.lua")
 	AddCSLuaFile("kh2sora/core/mpgauge.lua") -- MP bar plan: KH2's MP bar
 	AddCSLuaFile("kh2sora/cl_hudmp.lua")
-	AddCSLuaFile("kh2sora/cl_chatup.lua") -- GMod's chat over the command menu
+	AddCSLuaFile("kh2sora/core/ownlines.lua") -- the mod's own chat lines, above the command menu too
+	AddCSLuaFile("kh2sora/cl_ownlines.lua")
 	AddCSLuaFile("kh2sora/core/music.lua") -- music plan (gen/music.lua and the tracks are never sent)
 	AddCSLuaFile("kh2sora/cl_music.lua")
 	AddCSLuaFile("kh2sora/core/kh2text.lua") -- HUD plan H2: the command menu and its pure cores
@@ -513,6 +530,7 @@ if SERVER then
 	include("kh2sora/sv_setpos.lua")  -- a server SetPos of a Sora with late commands is not lost (no switch)
 	include("kh2sora/sv_combat.lua")  -- phase 3 task 9: Keyblade hits, damage, Sora HP (off unless kh2sora_feature_combat 1)
 	include("kh2sora/sv_shots.lua")    -- wisdom task 8: Wisdom Form's bullets (after sv_combat: its hit path; off: kh2sora_feature_wisdom 0)
+	include("kh2sora/sv_ownlines.lua") -- the mod's own chat lines (Say)
 	include("kh2sora/sv_nobuild.lua") -- a server without a (complete) build says so, once
 	include("kh2sora/sv_friend.lua")   -- s6: NW2 friendly flags on NPCs near Sora
 	include("kh2sora/sv_react.lua")   -- phase 3 task 9: push / blow on what the Keyblade hits
@@ -538,7 +556,7 @@ if CLIENT then
 	include("kh2sora/cl_fxcolor.lua") -- TEST ONLY command: colours over full brightness, three ways
 	include("kh2sora/cl_hud.lua")    -- HUD plan H1: KH2 HP / Drive gauges, GMod HUD hide (off: kh2sora_feature_hud 0)
 	include("kh2sora/cl_items.lua")  -- items task 5: the Items page's rows, the slot editor, item effects (off: kh2sora_feature_items 0)
-	include("kh2sora/cl_chatup.lua")
+	include("kh2sora/cl_ownlines.lua")
 	include("kh2sora/cl_smear.lua")
 	include("kh2sora/cl_ownface.lua")
 	include("kh2sora/cl_hudmp.lua")  -- MP bar plan: KH2's MP bar (off: kh2sora_feature_hud 0; else cl_mp.lua's stand-in)
@@ -564,16 +582,20 @@ if CLIENT then
 	include("kh2sora/cl_parts.lua")
 	include("kh2sora/cl_weapons.lua") -- weapons task 6 (after cl_parts: KH2Sora.PartEnt)
 	include("kh2sora/cl_gunpose.lua") -- weapons task 7 (gun pose; after cl_weapons: WeaponModelData / Section)
+	include("kh2sora/cl_drawhook.lua") -- after every file with a PrePlayerDraw hook of ours: another addon's cannot stop them
 	include("kh2sora/cl_framelog.lua") -- s3 frame probe, off unless kh2sora_debug_frame 1
 	include("kh2sora/cl_sound.lua") -- sound plan task 5: KH2 sounds (off unless kh2sora_feature_sound 1)
 	include("kh2sora/cl_limit.lua") -- limit task 10 (nothing runs without a Sora in Limit Form)
 	include("kh2sora/cl_shots.lua") -- wisdom task 9: Wisdom Form's bullets and Quick Run effect (off: kh2sora_feature_wisdom 0)
 	include("kh2sora/cl_fx.lua") -- fx plan task 5: Keyblade trail / hit / Guard sparks (off unless kh2sora_feature_fx 1)
 	include("kh2sora/cl_bossfx.lua") -- plan 5 Task 5: a boss's effects (after cl_boss, cl_fx; off: kh2sora_feature_bosses 0 / _fx 0)
+	include("kh2sora/cl_bosswall.lua") -- the wall of fire round Data Axel's ring (after cl_boss, cl_arena, cl_fx; off: kh2sora_feature_bosses 0 / _fx 0)
+	include("kh2sora/cl_bossface.lua") -- Data Axel plan Task 18: a boss's moving face (after cl_face, cl_boss, cl_bossfx)
 	include("kh2sora/cl_fxstore.lua") -- the effects' smoothing is read instead of worked out from the second time on (off: kh2sora_fx_store 0)
 	include("kh2sora/cl_fxready.lua") -- in a boss fight spells and forms are decoded before they are used (after cl_boss, cl_magic, cl_fx)
 	include("kh2sora/sh_gcstep.lua") -- TEST ONLY switch, off
 	include("kh2sora/sh_bosswarm.lua") -- a boss's table and models are read before his first spawn
 	include("kh2sora/cl_bosssnd.lua") -- plan 5 Task 7: a boss's sounds and voice (after cl_boss, cl_sound; off: kh2sora_feature_bosses 0 / _sound 0)
+	include("kh2sora/cl_bossdim.lua") -- the map's darkness in a boss's storm (after cl_boss; cl_limit paints it)
 	include("kh2sora/cl_music.lua") -- music plan task 4: KH2's music (off: kh2sora_feature_music 0 / kh2sora_music 0)
 end

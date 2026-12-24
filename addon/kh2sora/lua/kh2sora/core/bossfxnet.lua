@@ -4,15 +4,17 @@
 --
 -- Net "kh2sora_boss_fx" (sv_boss.lua -> every client; entities/kh2sora_boss.lua hands it to KH2Sora.BossFxEvents):
 --   UInt(16) the boss's entity index, UInt(8) n, then n records:
---   UInt(5) op, UInt(16) handle ((h - BossObj.FX0) / 16 % 65536; 0 for se / voice), Float t = the server time of the
+--   UInt(5) op, UInt(16) handle ((h - BossObj.FX0) / 16 % 65536; 0 for se / voice / face), Float t = the server time of the
 --   event's own KH2 frame, then the op's payload (LAYOUT below).
 -- After 65536 effects a handle comes again (the 65,537th is 1): a client drops an old instance under a reused handle.
 -- A full message of the largest op (hit: 182 bits) is 24 + 255 x 182 bits = 5805 bytes; GMod's limit is 64 KB.
 --
--- A record is a table with named fields: { op, handle, t, and by op: id, x, y, z, ent, n, free, cue, prio }.
+-- A record is a table with named fields: { op, handle, t, and by op: id, x, y, z, ent, n, free, cue, prio, r, g, b, out, on }.
 --   x, y, z: set_pos / start_pos / se = KH2 cm in ring space (y down); set_rot = radians; set_scale = factors.
 --   hit (D-BOSS-46): what a struck fighter shows. id = the row's EffectOnHit (each client finds the element), ent = he, x, y, z = GMod units
 --     from his place, yaw = GMod's, 256 steps; the event = {"hit", effect, his handle, x, y, z, yaw deg | nil, off}; off = his invulnerable frames refused it
+--   light (Data Axel plan Task 7): the map's colour r, g, b (a byte each, 128 = as it is) in n GFR; out = that light goes in n GFR. handle = which
+--     light (1, 2, ..), not an effect's. face: a picture script of his face, id = its number, on or off (handle 0)
 --   ent (bind_other): the other object's entity index, 0 = not known. n (fade): GFR. id: his PAX element id (se: sound id).
 --
 --   BossFxNet.record(e, t, fx0, ent_of) -> record | nil, bad   one BossObj event as a record. nil = not an effect / sound
@@ -28,7 +30,7 @@ local BossFxNet = {}
 BossFxNet.MAX = 255 -- records in one message (UInt 8)
 BossFxNet.NAME = {
 	[0] = "start", "start_pos", "bind", "bind_other", "limit", "motion", "death", "set_pos", "set_rot", "set_scale",
-	"loop_end", "loop_end_kill", "kill", "fade", "unbind", "se", "voice", "hit",
+	"loop_end", "loop_end_kill", "kill", "fade", "unbind", "se", "voice", "hit", "light", "face",
 }
 BossFxNet.OP = {}
 for op = 0, #BossFxNet.NAME do BossFxNet.OP[BossFxNet.NAME[op]] = op end
@@ -42,6 +44,7 @@ local LAYOUT = {
 	loop_end = {}, loop_end_kill = {}, kill = {}, fade = { { "n", "f" }, { "free", "b" } }, unbind = {},
 	se = { { "id", 32 }, X, Y, Z }, voice = { { "cue", 16 }, { "prio", 8 } },
 	hit = { ID, { "ent", 16 }, X, Y, Z, { "yaw", 8 }, { "off", "b" } },
+	light = { { "r", 8 }, { "g", 8 }, { "b", 8 }, { "n", "f" }, { "out", "b" } }, face = { { "id", 16 }, { "on", "b" } },
 }
 local PAYLOAD = {}
 for name, l in pairs(LAYOUT) do PAYLOAD[BossFxNet.OP[name]] = l end
@@ -51,7 +54,7 @@ local KIND = {
 	fx = "start", fx_pos = "start_pos", fx_bind = "bind", fx_bind_other = "bind_other", fx_limit = "limit",
 	fx_motion = "motion", fx_death = "death", fx_set_pos = "set_pos", fx_set_rot = "set_rot", fx_set_scale = "set_scale",
 	fx_loop_end = "loop_end", fx_loop_end_kill = "loop_end_kill", fx_kill = "kill", fx_fade = "fade", fx_unbind = "unbind",
-	se = "se", voice = "voice", hit = "hit",
+	se = "se", voice = "voice", hit = "hit", light = "light", face = "face",
 }
 
 function BossFxNet.record(e, t, fx0, ent_of)
@@ -70,6 +73,14 @@ function BossFxNet.record(e, t, fx0, ent_of)
 		if r.id < 1 or r.id > 255 then return nil end -- EffectOnHit 0: a hit that shows nothing
 		r.x, r.y, r.z, r.yaw = e[4], e[5], e[6], math.floor((e[7] or 0) % 360 * 256 / 360 + 0.5) % 256
 		r.off = e[8] == true
+		return r
+	end
+	if kind == "light" then
+		r.handle, r.out = (e.n or 0) % 65536, e[2] == "fade"
+		if r.out then r.r, r.g, r.b, r.n = 128, 128, 128, e[3] else r.r, r.g, r.b, r.n = e[2] % 256, e[3] % 256, e[4] % 256, e[5] end
+		return r
+	elseif kind == "face" then
+		r.id, r.on = e[2] % 65536, e[3] == true
 		return r
 	end
 	-- a start event has its handle by name and the element id first; the others have the handle first

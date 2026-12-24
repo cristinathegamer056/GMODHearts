@@ -9,6 +9,9 @@
 --   rule 7  a new pick before each attack (held in between: re-picked at an act start, attack_new, target_search, or
 --           when the held one is gone): the nearest fighter, P = 0.25 (GUESS) the one who hit him last; during a
 --           break-out ("revenge" act) the one whose hit filled the meter
+--           While the one who has used a reaction command is held (fight.used, core/bossrun.lua press) it is he, without dice: his command's act looks for
+--           "the player" when it begins, and in The End the boss may be 7.4 m from him by then
+--           While a chain of reaction commands runs (fight.chain, core/bosschain.lua) it is that chain's owner, without dice
 --   group   every fighter's hits fill ONE karma meter
 --   rule 8  reaction commands only to the fighter he is attacking; The End = his clash's override, only to the
 --           fighter he captured in it (user confirmed 2026-12-21; core/bosscmd.lua), not a finishing hit at HP 0.
@@ -153,6 +156,12 @@ function BossFight.repick(fight) fight.need_pick = true end
 -- break-out starts or ends. The dice (P_LAST) are rolled only at such a re-pick. `now` is kept for the log only.
 function BossFight.pick_target(fight, now)
 	fight.pick_now = now or fight.now
+	local c = fight.chain
+	local one = c and c.id or fight.used
+	if one and where(fight, one) then
+		fight.pick, fight.pick_th, fight.need_pick, fight.pick_breakout = one, act_mark(fight), false, false
+		return one
+	end
 	local b = breakout(fight)
 	if b then fight.pick, fight.pick_breakout = b, true; return b end
 	local mark = act_mark(fight)
@@ -183,8 +192,10 @@ function BossFight.pick_target(fight, now)
 end
 
 -- the handle sysobj_player answers: the current pick (0 = nobody)
--- ctx, th: who asks. The scripts of a boss's weapons that fight for a player ask for that one (core/bossally.lua)
+-- ctx, th: who asks. A thread that is one fighter's asks for him (core/bossparty.lua; 0 when he is out); the scripts of a boss's weapons that fight
+-- for a player ask for that one (core/bossally.lua)
 function BossFight.player(fight, ctx, th)
+	if th and th.fighter then return BossFight.alive(fight, th.fighter) and fight.f[th.fighter].handle or 0 end
 	if fight.ally_player and (ctx and ctx.ally or th and th.ally) then return fight.ally_player() end
 	local id = BossFight.pick_target(fight, fight.now)
 	return id and fight.f[id].handle or 0
@@ -305,15 +316,23 @@ function BossFight.set_sheet(fight, vm, row)
 	end
 	poke(vm, a + 0x188, lv[2] or 0); poke(vm, a + 0x18C, lv[3] or 0)
 	poke(vm, a + 0x198, lv[4] or 0); poke(vm, a + 0x19C, lv[5] or 0)
-	local max = peek(vm, a + 4)
+	local max = ceil_div((e.hp[1] or 0) * lv[1], 100) -- KH2's own: rule 6's HP for many players must not make every hit stronger
 	poke(vm, a + 0x1A0, ceil_div((e.w44 or 0) * max, 10000))
 	poke(vm, a + 0x1A4, ceil_div((e.w46 or 0) * max, 10000))
 	for i = 0, 6 do poke8(vm, a + 0x1A8 + i, (e.elem and e.elem[i + 1] or 0)) end
 	fight.vm, fight.sheet_addr, fight.sheet_row = vm, a, row
 	fight.hp_zero = false
 	if fight.boss then fight.boss.sheet_addr = a end
-	fight.log(("kh2sora: boss sheet row %d level %s HP %d (x%.2f for %d)"):format(row, tostring(lvn), max, scale, fight.n0))
+	fight.log(("kh2sora: boss sheet row %d level %s HP %d (x%.2f for %d)"):format(row, tostring(lvn), peek(vm, a + 4), scale, fight.n0))
 	return a
+end
+
+-- the least and the most that a hit's Strength - Defense counts on him (EXE: +0x1A4, +0x1A0; Damage.kh2) -> lo, hi | nil, nil: a gen without them
+function BossFight.bounds(fight)
+	local vm, a = fight.vm, fight.sheet_addr
+	if not (vm and a) then return nil, nil end
+	local lo, hi = peek(vm, a + 0x1A4), peek(vm, a + 0x1A0)
+	return lo > 0 and lo or nil, hi > 0 and hi or nil
 end
 
 return BossFight

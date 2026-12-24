@@ -35,8 +35,10 @@ local function rig(cv)
 	function S.me:GetNW2Entity(k, d) local v = self.nw[k]; if v == nil then return d end return v end
 	dofile("addon/kh2sora/lua/kh2sora/cl_bosshud.lua")
 	S.think()
-	function S.offer(rc, t1, t2, t3, t4) S.msg = { rc, t1, t2, t3, t4 }; S.nets.kh2sora_boss_offer() end
-	function S.tick() S.hooks["Think/kh2sora_bosshud"]() end
+	function S.offer(rc, t1, t2, t3, t4, dim) S.msg = { rc, t1, t2, t3, t4, dim or false }; S.nets.kh2sora_boss_offer() end
+	function S.command(n) S.hooks["CreateMove/kh2sora_bosshud"]({ CommandNumber = function() return n or 1 end }) end
+	function S.tick() S.command(); S.hooks["Think/kh2sora_bosshud"]() end -- a picture with a command before it
+	function S.picture() S.hooks["Think/kh2sora_bosshud"]() end -- one without (more pictures than ticks)
 	return S
 end
 
@@ -104,6 +106,41 @@ check.run("his reaction command goes into the Reaction slot; a press sends it", 
 	check.eq(S.K.BossCmdPress(675, 0, "E"), false, "a watcher cannot send")
 end)
 
+-- FOOTAGE: Burst Frontier while Sora is in the air is there, dark; it is bright from the moment he can use it (D-HUD-68)
+check.run("a command he cannot use now is there, dark; a press of it goes out but leaves no light; back on the floor it is bright", function()
+	local S = rig()
+	S.me.nw.kh2sora_boss = bossEnt(100, 100)
+	S.offer(444, 0, 0, 0, 0, true); S.picture()
+	local e = S.entries.boss_rc
+	check.eq(e.cmd, 444); check.eq(e.dim, true); check.eq(e.action, "boss")
+	check.eq(S.K.BossCmdPress(444, 0, "triangle"), true); check.eq(S.flash, nil, "no flash")
+	S.offer(444, 0, 0, 0, 0, false); S.picture(); check.eq(S.entries.boss_rc.dim, nil, "at once, no command needed")
+	S.offer(444, 0, 0, 0, 0, true); S.picture(); check.eq(S.entries.boss_rc.dim, true)
+	S.offer(0, 0, 0, 0, 0); S.tick(); S.tick(); check.eq(S.entries.boss_rc, nil, "gone, not lit as a used one")
+end)
+
+-- a press is read when a command is made, at most a tick after the picture the player answered: what that picture showed must still be there
+check.run("a command that goes stays until a command has been made since its last picture; a new one is there at once; 144 pictures a second, 66 ticks", function()
+	local S = rig()
+	S.me.nw.kh2sora_boss = bossEnt(100, 100)
+	local function shows() local e = S.entries.boss_rc; return e and e.action == "boss" and e.cmd or 0 end
+	S.picture(); S.offer(675, 0, 0, 0, 0); S.picture(); check.eq(shows(), 675, "at once, no command needed")
+	S.offer(0, 0, 0, 0, 0); S.picture(); check.eq(shows(), 675, "gone on the server, but nobody could answer the last picture yet")
+	S.command(0); S.picture(); check.eq(shows(), 675, "a scratch command does not count")
+	S.command(); check.eq(shows(), 675, "the command reads his press"); S.picture(); check.eq(shows(), 0, "then it is gone")
+	S.offer(675, 0, 0, 0, 0); S.picture(); S.command(); S.offer(0, 0, 0, 0, 0); S.picture(); check.eq(shows(), 0, "a command was made after the last picture: at once")
+	-- another in its place: the same; two changes while it waits: the newest
+	S.offer(444, 0, 0, 0, 0); S.picture(); S.offer(490, 0, 0, 0, 0); S.picture(); check.eq(shows(), 444); S.offer(443, 0, 0, 0, 0); S.picture(); check.eq(shows(), 444)
+	S.tick(); check.eq(shows(), 443)
+	-- the menu's rows
+	S.offer(0, 104, 104, 672, 104); S.tick(); check.eq(S.K.BossTop()[3], 672)
+	S.offer(0, 104, 104, 104, 104); S.picture(); check.eq(S.K.BossTop()[3], 672, "The End, one tick more"); S.tick(); check.eq(S.K.BossTop()[3], 104)
+	-- no command for a while (the connection hangs), and out of the fight: gone
+	S.offer(675, 0, 0, 0, 0); S.tick(); S.offer(0, 0, 0, 0, 0); S.picture(); S.now = S.now + 0.2; S.picture(); check.eq(shows(), 0)
+	S.offer(675, 0, 0, 0, 0); S.tick(); S.offer(490, 0, 0, 0, 0); S.me.nw.kh2sora_boss = nil; S.picture(); check.eq(shows(), 0)
+	S.me.nw.kh2sora_boss = bossEnt(100, 100); S.tick(); check.eq(shows(), 0, "nothing of the last fight comes back")
+end)
+
 check.run("an override: the menu's rows (menu on), else its usable row in the Reaction slot", function()
 	local S = rig()
 	S.me.nw.kh2sora_boss = bossEnt(100, 100)
@@ -147,6 +184,96 @@ check.run("Reversal's green triangle on him: comes with the offer, goes with the
 	check.eq(paint(), "57"); check.near(sizes[57], U.unit / 2, 1e-9); for _ = 1, 12 do paint() end; check.eq(paint(), "", "gone")
 	S.offer(0, 104, 104, 672, 104); S.tick(); check.eq(paint(), "", "The End is a menu row: no mark")
 	S.offer(675, 0, 0, 0, 0); S.tick(); check.eq(paint(), "58 button30 77"); S.K.Hud.mark = nil; check.eq(paint(), "", "a HUD without the marks")
-	S.K.Hud.mark = true; S.me.nw.kh2sora_boss = nil; S.tick(); check.eq(paint(), "", "out of the fight")
+	S.K.Hud.mark = true
+	S.offer(0, 0, 0, 0, 0); for _ = 1, 14 do S.tick(); paint() end
+	local HudData, split = require("kh2sora.core.huddata"), {}
+	local real = HudData.split_prompt
+	HudData.split_prompt = function(_, _, M) split[#split + 1] = M.on end
+	S.offer(444, 0, 0, 0, 0); S.tick(); check.eq(paint(), "54", "Burst Frontier: no PUSH! and no button of its own (EXE)")
+	-- DATA B_EX110_LV99.mdlx row 38 (type 3, group 21): Clear Light's sign has a place of its own, up at the wall where Sora is by then
+	local asked
+	local mt = { __add = function(p, q) asked = { p.x + q.x, p.y + q.y, p.z + q.z }; return { ToScreen = function() return { x = 640, y = 300, visible = true } end } end }
+	_G.Vector = function(x, y, z) return setmetatable({ x = x, y = y, z = z }, mt) end
+	S.K.BossPlace = function() return Vector(10, 20, 30), 90 end
+	S.K.BossMarkPos = function() error("not on him") end
+	S.offer(443, 0, 0, 0, 0); S.tick(); check.eq(paint():find("button30 80", 1, true) ~= nil, true, "Clear Light has both")
+	local cm = require("kh2sora.core.units").khcm_to_u
+	check.near(asked[1], 10 - cm(666), 1e-6, "his left, he looks along +y"); check.near(asked[2], 20 + cm(150), 1e-6); check.near(asked[3], 30 + cm(550), 1e-6)
+	S.K.BossMarkPos = function() return { ToScreen = function() return { x = 640, y = 300, visible = true } end } end
+	S.offer(675, 0, 0, 0, 0); S.tick(); paint(); paint(); check.eq(table.concat(split, " "), "64", "a disc build: each sign with a PUSH! is made ready once (675: above)")
+	HudData.split_prompt = real
+	S.me.nw.kh2sora_boss = nil; S.tick(); check.eq(paint(), "", "out of the fight")
 	HudSeq.frame = frame
+end)
+
+-- FOOTAGE (Data Axel on PS4, press to the row's going, three times each): Burst Frontier 1.23 s, Overtaker 1.03, Clear Light 3.2: to the end of the white
+check.run("a used command stays in the slot as long as KH2's: Axel's own times, else 1.03 s", function()
+	for cmd, t in pairs({ [675] = 1.03, [444] = 1.23, [490] = 1.03, [443] = 3.2 }) do
+		local S = rig()
+		S.me.nw.kh2sora_boss = bossEnt(100, 100)
+		S.offer(cmd, 0, 0, 0, 0); S.tick()
+		S.K.BossCmdPress(cmd, 0, "pad"); S.offer(0, 0, 0, 0, 0)
+		local t0, last = S.now, nil
+		for _ = 1, 500 do
+			S.now = S.now + 0.01; S.tick()
+			if S.entries.boss_rc then last = S.now - t0 end
+		end
+		check.near(last or 0, t, 0.021, "command " .. cmd)
+	end
+end)
+
+-- user, 2026-12-23: both bosses' bars are there the whole fight. KH2's comes and goes with the target (EXE); ours keeps only the wall of
+-- FOOTAGE (Data Axel, 35.4 .. 37.0 s: in the wall, no lock: no bar; 53.5 s: locked on in there: bar)
+check.run("the bar is there near or far, locked or not, for 1, 4 and 8 fighters; in the wall of fire only for one who has him as a target", function()
+	local Actor = require("kh2sora.core.actor")
+	for _, name in ipairs({ "axel", "roxas" }) do
+		for _, n in ipairs({ 1, 4, 8 }) do
+			local b, bits = bossEnt(100, 100), 0
+			b.GetBossName, b.GetBodyBits = function() return name end, function() return bits end
+			for id = 1, n do -- each one's own screen; fighter 1 locks on, 2 has him as the auto target, the others nothing
+				local S = rig()
+				S.me.nw.kh2sora_boss = b
+				S.me.GetLockTarget = function() return id == 1 and b or id == 3 and { other = true } or nil end
+				S.me.GetAutoTarget = function() return id == 2 and b or nil end
+				for _, v in ipairs({ 0, Actor.NOLOCK + Actor.NOBODY, Actor.NOBODY, Actor.ATTACHED + Actor.FIXED }) do
+					bits = v; check.eq(S.K.BossBar(), b, name .. " bits " .. v .. " fighter " .. id)
+				end
+				check.eq(S.paint() > 0, true)
+				bits = Actor.GONE + Actor.NOBODY
+				check.eq(S.K.BossBar(), id <= 2 and b or nil, "in the wall, fighter " .. id)
+				bits = 0; check.eq(S.K.BossBar(), b, "out again")
+			end
+		end
+	end
+end)
+
+check.run("COMBO! belongs to the command: Flags bit 3 in this PC's own table; never on a menu row", function()
+	local S = rig()
+	local b = bossEnt(100, 100)
+	S.me.nw.kh2sora_boss = b
+	S.K.BossCmdRow = function(e, c) check.eq(e, b); return ({ [443] = { flags = 45401 }, [444] = { flags = 45331 }, [490] = { flags = 45843 }, [675] = { flags = 47381 } })[c] end
+	for c, want in pairs({ [443] = true, [444] = false, [490] = false, [675] = false, [672] = false }) do
+		S.offer(c, 0, 0, 0, 0); S.tick()
+		check.eq(S.entries.boss_rc.combo or false, want, "command " .. c)
+	end
+	S.offer(443, 0, 0, 0, 0); S.tick(); S.K.BossCmdPress(443, 0, "pad"); S.offer(0, 0, 0, 0, 0); S.tick()
+	check.eq(S.entries.boss_rc.combo, true, "used: the same row goes on")
+end)
+
+check.run("the hint: one line with the button of his own device, in the chat and above the menu; not with the switch off, not for a watcher", function()
+	local S = rig()
+	local said, own, was, inp = {}, {}, _G.chat, _G.input
+	_G.chat = { AddText = function(...) said[#said + 1] = (select(4, ...)) end }
+	_G.input = { LookupBinding = function() return "f" end }
+	S.K.OwnLine = function(l) own[#own + 1] = l end
+	local b = bossEnt(1, 100); b.GetBossName = function() return "axel" end
+	local function hint(k) S.msg = { k }; S.nets.kh2sora_boss_hint() end
+	hint(1); check.eq(#said, 0, "a watcher")
+	S.me.nw.kh2sora_boss = b
+	hint(1); check.eq(#said .. #own, "11"); check.eq(said[1], own[1]); check.eq(said[1]:find("press F for", 1, true) ~= nil, true, said[1])
+	S.K.InputDevice, S.K.PadName = "pad", function() return "DualSense" end
+	hint(1); check.eq(said[2]:find("press Triangle for", 1, true) ~= nil, true, said[2])
+	hint(2); check.eq(said[3]:find("Axel", 1, true) ~= nil, true)
+	S.cv.kh2sora_boss_hints = "0"; hint(1); check.eq(#said, 3, "off")
+	_G.chat, _G.input = was, inp
 end)

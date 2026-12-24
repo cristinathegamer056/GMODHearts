@@ -280,3 +280,24 @@ check.run("test_hudface_form_roxas", function() -- he has no forms in KH2: his o
 	for _ = 1, 3 do S.paint() end
 	check.eq(S.who(), "roxas")
 end)
+
+-- Data Axel plan Task 10, fix round 1: the burning floor takes HP without a hit (FOOTAGE: no red portrait). NetworkVar Burnt.x on the player = the health it has
+-- taken, 0 .. 4095 and round again (sv_boss.lua), in the same snapshot as his health
+check.run("the burning floor's losses are no hit for the face, at any frame rate; a real hit on it is; low HP has its own face", function()
+	for _, per in ipairs({ 1, 3, 20 }) do -- HP points of the floor between two pictures
+		local S = actorRig()
+		local x = 4090 -- (over the end in between)
+		function S.me:GetBurnt() return { x = x, y = 0, z = 0 } end
+		S.me.hp, S.me.max = 600, 600
+		for _ = 1, 3 do S.paint() end
+		local function burn() S.me.hp, x = S.me.hp - 5 * per, (x + 5 * per) % 4096; S.paint() end
+		for _ = 1, 3 do burn(); check.eq(S.faceAg(), 3, per .. " at once") end
+		S.me.hp = S.me.hp - 1; S.paint(); check.eq(S.faceAg(), 1, "the smallest hit")
+		for _ = 1, 15 do S.paint() end
+		check.eq(S.faceAg(), 3); S.me.hp = S.me.hp - 1; burn(); check.eq(S.faceAg(), 1, "a hit and the floor in one picture")
+		for _ = 1, 15 do S.paint() end
+		S.me.hp = 100; for _ = 1, 30 do S.paint() end
+		check.eq(S.faceAg(), 0, "low HP"); S.me.hp, x = 95, (x + 5) % 4096; S.paint(); check.eq(S.faceAg(), 0, "and it stays so on the floor")
+		S.me.hp = 90; S.paint(); check.eq(S.faceAg(), 1, "a hit at low HP")
+	end
+end)

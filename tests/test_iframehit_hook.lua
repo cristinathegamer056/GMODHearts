@@ -250,7 +250,8 @@ check.run("boss_hit_place", function()
 	reset()
 	local keep = _G.NULL
 	_G.NULL = keep or { valid = false }
-	KH2Sora.BossCanHit, KH2Sora.BossTakeHit = function() return true end, function() return false end
+	local num
+	KH2Sora.BossCanHit, KH2Sora.BossTakeHit = function() return true end, function(...) num = select(8, ...) return false end
 	for i, at in ipairs({ V(0, 0, 0), V(5, -20, 0), V(-3, 14, 0) }) do -- (three fighters)
 		for _, m in ipairs({ "a300", "a303" }) do
 			local s = sora("idle", { pos = V(0, 0, 0) })
@@ -258,6 +259,7 @@ check.run("boss_hit_place", function()
 			local b = Boss.new(V, { pos = V(30, 0, 0) + at, index = 200 + i })
 			local l = swing(s, m, 1, b)
 			check.eq(l ~= nil and l:find("kh2=boss", 1, true) ~= nil, true, m)
+			check.eq(num, tonumber(l:match("atkp=(%d+)")), "the boss's script is told which attack it was (2,45)"); num = nil
 			local p, rel = n.snd[1][6], n.snd[1][9]
 			local d = p - b.pos
 			check.eq(d.z <= (72 + 60) / U + 1e-6 and d.z >= (72 - 60) / U - 1e-6, true, m .. ": on his body, not over it: " .. d.z)

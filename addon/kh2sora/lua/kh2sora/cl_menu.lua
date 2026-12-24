@@ -50,9 +50,9 @@ local function maySwitch()
 	local me = LocalPlayer()
 	return game.SinglePlayer() or IsValid(me) and me:IsSuperAdmin()
 end
-local function maySet() -- levels and the like: an admin too, as their server commands
+local function maySet() -- levels, calling a boss and the like: an admin or the host of this game, as their server commands
 	local me = LocalPlayer()
-	return game.SinglePlayer() or IsValid(me) and me:IsAdmin()
+	return game.SinglePlayer() or IsValid(me) and (me:IsAdmin() or me.IsListenServerHost ~= nil and me:IsListenServerHost())
 end
 local function whyOff(key) return HostSet.why(key, isOn, maySwitch()) end
 local function hostWhy(key) -- a host's setting
@@ -196,6 +196,7 @@ intCommand("kh2sora_menu_boss_admins", "boss admins only", "kh2sora_set_boss_adm
 intCommand("kh2sora_menu_boss_level", "boss level", "kh2sora_set_boss_level", 1, 99)
 intCommand("kh2sora_menu_sora_level", "sora level", "kh2sora_set_sora_level", 1, 99)
 intCommand("kh2sora_menu_sora_level_data", "data sora level", "kh2sora_set_sora_level_data", 1, 99)
+intCommand("kh2sora_menu_power_boosts", "power boosts", "kh2sora_set_power_boosts", 0, 100)
 intCommand("kh2sora_menu_boss_ring", "boss ring", "kh2sora_set_boss_ring", 200, 3000)
 intCommand("kh2sora_menu_boss_max", "boss max", "kh2sora_set_boss_max", 1, 8)
 
@@ -365,35 +366,28 @@ end
 -- plan 2 Task 7 (spec decision 9): the "Bosses" list. One Data entry per boss (with kh2sora_debug_tools 1 a Story one too) the SERVER's build has (it runs
 -- the boss: Global2 "kh2sora_boss_list" = "name=Label;..." from sv_boss.lua); each runs kh2sora_boss_spawn <name> story|data
 -- (the server decides who may; it tells us in Global2 "kh2sora_boss_who": grey for the others). The whole group is hidden while kh2sora_feature_bosses is 0; a new list builds the page again.
-local function bossNames()
-	local s = GetGlobal2String and GetGlobal2String("kh2sora_boss_list", "") or ""
-	local out = {}
-	for name, label in s:gmatch("([%w_]+)=([^;]+)") do out[#out + 1] = { name, label } end
-	return out, s
-end
+local BossPage = include("kh2sora/core/bosspage.lua") -- shared with the settings' page "Boss battles"
+local function bossNames() return GetGlobal2String and GetGlobal2String("kh2sora_boss_list", "") or "" end
 local function menuBossSpawn(name, mode)
 	KH2Sora.Log("MENU boss spawn %s %s", name, mode)
-	RunConsoleCommand("kh2sora_boss_spawn", name, mode)
+	RunConsoleCommand(unpack(BossPage.command(name, mode)))
+	if IsValid(g_SpawnMenu) then g_SpawnMenu:SetHangOpen(false); g_SpawnMenu:Close() end -- his start scene waits for no menu (cl_boss.lua)
 end
+local MUSIC = include("kh2sora/core/setmenu.lua").MUSIC
 local buildPage
 local function bossList(page, mine)
 	local f = group(page, "Bosses")
-	local list, seen = bossNames()
-	local dev = isOn("kh2sora_debug_tools")
-	if #list == 0 then f:Help("No boss is in the server's build yet.") end
+	local seen, dev = bossNames(), isOn("kh2sora_debug_tools")
+	local list = BossPage.fights(seen, dev)
+	if #list == 0 then f:Help(BossPage.NONE) end
 	local buttons = {}
-	for _, b in ipairs(list) do
-		for _, m in ipairs(dev and { { "data", "Data" }, { "story", "Story" } } or { { "data", "Data" } }) do
-			local btn = f:Button(m[2] .. " " .. b[2])
-			btn.DoClick = function() menuBossSpawn(b[1], m[1]) end
-			buttons[#buttons + 1] = btn
-		end
+	for i, b in ipairs(list) do
+		buttons[i] = f:Button(b.label)
+		buttons[i].DoClick = function() menuBossSpawn(b.name, b.mode) end
 	end
 	if #buttons > 0 then
 		watch(f, buttons, function()
-			local me = LocalPlayer()
-			local no = GetGlobal2String("kh2sora_boss_who", "") == "admins" and not (game and game.SinglePlayer and game.SinglePlayer()) and not me:IsAdmin()
-			return no and "Only admins can call a boss on this server." or nil
+			return BossPage.refused(GetGlobal2String("kh2sora_boss_who", ""), maySet())
 		end)
 	end
 	f:Help("Fighters: every Sora or Roxas inside the ring when it forms. One fight per server.")
@@ -405,8 +399,8 @@ local function bossList(page, mine)
 			f:SetVisible(on)
 			relayout(f, page)
 		end
-		if on and (select(2, bossNames()) ~= seen or isOn("kh2sora_debug_tools") ~= dev) then
-			seen, dev = select(2, bossNames()), isOn("kh2sora_debug_tools")
+		if on and (bossNames() ~= seen or isOn("kh2sora_debug_tools") ~= dev) then
+			seen, dev = bossNames(), isOn("kh2sora_debug_tools")
 			buildPage(page) -- the server's list changed (a build, the test boss): the page again
 		end
 	end
@@ -445,9 +439,12 @@ function buildPage(page)
 	ab.DoClick = function() RunConsoleCommand("kh2sora_abilities", "menu") end
 	watch(panel, { ab }, function() return whyOff("hud") end)
 	itemSettings(panel)
-	local on = panel:CheckBox("KH2 music", "kh2sora_music")
+	-- (no CheckBox: GMod's writes 1 over any value but 0 as soon as it is drawn)
+	local on = panel:ComboBox("KH2 music", "kh2sora_music")
+	if on.SetSortItems then on:SetSortItems(false) end
+	for _, o in ipairs(MUSIC) do on:AddChoice(o[2], tonumber(o[1])) end -- (a number: GMod can save 1 as 1.000000)
 	local vol = panel:NumSlider("Music volume", "kh2sora_music_volume", 0, 1, 2)
-	panel:Help("Videos and streams with this music can be claimed or muted. Leave it off when you record.")
+	panel:Help("Videos and streams with this music can be claimed or muted. Switch it off when you record.")
 	watch(panel, { on, vol }, function() return whyOff("music") end)
 	local fill = panel:Button("Fill the Drive gauge")
 	fill.DoClick = menuDriveFill

@@ -52,7 +52,7 @@ function BodyVol.set_data(gen, atkp, key)
 	local bbs = {}
 	sets[key or ""], guards[key or ""], bubbles[key or ""] = wins, gds, bbs
 	for name, m in pairs(gen and gen.motion or {}) do
-		local list = {}
+		local list, twins = {}, Rehit.twins(m.win)
 		for i, w in ipairs(m.win) do
 			local a = atkp and atkp[w[3]]
 			local power = a and a.power or 0
@@ -67,7 +67,7 @@ function BodyVol.set_data(gen, atkp, key)
 			end
 			if power > 0 or a and a.react == PULL then
 				local win = { start = w[1], stop = w[2] < 0 and math.huge or w[2], atkp = w[3], group = w[4], power = power,
-					index = BodyVol.WI_BASE + i, shapes = {} }
+					index = BodyVol.WI_BASE + i, shapes = {}, twin = twins[i] }
 				for _, r in ipairs(gen.shape[w[4]] or {}) do
 					local tr = gen.track and gen.track[name] and gen.track[name][r.row]
 					if KIND[r.shape] and (r.bone == ENTITY or tr) then

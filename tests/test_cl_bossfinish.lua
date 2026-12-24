@@ -55,9 +55,9 @@ _G.surface = { SetDrawColor = function(r, g, b, a) rects[#rects + 1] = { r, g, b
 _G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
 _G.KH2Sora = {
 	Log = function(fmt, ...) logs[#logs + 1] = string.format(fmt, ...) end,
-	GenLoad = { read = function(_, rel) return rel:find("boss_roxas", 1, true) and gen or nil end },
+	GenLoad = { read = function(_, rel) return (rel:find("boss_roxas", 1, true) or rel:find("boss_axel", 1, true)) and gen or nil end },
 	Sound = { play_ui = function(name) played[#played + 1] = name; return "se/se000.win32.scd#23" end },
-	WhiteAdd = function(id, fn) check.eq(id, "bossfinish"); white = fn end,
+	WhiteAdd = function(id, fn) if id == "bossfinish" then white = fn else check.eq(id, "bossintro") end end,
 	CameraOn = function() return me.cam ~= false end, DrawOrigin = function() return Vector(10, 0, 0) end, DrawYaw = function() return me.yaw or 0 end,
 }
 assert(loadfile("addon/kh2sora/lua/kh2sora/cl_boss.lua"))()
@@ -149,6 +149,23 @@ check.run("a wall: in front of it; too little room, or its middle in something: 
 	to(55); check.eq(view(), nil, "no room for this one"); wall = nil; to(80); check.eq(view(), nil, "not half way through it")
 	to(320); check.eq(view() ~= nil, true)
 	begin(); wall = "in"; to(5); check.eq(view(), nil)
+end)
+
+-- D-BOSS-111: both files have record 0x46, so KH2 tests these cameras against the room's own mesh too (DATA; EXE)
+check.run("his room's camera wall: no shot stands outside of it, on the line from what it looks at; not the map's business, so never 'no room'; Roxas' room has none", function()
+	local name = bossEnt.GetBossName
+	local ring = { GetRingR = function() return u(700) end, GetRingX = function() return 10 + u(600) end, GetRingY = function() return 0 end, GetRingZ = function() return 0 end }
+	for k, f in pairs(ring) do bossEnt[k] = f end -- (its middle 6 m ahead of him: he stands near the rim, his back to it)
+	begin(); to(10); check.near(view().origin.x, 10 - u(262.5), 1e-3, "Roxas")
+	bossEnt.GetBossName = function() return "axel" end
+	begin(); to(10)
+	local v = view(); check.near(v.origin.x, 10 - u(75), 1e-3, "675 from the middle"); check.near(v.origin.z, 0, 1e-3)
+	check.near(v.angles.y, 0, 1e-6, "still at him")
+	begin(); wall = 0.9; to(10); check.near(view().origin.x, 10 - u(75), 1e-3, "the nearer one wins"); wall = nil
+	to(320); check.near(view().origin.z, u(525), 1e-3, "inside: as it was")
+	for k in pairs(ring) do bossEnt[k] = nil end
+	begin(); to(10); check.near(view().origin.x, 10 - u(262.5), 1e-3, "his ring is not here yet")
+	bossEnt.GetBossName = name
 end)
 
 check.run("broken off (dead, a cleanup, a new fight ..): the camera ends at once, the white fades out from where it was", function()

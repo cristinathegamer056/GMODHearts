@@ -244,3 +244,24 @@ check.run("Task 2: the hop starts the shared velocity from its start vector; lan
 	check.near(o.vel[1], 0, EPS, "action 0's first step with no wish zeroes obj+0x20")
 	check.near(o.pos.x - x, 0, EPS, "stopped")
 end)
+
+check.run("a fade: both ways from the other end, one frame at least; the clients' rule gives the same at every frame; never unseen for ever", function()
+	local BossDraw = require("kh2sora.core.bossdraw")
+	for _, c in ipairs({ { 0, 10 }, { 1, 10 }, { 0, 30 }, { 0, 0 } }) do
+		local o, q = BossObj.new({ motions = {} }), {}
+		BossObj.fade(o, c[1], c[2])
+		for g = 1, 35 do
+			BossObj.move(o, 1)
+			BossDraw.fades(q, 100, BossDraw.fade_code(c[1], o.faded.frames))
+			check.near(BossDraw.alpha(q, 100 + g / 60), o.alpha, 1e-6, c[1] .. " in " .. c[2] .. " frame " .. g)
+		end
+		check.eq(o.alpha, c[1])
+	end
+	local o, n = BossObj.new({ motions = {} }), 0
+	BossObj.fade(o, 0, 10)
+	repeat BossObj.move(o, 1); n = n + 1 until o.alpha == 1 or n > 400
+	check.eq(n, 10 + BossObj.HIDDEN_MAX + 1 + 10, "back after 5 s")
+	o = BossObj.new({ motions = {} }); o.left = true; BossObj.fade(o, 0, 0)
+	for _ = 1, 400 do BossObj.move(o, 1) end
+	check.eq(o.alpha, 0, "gone for good is gone")
+end)

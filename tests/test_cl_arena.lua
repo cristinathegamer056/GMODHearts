@@ -1,36 +1,53 @@
 -- cl_arena.lua (D-BOSS-97) under small GMod stubs: who sees the glass, the order of the drawing, and that every end gives the map back.
 local check = require("lib.check")
-local hooks, logs, now, rt, made, dead, mats, order = {}, {}, 100, nil, 0, 0, {}, {}
-local function did(s) order[#order + 1] = s end
+local hooks, logs, now, made, dead, mats, order = {}, {}, 100, 0, 0, {}, {}
+local rt, whites = nil, {}
+local function did(s) if rt then whites[#whites + 1] = s else order[#order + 1] = s end end
 local function mt() return setmetatable({}, { __index = function() return function() end end }) end
-_G.Vector = function(x, y, z) return { x = x or 0, y = y or 0, z = z or 0 } end
+_G.Vector = function(x, y, z) return { x = x or 0, y = y or 0, z = z or 0, SetUnpacked = function(s, a, b, c) s.x, s.y, s.z = a, b, c end } end
 _G.Angle, _G.Color, _G.color_white, _G.Matrix = function() return {} end, function() return {} end, {}, mt
 local clock, pieceMs, frameMs = 0, 0, 7
 _G.SysTime, _G.MATERIAL_FOG_NONE = function() return clock end, 0
 _G.RealFrameTime = function() return frameMs / 1000 end
-_G.CurTime, _G.RealTime, _G.EyePos = function() return now end, function() return now end, function() return Vector(0, 0, 90) end
+local eyeZ = 90
+_G.CurTime, _G.RealTime, _G.EyePos = function() return now end, function() return now end, function() return Vector(0, 0, eyeZ) end
 _G.ScrW, _G.ScrH = function() return 1280 end, function() return 720 end
 _G.IsValid = function(e) return e ~= nil and e ~= false and not e.removed end
 _G.hook = { Add = function(ev, id, fn) hooks[ev .. "/" .. id] = fn end, Remove = function(ev, id) hooks[ev .. "/" .. id] = nil end }
 _G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
 local cvar = true
-_G.CreateClientConVar = function(n, d, save) check.eq(n .. d .. tostring(save), "kh2sora_boss_arena1true") return { GetBool = function() return cvar end } end
+local shade = true -- kh2sora_boss_shadows
+_G.CreateClientConVar = function(n, d, save, info) check.eq(d .. tostring(save) .. tostring(info), "1truefalse", n)
+	check.eq(n == "kh2sora_boss_arena" or n == "kh2sora_boss_shadows", true, n)
+	return { GetBool = function() if n == "kh2sora_boss_arena" then return cvar end return shade end } end
 local badMat, failDraw, failMesh = nil, nil, nil
 local near = {}
 _G.Material = function(n) clock = clock + pieceMs / 1000 mats[#mats + 1] = n return { n = n, IsError = function() return n == badMat end, SetVector = function() end, SetMatrix = function() end } end
-_G.CreateMaterial = function(n) return { n = n } end
+_G.CreateMaterial = function(n) return { n = n, SetTexture = function() end } end
 _G.Mesh = function(m) made = made + 1
 	return { BuildFromTriangles = function(_, t) assert(#t > 0 and #t % 3 == 0) end, Draw = function() if m.n == failMesh then error("no mesh") end did(m.n) end, IsValid = function() return true end, Destroy = function() dead = dead + 1 end } end
-_G.mesh = mt()
+local over, blend, stencil, ref, deep = nil, false, false, 0, false
+local laid = {} -- the corners of the shadows: { r } of each
+_G.mesh = setmetatable({ Color = function(g) if not rt then assert(deep, "it would stand in front of the fighters") laid[#laid + 1] = g end end }, { __index = function() return function() end end })
 local pushed = 0
-_G.cam = setmetatable({ PushModelMatrix = function() pushed = pushed + 1 end, PopModelMatrix = function() pushed = pushed - 1 end }, { __index = function() return function() end end })
+local noZ, inCam = false, 0
+_G.cam = setmetatable({ IgnoreZ = function(v) noZ = v end, PushModelMatrix = function() pushed = pushed + 1 end, PopModelMatrix = function() pushed = pushed - 1 end,
+	Start = function(v) if v.type == "3D" then inCam = inCam + 1 end end, End = function() inCam = inCam - 1 end, Start2D = function() if rt then inCam = inCam + 1 end end, End2D = function() if rt then inCam = inCam - 1 end end }, { __index = function() return function() end end })
 _G.surface = { SetDrawColor = function(_, _, _, a) did("black" .. a) end, DrawRect = function() end }
 local even, tone, fog = false, 7, 1
-_G.render = setmetatable({ GetRenderTarget = function() return rt end, Clear = function() did("clear") end, ClearDepth = function() did("depth") end,
+_G.GetRenderTargetEx = function(n) return { GetName = function() return n end } end
+_G.GetConVar = function() return nil end
+for i, k in ipairs({ "STENCIL_ALWAYS", "STENCIL_EQUAL", "STENCIL_KEEP", "STENCIL_REPLACE", "BLEND_ZERO", "BLEND_ONE_MINUS_SRC_COLOR", "BLENDFUNC_ADD",
+	"RT_SIZE_LITERAL", "MATERIAL_RT_DEPTH_NONE", "IMAGE_FORMAT_BGRA8888" }) do _G[k] = i end
+local function put_back() return over == nil and blend == false and stencil == false and rt == nil and not deep and inCam == 0 and not noZ and pushed == 0 end
+_G.render = setmetatable({ GetRenderTarget = function() return rt end, Clear = function(r, g, b, _, d) assert(not (rt and d), "the page has no depth: nothing would be cleared") did(r + g + b == 0 and "clear" or ("clear%d,%d,%d"):format(r, g, b)) end, ClearDepth = function() did("depth") end,
 	SuppressEngineLighting = function(v) even = v end, GetToneMappingScaleLinear = function() return 7 end, SetToneMappingScaleLinear = function(v) tone = v end,
+	PushRenderTarget = function() rt = {} end, PopRenderTarget = function() rt = nil end, MaterialOverride = function(m) over = m end,
+	OverrideBlend = function(v) blend = v end, OverrideDepthEnable = function(v) deep = v end, SetStencilEnable = function(v) stencil = v end, SetStencilReferenceValue = function(v) ref = v end,
 	GetFogMode = function() return 1 end, FogMode = function(v) fog = v end },
 	{ __index = function() return function() end end })
-_G.util = { TraceLine = function() return { Hit = true, HitPos = Vector(0, 0, 0) } end }
+local hump = 0
+_G.util = { TraceLine = function(a) return { Hit = true, HitPos = Vector(0, 0, a.start.x > 0 and hump or 0) } end }
 _G.MASK_SOLID_BRUSHONLY, _G.MATERIAL_TRIANGLES = 1, 0
 local beam
 _G.ents = { FindByClass = function(c) return c == "beam" and { beam } or {} end, FindInSphere = function() return near end }
@@ -39,7 +56,8 @@ local function ent(o)
 	o.nw = o.nw or {}
 	o.GetNW2Float = function(s, k, d) return s.nw[k] or d end
 	o.GetRingYaw = function(s) return s.yaw or 0 end
-	o.GetPos = function() return Vector(0, 0, 0) end
+	o.GetPos = function() return Vector(o.px or 0, 0, o.pz or 0) end
+	o.LookupBone = function() return nil end
 	o.GetNoDraw = function(s) return s.nodraw == true end
 	o.SetNoDraw = function(s, v) s.nodraw = v end
 	o.IsPlayer = function() return o.player == true end
@@ -47,8 +65,9 @@ local function ent(o)
 end
 local wep = ent({ DrawWorldModel = function() did("weapon") end })
 local me = ent({ player = true, GetActiveWeapon = function() return wep end })
-function me:DrawModel() if failDraw then error("boom") end assert(even and fog == 0) did("me") end
+function me:DrawModel() if failDraw == true or failDraw == "shadow" and rt then error("boom") end assert((even or rt) and fog == 0) did("me") end
 _G.LocalPlayer = function() return me end
+local who = "roxas"
 local boss, scene, down, bosses, reads, tbl = nil, nil, 0, {}, 0, nil
 local wall
 local function full()
@@ -68,10 +87,13 @@ local function load()
 	KH2Sora.ArenaWarm = nil
 	beam = ent({})
 	KH2Sora.ArenaDraw, KH2Sora.ArenaSkip, KH2Sora.ArenaWake = nil, nil, nil
+	KH2Sora.ArenaShadow, KH2Sora.FormDrawn, me.pz, me.px, whites, laid = nil, nil, nil, nil, {}, {}
+	over, blend, stencil, inCam = nil, false, false, 0
+	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_arenashadow.lua"))()
 	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_arena.lua"))()
 end
 local function call(boss_)
-	boss = ent({ kh2sora_boss = true, GetBossName = function() return "roxas" end })
+	boss = ent({ kh2sora_boss = true, GetBossName = function() return who end })
 	function boss:Draw() did("boss") end
 	bosses, me.fights = { boss }, boss_ ~= "watch"
 	KH2Sora.ArenaWake()
@@ -95,6 +117,7 @@ end
 local MAP, GLASS = "me on the map boss on the map effects", "clear cloud glass glow me weapon boss effects"
 local function asMap(why) -- nothing of ours is left
 	for k in pairs(hooks) do check.eq(k == "Think/kh2sora_arena" or k == "ShutDown/kh2sora_arena", true, k) end
+	check.eq(KH2Sora.ArenaBegan, nil)
 	check.eq(KH2Sora.ArenaDraw, nil) check.eq(KH2Sora.ArenaSkip, nil) check.eq(made, dead, "meshes freed") check.eq(beam:GetNoDraw(), false)
 	check.eq(logs[#logs]:find(why, 1, true) ~= nil, true, logs[#logs])
 end
@@ -124,6 +147,7 @@ check.run("it is built in pieces: the map stays as it is until all of it is ther
 		check.eq(got, made < 3 and MAP or "black0 depth me weapon boss effects") check.eq(KH2Sora.ArenaSkip ~= nil, made == 3)
 	end
 	check.eq(made, 3) check.eq(n >= 3, true)
+	check.eq(KH2Sora.ArenaBegan, now, "for cl_bosswall.lua: both come out of the black together")
 	now = now + 0.375 check.eq(frame(false, true), "black128 depth me weapon boss effects")
 	now = now + 1.2 check.eq(frame(false, true), GLASS)
 end)
@@ -167,6 +191,16 @@ check.run("it comes: black over the map, then the light", function()
 	check.eq(frame(), "black0 depth me weapon boss effects")
 	now = now + 2
 	check.eq(frame(), GLASS)
+end)
+check.run("under KH2's start scene it is there at once, without our own fade; that scene is black until then (ArenaLoads)", function()
+	load() check.eq(KH2Sora.ArenaLoads(), true, "asked before the first look: not known yet")
+	call() me.nw.kh2sora_introt = now KH2Sora.BossIntroHolds = function() return true end
+	once() check.eq(KH2Sora.ArenaLoads(), true)
+	check.eq(frame(), GLASS) check.eq(KH2Sora.ArenaBegan, 0) check.eq(KH2Sora.ArenaLoads(), false)
+	load() call() cvar = false once() check.eq(KH2Sora.ArenaLoads(), false, "the normal map")
+	load() call() badMat = "glass" think() check.eq(KH2Sora.ArenaLoads(), false, "it does not work here")
+	tbl = nil load() call() think() check.eq(KH2Sora.ArenaLoads(), false, "a build without it") tbl = full()
+	KH2Sora.BossIntroHolds = nil
 end)
 check.run("another picture (water, a camera): nothing is wiped or put off", function()
 	load() call() frame()
@@ -237,4 +271,248 @@ check.run("another addon stops the see-through pass: nobody stays unseen", funct
 	load() call() think()
 	for _ = 1, 8 do local pre = hooks["PreDrawOpaqueRenderables/kh2sora_arena"] if pre then pre(false, false, false) end end
 	asMap("see-through pass is stopped")
+end)
+
+-- Data Axel's room: layers instead of the glass
+local function axels()
+	local t = full()
+	local function tri(up) return { 0, up, 0, 0, 0, 128, 128, 128, 255, 1, up, 0, 0, 0, 128, 128, 128, 255, 0, up, 1, 0, 0, 128, 128, 128, 255 } end
+	local function l(mat, up, add) return { mat = mat, solid = not add, add = add == true, u = 0, v = 0.005, tris = tri(up) } end
+	t.axel = { r = 830, back = { 17, 27, 54 }, source = "ps2", layers = { l("floor", 0), l("ceiling", 1000), l("grid", 980), l("lines", 0.2, true), l("shine", 0, true) } }
+	return t
+end
+local ROOM = "clear17,27,54 floor ceiling grid lines shine me weapon boss effects"
+check.run("his room: its plain colour over all of the map, floor and ceiling, the lights on it, then the fighters", function()
+	who = "axel" tbl = axels() load() call()
+	check.eq(frame(), ROOM) check.eq(frame(), ROOM) check.eq(made, 5) check.eq(pushed, 0) check.eq(tone, 7) check.eq(fog, 1)
+	check.eq(logs[#logs]:find("ARENA on boss=axel", 1, true) ~= nil, true)
+	cvar = false check.eq(frame(), MAP) asMap("why=setting") cvar = true check.eq(frame(), ROOM)
+	boss.removed, bosses = true, {} frame() asMap("why=boss gone")
+end)
+check.run("his room's fans: three times over the grids, only from below; a picture that is gone costs only them", function()
+	local with = axels() with.axel.fans = { mat = "fan", tris = with.axel.layers[1].tris, at = { { 0, 1039, 1 }, { 600, 1039, 1 }, { -600, 1039, 1 } }, turn = 0.026 }
+	tbl = with load() call() check.eq(frame(), "clear17,27,54 floor ceiling grid fan fan fan lines shine me weapon boss effects") check.eq(made, 6) check.eq(pushed, 0)
+	eyeZ = 500 check.eq(frame(), "clear17,27,54 floor lines shine me weapon boss effects") eyeZ = 90
+	cvar = false frame() check.eq(dead, 6) cvar = true
+	load() badMat = "fan" call() check.eq(frame(), ROOM) check.eq(logs[1]:find("no fans", 1, true) ~= nil, true) check.eq(#logs, 2)
+	with.axel.fans.turn = 0 / 0 load() call() check.eq(frame(), ROOM) frame() frame() check.eq(#logs, 2) check.eq(logs[1]:find("fans in this build are damaged", 1, true) ~= nil, true)
+	tbl = axels()
+end)
+check.run("his room: from over the ceiling the fight is still seen", function()
+	load() call() eyeZ = 500 check.eq(frame(), "clear17,27,54 floor lines shine me weapon boss effects") eyeZ = 380 check.eq(frame(), ROOM) eyeZ = 90
+end)
+check.run("his room: the floor's lights never flicker into it (no depth test), all else has it", function()
+	load() call() frame()
+	local got, M = {}, _G.render
+	local was = rawget(M, "SetMaterial")
+	M.SetMaterial = function(m) if not rt then got[#got + 1] = m.n .. (noZ and "!" or "") end end
+	frame() M.SetMaterial = was
+	check.eq(table.concat(got, " "), "floor kh2sora_arenashadow_d! ceiling grid lines! shine!") check.eq(noZ, false)
+end)
+local function drawn() -- the materials of a picture, "!" = without the depth test
+	local got, was = {}, rawget(_G.render, "SetMaterial")
+	_G.render.SetMaterial = function(m) if not rt then got[#got + 1] = m.n .. (noZ and "!" or "") end end
+	frame() _G.render.SetMaterial = was check.eq(noZ, false) check.eq(pushed, 0)
+	return table.concat(got, " ")
+end
+check.run("his room on uneven ground: a hump hides the lights behind it (depth test)", function()
+	hump = 5 load() call() frame() check.eq(drawn(), "floor kh2sora_arenashadow_d ceiling grid lines shine") hump = 0
+end)
+check.run("Roxas' glow: without the depth test only over flat glass and with the eye clearly above it; else as ever", function()
+	who = "roxas" load() call() frame()
+	eyeZ = 90 check.eq(drawn(), "cloud! glass glow! kh2sora_arenashadow_d!") eyeZ = 1200 check.eq(drawn(), "cloud! glass glow!", "(no shadow from so far)")
+	eyeZ = 12.2 check.eq(drawn(), "cloud! glass glow kh2sora_arenashadow_d!") eyeZ = -50 check.eq(drawn(), "cloud! glass glow kh2sora_arenashadow_d!") eyeZ = 90
+	hump = 5 load() call() frame() check.eq(drawn(), "cloud! glass glow kh2sora_arenashadow_d") hump = 0 who = "axel"
+end)
+check.run("his room: it gets dark with the map, the colour behind it too", function()
+	load() call() KH2Sora.MapDim = function() return 0.5, 0.5, 0.5 end
+	check.eq(frame():match("^%S+"), "clear9,14,27") KH2Sora.MapDim = nil
+	load() call() me.nw.kh2sora_introt = now check.eq(frame(), "black0 depth me weapon boss effects") now = now + 0.75 check.eq(frame():match("^%S+"), "clear")
+	now = now + 2 check.eq(frame(), ROOM)
+end)
+check.run("his room is damaged, or a picture of it: this fight stays on the map, one line; Roxas has his glass", function()
+	tbl = axels() tbl.axel.layers[2].tris[7] = 0 / 0 load() call() check.eq(frame(), MAP) frame() check.eq(#logs, 1) asMap("this fight stays on the map")
+	tbl = axels() load() badMat = "grid" call() check.eq(frame(), MAP) asMap("grid did not load")
+	tbl = axels() load() call() frame() failMesh = "lines" frame() check.eq(pushed, 0) check.eq(noZ, false) asMap("no mesh")
+	tbl = axels() tbl.axel = nil load() call() check.eq(frame(), MAP) asMap("no glass platform for axel")
+	who = "roxas" tbl = axels() tbl.axel.layers = 5 load() call() check.eq(frame(), GLASS)
+end)
+check.run("his room's pictures are read ahead", function()
+	tbl = axels() load() local function add(_, fn) fn() end
+	KH2Sora.ArenaWarm(add, "axel") KH2Sora.ArenaWarm(add, "axel") check.eq(table.concat(mats, " "), "floor ceiling grid lines shine")
+	tbl = full()
+end)
+
+-- shadows (D-BOSS-200)
+local function shadows() -- of the last picture: each one's strength
+	whites, laid = {}, {}
+	frame()
+	local t = {}
+	for i = 1, #laid, 6 do t[#t + 1] = laid[i] end
+	return table.concat(t, " ")
+end
+check.run("shadows: each fighter once more, with what he holds, seen from above; half the light; all of the engine's state is put back", function()
+	for _, b in ipairs({ "roxas", "axel" }) do
+		who = b tbl = b == "axel" and axels() or full() load() call() frame()
+		check.eq(shadows(), "128 128", b) check.eq(table.concat(whites, " "), "clear me weapon boss clear clear") check.eq(put_back(), true)
+		check.eq(frame(), b == "axel" and ROOM or GLASS, "the picture itself is drawn as before")
+	end
+end)
+check.run("shadows: on the solid floor, before its lights; the lines and all else take none", function()
+	who = "axel" tbl = axels() tbl.axel.layers[1].v = 0 table.insert(tbl.axel.layers, 2, { mat = "moving", solid = true, add = false, u = 0, v = 0.005, tris = tbl.axel.layers[1].tris })
+	load() call() frame()
+	local got, was = {}, rawget(_G.render, "SetMaterial")
+	local d = _G.Mesh
+	_G.render.SetMaterial = function(m) if not rt then got[#got + 1] = m end end
+	shadows() _G.render.SetMaterial = was
+	local names = {} for i, m in ipairs(got) do names[i] = m.n end
+	check.eq(table.concat(names, " "), "floor moving kh2sora_arenashadow_d ceiling grid lines shine") check.eq(_G.Mesh, d)
+end)
+check.run("shadows: a jump makes it weaker, 3 m up there is none; none in Anti Form, none for who is outside", function()
+	who = "roxas" tbl = full() load() call() frame()
+	me.pz = 150 / 2.54 check.eq(shadows(), "64 128") me.pz = 310 / 2.54 check.eq(shadows(), "128") me.pz = nil
+	KH2Sora.FormDrawn = function() return "anti" end check.eq(shadows(), "128") KH2Sora.FormDrawn = function() return "final" end check.eq(shadows(), "128 128") KH2Sora.FormDrawn = nil
+	me.px = 700 check.eq(shadows(), "128") me.px = nil
+	eyeZ = 2100 / 2.54 check.eq(shadows(), "") eyeZ = 90
+end)
+-- the pictures taken for the shadows: each one's tile, middle and half
+local function views()
+	local t, was, start = {}, rawget(_G.cam, "Start"), _G.cam.Start
+	_G.cam.Start = function(v) if rt and v.ortho then t[#t + 1] = { tile = v.x .. " " .. v.y, x = v.origin.x, y = v.origin.y, half = v.ortho.right } end return start(v) end
+	local s = shadows()
+	_G.cam.Start = was
+	return t, s
+end
+check.run("shadows: Anti Form draws nothing on the page; no tile is used twice", function()
+	who = "roxas" tbl = full() load() call() frame()
+	KH2Sora.FormDrawn = function() return "anti" end
+	local v, s = views()
+	check.eq(s, "128") check.eq(#v, 1) check.eq(table.concat(whites, " "), "clear boss clear clear")
+	-- his first picture as Anti Form: only his draw tells it
+	local form = "final"
+	KH2Sora.FormDrawn = function() return form end
+	local draw = me.DrawModel
+	me.DrawModel = function(self) if rt then form = "anti" end draw(self) end
+	v, s = views()
+	me.DrawModel = draw
+	check.eq(s, "128", "nothing of his is laid") check.eq(#v, 2) check.eq(v[1].tile ~= v[2].tile, true, "and the boss does not get his tile")
+	KH2Sora.FormDrawn = nil
+end)
+check.run("shadows: a Keyblade thrown far from its owner, and Axel's chakrams, are in the picture", function()
+	who = "axel" tbl = axels() load() call() frame()
+	local at = Vector(268, 0, 40)
+	local kb = ent({ GetBonePosition = function() return at end })
+	kb.LookupBone = function(_, b) return b == "kb02" and 3 or nil end
+	KH2Sora.PartEnt = function(_, name) return name == "keyblade" and kb or nil end
+	local v = views()
+	check.near(v[1].half, 234.5, 1e-6) check.near(v[1].x, 158.5, 1e-6) check.near(v[2].half, 76, 1e-6)
+	at = Vector(20, 0, 40) v = views() check.near(v[1].half, 76, 1e-6) check.near(v[1].x, 0, 1e-6)
+	KH2Sora.PartEnt = nil
+	boss.LookupBone = function(_, b) return b == "b235" and 5 or nil end
+	boss.GetBonePosition = function() return Vector(0, -160, 60) end
+	v = views() check.near(v[1].half, 76, 1e-6) check.near(v[2].half, 180.5, 1e-6) check.near(v[2].y, -104.5, 1e-6)
+end)
+check.run("shadows: a fighter held in a capture has his under him where he is drawn, and nobody asks for his or his Keyblade's bones before he is there", function()
+	who = "axel" tbl = axels() load() call() frame()
+	local put = 0
+	KH2Sora.ApplyDrawOrigin = function(p) check.eq(p, me) put = put + 1 me.px, me.pz = 120, 20 end
+	local kb = ent({ GetBonePosition = function() check.eq(me.px, 120, "his Keyblade's") return Vector(me.px, 0, 40) end })
+	kb.LookupBone = function(_, b) return b == "kb02" and 3 or nil end
+	KH2Sora.PartEnt = function(_, name) return name == "keyblade" and kb or nil end
+	me.LookupBone = function(_, b) check.eq(me.px, 120, "his own") return b == "b000" and 1 or nil end
+	me.GetBonePosition = function() return Vector(120, 0, 60) end
+	local v
+	for _ = 1, 2 do me.px, me.pz = 0, 0 v = views() check.near(v[1].x, 120, 1e-6) end
+	check.eq(put >= 2, true) check.eq(#v, 2)
+	KH2Sora.ApplyDrawOrigin, KH2Sora.PartEnt, me.px, me.pz, me.GetBonePosition = nil, nil, nil, nil, nil
+	me.LookupBone = function() return nil end
+end)
+check.run("shadows: a boss who fades takes his with him (EXE); gone: none; the picture for it is his whole shape", function()
+	who = "roxas" tbl = full() load() call() frame()
+	local a = 1
+	KH2Sora.BossAlpha = function(e) check.eq(e, boss) return a end
+	KH2Sora.BossDraw = function(e, whole) check.eq(e, boss) check.eq(whole, true) did("boss") end
+	check.eq(shadows(), "128 128") a = 0.5 check.eq(shadows(), "128 64") check.eq(table.concat(whites, " "), "clear me weapon boss clear clear")
+	a = 0 check.eq(shadows(), "128")
+	KH2Sora.BossAlpha, KH2Sora.BossDraw = nil, nil
+end)
+check.run("shadows: Strike Raid's Keyblades have their own; a boss's hidden weapon has none", function()
+	who = "roxas" tbl = full() load() call() frame()
+	local ally = ent({ kh2sora_ally = true, hide = 0, GetMHide = function(s) return s.hide end })
+	function ally:Draw() did("ally") end
+	KH2Sora.LimitThrown = function() return { { at = Vector(200, 50, 40), draw = function() did("thrown") end }, { at = Vector(-90, 0, 40), draw = function() did("thrown") end } } end
+	local function go()
+		hooks["PreDrawOpaqueRenderables/kh2sora_arena"](false, false, false)
+		KH2Sora.ArenaSkip("limit", function() end) KH2Sora.ArenaSkip(ally, ally.Draw, ally)
+		whites, laid = {}, {} KH2Sora.ArenaDraw(false, false, false)
+		return table.concat(whites, " "), #laid / 6
+	end
+	local w, k = go() check.eq(w, "clear thrown thrown ally clear clear") check.eq(k, 3)
+	ally.hide = 1 w, k = go() check.eq(w, "clear thrown thrown clear clear") check.eq(k, 2)
+	KH2Sora.LimitThrown = nil
+end)
+check.run("shadows: white for each one, also when a draw took it off", function()
+	who = "roxas" tbl = full() load() call() frame()
+	local draw, seen, bd = me.DrawModel, nil, boss.Draw
+	me.DrawModel = function(self) draw(self) if rt then render.MaterialOverride(nil) end end
+	boss.Draw = function(self) if rt then seen = over ~= nil end bd(self) end
+	shadows() me.DrawModel = draw check.eq(seen, true)
+end)
+check.run("shadows: on uneven ground, as many corners as the mesh was opened for, on the floor", function()
+	who = "axel" tbl = axels() hump = 5 load() call() frame()
+	local real, tris, corners, z = _G.mesh, 0, 0, {}
+	_G.mesh = setmetatable({ Begin = function(_, k) if not rt then tris = tris + k end end,
+		Position = function(v) if not rt then corners = corners + 1 z[v.z] = true end end, Color = real.Color }, { __index = function() return function() end end })
+	shadows() _G.mesh = real hump = 0 who = "roxas" tbl = full()
+	check.eq(tris > 4, true) check.eq(corners, tris * 3) check.eq(z[0] and z[5] or false, true, "low and high ground") check.eq(put_back(), true)
+end)
+check.run("shadows: eight fighters, the boss and an NPC", function()
+	load() call() frame()
+	near = { ent({ IsNPC = function() return true end, IsNextBot = function() return false end, IsDormant = function() return false end, DrawModel = function() did("npc") end }) }
+	now = now + 1 frame()
+	local others_ = {}
+	for i = 1, 7 do others_[i] = ent({ player = true, fights = true, DrawModel = function() did("p" .. i) end, GetActiveWeapon = function() return nil end }) end
+	local pre = hooks["PreDrawOpaqueRenderables/kh2sora_arena"] pre(false, false, false)
+	hooks["PrePlayerDraw/kh2sora_arena"](me) for i = 1, 7 do hooks["PrePlayerDraw/kh2sora_arena"](others_[i]) end KH2Sora.ArenaSkip(boss, boss.Draw, boss)
+	whites, laid = {}, {} KH2Sora.ArenaDraw(false, false, false)
+	check.eq(#laid / 6, 10) check.eq(put_back(), true)
+end)
+check.run("shadows: an error in them costs only them", function()
+	load() call() failDraw = "shadow" check.eq(frame(), GLASS) check.eq(put_back(), true) check.eq(logs[#logs]:find("ARENA shadows: error", 1, true) ~= nil, true)
+	local k = #logs check.eq(shadows(), "") check.eq(frame(), GLASS) check.eq(#logs, k, "said once") failDraw = nil
+end)
+check.run("shadows: the player's switch counts at once, both ways; off = nobody drawn twice, no page, no mark", function()
+	for _, b in ipairs({ "roxas", "axel" }) do
+		who = b tbl = b == "axel" and axels() or full() load()
+		local pages, marks, wasRT, wasSt = 0, 0, _G.GetRenderTargetEx, rawget(_G.render, "SetStencilEnable")
+		_G.GetRenderTargetEx = function(n) pages = pages + 1 return wasRT(n) end
+		_G.render.SetStencilEnable = function(v) marks = marks + 1 wasSt(v) end
+		shade = false call() frame()
+		check.eq(shadows(), "", b) check.eq(#whites, 0) check.eq(pages, 0) check.eq(marks, 0) check.eq(put_back(), true)
+		check.eq(frame(), b == "axel" and ROOM or GLASS, "the picture is as ever")
+		shade = true check.eq(shadows(), "128 128") check.eq(pages, 2) check.eq(marks > 0, true)
+		local m = marks
+		shade = false check.eq(shadows(), "") check.eq(#whites, 0) check.eq(marks, m) check.eq(put_back(), true)
+		shade = true check.eq(shadows(), "128 128") check.eq(pages, 2, "made once")
+		_G.GetRenderTargetEx, _G.render.SetStencilEnable = wasRT, wasSt
+	end
+	who = "roxas" tbl = full()
+end)
+check.run("shadows: the cost line counts only from when it is asked for", function()
+	who = "roxas" tbl = full() load()
+	local want, was, sys, t = false, _G.GetConVar, _G.SysTime, 0
+	_G.GetConVar = function(n) return n == "kh2sora_debug_fx_cost" and { GetBool = function() return want end } or nil end
+	_G.SysTime = function() t = t + 0.001 return t end
+	call() frame()
+	for _ = 1, 20 do now = now + 0.01 frame() end
+	want = true
+	local function said() for i = #logs, 1, -1 do local d = logs[i]:match("^ARENA shadows n=.* draw=([%d.]+) soft=.* lay=") if d then return tonumber(d) end end end
+	check.eq(said(), nil)
+	now = now + 2 frame() local first = said()
+	now = now + 2 frame()
+	check.eq(first ~= nil and first > 0, true) check.eq(first, said(), "the first line is as the next ones")
+	_G.GetConVar, _G.SysTime = was, sys
+end)
+check.run("shadows: with the normal map nothing of them runs", function()
+	load() call() frame() cvar = false whites = {} check.eq(frame(), MAP) check.eq(#whites, 0) cvar = true
 end)

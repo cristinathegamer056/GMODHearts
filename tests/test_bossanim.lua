@@ -572,3 +572,65 @@ check.run("leave: no act begins any more, and the running one goes on; he still 
 	check.eq(BossFight.pick_target(run.fight), 2); check.eq((BossFight.where(run.fight, 2)), 10); check.eq(BossFight.where(run.fight, 1), nil)
 	check.eq(BossFight.state(run.fight), "lost"); check.eq(BossFight.is_in(run.fight, 2), false)
 end)
+
+-- Data Axel plan Task 7: frame trigger 7 [a, b] -> his script's trigger 17 with (his handle, a, b) (EXE case 7 -> EXE key 0x11)
+local function slowRun(n, ft, code, blend)
+	local def, ids = BossTest.def(), {}
+	for i = 1, n do ids[i] = i end
+	def.bdx = A.asm(code or { "init", { "pop.wp", 4 }, { "push.wp", 0 }, { "push", 1 }, { "push", 0 }, { "syscall", 2, 9 }, { "ret" },
+		"main", { "ret" },
+		"cb", { "pop.wp", 20 }, { "pop.wp", 16 }, { "pop.wp", 12 }, { "push.d.wp", 24 }, { "push", 1 }, { "add" }, { "pop.wp", 24 }, -- b, a, his handle; how many
+		{ "push.d.wp", 16 }, { "bnez", "one" }, { "push.wp", 0 }, { "push.s", 0.3 }, { "syscall", 1, 107 }, { "ret" },
+		"one", { "push.wp", 0 }, { "push.s", 1 }, { "syscall", 1, 107 }, { "ret" } },
+		{ triggers = { [0] = "init", [1] = "main", [17] = not code and "cb" or nil }, work = 64 })
+	def.motions, def.motions_exact = { [216] = { len = 176, loop_top = 176, ft = ft } }, true
+	local run = BossRun.new({ bytes = def.bdx, def = def, mode = "data", fighters = ids, rng = 7, registry = BdxCall, pos = function(id) return 100 * id, 0, 300 end })
+	BossObj.motion_start(run.boss, 216, blend or 0, 0)
+	return run
+end
+local SLOW = { { 7, 72, { 0, 5 } }, { 7, 92, { 1 } } }
+
+check.run("the storm's slow part: frame triggers 7 at 72 and 92, speed 0.3 and 1: from GFR 20 to 78 it takes 72 GFR = 1.20 s (FOOTAGE), 1, 4 and 8 fighters", function()
+	for _, n in ipairs({ 1, 4, 8 }) do
+		local run = slowRun(n, SLOW)
+		local o, at20, at78, at92 = run.boss, nil, nil, nil
+		for f = 1, 300 do
+			BossRun.frame(run)
+			if o.motion.ended then break end
+			at20 = at20 or o.motion.t >= 20 and f or nil
+			at78 = at78 or o.motion.t >= 78 and f or nil
+			at92 = at92 or o.motion.t >= 92 and f or nil
+		end
+		check.eq(at78 - at20, 72, n .. " fighters")
+		check.eq(at92 - at78, 47, "slow until 92"); check.eq(o.motion.speed, 1, "then as before")
+		local W = BdxVM.WORK
+		check.eq(BdxVM.peek(run.vm, W + 24), 2, "each once"); check.eq(BdxVM.peek(run.vm, W + 12), o.handle)
+		check.eq(BdxVM.peek(run.vm, W + 16), 1, "a"); check.eq(BdxVM.peek(run.vm, W + 20), 0, "a row without b: 0")
+	end
+end)
+
+check.run("frame trigger 7: b goes with it; at a blend's end; a boss without trigger 17 plays on; one on frame 0", function()
+	local W = BdxVM.WORK
+	local run = slowRun(1, { { 7, 3, { 0, 5 } } }, nil, 8)
+	for _ = 1, 6 do BossRun.frame(run) end
+	check.eq(BdxVM.peek(run.vm, W + 24), 0, "not in the blend")
+	for _ = 1, 6 do BossRun.frame(run) end
+	check.eq(BdxVM.peek(run.vm, W + 24), 1); check.eq(BdxVM.peek(run.vm, W + 20), 5)
+	run = slowRun(1, { { 7, 0, { 1, 9 } } })
+	check.eq(BdxVM.peek(run.vm, W + 20), 9, "the motion's first frame: at once")
+	run = slowRun(1, SLOW, { "init", { "pop.wp", 4 }, { "push.wp", 0 }, { "push", 1 }, { "push", 0 }, { "syscall", 2, 9 }, { "ret" }, "main", { "ret" } })
+	for _ = 1, 100 do BossRun.frame(run) end
+	check.eq(run.boss.motion.speed, 1); check.eq(run.boss.motion.t > 100, true)
+end)
+
+check.run("the slow part is drawn slow: a new record at each change of speed, and none of them starts the motion again", function()
+	local BossDraw = require("kh2sora.core.bossdraw")
+	local run, rec, l = slowRun(1, SLOW), nil, {}
+	for f = 1, 200 do
+		BossRun.frame(run)
+		if run.boss.motion.ended then break end
+		local r = BossDraw.anchor(run.boss.def, rec, BossDraw.now(run.boss), f / 60)
+		if r then rec = r; l[#l + 1] = ("%.1f@%.0f"):format(r.speed, r.f0) end
+	end
+	check.eq(table.concat(l, " "), "1.0@2 0.3@72 1.0@92")
+end)

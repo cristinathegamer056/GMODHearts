@@ -32,3 +32,48 @@ check.run("test_face_long_gap", function() -- a frame of 5 s: no endless loop, a
 	for _ = 1, 200 do if F.step(st, B.eyes, 1, 1, low) then n = n + 1 end end
 	check.eq(n > 5, true)
 end)
+-- user, 2026-12-24: in the battle idle Roxas' eyes went the other way than his head. DATA: picture 1 plays in Sora's own bidle while his head is turned
+-- to his one side (GFR 18 to 98), in Roxas' own bidle while it is turned to the other (125 to 188), picture 3 the opposite
+check.run("test_face_turned", function()
+	local eyes = { dfl = 0, cols = 5, slot = { [24] = 1, [28] = 2, [5] = 3 }, script = { { { 0, 2, 2, 4 }, { 1, 30, 240, 0 }, { 2, 0, 0, -3 } },
+		{ { 0, 2, 2, 4 }, { 0, 2, 2, 1 }, { 2, 0, 0, -1 } }, { { 0, 2, 2, 3 }, { 2, 0, 0, -1 } }, { { 0, 2, 2, 2 }, { 1, 1, 3, 3 } } } }
+	local t = F.turned(eyes)
+	check.eq(t.script[2][1][4], 4, "the blink before it"); check.eq(t.script[2][2][4], 3); check.eq(t.script[3][1][4], 1); check.eq(t.script[4][1][4], 2, "down stays down")
+	check.eq(t.script[4][2][4], 3, "only pictures shown (op 0)"); check.eq(t.script[2][3][4], -1); check.eq(t.script[1][3][4], -3)
+	check.eq(t.slot[24], 1); check.eq(t.cols, 5); check.eq(t.dfl, 0); check.eq(eyes.script[2][2][4], 1, "the data stays")
+	check.eq(F.step({}, t, t.slot[28], 0, low), 1)
+end)
+check.run("test_face_roxas_turned", function() -- the glue: what is painted on each for Sora's battle idle
+	local hooks, pic, cur = {}, nil, nil
+	local function nop() end
+	_G.CLIENT, _G.RT_SIZE_NO_CHANGE, _G.MATERIAL_RT_DEPTH_NONE, _G.IMAGE_FORMAT_BGRA8888, _G.TEXFILTER = true, 0, 0, 0, { POINT = 1 }
+	_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
+	_G.CreateClientConVar = function(_, d) return { GetBool = function() return d == "1" end, GetString = function() return d end } end
+	_G.hook = { Add = function(_, _, fn) hooks[1] = fn end }
+	_G.GetRenderTargetEx = function(n) return { GetName = function() return n end } end
+	_G.CreateMaterial = function(n) return { n = n, SetTexture = nop } end
+	_G.Material = function(n) return { n = n } end
+	_G.render = { PushRenderTarget = nop, PopRenderTarget = nop, PushFilterMag = nop, PushFilterMin = nop, PopFilterMag = nop, PopFilterMin = nop }
+	_G.cam = { Start2D = nop, End2D = nop }
+	_G.surface = { SetDrawColor = nop, SetMaterial = function(m) cur = m.n end, DrawPoly = function(q)
+		if cur:find("face/", 1, true) then pic = cur:match("%w+$") .. " " .. math.floor(q[1].u * 512 / 96 + 0.5) end end }
+	_G.IsValid = function(e) return e ~= nil end
+	_G.RealTime = function() return 0 end
+	local function block(n) return { u = 0, v = 0, w = 96, h = 48, cols = 5, y = 0, dfl = n, slot = { [24] = 1, [28] = 2, [5] = 3 },
+		script = { { { 1, 2, 2, 0 }, { 3, 0, 0, 0 } }, { { 0, 2, 2, 1 }, { 2, 0, 0, -1 } }, { { 0, 2, 2, 3 }, { 2, 0, 0, -1 } }, { { 0, 2, 2, 2 }, { 2, 0, 0, -1 } } } } end
+	local shut = { u = 0, v = 0, w = 48, h = 32, cols = 10, y = 192, dfl = 0, slot = {}, script = { { { 1, 2, 2, 0 }, { 3, 0, 0, 0 } } } }
+	local data = { sora = { eyes = block(0), mouth = shut, motion = { bidle = { { 18, 98, 24 }, { 98, 156, 28 }, { 156, 200, 5 } } } }, roxas = { eyes = block(0), mouth = shut, motion = {} } }
+	local function look(roxas, gfr)
+		local ent = { GetModel = function() return roxas and "r" or "s" end, GetMaterials = function() return { "models/kh2sora/" .. (roxas and "roxas" or "sora") .. "_t1" } end, SetSubMaterial = nop, GetSubMaterial = nop }
+		local p = setmetatable({ kh2sora_anim = { pick = { base = "bidle", frame = gfr } }, Alive = function() return true end, IsDormant = function() return false end }, { __index = ent })
+		_G.LocalPlayer = function() return p end
+		_G.player = { GetAll = function() return { p } end }
+		_G.KH2Sora = { Log = nop, GenLoad = { when = function(_, _, _, fn) fn(data) end }, IsSora = function() return true end, AnimActive = function() return true end,
+			PartEnt = function(_, n) return n == "skin" and roxas and ent or nil end }
+		dofile("addon/kh2sora/lua/kh2sora/cl_face.lua")
+		pic = nil; hooks[1]()
+		return pic
+	end
+	check.eq(look(false, 40), "sora 1"); check.eq(look(true, 40), "roxas 3", "slot 24"); check.eq(look(false, 120), "sora 3"); check.eq(look(true, 120), "roxas 1", "slot 28")
+	check.eq(look(true, 180), "roxas 2", "down"); check.eq(look(true, 5), nil, "ahead: the skin"); check.eq(data.roxas.eyes.script[2][1][4], 1, "his data stays")
+end)

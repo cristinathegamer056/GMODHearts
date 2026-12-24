@@ -3,6 +3,7 @@
 -- read and no gen/keyblades.lua is read.
 --   KH2Sora.KbOn() -> bool                     the feature
 --   KH2Sora.HeldKeyblade(ply) -> set           "00" .. "r0" (NW2String kh2sora_kb, written by the server only)
+--   KH2Sora.HeldAttack(ply) -> Attack          of all the Keyblades he holds now, a form's second one too
 --   KH2Sora.HeldRow(ply) -> row                this realm's build's row { set, item, name, str, mag, abil_item, bank }; a build
 --     without it = the Kingdom Key's row
 --   KH2Sora.HeldMagic(ply [, form]) -> n       the Magic of his Keyblades for a spell: the held one's, in Master and Final the form slot's on
@@ -75,6 +76,11 @@ end
 function KH2Sora.HeldRow(ply)
 	if not on() then return Keyblades.KK end
 	return Keyblades.row(bySet(false), KH2Sora.HeldKeyblade(ply))
+end
+
+-- the Attack in his Strength as he stands there: the main Keyblade's, and the form's own one's (Forms.attack; as sv_combat.lua's swings)
+function KH2Sora.HeldAttack(ply)
+	return Forms.attack(ply.GetKS_form and ply:GetKS_form() or 0, on() and KH2Sora.HeldSlot(ply) or nil, KH2Sora.HeldRow(ply).str, true)
 end
 
 local slotCv = {}
