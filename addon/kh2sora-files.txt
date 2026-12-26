@@ -154,6 +154,7 @@ lua/kh2sora/core/drivemenu.lua
 lua/kh2sora/core/duel.lua
 lua/kh2sora/core/duelprompt.lua
 lua/kh2sora/core/ehud.lua
+lua/kh2sora/core/enginepad.lua
 lua/kh2sora/core/engmove.lua
 lua/kh2sora/core/evcam.lua
 lua/kh2sora/core/face.lua

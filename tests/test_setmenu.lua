@@ -162,6 +162,11 @@ check.run("what is sent: the menu's own commands", function()
 	go("keyblade"); ev({ confirm = true }); ev({ down = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_menu_keyblade " .. Forms.KEYBLADES[2].set)
 	go("shortcut2"); ev({ confirm = true }); ev({ up = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_menu_shortcuts fire fire thunder cure", "the other three stay")
 	go("layout"); ev({ confirm = true }); ev({ down = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_layout west")
+	START.kh2sora_layout_gmod = "west"; fresh(); env.layout = "kh2sora_layout_gmod" -- no controller module: a setting of its own (cl_pad.lua)
+	check.eq(row("layout").get(env), "west"); check.eq(line(row("layout").args(env, "jp")), "kh2sora_layout_gmod jp")
+	cv.kh2sora_layout_gmod = "jp"; cv.kh2sora_layout = "west"; check.eq(row("layout").get(env), "jp"); go("layout")
+	local put = {}; ev({ reset = true }); for _, r in ipairs(ev({ reset = true }).run) do put[line(r)] = true end
+	check.eq(put["kh2sora_layout_gmod west"], true, "reset = its own default"); check.eq(put["kh2sora_layout jp"], nil, "the other is not touched"); START.kh2sora_layout_gmod = nil; fresh()
 	go("master_blade"); ev({ confirm = true }); check.eq(st.drop.options[st.drop.cur][1], "10", "opens on the chosen one")
 end)
 

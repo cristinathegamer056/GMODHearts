@@ -46,7 +46,7 @@ function KH2Sora.BoardRefuse(ply)
 	local ban = KH2Sora.BoardBan(ply)
 	if ban then return ban end
 	local way = KH2Sora.EngineWay and KH2Sora.EngineWay(ply) -- (Garry's Mod's movement has him: sh_engmove.lua)
-	if ply:WaterLevel() >= 2 or way == "water" then return "water" end
+	if KH2Sora.EngineWet and KH2Sora.EngineWet(ply) or way == "water" then return "water" end
 	if way then return "air" end -- a ladder, or on his way down from one
 	if ply:GetMoveType() ~= MOVETYPE_WALK then return "fly" end
 	if KH2Sora.EngineMoves and KH2Sora.EngineMoves(ply) then return "busy" end -- (a prop under GMod's "Drive")

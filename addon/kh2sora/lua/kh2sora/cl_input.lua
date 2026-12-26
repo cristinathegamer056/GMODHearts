@@ -38,6 +38,8 @@
 -- `joystick` is not 0, we log once and tell the player once per session to set `joystick 0`. The engine applies the
 -- joystick's view turn to the view angles before CreateMove and Lua cannot tell it apart from the mouse's, so it is
 -- not filtered here. The move axes and the jump never come from it (this file overwrites them).
+-- Without the kh2pad module (cl_pad.lua, KH2Sora.EnginePad()) that layer is our source: no such advice then, its binds are held back
+-- in PlayerBindPress, and its view turn never shows: the KH2 camera sets its own angles, the shoulder camera takes the turn out (cl_camera.lua).
 -- Logs: "kh2sora: JOY joystick=%s joystick_force_disabled=%s" at load, "kh2sora: JOY warning: joystick=%s while Sora
 -- (set joystick 0)" once per session.
 -- HUD H2 task 12: while KH2's command menu takes input (KH2Sora.CMenuTakes, cl_cmenu.lua: kh2sora_feature_hud 1, the bake,
@@ -61,6 +63,7 @@ assert(Btn, "kh2sora: core/buttons.lua did not load")
 -- Cross jumps and Circle confirms; `kh2sora_layout west` = Western KH2 (Circle jumps, Cross confirms; project decision).
 local cvLayout = CreateClientConVar("kh2sora_layout", Btn.DEFAULT, true, false,
 	"KH2 face buttons: jp = Circle confirm, Cross jump / cancel (default); west = Cross confirm, Circle jump / cancel")
+if KH2Sora.LAYOUT_CVAR then cvLayout = GetConVar(KH2Sora.LAYOUT_CVAR) or cvLayout end -- (cl_pad.lua: without our module one of its own)
 local function jumpMask() return Btn.roles(cvLayout:GetString()).jump end
 local function rollMask() return Btn.roles(cvLayout:GetString()).roll end -- Square in both layouts
 
@@ -466,6 +469,22 @@ local function engineInput(cmd, ply, lp)
 	cmd:SetButtons(keys)
 end
 
+-- Without our module Garry's Mod moves by the stick too and presses the walk keys for it, from a tilt on that is no step yet in KH2: they would count as
+-- the keyboard's full tilt. Its own threshold is 0.15 (joy_forwardthreshold). A key that is really down stays: a worn stick takes nothing from the keyboard
+local JOY_KEYS = 0.14
+local WALK = { ["+forward"] = IN_FORWARD, ["+back"] = IN_BACK, ["+moveleft"] = IN_MOVELEFT, ["+moveright"] = IN_MOVERIGHT }
+local LAST_KEY = 113 -- the keyboard and the mouse; the pad begins at 114
+local function stickKeys(cmd)
+	local pad = KH2Sora.Pad and KH2Sora.Pad.Read()
+	if not pad then return end
+	local off = band(cmd:GetButtons(), bor(math.abs(pad.ly) > JOY_KEYS and bor(IN_FORWARD, IN_BACK) or 0, math.abs(pad.lx) > JOY_KEYS and bor(IN_MOVELEFT, IN_MOVERIGHT) or 0))
+	if off == 0 then return end
+	for c = 1, LAST_KEY do
+		if input.IsButtonDown(c) then off = band(off, bnot(WALK[input.LookupKeyBinding(c) or ""] or 0)) end
+	end
+	if off ~= 0 then cmd:SetButtons(band(cmd:GetButtons(), bnot(off))) end
+end
+
 hook.Add("CreateMove", "kh2sora_input", function(cmd)
 	local ply = LocalPlayer()
 	if not IsValid(ply) or not KH2Sora.IsSora(ply) then
@@ -506,6 +525,7 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 		return
 	end
 	if cmd:CommandNumber() ~= 0 then sendPick(cmd) end
+	if KH2Sora.EnginePad and KH2Sora.EnginePad() then stickKeys(cmd) end
 	local x, y, jump, src, roll
 	local JUMP, ROLL = jumpMask(), rollMask()
 	local ATK = attackMask()
@@ -618,6 +638,8 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 		KH2Sora.InputDevice = "live"
 	elseif src == "pad" and (pad.buttons ~= 0 or l2held or r2held or Stick.read(pad.lx, pad.ly).mag > 0) then
 		KH2Sora.InputDevice = "pad"
+	elseif src == "pad" and (pad.lx ~= 0 or pad.ly ~= 0 or pad.rx ~= 0 or pad.ry ~= 0) and KH2Sora.EnginePad and KH2Sora.EnginePad() then
+		KH2Sora.InputDevice = "pad" -- (Garry's Mod's joystick puts the right stick's turn into the command as mouse movement)
 	elseif raw ~= 0 or cmd:GetMouseX() ~= 0 then
 		KH2Sora.InputDevice = "keyboard"
 	end
@@ -663,6 +685,7 @@ hook.Add("Think", "kh2sora_joystick", function()
 	if not IsValid(ply) or not KH2Sora.IsSora(ply) then return end
 	local c = GetConVar("joystick")
 	if not c or c:GetString() == "0" then return end
+	if KH2Sora.Pad and KH2Sora.Pad.Loaded == false then return end -- no module: that layer is what reads the pad for us (cl_pad.lua)
 	KH2Sora.JoyWarned = true -- once per session (kept in KH2Sora across a Lua refresh)
 	KH2Sora.Log("JOY warning: joystick=%s while Sora (set joystick 0)", c:GetString())
 	local line = "GMod's joystick layer is on and reads your controller too. Type  joystick 0  in the console to turn it off."

@@ -209,7 +209,8 @@ concommand.Add("kh2sora_drive_menu_pick", function(_, _, args)
 end, nil, "KH2 Drive picker: pick a row (the confirm path; a form key (valor, master ..) | revert)")
 
 -- keyboard: the mouse wheel moves while open (the weapon wheel binds are consumed only then)
-hook.Add("PlayerBindPress", "kh2sora_drive", function(_, bind, pressed)
+hook.Add("PlayerBindPress", "kh2sora_drive", function(_, bind, pressed, code)
+	if KH2Sora.PadBind and KH2Sora.PadBind(code) then return true end -- a pad button through Garry's Mod: cl_pad.lua reads it
 	if not menu or not pressed then return end
 	if bind == "invprev" then
 		KH2Sora.DriveMenuMove(-1)

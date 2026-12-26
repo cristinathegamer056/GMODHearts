@@ -441,7 +441,7 @@ function buildPage(page)
 	open:SetTall(44)
 	if open.SetFont then open:SetFont("kh2sora_open") end
 	open.DoClick = function() RunConsoleCommand("kh2sora_settings", "menu") end
-	panel:Help("Every option, with a search. On a controller: hold OPTIONS (Xbox: Menu).")
+	panel:Help("Every option, with a search. On a controller: " .. (KH2Sora.PAD_SETTINGS or "hold OPTIONS (Xbox: Menu)") .. ".")
 	if KH2Sora.KbPickList then myKeyblade(panel) end -- keyblades task 9
 	local ab = panel:Button("Choose your abilities") -- HUD H4
 	ab.DoClick = function() RunConsoleCommand("kh2sora_abilities", "menu") end

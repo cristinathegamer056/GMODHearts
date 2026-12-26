@@ -102,7 +102,10 @@ function X.new(o)
 	setmetatable(env.NULL, { __tostring = function() return "[NULL Entity]" end })
 	W.world = world
 	env.game = { GetWorld = function() return world end, SinglePlayer = function() return false end, MaxPlayers = function() return 32 end }
-	env.util = setmetatable({ TraceHull = function(t) count("TraceHull") return W:trace(t, t.mins, t.maxs) end, PointContents = function() return 0 end, TraceLine = function(t) if t.mask == 0x20000000 then return { Hit = false } end count("TraceLine") return W:trace(t, V(0, 0, 0), V(0, 0, 0)) end,
+	env.util = setmetatable({ TraceHull = function(t) count("TraceHull") return W:trace(t, t.mins, t.maxs) end, PointContents = function(v) -- a player with water = 2 | 3 stands in it up to there
+		for _, p in ipairs(W.players or { W.ply }) do if (p.water or 0) >= 2 and v.z - p.pos.z <= (p.water >= 3 and 64 or 36) then return 32 end end
+		return 0
+	end, TraceLine = function(t) if t.mask == 0x20000000 then return { Hit = false } end count("TraceLine") return W:trace(t, V(0, 0, 0), V(0, 0, 0)) end,
 		AddNetworkString = function() return 0 end }, { __index = function() return quiet end })
 	env.ents = setmetatable({ FindInSphere = function(c, r) count("FindInSphere") return W:sphere(c, r) end, FindInBox = function() count("FindInBox") return {} end,
 		GetAll = function() count("ents.GetAll") local t = {} for _, e in ipairs(W.ents) do if e.valid then t[#t + 1] = e end end return t end,
@@ -444,6 +447,9 @@ function M:cmd(p, c)
 	function mv:GetForwardSpeed() return f32(c.fwd or 0) end
 	function mv:GetVelocity() return p.vel or V(0, 0, 0) end
 	function mv:GetSideSpeed() return f32(c.side or 0) end
+	function mv:GetUpSpeed() return 0 end
+	function mv:SetUpSpeed() end
+	function mv:GetAngles() return self.ang end
 	function mv:GetMoveAngles() return self.ang end
 	mv.ang = { p = 0, y = f32(c.yaw or 0), r = 0 }
 	function mv:GetImpulseCommand() return c.imp or 0 end

@@ -68,6 +68,8 @@ local MM = include("kh2sora/core/movemath.lua")
 assert(MM, "kh2sora: movemath.lua failed to load")
 local LockCam = include("kh2sora/core/lockcam.lua")
 assert(LockCam, "kh2sora: lockcam.lua failed to load")
+local EnginePad = include("kh2sora/core/enginepad.lua")
+assert(EnginePad, "kh2sora: enginepad.lua failed to load")
 local cvLockon = GetConVar("kh2sora_feature_lockon")
 local SC = include("kh2sora/core/shouldercam.lua")
 assert(SC, "kh2sora: shouldercam.lua failed to load")
@@ -286,6 +288,7 @@ local function otherView(ply)
 end
 
 -- once per frame (Think, so it also runs while the debug view has the CalcView)
+local joyMouse, joyBase -- the view angles without the engine's joystick turn: after the mouse of this sample / of the last picture
 local function shoulderStep(ply)
 	local f = FrameNumber()
 	if f == SH.frame then return end
@@ -326,6 +329,7 @@ local function shoulderStep(ply)
 			end
 		end
 	end
+	if SH.w > 0 then joyBase = ply:EyeAngles() end
 end
 
 -- the shoulder view: eye from the feet and the view angles, pulled in by a hull trace from the pivot's foot point
@@ -677,7 +681,14 @@ hook.Add("HUDShouldDraw", "kh2sora_camera", function(name)
 end)
 
 -- task 9: while the shoulder camera has any weight, GMod's own mouse aim drives the view angles
+-- The pad through Garry's Mod itself (cl_pad.lua, no module): after the mouse the engine's joystick turns the view too, before CreateMove. shoulderStep
+-- turns it already, at KH2's rates, so that turn is taken out again
 hook.Add("InputMouseApply", "kh2sora_camera", function(cmd, x, y, ang)
+	joyMouse = nil
+	if SH.w > 0 and KH2Sora.EnginePadTurns and KH2Sora.EnginePadTurns() then
+		local p, yaw = EnginePad.mouse_view(math.NormalizeAngle(ang.p), ang.y, x, y, GetConVarNumber("m_yaw"), GetConVarNumber("m_pitch"))
+		joyMouse = Angle(p, math.NormalizeAngle(yaw), 0)
+	end
 	if SH.w > 0 or not (S and active(LocalPlayer())) then return end
 	mouseX, mouseY = mouseX + x, mouseY + y
 	if S.viewAng then cmd:SetViewAngles(Angle(aimPitch(), S.viewAng.y, 0)) end
@@ -685,6 +696,15 @@ hook.Add("InputMouseApply", "kh2sora_camera", function(cmd, x, y, ang)
 end)
 
 hook.Add("CreateMove", "kh2sora_camera", function(cmd)
+	if SH.w > 0 and KH2Sora.EnginePadTurns and KH2Sora.EnginePadTurns() then
+		local a = joyMouse or joyBase -- (no mouse in this sample: the last picture's)
+		joyMouse = nil
+		if a then
+			joyBase = a
+			cmd:SetViewAngles(a)
+		end
+		return
+	end
 	if SH.w > 0 or not (S and S.viewAng and active(LocalPlayer())) then return end
 	cmd:SetViewAngles(Angle(aimPitch(), S.viewAng.y, 0))
 end)

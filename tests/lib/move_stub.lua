@@ -141,7 +141,7 @@ function S.new(o)
 		_G.SysTime = os.clock
 		_G.math.Clamp = function(v, a, b) return math.max(a, math.min(b, v)) end
 		_G.util = { TraceHull = function(t) return trace(W, t.start, t.endpos, t.mins, t.maxs) end,
-			PointContents = function() return 0 end,
+			PointContents = function(v) return W.water and W.water(v) and 32 or 0 end,
 			TraceLine = function(t) if t.mask == 0x20000000 then return { Hit = false } end return lineEnts(W, t, trace(W, t.start, t.endpos, V(), V())) end, IsValidModel = function() return false end }
 		_G.ents = { FindInSphere = function(c, r)
 			local out = {}

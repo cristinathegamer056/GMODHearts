@@ -58,6 +58,8 @@ To find your Garry's Mod folder: in Steam, right-click **Garry's Mod > Manage > 
 **Controller (optional).** Setup installs the controller file for you (`gmcl_kh2pad_win64.dll` in `garrysmod\lua\bin`).
 It needs the 64-bit Garry's Mod. If Setup says **A controller needs the 64-bit Garry's Mod**: in Steam, right-click
 **Garry's Mod > Properties > Betas**, choose the **x86-64** branch and let Steam update.
+Without that file (Steam Deck, Linux) GMODHearts reads an Xbox-type pad through Garry's Mod itself. **We have not tested that on a Deck or on Linux**: see the row
+**I play on a Steam Deck** near the end of this guide.
 
 **To remove GMODHearts:** close Garry's Mod, then delete the `kh2sora` folder in `addons` and
 `gmcl_kh2pad_win64.dll` in `garrysmod\lua\bin` (leave other files there alone: they belong to other mods). Your Kingdom Hearts install is never changed.
@@ -269,12 +271,13 @@ the console. `kh2sora_layout jp` goes back. Your choice is saved.
 | Dodge Roll (while moving) | Shift | Square | X |
 | Guard (standing still) | Shift | Square | X |
 | Swim up / down (deep water) | Space / Ctrl | Cross / Square | A / X |
+| Jump out of the water (head above it) | Space, pressed anew (hold for higher) | Cross, pressed anew | A, pressed anew |
 | Climb a ladder / let go | Walk against it with W / Space | Left stick against it / Cross | Left stick against it / A |
 | Recover in the air after a big hit | Space | Cross | A |
 | Lock on / let go | Right mouse button | R1 | RB |
 | Next target while locked on | Hold the right mouse button and flick the mouse sideways | Hold R2 and flick the right stick | Hold RT and flick the right stick |
 
-With `kh2sora_layout west`, swap Cross and Circle (Xbox: A and B) in this table. In deep water and on a ladder Sora cannot fight, use magic or change into a form.
+With `kh2sora_layout west`, and on a Steam Deck or Linux from the start, swap Cross and Circle (Xbox: A and B) in this table. In deep water and on a ladder Sora cannot fight, use magic or change into a form. At the surface he floats while you press nothing. Once he has jumped out of the water he can do everything he does in any other jump.
 
 The Xbox column is worked out from where the buttons are. **Nobody has tried it yet**, so it may not work as written.
 
@@ -671,11 +674,11 @@ when that box cannot be shown. Missed one? Look for `kh2sora: MESSAGE` in the co
 | The fire in Data Axel's fight is too bright | Lower **Brightness of the light effects** (GMODHearts settings > Screen and controls). |
 | Sora does not roll | Roll while moving; standing still he guards. If you played an older version, Dodge Roll may be off in your saved abilities: open the ability screen (press OPTIONS shortly, or **Abilities** in the GMODHearts settings), go to **Dodge Roll** and switch it on. If there are not enough Ability Points left, switch another ability off first. Also check that the host's **Dodge Roll level** is not 0. |
 | The pad does nothing | See **Controller** in section 2. If the console says `kh2pad module not installed`, start `Setup.cmd` again and read its line about the controller file. |
-| The camera or buttons react twice, or a message about `joystick` appears | Garry's Mod reads your pad too. Type `joystick 0`. To use a pad in Garry's Mod without Sora later, type `joystick 1`. |
+| The camera or buttons react twice, or a message about `joystick` appears | Garry's Mod reads your pad too. Type `joystick 0` (not on a Steam Deck or Linux). To use a pad in Garry's Mod without Sora later, type `joystick 1`. |
 | A setting in the GMODHearts settings is grey | The help at the bottom says why. The host switches features on and off on the page **Features on / off**. |
 | Another addon behaves strangely, or Garry's Mod got unstable, since GMODHearts is installed | Switch off **More room for fast code** (GMODHearts settings > Screen and controls); the host also **More room for fast code on the server** (Features on / off). If that helps, please tell us which addon it was. |
 | It lags, or boss fights and big effects stutter | First switch your other addons off to test (main menu > **Addons**); if it runs well then, switch them on again a few at a time. Next, use the 64-bit Garry's Mod (Steam > Garry's Mod > Properties > Betas > `x86-64`), and check that **More room for fast code** is on (settings, page **Screen and controls**). In boss fights, switch off **Shadows in the boss arena** (same page); it helps most with many players. Then close Garry's Mod and start it again: now and then one start is slower than the next. |
-| I play on a Steam Deck | We have not tested it, and Setup needs Windows. One player told us that it runs there, sometimes well and sometimes slowly. Try the tips for lag in the row above, first of all a new start of the game. |
+| I play on a Steam Deck | We have not tested it, and Setup needs Windows. One player told us that it runs there, sometimes well and sometimes slowly. Try the tips for lag in the row above, first of all a new start of the game. **Controls** (also not tested by us): in Steam's controller settings for Garry's Mod choose a **Gamepad** layout; with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. A attacks and B jumps; for the other way round choose it under **Attack and confirm button** (settings, page **Screen and controls**) or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest; put those keys on the back buttons in Steam. The Menu button always opens Garry's Mod's menu. For the GMODHearts settings hold **L1** and press **View**; **Abilities** is in there too. View alone is the item menu. (Elsewhere in this guide that is "hold OPTIONS".) If a button is wrong: type `kh2sora_debug_pad 1`, hold it for a second and send us the lines with `PAD raw`. |
 | A Potion was used up at full health | That is how it works in Kingdom Hearts II. |
 | I cannot cast a spell | Wait until MP Charge is over, and hold the Keyblade. |
 | I change into a Drive Form, but Sora keeps his normal clothes | Another addon can stop GMODHearts from drawing the form. Switch your other addons off to test (main menu > **Addons** > **Disable All**) and start the game again. If the form looks right then, switch them on again a few at a time to find the one. If it still looks wrong, run Setup again. |

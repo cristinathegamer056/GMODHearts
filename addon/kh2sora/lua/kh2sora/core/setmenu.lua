@@ -249,11 +249,11 @@ function SetMenu.rows()
 		get = function(env) return env.str("kh2sora_standin_model") end, options = function(env) return env.models or {} end,
 		args = function(_, v) return { "kh2sora_standin_model", v } end })
 	head = "Controls and camera"
-	add("list", "layout", "Attack and confirm button", { cvar = "kh2sora_layout",
+	add("list", "layout", "Attack and confirm button", { cvar = "kh2sora_layout", cvar_of = function(env) return env.layout or "kh2sora_layout" end, -- env.layout: without the controller module
 		help = "Circle attacks and Cross jumps, as in the Japanese game, or the other way round, as in the Western one. Xbox: B and A.",
-		get = function(env) return string.lower(env.str("kh2sora_layout")) == "west" and "west" or "jp" end,
+		get = function(env) return string.lower(env.str(env.layout or "kh2sora_layout")) == "west" and "west" or "jp" end,
 		options = function() return { { "jp", "Circle / B" }, { "west", "Cross / A" } } end,
-		args = function(_, v) return { "kh2sora_layout", v } end })
+		args = function(env, v) return { env.layout or "kh2sora_layout", v } end })
 	own("check", "camera", "Camera follows by itself", "kh2sora_camera_auto",
 		{ help = "The camera turns behind Sora by itself while you run. Off: only you turn it." })
 	head = "Boss fights" -- each player's own (the host's are on the page Gameplay)
@@ -473,7 +473,8 @@ function SetMenu.reset(rows, cat, env, sent) -- sent: the option whose new value
 	local out = {}
 	for _, r in ipairs(rows) do
 		if r.cat == cat and r.cvar and not SetMenu.off(r, env) and (r.anyway or not SetMenu.why(r, env)) then
-			local d, now = env.def(r.cvar), env.str(r.cvar)
+			local cvar = r.cvar_of and r.cvar_of(env) or r.cvar
+			local d, now = env.def(cvar), env.str(cvar)
 			local n = r.kind ~= "list" and tonumber(d) or nil
 			if d ~= nil and (r.id == sent or now ~= d and not (n and n == tonumber(now))) then
 				for _, c in ipairs(r.back and r.back(env) or { r.args(env, n or d) }) do out[#out + 1] = c end

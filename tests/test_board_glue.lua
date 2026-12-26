@@ -61,7 +61,7 @@ check.run("refused: each with its line, and nothing happens", function()
 		local W, p = new(o) f(W, p) W.cmds.kh2sora_board(p, "", { "1" }) check.eq(say(W), Board.WHY[key], key) W.go(2) check.eq(W.rides(), false, key)
 	end
 	no("off", function() end, { off = true }) no("dead", function(_, p) p.alive = false end) no("seat", function(_, p) p.vehicle = true end) no("fly", function(_, p) p.movetype = 8 end)
-	no("water", function(_, p) p.water = 2 end)
+	no("water", function(W, p) p.water = 2 W.go(1) end)
 	-- Garry's Mod's movement has him (sh_engmove.lua)
 	no("water", function(_, p) p:SetEngine(true) p:SetEngineWet(true) end) no("air", function(_, p) p:SetEngine(true) end) no("air", function(_, p) p.movetype = 9 end) no("busy", function(_, p) p.IsDrivingEntity = function() return true end end)
 	no("form", function(_, p) p:SetKS_form(1) end) no("form", function(_, p) p:SetKS_drive_to(1) end) no("duel", function(W, p) W.K.DuelOpp = function() return p end end)

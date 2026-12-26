@@ -142,7 +142,8 @@ concommand.Add("kh2sora_cast", function(_, _, args)
 	if not KH2Sora.MagicOn() then return KH2Sora.Log("kh2sora_cast: kh2sora_feature_magic is 0") end
 	KH2Sora.MagicCast(n, "cmd")
 end, nil, "Cast spell shortcut 1 to 4 (kh2sora_magic_shortcuts)")
-hook.Add("PlayerBindPress", "kh2sora_magic", function(ply, bind, pressed)
+hook.Add("PlayerBindPress", "kh2sora_magic", function(ply, bind, pressed, code)
+	if KH2Sora.PadBind and KH2Sora.PadBind(code) then return true end -- a pad button through Garry's Mod: cl_pad.lua reads it
 	if not key or not pressed or not usable(ply) then return end
 	local n = tonumber(string.match(bind, "^slot([1-4])$") or "")
 	if not n then return end

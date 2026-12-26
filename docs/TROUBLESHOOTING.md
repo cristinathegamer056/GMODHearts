@@ -25,6 +25,9 @@ cannot be shown (`kh2sora_chat_up 0` = always in the chat). The console has it t
 | `SOUND off (files missing in sound/kh2sora)` | The sound table is there but its sound files are not. | Run `Setup.cmd` again; do not move files out of the addon. |
 | `PARTS no kh2sora/gen/scalekeys.lua: KH2 bone scale off (run tools\Convert-Sora.ps1)` | The build lacks KH2's animated bone scale: Sora's pose is slightly off. | Run `Setup.cmd` again. |
 | `JOY warning: joystick=1 while Sora (set joystick 0)` | Garry's Mod's own joystick layer reads the pad a second time. | Type `joystick 0` in the console. |
+| Message: `If your controller does nothing, type  joystick 1  in the console.` (Linux only) | `joystick` is 0; Garry's Mod may not read your pad then. | If your controller works, nothing. Else type `joystick 1`. |
+| `PAD hint: keys or the mouse come in, but no controller. ...` | Steam turns your controller into keys and a mouse. | In Steam's controller settings for Garry's Mod choose a **Gamepad** layout. On a real keyboard ignore it. |
+| `PAD way=engine ...`, `PAD found: read through Garry's Mod ...` | The controller module is not there (Steam Deck, Linux, 32-bit Garry's Mod), so GMODHearts reads the pad through Garry's Mod itself. | Nothing needed. If buttons or sticks are wrong, see **Steam Deck and Linux** below. |
 | `GEN differ rel=... here=... server=...` | Your build's table differs from the server's (another game version, a PS2 build, or another GMODHearts version). That table is not predicted on your side; play goes on. | Nothing needed; for the smoothest play build from the same game version and the same GMODHearts version as the server. |
 | Message: `Your GMODHearts build is not the same as this server's ...` (console `BUILD own=differ`) | You and the server built from different versions. Your own swings show a little late, and what is new in the server's version may be missing on your PC. | Ask the server's owner which version he uses, then run `Setup.cmd` again with that one. |
 | Message: `Your GMODHearts build has no Sora model ...` (console `BUILD own=nomodel`) | `models\kh2sora\sora_body.mdl` is missing on this PC: Sora players are drawn as a stock model. | Run `Setup.cmd` again, restart Garry's Mod. |
@@ -57,6 +60,12 @@ at once.
 
 **Steam Deck and Linux:** we have not tested them. One player told us that GMODHearts runs on a Steam Deck, sometimes well and sometimes slowly, from one start to
 the next. Setup itself needs Windows.
+**Its controls:** GMODHearts reads the Deck's buttons through Garry's Mod and gives them Kingdom Hearts II's places. We could not try it on a Deck. In Steam's
+controller settings for Garry's Mod choose a **Gamepad** layout: with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. Connect a controller before you start Garry's Mod: it may not look for one later. A attacks and B jumps; for the other way
+round choose it under **Attack and confirm button** in the GMODHearts settings, or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest: put those keys on the Deck's back buttons in
+Steam. The Menu button always opens Garry's Mod's menu. For the GMODHearts settings hold **L1** and press **View**; **Abilities** is in there too. View alone is the item menu.
+If something is wrong, type `kh2sora_debug_pad 1`, hold the button or stick for a second, and send us the console lines with `PAD raw`. `kh2sora_debug_nopad 1` gives you Garry's
+Mod's own controls back until you restart the game.
 
 ## Setup
 

@@ -96,3 +96,5 @@ EF_ITEM_BLINK EF_NORECEIVESHADOW
 cookie
 # cl_townload.lua (PUBLIC, GMod wiki: where the last picture was seen from)
 MainEyePos
+# the jump out of the water (sh_engmove.lua)
+FL_WATERJUMP EffectData

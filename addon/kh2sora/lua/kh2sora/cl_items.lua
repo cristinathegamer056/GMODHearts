@@ -221,7 +221,7 @@ local function makePanel()
 	p:SetSize(ScrW(), ScrH())
 	p:MakePopup()
 	function p:OnKeyCodePressed(k)
-		KH2Sora.InputDevice = "keyboard"
+		if not (KH2Sora.PadKey and KH2Sora.PadKey(k)) then KH2Sora.InputDevice = "keyboard" end
 		if input.LookupKeyBinding(k) == "kh2sora_items_menu" then return press({ cancel = true }, "key") end
 		if KEYS[k] then press({ [KEYS[k]] = true }, "key") end
 	end
@@ -333,7 +333,7 @@ function KH2Sora.ItemsMenuInput(cmd, lp)
 		local new = IM.fresh(padL, held, lp)
 		if gui.IsGameUIVisible() then new = 0 end
 		if ed and new ~= 0 then
-			local R = Btn.roles(GetConVar("kh2sora_layout") and GetConVar("kh2sora_layout"):GetString() or nil)
+			local R = Btn.roles(GetConVar(KH2Sora.LAYOUT_CVAR or "kh2sora_layout") and GetConVar(KH2Sora.LAYOUT_CVAR or "kh2sora_layout"):GetString() or nil)
 			local e = padEv
 			e.up, e.down, e.left, e.right = band(new, P_UP) ~= 0, band(new, P_DOWN) ~= 0, band(new, P_LEFT) ~= 0, band(new, P_RIGHT) ~= 0
 			e.l1, e.r1 = band(new, P_L1) ~= 0, band(new, P_R1) ~= 0

@@ -53,7 +53,7 @@ local SAVE_WAIT = 2 -- s after a pick in which the server's answer is ours (GUES
 local B_TRI, B_L1, B_R1, B_OPT, B_UP, B_DOWN = 0x0008, 0x0010, 0x0020, 0x0100, 0x1000, 0x2000 -- cl_pad.lua Pad.BTN, PS and Xbox
 
 local band, bor, bnot = bit.band, bit.bor, bit.bnot
-local cvLayout = GetConVar("kh2sora_layout") -- cl_input.lua makes it later
+local cvLayout = GetConVar(KH2Sora.LAYOUT_CVAR or "kh2sora_layout") -- cl_input.lua makes it later
 local cvNoPad, cvMax, cvKbLock
 
 local ui = { state = Page.new(), view = { rows = {}, kb = {} }, rects = {} }
@@ -179,7 +179,8 @@ local had, checkAt -- what he should have on; when to look whether he has
 local waits, askAt = nil, 0 -- his own list (text) is on its way: nothing is judged before the server's answer to it is here, however long that takes
 local told = {} -- once() in this game, should its file not be writable
 local LATE = 30 -- s after a pick in which a change of that ability is still taken for its answer (ours)
-local WHERE = "the ability screen (a short press of OPTIONS, Xbox: Menu, or Abilities in the settings)"
+local WHERE = KH2Sora.PAD_SETTINGS and "the ability screen (Abilities in the settings; controller: " .. KH2Sora.PAD_SETTINGS .. ")"
+	or "the ability screen (a short press of OPTIONS, Xbox: Menu, or Abilities in the settings)"
 local function tell(line, ...)
 	KH2Sora.OwnLine(string.format(line, ...)) -- (cl_ownlines.lua)
 end
@@ -393,7 +394,7 @@ function makePanel()
 	p:SetSize(panelW, panelH)
 	p:MakePopup()
 	function p:OnKeyCodePressed(k)
-		KH2Sora.InputDevice = "keyboard"
+		if not (KH2Sora.PadKey and KH2Sora.PadKey(k)) then KH2Sora.InputDevice = "keyboard" end
 		if input.LookupKeyBinding(k) == "kh2sora_abilities" then
 			ev.shut = true
 		elseif KEYS[k] then
@@ -444,7 +445,7 @@ hook.Add("Think", "kh2sora_abilmenu", function()
 	local busy = gui.IsGameUIVisible() -- GMod's menu or console is in front: the pad and the held keys are not for the page
 	if busy then held, new, y, rep = 0, 0, 0, { wait = true } end
 	if dev and held ~= 0 then KH2Sora.InputDevice = dev end
-	cvLayout = cvLayout or GetConVar("kh2sora_layout")
+	cvLayout = cvLayout or GetConVar(KH2Sora.LAYOUT_CVAR or "kh2sora_layout")
 	local R = Btn.roles(cvLayout and cvLayout:GetString() or nil)
 	if band(new, R.confirm) ~= 0 then ev.confirm = true end
 	if band(new, R.cancel) ~= 0 then ev.cancel = true end

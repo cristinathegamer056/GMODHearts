@@ -52,7 +52,7 @@ local function cv(name)
 	end
 	return c
 end
-local env = {}
+local env = { layout = KH2Sora.LAYOUT_CVAR } -- (cl_pad.lua: another one without the controller module)
 KH2Sora.SetMenuEnv = env -- for the tests
 function env.str(name)
 	local c = cv(name)
@@ -224,6 +224,12 @@ concommand.Add("kh2sora_settings", function(_, _, args)
 	end
 end, nil, "GMODHearts settings: open / close (bind it to a key)")
 
+-- L1 + View on a pad without our controller module (cl_pad.lua): opens, never closes, and never over another page
+function KH2Sora.SetMenuPad()
+	if panel or covered() or KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then return end
+	open("pad")
+end
+
 local function pageOf(s) -- a page's key ("play") or its place
 	for i, c in ipairs(M.CATS) do if c.key == s then return i end end
 	return tonumber(s or "")
@@ -294,7 +300,7 @@ function makePanel()
 	p:MakePopup()
 	function p:OnKeyCodePressed(k)
 		if typing() then return end -- a key the search box passes on
-		KH2Sora.InputDevice = "keyboard"
+		if not (KH2Sora.PadKey and KH2Sora.PadKey(k)) then KH2Sora.InputDevice = "keyboard" end
 		if input.LookupKeyBinding(k) == "kh2sora_settings" then
 			ev.shut = true
 		elseif k == KEY_TAB then
@@ -384,7 +390,7 @@ function KH2Sora.SetMenuThink(held, new, x, y, dev)
 	local busy = gui.IsGameUIVisible() -- GMod's menu or console is in front
 	if busy then held, new, x, y, repX, repY = 0, 0, 0, 0, { wait = true }, { wait = true } end
 	if dev and held ~= 0 then KH2Sora.InputDevice = dev end
-	local R = Btn.roles(env.str("kh2sora_layout"))
+	local R = Btn.roles(env.str(env.layout or "kh2sora_layout"))
 	if band(new, R.confirm) ~= 0 then ev.confirm = true end
 	if band(new, R.cancel) ~= 0 then ev.cancel = true end
 	if band(new, B_SQUARE) ~= 0 then ev.reset = true end
@@ -743,7 +749,7 @@ local function keysShown()
 	local dev = Glyph.device(KH2Sora.InputDevice, test ~= "" and test or KH2Sora.PadName and KH2Sora.PadName())
 	if dev == "kb" then return { { "Q  E", "Page" }, { "Arrows", "Move, change" }, { "Enter", "Choose" }, { "Esc", "Back" } }, "R", "Tab: search" end
 	local n = NAMES[dev] or NAMES.ps
-	local west = env.str("kh2sora_layout"):lower() == "west"
+	local west = env.str(env.layout or "kh2sora_layout"):lower() == "west"
 	return { { n[1], "Page" }, { n[2], "Move, change" }, { west and n[4] or n[3], "Choose" }, { n[6], "Close" } }, n[5], nil
 end
 

@@ -41,7 +41,7 @@ for _, side in ipairs({ "server", "client" }) do
 	end)
 	check.run("water drops a waiting press " .. side, function()
 		local r = realm(); r:run(5)
-		r.env.KH2Sora.ItemLatch(r.ply, 5); r.ply.WaterLevel = function() return 3 end; r:cmd()
+		r.env.KH2Sora.ItemLatch(r.ply, 5); r.water = function() return true end; r:cmd()
 		check.eq(r.ply:GetItemL1(), false); check.eq(r.ply:GetItemL3(), false)
 	end)
 	check.run("full HP: usable, as KH2 " .. side, function()

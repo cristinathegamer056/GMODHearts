@@ -305,6 +305,7 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/engmove.lua")
 	AddCSLuaFile("kh2sora/sh_ladders.lua")
 	AddCSLuaFile("kh2sora/core/abil.lua") -- aircombo1 task 1
+	AddCSLuaFile("kh2sora/core/enginepad.lua") -- cl_pad.lua: the pad without our module
 	AddCSLuaFile("kh2sora/core/padgate.lua") -- HUD H4: cl_pad / cl_live read it
 	AddCSLuaFile("kh2sora/core/abilmenu.lua") -- HUD H4: the ability screen's rules
 	AddCSLuaFile("kh2sora/core/drive.lua") -- drive task 4

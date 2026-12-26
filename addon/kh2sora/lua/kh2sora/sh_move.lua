@@ -1110,6 +1110,7 @@ end
 -- to the move before the map, as KH2 sums it (EXE).
 local function apply(ply, pos, req, pgx, pgy)
 	if req.rail then return CV.OnRail(ply, pos, req) end
+	if req.still then return pos, { on_ground = false, got_dz = 0, req_dz = 0 }, nil end
 	local gx, gy, gz = M.to_gmod(req.move)
 	gx, gy = gx + (pgx or 0), gy + (pgy or 0)
 	if not req.air then
@@ -1691,7 +1692,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	end
 	if NV.GetMode(ply) == 0 then
 		s = Loco.new(M.cam_yaw(NV.GetYaw(ply)))
-		world = { on_ground = floorTrace(ply, pos, GROUND_PROBE) ~= nil, got_dz = 0, req_dz = 0 }
+		world = { on_ground = EM.lift ~= nil or floorTrace(ply, pos, GROUND_PROBE) ~= nil, got_dz = 0, req_dz = 0 } -- (out of the water: as if on the ground)
 		latch = mv:KeyPressed(IN_JUMP)
 		rlatch = false
 		cl.fresh = true
@@ -1829,7 +1830,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 			-- (room for what may follow: a table that grows key by key costs more than the step itself)
 			drive_on = nil, form_lv = nil, drive = nil, form_limits = nil, qrun_on = nil, roll_down = nil, glide_on = nil, formroot = nil, hjump_off = nil, nofinish = nil,
 			adodge_on = nil, magic = nil, cast_slot = nil, item = nil, aim_yaw = nil, guard_aim = nil, combo_ctx = nil, connected = nil, attack_pressed = nil, attack_sub = nil,
-			ledge = nil, react_pressed = nil, form_roll_level = nil }
+			ledge = nil, react_pressed = nil, form_roll_level = nil, lift = latch and EM.lift and Units.u_to_khcm(EM.lift) or nil }
 		if driveIn and formOn(s.form or 0) and formOn(s.drive_to or 0) then -- master task 7: else Loco's revert "off"
 			input.drive_on, input.form_lv, input.drive, input.form_limits = true, driveIn.lvs, driveIn.q, driveIn.limits
 			input.qrun_on, input.roll_down = (s.form or 0) == 0 and qrunBase or (s.form or 0) ~= 0 and qrunOn, mv:KeyDown(IN_SPEED) -- wisdom task 8: Quick Run lasts while Square is held

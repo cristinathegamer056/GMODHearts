@@ -255,6 +255,18 @@ class ReverbTests(unittest.TestCase):
         self.assertTrue(e[1] > e[3] > e[4] > 0, e)
 
 
+def vag(blocks, count, loop=(0, 0), mix=0x7F):
+    """a VAG at 24000 Hz: `count` times the blocks (one level per block's nibbles, no filter, no flags); loop = header +0x14, +0x18"""
+    blocks = blocks if isinstance(blocks[0], list) else [blocks]
+    data = b"".join(B(0, 0, 0, n) for n in blocks) * count
+    return struct.pack(">4s12xIII3xB16x", b"VAGp", 24000, *loop, mix) + data
+
+
+def iop(clip, first=1):
+    """an IopVoice bank with that clip after `first` empty numbers"""
+    return b"IopVoice" + struct.pack("<II", 0, first + 1) + struct.pack("<II", 0xFFFFFFFF, 0xFFFFFFFF) * first + struct.pack("<II", 0, len(clip)) + clip
+
+
 class CutTests(unittest.TestCase):
     def test_cut_and_join(self):
         w = bank(R(0, 0, 0x00FF, 0x5FCB, pitch_word=-(5 << 24), last=True, key_ranges=True), samples=WAVE)
@@ -278,17 +290,67 @@ class CutTests(unittest.TestCase):
         self.assertEqual([c[1] for c in p.clips], [1, 1])
         for a, _, b in p.clips:
             self.assertAlmostEqual((b - a) * T / 48000, 0.25, delta=0.01)
-        vag = b"VAGp" + bytes(12) + struct.pack(">I", 24000) + bytes(28) + FLAT[:1] + b"\0" + FLAT[2:]
-        vag += (FLAT[:1] + b"\0" + FLAT[2:]) * 600
-        b = vsb.Vsb(b"IopVoice" + struct.pack("<II", 0, 2) + struct.pack("<4I", 0xFFFFFFFF, 0xFFFFFFFF, 0, len(vag)) + vag)
-        out = br.clips(p, b, p.ticks * T)
-        a, e = p.clips[0][0] * T, p.clips[0][2] * T
+        out, wet = br.clips(p, vsb.Vsb(iop(vag([4] * 28, 600))), p.ticks * T)
+        a, e = (p.clips[0][0] + br.CLIP_WAIT) * T, (p.clips[0][2] - 1) * T
         self.assertEqual(np.abs(out[:a]).max(), 0)
-        self.assertEqual(np.abs(out[e:p.clips[1][0] * T]).max(), 0)
-        self.assertGreater(out[a + 200:e - 200].min(), 7000)
+        self.assertEqual(np.abs(out[e:(p.clips[1][0] + br.CLIP_WAIT) * T]).max(), 0)
+        self.assertGreater(np.abs(out[a + 200:e - 200]).min(), 1000)
         self.assertTrue(np.array_equal(out[:, 0], out[:, 1]))
+        self.assertFalse(wet.any())
         with self.assertRaisesRegex(ValueError, "needs its recorded clips"):
             br.render(s, bank())
+
+    def held(self, *args, stop=96, **kw):
+        """one clip, started at 0 and stopped after `stop` ticks (96 = 1 s), song volume `level` -> (dry, wet, first sample, last)"""
+        s = song(TEMPO, S((0, "program", 0), (0, "iop_voice_play", 0), (stop, "iop_voice_stop", 0), (48, "end")))
+        p = bgm.Player(s, bank(), tail=0.1, **kw)
+        dry, wet = br.clips(p, vsb.Vsb(iop(vag(*args), first=0)), p.ticks * T)
+        return dry, wet, (p.clips[0][0] + br.CLIP_WAIT) * T, (p.clips[0][2] - 1) * T
+
+    def test_a_held_clip_repeats_until_it_is_stopped(self):
+        """a clip whose header names a loop (the held solo notes of music118) sounds until its stop command, however short its data is"""
+        dry, _, a, e = self.held([4] * 28, 40, (0x100, 0x200))          # 1120 samples at 24000 Hz: 0.05 s
+        loud = np.abs(dry[a + 200:e - 200, 0])
+        self.assertGreater(loud.min(), 1000)
+        self.assertEqual(np.abs(dry[e:]).max(), 0)
+        dry, _, a, e = self.held([4] * 28, 40)                          # without one: once through
+        self.assertGreater(np.abs(dry[a + 200:a + 2000]).min(), 1000)
+        self.assertEqual(np.abs(dry[a + 2400:]).max(), 0)
+
+    def test_a_clips_loop_is_the_headers(self):
+        """from file position +0x14 + 0x40 up to +0x18 + 0x50 (EXE): blocks 2..4 of five, the first two once"""
+        dry, _, a, _ = self.held([[4] * 28, [4] * 28, [1] * 28, [2] * 28, [3] * 28, [7] * 28], 1, (0x10, 0x30))
+        x = dry[a:, 0]
+        k = np.array([28 * n + 14 for n in range(12)]) * 2              # the middle of each block (24000 Hz at 48000)
+        unit = x[k[2]]
+        self.assertEqual([round(float(v / unit)) for v in x[k]], [4, 4] + [1, 2, 3] * 3 + [1])
+
+    def test_a_clips_rate_has_limits(self):
+        s = song(TEMPO, S((0, "program", 0), (0, "iop_voice_play", 0), (96, "iop_voice_stop", 0), (0, "end")))
+        p = bgm.Player(s, bank(), tail=0.1)
+        for rate, good in ((4000, True), (48000, True), (0, False), (3999, False), (48001, False), (0xFFFFFFFF, False)):
+            d = bytearray(vag([4] * 28, 40, (0x100, 0x200)))
+            struct.pack_into(">I", d, 0x10, rate)
+            b = vsb.Vsb(iop(bytes(d), first=0))
+            if good:
+                self.assertTrue(br.clips(p, b, p.ticks * T)[0].any())
+            else:
+                with self.assertRaisesRegex(ValueError, "clip 0: a sample rate of %d" % rate):
+                    br.clips(p, b, p.ticks * T)
+
+    def test_a_clips_volume_and_reverb_are_in_its_header(self):
+        """+0x1F: bits 0-6 volume, bit 7 through the reverb too; the song's level counts twice (EXE)"""
+        def top(**kw):
+            level = kw.pop("level", 0x3FFF)
+            dry, wet, a, e = self.held([4] * 28, 600, (0x100, 0x200), kw.get("mix", 0x7F), level=level)
+            return dry[a + 400, 0], wet[a + 400, 0]
+        full, none = top()
+        self.assertEqual(none, 0)
+        self.assertAlmostEqual(full / 16384, 0.7071 * 0.969, delta=0.01)
+        dry, wet = top(mix=0xFF)
+        self.assertEqual((dry, wet), (full, full))
+        self.assertAlmostEqual(top(mix=107)[0] / full, 107 / 127, delta=0.01)
+        self.assertAlmostEqual(top(level=0x2000)[0] / full, 0.25, delta=0.01)
 
     def test_no_loop(self):
         with self.assertRaisesRegex(ValueError, "does not loop"):

@@ -830,3 +830,48 @@ check.run("he is put far away in the dark (Twilight Town's hidden arena): Camera
 	for _ = 1, 30 do check.near(away(me.pos, view().origin), usual, 5) end
 	me.pos, KH2Sora.DrawYaw = Vector(0, 0, 0), nil me.alive = false view() me.alive = true
 end)
+
+-- the pad through Garry's Mod itself (no kh2pad module): its joystick turns the player's view angles before our CreateMove hook (source-sdk-2013
+-- in_main.cpp: mouse, then stick), and with a gun out ours turns them as well
+check.run("the engine's stick turn is taken out with the shoulder camera, the mouse stays; nothing of it otherwise", function()
+	local num, eye = GetConVarNumber, me.EyeAngles
+	math.NormalizeAngle = math.NormalizeAngle or function(a) return (a + 180) % 360 - 180 end -- (GMod's)
+	_G.GetConVarNumber = function() return 0.022 end
+	KH2Sora.ShoulderCamOn, KH2Sora.ShoulderEye, KH2Sora.ShoulderAim = function() return true end, function() return Vector(-30, -10, 60), false end, function() return Vector(1, 0, 0), Vector(1, 0, 0) end
+	local va = Angle(5, 40, 0)
+	me.EyeAngles, me.SetEyeAngles = function() return va end, function(_, a) va = a end
+	local turns = false
+	KH2Sora.EnginePadTurns = function() return turns end
+	for _ = 1, 60 do view() end
+	check.eq(KH2Sora.ShoulderW(), 1)
+	-- one sample of the engine: the mouse, its joystick, our hook. joy = the stick's turn, mouse = the mouse is in use at all
+	local function sample(mx, my, joy, mouse)
+		local cmd = { a = va }
+		function cmd:SetViewAngles(a) self.a = a end
+		function cmd:GetViewAngles() return self.a end
+		if mouse ~= false then
+			check.eq(hooks["InputMouseApply/kh2sora_camera"](cmd, mx, my, Angle(va.p, va.y, 0)), nil, "Garry's Mod's own mouse goes on")
+			cmd.a = Angle(va.p + 0.022 * my, va.y - 0.022 * mx, 0)
+		end
+		cmd.a = Angle(cmd.a.p + joy, cmd.a.y + joy, 0)
+		hooks["CreateMove/kh2sora_camera"](cmd)
+		va = cmd.a
+	end
+	sample(100, 0, 0); check.near(va.y, 37.8, 1e-6, "no stick: the mouse alone, untouched")
+	sample(0, 0, 3); check.near(va.y, 40.8, 1e-6, "not our way: the engine's turn stays (as before)")
+	turns = true
+	sample(100, 50, 3); check.near(va.y, 38.6, 1e-6); check.near(va.p, 3 + 1.1, 1e-6)
+	view(); sample(0, 0, 3); sample(0, 0, 3); check.near(va.y, 38.6, 1e-6, "twice in one frame")
+	view(); sample(0, 0, 3, false); sample(0, 0, 3, false); check.near(va.y, 38.6, 1e-6, "the mouse not in use: as of the last picture")
+	KH2Sora.ShoulderCamOn = nil
+	va = Angle(0, 90, 0); view()
+	check.eq(KH2Sora.ShoulderW() > 0 and KH2Sora.ShoulderW() < 1, true, "on its way out")
+	sample(0, 0, 3, false); check.near(va.y, 90, 1e-6, "from where he looks now")
+	for _ = 1, 60 do view() end
+	local y0 = va.y; sample = nil
+	local cmd = { SetViewAngles = function(s, a) s.a = a end }
+	check.eq(hooks["InputMouseApply/kh2sora_camera"](cmd, 1, 0, va), true); hooks["CreateMove/kh2sora_camera"](cmd)
+	check.eq(cmd.a ~= nil and y0 ~= nil, true, "the KH2 camera gives its own angles, whatever the engine turned")
+	KH2Sora.ShoulderCamOn, KH2Sora.ShoulderEye, KH2Sora.ShoulderAim, KH2Sora.EnginePadTurns, me.EyeAngles, me.SetEyeAngles, _G.GetConVarNumber = nil, nil, nil, nil, eye, nil, num
+	for _ = 1, 60 do view() end
+end)

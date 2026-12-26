@@ -175,6 +175,8 @@
 --       ground swing -> idle, an air swing -> fall (the form's motion would run on the base data), other modes go on.
 --       input.drive_on false mid High Jump (base or form) -> s.hjump false, s.jump_seq "jump" (the arc goes on).
 --       formP is 0 again at the end of every Loco.step (Loco.step_form() reads it; drive final fix).
+--     input.lift (cm; ours, D-EM-4, the jump out of the water): with jump_pressed: the arc starts so far over his feet. Its clock starts before 0 and he
+--       comes up to its start with its own first speed; request.still = the take-off meanwhile: the mover leaves him where he is
 --     Jump: Forms.jump(s.form, input.form_lv, input.drive_on; input.hjump_off: level 0 in the base form, HUD H4) -> arc height + s.hjump; ev.jump_h = the height;
 --       request.anim "hjump" in mode jump when s.hjump (B003 / slot 806, EXE).
 --     Square (input.roll_pressed) in a form (Forms.DEFS[form]): stick active -> nothing when DEFS.roll == false (no slot
@@ -608,6 +610,7 @@ function Loco.arc_at(a, t)
 		local u = t - a.apex
 		return a.base + a.h - P("gravity") * u * u * 0.5
 	end
+	if t < 0 then return a.base + t * a.h * PI * PI / (4 * a.apex) end -- (input.lift) before its start: a straight line with its first speed
 	local f = a.apex > 0 and t / a.apex or t
 	return a.base + a.h * sin(sin(f * PI * 0.5) * PI * 0.5)
 end
@@ -1367,7 +1370,8 @@ local function pre(s, input, fresh, floor)
 		-- (the gfr test: wisdom task 5, a take-off at GFR 7 on the motion clock 0, 3, 5, 7; base's 4 gives the same step either way)
 		if s.takeoff <= 0 or s.gfr >= P("takeoffGfr") then
 			s.takeoff = 0
-			s.arc.base = s.y
+			s.arc.base = 0
+			s.arc.base = s.y - Loco.arc_at(s.arc, s.air) -- (air < 0 only with input.lift)
 			s.vel.x, s.vel.z = s.hvel.x, s.hvel.z
 			-- A003 GFR 4..7: still no range, the intent zeroed for 2 air steps (DATA A003 range 1 from 8; EXE
 			-- EXE with w = 0: v x 0.95)
@@ -1532,7 +1536,7 @@ local function pre(s, input, fresh, floor)
 			s.ev.adodge_refused = "off"
 		elseif lv < 1 then
 			s.ev.adodge_refused = "level"
-		elseif s.mode == "jump" and s.gfr < P("takeoffNoIntent") then
+		elseif s.mode == "jump" and (s.gfr < P("takeoffNoIntent") or s.air < 0) then
 			s.ev.adodge_refused = "early" -- A003 / B003: range 1 from GFR 8
 		elseif not s.adodge_ok then
 			s.ev.adodge_refused = "used"
@@ -1569,6 +1573,7 @@ local function pre(s, input, fresh, floor)
 		-- drive task 6: the High Jump (Forms.jump: fmab HighJumpHeight, motion 806) / the form's prty jump; feature off = 185
 		local jh, jseq = hj(s, input)
 		arc_start(s, jh, s.y)
+		if input.lift then s.air = -input.lift * 4 * s.arc.apex / (PI * PI * jh) end
 		s.hjump, s.jump_seq = jseq == "hjump", jseq
 		if input.drive_on then s.ev.jump_h = jh end -- task 11: feature off = main's ev list (MOVE ev= parity)
 		s.hvel.x, s.hvel.z = dx * speed, dz * speed
@@ -2282,7 +2287,7 @@ function Loco.step(s, input, world)
 	-- split (formroot): a form's own swing moves up to 34 u in one step: the glue takes it in parts (stairs, sh_move.lua)
 	local split = s.mode == "attack" and own() or cast_form(s) or nil
 	formP = 0 -- drive final fix (T6-M3): one Loco steps every player; no form leaks past this step
-	return { move = mv, anim = anim, air = air, edge = edge, rewind = rewind, split = split }
+	return { move = mv, anim = anim, air = air, edge = edge, rewind = rewind, split = split, still = s.takeoff > 0 and s.air < 0 or nil }
 end
 
 -- ---------------------------------------------------------------- the ledge grab (core/ledge.lua), around the whole step: a grab and the modes

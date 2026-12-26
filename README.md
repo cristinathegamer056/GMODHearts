@@ -254,7 +254,12 @@ Some commands have no key of their own. Give them one in the console, for exampl
 B for Circle, X for Square, Y for Triangle, LB / RB / RT for L1 / R1 / R2, View for Create, Menu for OPTIONS). If you try
 one, please tell us how it goes.
 
-With a pad through Garry's Mod / Steam Input, set `joystick 0` while you play Sora (the addon reads the pad itself and
+**Without the controller module** (it is a Windows file, so on the Steam Deck and Linux it is never there) GMODHearts reads an Xbox-type pad through
+Garry's Mod itself. There **A attacks and B jumps** (the other way round: setting **Attack and confirm button**, or `kh2sora_layout_gmod jp`). **Not tested by us on a Steam Deck or on Linux.** On the
+Deck, choose a **Gamepad** layout for Garry's Mod in Steam's controller settings: with **Keyboard and Mouse** the Deck sends keys, and this cannot work. The Menu button is always Garry's
+Mod's own menu; for the GMODHearts settings (and abilities) hold L1 and press View.
+
+With the controller module installed, set `joystick 0` while you play Sora (the addon reads the pad itself and
 says so once in the console: `JOY warning: joystick=1 while Sora (set joystick 0)`).
 
 </details>
@@ -356,7 +361,7 @@ their causes and fixes is in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 - On the normal map (setting **Boss arena**) the boss has no shadow.
 - Twilight Town is without its people, shops, treasure chests and jobs. You do not see the train rides.
 - Xbox pads and Linux servers are not tested. Neither is the Steam Deck: one player told us that it runs there, sometimes well and sometimes
-  slowly. Setup itself needs Windows.
+  slowly. Since then the Deck's buttons have been set up like KH2's, also not tested there by us. Setup itself needs Windows.
 
 </details>
 

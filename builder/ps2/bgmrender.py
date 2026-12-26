@@ -8,9 +8,11 @@ Reverb: PUBLIC psx-spx "SPU Reverb Formula" / "Reverb Buffer Resampling" / the H
 8 | 0xFF of 0x8000). GUESS: the unit runs at half of 48 kHz (PUBLIC for the PS1: half of 44.1 kHz) and its output
 resampler has unity gain.
 """
+import struct
+
 import numpy as np
 
-from ps2 import bgm, psvoice
+from ps2 import bgm, psvoice, seb
 from ps2.render import HP_A, _highpass
 
 RATE = 48000
@@ -33,40 +35,47 @@ class Samples:
         key = (region.sample_offset, region.loop_offset)
         c = self._c.get(key)
         if c is None:
-            c = self._c[key] = self._decode(region)
-        pcm, loop, size = c
-        if loop is not None and len(pcm) < n + 3:
-            m = (n + 3 - len(pcm)) // len(loop) + 1
-            pcm = np.concatenate([pcm, np.tile(loop, m + max(0, len(pcm) // len(loop) // 2))])
-            self._c[key] = (pcm, loop, size)
-        return pcm, size
+            data = self.wd.sample(region)
+            if len(data) < 16:
+                raise ValueError("region %d has no sample data" % region.index)
+            c = _decode(data, region.loop_offset // 16)
+        c = self._c[key] = _reach(c, n)
+        return c[0], c[2]
 
-    def _decode(self, region):
-        data = self.wd.sample(region)
-        count = len(data) // 16
-        if not count:
-            raise ValueError("region %d has no sample data" % region.index)
-        repeat = min(region.loop_offset // 16, count - 1)
-        out, a, b, n, seen, starts = [0, 0, 0], 0, 0, 0, {}, []
-        while True:
-            block = data[n * 16:n * 16 + 16]
-            flags = block[1]
-            if flags & 4:
-                repeat = n
-            starts.append(len(out))
-            s, a, b = psvoice.decode_block(block, a, b)
-            out += s
-            n += 1
-            if flags & 1 or n >= count:
-                if flags & 3 != 3:
-                    return np.array(out, dtype=np.int32), None, len(out) - 3
-                n = repeat
-                # the decoder goes on from its last two samples: the loop has settled when they come back
-                state = (n, a, b)
-                if state in seen or len(seen) > 64:
-                    at = seen.get(state, list(seen.values())[-1])
-                    return np.array(out, dtype=np.int32), np.array(out[at:], dtype=np.int32), None
-                seen[state] = len(out)
+
+def _reach(c, n):
+    """a _decode result whose samples go on, by its loop, to at least n"""
+    pcm, loop, size = c
+    if loop is not None and len(pcm) < n + 3:
+        m = (n + 3 - len(pcm)) // len(loop) + 1
+        pcm = np.concatenate([pcm, np.tile(loop, m + max(0, len(pcm) // len(loop) // 2))])
+    return pcm, loop, size
+
+
+def _decode(data, repeat):
+    """PS-ADPCM blocks, the loop's first block (one flagged 4 goes before it) -> (three zeros and the samples once through,
+    the loop that follows them | None, where a one-shot stops | None)"""
+    count = len(data) // 16
+    repeat = min(repeat, count - 1)
+    out, a, b, n, seen = [0, 0, 0], 0, 0, 0, {}
+    while True:
+        block = data[n * 16:n * 16 + 16]
+        flags = block[1]
+        if flags & 4:
+            repeat = n
+        s, a, b = psvoice.decode_block(block, a, b)
+        out += s
+        n += 1
+        if flags & 1 or n >= count:
+            if flags & 3 != 3:
+                return np.array(out, dtype=np.int32), None, len(out) - 3
+            n = repeat
+            # the decoder goes on from its last two samples: the loop has settled when they come back
+            state = (n, a, b)
+            if state in seen or len(seen) > 64:
+                at = seen.get(state, list(seen.values())[-1])
+                return np.array(out, dtype=np.int32), np.array(out[at:], dtype=np.int32), None
+            seen[state] = len(out)
 
 
 def _note(n, end, samples, curves):
@@ -269,38 +278,74 @@ def cut(pcm, mark, again, length):
     return best[1:]
 
 
-CLIP_LEVEL = 0x3FFF     # a clip's volume, in the middle (the game's other recorded voices: ADR 0005 s6; GUESS for a song's clips)
+# recorded clips (music118 only). EXE: EXE starts one, EXE feeds the voice from memory piece by piece once a
+# driver tick, EXE keys it on, EXE set its volume, EXE stops it. Its VAG header holds the rest:
+#   +0x14, +0x18 (big-endian): when the second is not 0 the clip repeats from file position +0x14 + 0x40 to +0x18 + 0x50 until it
+#   is stopped (the flags in its blocks are wiped); else it ends before its first block flagged 1
+#   +0x1F: bits 0-6 its volume, bit 7 "through the reverb too"
+CLIP_WAIT = 10          # driver ticks from the command to the key-on: one step of EXE a tick (at least: two wait for a transfer)
+
+CLIP_RATES = 4000, 48000    # ours: outside these the header is damaged (the disc's clips: about 22050)
+
+
+def _clip_data(d):
+    """a VAG -> its blocks with the flags the driver's feeding amounts to, and the loop's first block"""
+    lo, hi = struct.unpack_from(">II", d, 0x14)
+    body = bytearray(d[0x30:min(len(d), hi + 0x50) if hi else len(d)])
+    end = len(body) // 16
+    if not hi:
+        end = next((k for k in range(end) if body[k * 16 + 1] in (1, 7)), end)
+    if not end:
+        raise ValueError("a clip without sound")
+    body = body[:end * 16]
+    body[1::16] = bytes(end)
+    body[-15] = 3 if hi else 1
+    return bytes(body), (lo + 0x10) // 16
+
+
+def _clip_volume(level, mix):
+    """the register of both sides: the song's level goes in twice, as the slide's start and as the clip's own volume"""
+    a = 0x3FFF * level >> 14
+    a = a * 0x3FFF >> 14                            # the song's fade (none), then "0x3FFF - 0"
+    a = a * 0x3FFF >> 14
+    a = a * (mix & 0x7F) * 2 >> 8
+    a = a * 0x7F00 * 2 >> 16
+    a = a * 0x7F00 * 2 >> 16
+    a = a * 0x7F * 2 >> 8
+    return (a * level >> 14) * seb.COS[0x40] >> 14
 
 
 def clips(player, bank, end):
-    """the recorded clips a song plays (player.clips) -> (end, 2); one at its own rate, dry (GUESS: no reverb), 2 ms fade where it is stopped"""
-    out, done = np.zeros((end, 2)), {}
+    """the recorded clips a song plays (player.clips) -> (dry, wet), (end, 2) each; ours: 2 ms fade where one is stopped (the
+    driver sets its volume to 0 at once, EXE)"""
+    dry, wet, done = np.zeros((end, 2)), np.zeros((end, 2)), {}
     for a, n, b in player.clips:
-        if n not in done:
-            d, rate = bank.clip(n), bank.rate(n)
-            if d is None:
-                raise ValueError("clip %d is empty" % n)
-            pcm, x, y = [0, 0, 0], 0, 0
-            for k in range(48, len(d) - 15, 16):        # after the VAG header
-                if d[k + 1] == 7:                       # the end mark: no sound in it
-                    break
-                s, x, y = psvoice.decode_block(d[k:k + 16], x, y)
-                pcm += s
-            pcm = np.array(pcm, dtype=np.int64)
-            step = round(rate * 4096 / RATE)
-            pos = np.arange(max(0, (len(pcm) - 3 << 12) // step), dtype=np.int64) * step
-            i, f = pos >> 12, pos >> 4 & 255
-            done[n] = ((GAUSS[255 - f] * pcm[i] >> 15) + (GAUSS[511 - f] * pcm[i + 1] >> 15) + (GAUSS[256 + f] * pcm[i + 2] >> 15)
-                       + (GAUSS[f] * pcm[i + 3] >> 15)) * (CLIP_LEVEL / 32768)
-        s0 = a * bgm.TICK
-        s1 = min(end, s0 + len(done[n]), b * bgm.TICK if b is not None else end)
+        s0 = (a + CLIP_WAIT) * bgm.TICK
+        s1 = min(end, (b - 1) * bgm.TICK if b is not None else end)
         if s1 <= s0:
             continue
-        x = done[n][:s1 - s0].copy()
+        d = bank.clip(n)
+        if d is None:
+            raise ValueError("clip %d is empty" % n)
+        rate = bank.rate(n)
+        if not CLIP_RATES[0] <= rate <= CLIP_RATES[1]:
+            raise ValueError("clip %d: a sample rate of %d" % (n, rate))
+        step = (rate << 12) // RATE
+        c = done[n] = _reach(done.get(n) or _decode(*_clip_data(d)), ((s1 - s0) * step >> 12) + 1)
+        pcm, _, size = c
+        if size is not None:
+            s1 = min(s1, s0 + (size << 12) // step)
+        pos = np.arange(s1 - s0, dtype=np.int64) * step
+        i, f = pos >> 12, pos >> 4 & 255
+        x = ((GAUSS[255 - f] * pcm[i] >> 15) + (GAUSS[511 - f] * pcm[i + 1] >> 15) + (GAUSS[256 + f] * pcm[i + 2] >> 15)
+             + (GAUSS[f] * pcm[i + 3] >> 15))
+        x = x * _clip_volume(player.level, d[0x1F]) / 16384
         k = min(96, len(x))
         x[-k:] *= np.arange(k, 0, -1) / k
-        out[s0:s1] += x[:, None]
-    return out
+        dry[s0:s1] += x[:, None]
+        if d[0x1F] & 0x80:
+            wet[s0:s1] += x[:, None]
+    return dry, wet
 
 
 def render(song, wd, with_reverb=True, clip_bank=None):
@@ -309,13 +354,13 @@ def render(song, wd, with_reverb=True, clip_bank=None):
         raise ValueError("%s: the song does not loop" % song.where)
     end = p.ticks * bgm.TICK
     dry, wet = voices(p, wd, end)
-    acc = dry.astype(np.float64)
-    if with_reverb:
-        acc += reverb(wet) * _depth(p, end)[:, None]
     if p.clips:
         if clip_bank is None:
             raise ValueError("%s: the song needs its recorded clips" % song.where)
-        acc += clips(p, clip_bank, end)
+        dry, wet = (x + y for x, y in zip((dry, wet), clips(p, clip_bank, end)))
+    acc = dry.astype(np.float64)
+    if with_reverb:
+        acc += reverb(wet) * _depth(p, end)[:, None]
     pcm = _highpass(acc, HP_A)
     mark, again, length = (v * bgm.TICK for v in (p.marks[0], p.marks[1], p.jumps[1] - p.jumps[0]))
     a, b, here, later = cut(pcm, mark, again, length)

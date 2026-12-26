@@ -76,8 +76,8 @@ local function player(env, name)
 		Alive = function(s) return s.alive end, IsPlayer = function() return true end, IsNPC = function() return false end,
 		IsNextBot = function() return false end, IsBot = function() return false end, IsWorld = function() return false end,
 		EntIndex = function(s) return s.index end, UserID = function(s) return s.index end, GetMoveType = function(s) return s.movetype or 2 end,
-		InVehicle = function() return false end, IsDrivingEntity = function(s) return s.driving == true end, WaterLevel = function(s) return s.level or 0 end, GetHull = function() return V(-16, -16, 0), V(16, 16, 72) end,
-		OnGround = function(s) return s.pos.z <= 0.01 end, GetStepSize = function() return 18 end, GetPos = function(s) return s.pos end, SetPos = function(s, v) s.pos = v end,
+		InVehicle = function() return false end, IsDrivingEntity = function(s) return s.driving == true end, WaterLevel = function(s) return s.level or 0 end, IsFlagSet = function(s, f) return s.flag == f end, GetHull = function() return V(-16, -16, 0), V(16, 16, 72) end,
+		EmitSound = function(s, n) s.realm.sounds[#s.realm.sounds + 1] = n end, OnGround = function(s) return s.pos.z <= 0.01 end, GetStepSize = function() return 18 end, GetPos = function(s) return s.pos end, SetPos = function(s, v) s.pos = v end,
 		GetGroundEntity = function(s) return s.ground end, SetGroundEntity = function(s, e) s.ground = e end,
 		GetPhysicsObject = function() return nil end, GetInfo = function(s, k) return s.info[k] or "" end,
 		GetNW2Int = function(s, k, d) return s.nw2[k] or d end, GetNW2Float = function(s, k, d) return s.nw2[k] or d end,
@@ -141,7 +141,10 @@ function H.realm(o)
 	env.CreateConVar = function(n, d) if r.cv[n] == nil then r.cv[n] = tonumber(d) or d end return env.GetConVar(n) end
 	env.CreateClientConVar = env.CreateConVar
 	env.hook = { Add = function(ev, name, fn) r.hooks[ev .. "/" .. name] = fn end, Run = function() end }
-	env.util = setmetatable({ TraceHull = trace, PointContents = function(p) return r.water and r.water(p) and 32 or 0 end,
+	env.FL_WATERJUMP = 8
+	r.effects, r.sounds = {}, {} -- what was sent: { name, <EffectData's fields>, all = to him too } ; sound names
+	env.EffectData = function() return setmetatable({}, { __index = function(_, k) local f = k:match("^Set(.+)") return f and function(s, v) s[f] = v end end }) end
+	env.util = setmetatable({ Effect = function(n, d, _, all) r.effects[#r.effects + 1] = { name = n, Origin = d.Origin, Scale = d.Scale, Flags = d.Flags, all = all, z = r.ply.pos.z } end, TraceHull = function(d) return r.hull and r.hull(d, trace) or trace(d) end, PointContents = function(p) return r.water and r.water(p) and (r.slime and 16 or 32) or 0 end,
 		TraceLine = function(d) if d.mask == 0x20000000 then return { Hit = r.brush ~= nil and r.brush(d.start, d.endpos) or false } end return r.wall and r.wall(d) or trace(d) end }, { __index = function() return any end })
 	env.engine = { TickInterval = function() return r.tick end, TickCount = function() return r.n end }
 	env.CurTime = function() return r.time end
@@ -202,6 +205,7 @@ function H.realm(o)
 			read = function(_, rel) return (o.gen or {})[rel] end, main_mode = function() return true end },
 	}
 	r.ply = player(env, o.server and "server" or "client")
+	r.ply.realm = r
 	env.include("kh2sora/sh_mapask.lua")
 	env.include("kh2sora/sh_move.lua")
 	r.move = assert(r.hooks["Move/kh2sora_move"], "no Move hook")
@@ -223,7 +227,10 @@ function R:cmd(c)
 	function mv:SetVelocity(v) self.v = v end
 	function mv:GetForwardSpeed() return c.fwd or 0 end
 	function mv:GetSideSpeed() return c.side or 0 end
+	function mv:GetUpSpeed() return self.up or c.up or 0 end
+	function mv:SetUpSpeed(v) self.up = v end
 	function mv:GetMoveAngles() return { p = 0, y = c.yaw or 0, r = 0 } end
+	function mv:GetAngles() return { p = 0, y = c.view or 0, r = 0 } end
 	function mv:GetImpulseCommand() return c.imp or 0 end
 	function mv:KeyDown(k) return bit.band(keys, k) ~= 0 end
 	function mv:KeyPressed(k) return bit.band(keys, k) ~= 0 and bit.band(old, k) == 0 end

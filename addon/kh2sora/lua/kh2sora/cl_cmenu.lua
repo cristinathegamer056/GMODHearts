@@ -201,7 +201,8 @@ command("back", { key_back = true }, "KH2 command menu: close the open page")
 
 -- the mouse wheel (GUESS keys until it is tried): the cursor while the menu takes input, GMod's weapon switch otherwise
 local WHEEL = { invprev = { wheel = 1 }, invnext = { wheel = -1 } }
-hook.Add("PlayerBindPress", "kh2sora_cmenu", function(_, bind, pressed)
+hook.Add("PlayerBindPress", "kh2sora_cmenu", function(_, bind, pressed, code)
+	if KH2Sora.PadBind and KH2Sora.PadBind(code) then return true end -- a pad button through Garry's Mod: cl_pad.lua reads it
 	local ev = WHEEL[bind]
 	if ev and pressed and KH2Sora.CMenuActive() and riding(LocalPlayer()) then return true end
 	if not ev or not pressed or not KH2Sora.CMenuTakes() then return end
@@ -594,7 +595,7 @@ local function boardGlyph(button, x, y)
 			return drawText(bTexts[k], x - 11 * ux, y, unit, SEL[0])
 		end
 	else
-		cvLayout = cvLayout or GetConVar("kh2sora_layout")
+		cvLayout = cvLayout or GetConVar(KH2Sora.LAYOUT_CVAR or "kh2sora_layout")
 		local R = Btn.roles(cvLayout and cvLayout:GetString() or "")
 		cell = Glyph.slot_cell(icons.buttons, dev, button == "square" and 2 or (button == "attack") == (R.confirm == 0x1) and 3 or 4)
 	end

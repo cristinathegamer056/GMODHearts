@@ -103,8 +103,8 @@ check.run("D-BOSS-80, review: he hangs in deep water, on a ladder and in noclip 
 			nw2(p)
 			W.KH.DownT0 = function(q) return q.nw2.kh2sora_down or 0 end
 			for _ = 1, 5 do W.tick({ [p] = {} }) end
-			if how == "water" then p.WaterLevel = function() return 3 end else p.GetMoveType = function() return 8 end end
-			local mv = { SetVelocity = function(s, v) s.v = v end, GetOrigin = function() return p.pos or p:GetPos() end, GetVelocity = function(s) return s.v or Vector(0, 0, 0) end, GetForwardSpeed = function() return 0 end, GetSideSpeed = function() return 0 end, KeyPressed = function() return false end }
+			if how == "water" then W.water = function() return true end else p.GetMoveType = function() return 8 end end
+			local mv = { SetVelocity = function(s, v) s.v = v end, KeyDown = function() return false end, GetUpSpeed = function() return 0 end, GetOrigin = function() return p.pos or p:GetPos() end, GetVelocity = function(s) return s.v or Vector(0, 0, 0) end, GetForwardSpeed = function() return 0 end, GetSideSpeed = function() return 0 end, KeyPressed = function() return false end }
 			local hook_ = W.hooks["Move/kh2sora_move"]
 			check.eq(hook_(p, mv), nil, "the engine's")
 			p.nw2.kh2sora_down = 100
@@ -123,8 +123,8 @@ check.run("Data Axel plan Task 7b, fix 1: one who is held in deep water, noclip 
 			nw2(p)
 			W.KH.BossHolding = function(q) return (q.nw2.kh2sora_cap or 0) > 0 end
 			for _ = 1, 5 do W.tick({ [p] = {} }) end
-			if how == "water" then p.WaterLevel = function() return 3 end else p.GetMoveType = function() return how == "noclip" and 8 or 9 end end
-			local mv = { SetVelocity = function(s, v) s.v = v end, GetOrigin = function() return p.pos or p:GetPos() end, GetVelocity = function(s) return s.v or Vector(0, 0, 0) end, GetForwardSpeed = function() return 0 end, GetSideSpeed = function() return 0 end, KeyPressed = function() return false end }
+			if how == "water" then W.water = function() return true end else p.GetMoveType = function() return how == "noclip" and 8 or 9 end end
+			local mv = { SetVelocity = function(s, v) s.v = v end, KeyDown = function() return false end, GetUpSpeed = function() return 0 end, GetOrigin = function() return p.pos or p:GetPos() end, GetVelocity = function(s) return s.v or Vector(0, 0, 0) end, GetForwardSpeed = function() return 0 end, GetSideSpeed = function() return 0 end, KeyPressed = function() return false end }
 			local hook_ = W.hooks["Move/kh2sora_move"]
 			check.eq(hook_(p, mv), nil, how .. ": the engine's")
 			p.nw2.kh2sora_cap = 252

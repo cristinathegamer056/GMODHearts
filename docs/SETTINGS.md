@@ -93,6 +93,7 @@ Your own (client; saved, where nothing else is said):
 | `kh2sora_draw_guard` | 1 | Other addons cannot keep Sora's Drive Forms from being drawn, as far as that is possible. 0 if another addon has trouble |
 | `kh2sora_fast_code` | 1 | More room for fast code in your own game (64-bit only): KH2's effects run much faster. It counts for all your addons; 0 if another addon has trouble |
 | `kh2sora_layout` | jp | `jp` = Circle attacks, Cross jumps; `west` = the other way round |
+| `kh2sora_layout_gmod` | west | The same without our controller module (Steam Deck, Linux), where it takes the place of `kh2sora_layout`: `west` = A attacks, B jumps; `jp` = the other way round |
 | `kh2sora_camera_auto` | 1 | The KH2 camera swings behind Sora by itself |
 | `kh2sora_boss_arena` | 1 | 1 = you see a boss fight in the boss's own arena (Roxas: the glass platform, Axel: his room), 0 = on the normal map (in Twilight Town's hidden arena always the boss's own) |
 | `kh2sora_boss_dark` | 1 | 1 = when you fight Data Axel on the normal map (`kh2sora_boss_arena 0`), what lies behind his wall of fire is dark, 0 = the map stays as bright as it is |

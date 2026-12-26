@@ -93,6 +93,26 @@ check.run("OPTIONS: a short press = the ability screen on letting go, held = the
 	press(PAD.options); check.eq(K.SetMenuOpen(), false, "OPTIONS closes"); S.frame(50); check.eq(K.AbilMenuOpen(), false, "and opens nothing")
 end)
 
+check.run("L1 + View (cl_pad.lua, no controller module): opens the settings, closes nothing; from there to the abilities with the pad alone", function()
+	local M = require("kh2sora.core.setmenu")
+	fresh(); K.SetMenuPad(); S.frame(); check.eq(K.SetMenuOpen(), true); check.eq(S.seen("SETTINGS open src=pad"), true)
+	K.SetMenuPad(); S.frame(); check.eq(K.SetMenuOpen(), true, "again: stays")
+	local on = false
+	for _ = 1, 8 do
+		for _ = 1, 30 do
+			local r = M.list(ui.st, ui.rows, K.SetMenuEnv)[ui.st.cur]
+			if r and r.id == "abilities" then on = true break end
+			press(PAD.down)
+		end
+		if on then break end
+		press(PAD.r1)
+	end
+	check.eq(on, true, "the row is reached with R1 and the D-pad"); S.clear(); press(PAD.circle); check.eq(ran[1], "kh2sora_abilities menu"); check.eq(K.SetMenuOpen(), false, "the settings are out of the way")
+	cmds.kh2sora_abilities(me, nil, { "menu" }); S.frame(); check.eq(K.AbilMenuOpen(), true); K.SetMenuPad(); S.frame(); check.eq(K.SetMenuOpen(), false, "over the ability screen: nothing")
+	press(PAD.cross); check.eq(K.AbilMenuOpen(), false, "back out with the pad")
+	fresh(); S.gameui = true; K.SetMenuPad(); check.eq(K.SetMenuOpen(), false, "not over Garry's Mod's menu"); S.gameui = nil; S.cursor = true; K.SetMenuPad(); check.eq(K.SetMenuOpen(), false, "nor the chat")
+end)
+
 check.run("opens as no Sora, dead, and with KH2's screen off", function()
 	for _, f in ipairs({ function() me.sora = false end, function() me.alive = false end, function() cvars.kh2sora_feature_hud = 0 end }) do
 		fresh(); f(); S.frame(); S.pad.buttons = PAD.options; S.frame(40); S.pad.buttons = 0; S.frame(); check.eq(K.SetMenuOpen(), true); S.paint()
