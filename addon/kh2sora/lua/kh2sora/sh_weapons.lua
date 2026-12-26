@@ -23,6 +23,8 @@
 --   weapons, kind gun, alive, not in a vehicle, not KH2Sora.EngineMoves (W8), no lock with kh2sora_feature_lockon 1);
 --   cl_camera.lua blends to it. Independent of kh2sora_feature_camera (G11).
 -- Task 10: KH2Sora.LockWeapon(ply) -> bool   the weapon out can lock on (below).
+-- The skateboard (core/board.lua): KH2 has no fighting on it. While he rides KH2Sora.WeaponKind is nil (no gun or club in his hand, no gun facing, no gun camera, no combo) and the
+--   StartCommand hook "kh2sora_board" gives his attack to the board as IN_BULLRUSH and takes the weapon's other buttons and Use away.
 -- Task 9 fix 1 / follow-up: the crosshair aim (ShoulderEye, ShoulderAim, every weapon's aim) is sh_shoulderaim.lua.
 KH2Sora = KH2Sora or {}
 
@@ -62,8 +64,9 @@ function KH2Sora.WeaponInfo(wep)
 	}
 end
 
+local function rides(ply) return KH2Sora.BoardMode ~= nil and KH2Sora.BoardMode(ply) ~= nil end
 function KH2Sora.WeaponKind(ply)
-	if not KH2Sora.IsSora(ply) then return nil end
+	if not KH2Sora.IsSora(ply) or rides(ply) then return nil end
 	local w = ply:GetActiveWeapon()
 	if not IsValid(w) then return nil end
 	local class = w:GetClass()
@@ -99,7 +102,7 @@ function KH2Sora.ComboWeapon(ply)
 end
 
 function KH2Sora.ShoulderCamOn(ply)
-	if not (IsValid(ply) and KH2Sora.WeaponsOn()) then return false end
+	if not (IsValid(ply) and KH2Sora.WeaponsOn()) or rides(ply) then return false end
 	local lock = cvLockon ~= nil and cvLockon:GetBool() and ply.GetLockTarget ~= nil and IsValid(ply:GetLockTarget())
 	return SC.wanted({
 		feature = true, kind = KH2Sora.WeaponKind(ply), alive = ply:Alive(), vehicle = ply:InVehicle(),
@@ -111,6 +114,7 @@ end
 -- other weapon Sora holds with kh2sora_feature_weapons 1 (plain kind included). The toggle is IN_ALT1 with every weapon
 -- (cl_input.lua: pad R1 / live R1 / mouse 3, the Keyblade's mouse 2), so IN_ATTACK2 stays another weapon's secondary.
 function KH2Sora.LockWeapon(ply)
+	if rides(ply) then return false end
 	if KH2Sora.HasKeyblade(ply) then return true end
 	return KH2Sora.WeaponsOn() and KH2Sora.WeaponKind(ply) ~= nil
 end
@@ -125,6 +129,14 @@ function KH2Sora.MeleeCombo(ply)
 end
 
 local band, bor, bnot = bit.band, bit.bor, bit.bnot
+-- on the skateboard, both sides and whatever is in his hand: attack = its trick (sh_move.lua reads IN_BULLRUSH). Use only on the server: on his own PC this can run before
+-- cl_input.lua, which still has to see E for the prompt and takes it away itself
+hook.Add("StartCommand", "kh2sora_board", function(ply, cmd)
+	if not rides(ply) then return end
+	local b = cmd:GetButtons()
+	if band(b, IN_ATTACK) ~= 0 then b = bor(b, IN_BULLRUSH) end
+	cmd:SetButtons(band(b, bnot(bor(IN_ATTACK, IN_ATTACK2, IN_RELOAD, SERVER and IN_USE or 0))))
+end)
 hook.Add("StartCommand", "kh2sora_weapons_remap", function(ply, cmd)
 	if not KH2Sora.WeaponsOn() then return end
 	local b = cmd:GetButtons()

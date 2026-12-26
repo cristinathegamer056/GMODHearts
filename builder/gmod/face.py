@@ -13,6 +13,8 @@ Written (KH2-derived, gitignored): <out>/lua/kh2sora/gen/face.lua
 and <out>/materials/kh2sora/face/<body>.vtf + .vmt: the pictures, eyes from y = 0, mouths below. A body without the blocks (Anti Form) is left out.
 The bosses of boss/roster.py too (Data Axel plan Task 18): <body> = boss_<name>, motion = { [slot] = rows } (his motions have no names of their own); a
 boss without the blocks (Roxas: his hood) has no key.
+Sora's world costumes (gmod/costumes.py): <body> = cos_<key>_<body> = Sora's fields without motions (he plays the normal body's) + skin = the material the
+face is on, pic = whose pictures (material name below kh2sora/face), sw, sh = the skin's size; as = the key whose eyes / mouth it shares.
 """
 import argparse
 import json
@@ -24,8 +26,9 @@ import sys
 import numpy as np
 
 from boss import roster
+from costume import roster as wardrobe
 
-from . import bosscap, floating, forms, huddata, msetraw, skrg
+from . import board, bosscap, floating, forms, huddata, msetraw, skrg
 
 GEN = ("lua", "kh2sora", "gen", "face.lua")
 MAT = ("materials", "kh2sora", "face")
@@ -128,10 +131,10 @@ def captures(bake):
     return out
 
 
-def pair(t):
+def pair(t, tex=SKIN):
     """a TIM's two face blocks, eyes and mouth | None. The eyes have the lower expression numbers (DATA: 0 .. and 30 .., all bodies). Their place on the
     skin says nothing: Sora's eyes are above his mouth, Axel's below it"""
-    blks = [b for b in blocks(t) if b["tex"] == SKIN]
+    blks = [b for b in blocks(t) if b["tex"] == tex]
     return sorted(blks, key=lambda b: min(b["slot"])) if len(blks) == 2 and all(b["slot"] for b in blks) else None
 
 
@@ -143,10 +146,10 @@ def boss_motions(bake, name):
     return {s: r for s, r in out.items() if r}
 
 
-def body(kh2, model, skin):
+def body(kh2, model, skin, tex=SKIN):
     """one body's table (without its motions) + its atlas RGB; None = no face blocks"""
     t = tim(kh2.read(f"obj/{model}.mdlx"))
-    blks = pair(t)
+    blks = pair(t, tex)
     if blks is None:
         return None
     pal, err = clut(t, blks, skin)
@@ -163,9 +166,9 @@ def body(kh2, model, skin):
     return tab, atlas, err
 
 
-def skin_of(path):
+def skin_of(path, tex=SKIN):
     """(h, w, 3) RGB of a baked model's skin"""
-    tx = skrg.read(path).textures[SKIN]
+    tx = skrg.read(path).textures[tex]
     return np.frombuffer(bytes(tx.bgra), np.uint8).reshape(tx.h, tx.w, 4)[:, :, [2, 1, 0]].astype(int)
 
 
@@ -179,7 +182,11 @@ def write_pics(mats, key, atlas):
 def lua_text(tabs):
     out = ["-- KH2-derived (builder/gmod/face.py): Sora's eye and mouth scripts and which motion plays which. Do not share.", "return {"]
     for key, t in tabs.items():
-        out.append(f"{key} = {{")
+        own = ", ".join(f'{k} = "{t[k]}"' if isinstance(t[k], str) else f"{k} = {t[k]}" for k in ("as", "skin", "pic", "sw", "sh") if k in t)   # a costume's
+        if "as" in t:
+            out.append(f"{key} = {{ {own} }},")
+            continue
+        out.append(f"{key} = {{ {own}," if own else f"{key} = {{")
         for n in ("eyes", "mouth"):
             b = t[n]
             out.append(f"{n} = {{ " + ", ".join(f"{k} = {b[k]}" for k in ("u", "v", "w", "h", "cols", "y", "n", "dfl")) + ",")
@@ -229,7 +236,51 @@ def bosses(bake, kh2, mats, log):
     return out
 
 
-def build(bake, out, all_slots, log=print):
+def costumes(bake, kh2, mats, skins, log):
+    """{cos_<key>_<body>: table} + their pictures. skins = {key: {body: material | None}} (gmod/costumes.py). One that cannot be made has none"""
+    out = {}
+    for key in [k for k in wardrobe.KEYS if k in skins]:
+        tables, pics = {}, {}   # what is equal in several bodies is written once
+        for b, rel in zip(wardrobe.BODIES, wardrobe.outputs(key)):
+            name, tex, skin = f"cos_{key}_{b}", wardrobe.FACE[key], skins[key].get(b)
+            if b == "anti" or not skin:   # DATA: no blocks in Anti Form
+                continue
+            try:
+                path = os.path.join(bake, "out", *rel.split("/"))
+                px = skin_of(path, tex)
+                r = body(kh2, f"P_EX100_{key.upper()}{wardrobe.BODIES[b]}", px, tex)
+                if r is None:
+                    log(f"face: {name}: no moving face in it")
+                    continue
+                tab, atlas, err = r
+                pic = pics.get(atlas.tobytes())
+                if pic is None:
+                    write_pics(mats, name, atlas)
+                    pic = pics[atlas.tobytes()] = name
+            except (Exception, SystemExit) as e:
+                log(f"WARNING face: {name}: {type(e).__name__}: {e}: that face does not move")
+                continue
+            own = {"skin": skin, "pic": pic, "sw": px.shape[1], "sh": px.shape[0]}
+            first = tables.setdefault(repr(tab), name)
+            out[name] = {**own, **tab, "motion": {}} if first == name else {"as": first, **own}
+        log(f"face: costume {key}: {sum(n.startswith(f'cos_{key}_') for n in out)} faces, {len(pics)} pictures")
+    return out
+
+
+def drop_costume(out, key):
+    """a costume that failed later: its rows (the costumes' stand last in the file) and pictures"""
+    p, d = os.path.join(out, *GEN), os.path.join(out, *MAT)
+    if os.path.isfile(p):
+        with open(p, encoding="ascii", newline="") as f:
+            t = f.read()
+        with open(p, "w", encoding="ascii", newline="") as f:
+            f.write(re.sub(rf"^cos_{key}_\w+ = \{{.*?(?=^cos_\w+ = \{{|^\}}\r?\n?\Z)", "", t, flags=re.M | re.S))
+    for fn in os.listdir(d) if os.path.isdir(d) else ():
+        if fn.startswith(f"cos_{key}_"):
+            os.remove(os.path.join(d, fn))
+
+
+def build(bake, out, all_slots, log=print, skins=None):
     """all_slots = slots.json. No extract = no face (one log line), as no HUD bake"""
     clear_output(out)
     root = os.path.join(os.path.normpath(bake).rstrip("\\/") + ".work", "kh2")
@@ -241,7 +292,7 @@ def build(bake, out, all_slots, log=print):
     rox = os.path.join(bake, "out", "forms", "roxas_model.bin")
     bodies = {**MODELS, **({"roxas": "P_EX110"} if os.path.isfile(rox) else {})}
     os.makedirs(mats, exist_ok=True)
-    have, caps = forms.available(bake), {**captures(bake), **floating.faces(bake)}
+    have, caps = forms.available(bake), {**captures(bake), **floating.faces(bake), **board.faces(bake)}
     for key, model in bodies.items():
         if key not in ("sora", "roxas") and key not in have:
             continue
@@ -269,6 +320,7 @@ def build(bake, out, all_slots, log=print):
         write_pics(mats, key, atlas)
         log(f"face: {key}: {tabs[key]['eyes']['n']} eyes, {tabs[key]['mouth']['n']} mouths, {len(tabs[key]['motion'])} motions, colour error {err:.1f}")
     tabs.update(bosses(bake, kh2, mats, log))
+    tabs.update(costumes(bake, kh2, mats, skins or {}, log))
     p = os.path.join(out, *GEN)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, "w", encoding="ascii", newline="\n") as f:

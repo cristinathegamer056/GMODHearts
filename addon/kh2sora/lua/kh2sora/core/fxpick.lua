@@ -235,6 +235,14 @@ function FxPick.revert_step(prev, form, dormant)
 	return prev ~= nil and prev ~= 0 and form == 0 or false, form
 end
 
+-- a rebound with no wall in the blade's reach came from below (Twilight Town marks its ground and low things for attacks too): tr = the line from his chest to
+-- BELOW u under his feet at the blade's end, mark = it met such a face -> "ground" | "front" (the stage's edge) | nil
+FxPick.BELOW = 72 -- u (ours): the blade reaches 15 under his feet, but he has bounced up again when the spark is drawn (live: 24 was too little)
+function FxPick.from_below(tr, mark)
+	if not mark or not tr or not tr.Hit or tr.StartSolid then return nil end
+	local z = tr.HitNormal.z
+	return z > 0.7 and "ground" or z > -0.7 and "front" or nil
+end
 function FxPick.wall_yaw(n)
 	local x, y = n and n.x or 0, n and n.y or 0
 	if x * x + y * y < EPS * EPS then return 0 end

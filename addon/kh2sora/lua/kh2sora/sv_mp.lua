@@ -121,7 +121,7 @@ hook.Add("Tick", "kh2sora_mp", function()
 	local gfr = engine.TickInterval() * 60 -- KH2 runs 60 GFR a second (core/clock.lua)
 	for _, ply in ipairs(player.GetAll()) do
 		local m = KH2Sora.MPOf(ply)
-		if m and MP.charging(m) then
+		if m and MP.charging(m) and not (KH2Sora.TownPassing and KH2Sora.TownPassing(ply)) then -- (in the dark between two areas of Twilight Town it stands, as the form's time does)
 			local done = MP.tick(m, gfr, ply.kh2sora_mp_paused, KH2Sora.MpRate and KH2Sora.MpRate(ply) or nil)
 			publish(ply, m)
 			if done then

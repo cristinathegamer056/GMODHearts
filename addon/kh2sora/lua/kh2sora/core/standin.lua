@@ -29,7 +29,7 @@ StandIn.JUMP = "jump_dual" -- seen on Kleiner in game (legs tucked; cl_standin.l
 
 local GFR_PER_S = 60
 local AIR = { jump = true, fall = true, airattack = true, airflinch = true, blow = true, airwall = true,
-	airrecover = true, hang = true, climb = true }
+	airrecover = true, hang = true, climb = true, leap = true, leapon = true }
 
 function StandIn.need(on, model_valid)
 	return on == true and not model_valid

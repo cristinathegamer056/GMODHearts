@@ -50,6 +50,7 @@ setmetatable(_G,{__index=function(_,k) if k:match("^[A-Z][A-Z_]+$") or k=="team"
 local log={}
 local function count(p) local n=0 for _,l in ipairs(log) do if l:find(p) then n=n+1 end end return n end
 KH2Sora={Log=function(f,...) log[#log+1]=string.format(f,...) end,IsSora=function() return true end,NET_VARS={},GenLoad=any}
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 assert(loadfile("addon/kh2sora/lua/kh2sora/sh_move.lua"))() assert(loadfile("addon/kh2sora/lua/kh2sora/sh_debug.lua"))()
 for _,n in ipairs{"actorpush","pushpull"} do GetConVar("kh2sora_feature_"..n).v=1 end
 GetConVar("kh2sora_debug_move").v=1 GetConVar("kh2sora_debug_tools").v=1
@@ -93,6 +94,84 @@ check.run("a door in his place: taken",function()
   check.eq(count("pull taken .* why=solid func_door"),1)
   check.eq(count("EXTERN 12"),1)
   check.eq(count("why=pull"),0) end)
+check.run("Twilight Town's ground in his place (on a stair, over a bench's end): no door, put back ; its tram: taken",function()
+  local ground=setmetatable({GetClass=function() return "kh2sora_town" end},{__index=act}) local was=KH2Sora.IsTownGround
+  KH2Sora.IsTownGround=function(e) return e==ground end
+  for _=1,10 do tick() end
+  P.kh2soraPullRun=nil blocker=ground run({"host","12","6","think"},9)
+  check.eq(count("pull taken"),0) check.eq(count("EXTERN 12"),0) check.eq(count("why=pull"),1)
+  for _=1,10 do tick() end
+  P.kh2soraPullRun=nil ground.kh2sora_towntram=true run({"host","12","6","think"},9) blocker=nil KH2Sora.IsTownGround=was
+  check.eq(count("pull taken .* why=solid kh2sora_town"),1) check.eq(count("EXTERN 12"),1) end)
+check.run("on a skateboard's rail: put back, with nobody near and for as long as it lasts ; not a door's push, not a teleport before the engine's step",function()
+  local was=KH2Sora.BoardMode KH2Sora.BoardMode=function() return "board_grind" end
+  local touch=act.GetPos act.GetPos=function() return vec(900,900,0) end
+  P.kh2soraPullRun=nil run({"host","10","6","think","40"},50)
+  check.eq(count("EXTERN"),0) check.eq(count("why=rail"),40)
+  blocker=act run({"host","12","6","think"},9) blocker=nil
+  check.eq(count("why=solid func_door"),1) check.eq(count("EXTERN 12"),1)
+  run({"host","12","6","tick"},9) check.eq(count("EXTERN 12"),1)
+  KH2Sora.BoardMode=function() return "board_roll" end
+  run({"host","10","6","think"},9) check.eq(count("why=rail"),0)
+  KH2Sora.BoardMode=was act.GetPos=touch end)
+-- sv_setpos.lua, the real one, round him from here on: whose SetPos it was (KH2Sora.BoardMode = he grinds)
+do
+  local PLY,ENT={},{SetPos=function(p,v) p.pos=v end} FindMetaTable=function(n) return n=="Player" and PLY or ENT end
+  local create=ents.Create local keeper={valid=true,Spawn=function() end,Fire=function() end,NextThink=function() end}
+  ents.Create=function(n) if n=="kh2sora_setpos" then return keeper end return create(n) end
+  local own=P.SetPos
+  local function grind(first,where,n) -- in each tick after his command: where(t) -> what a Think sets | nil, what the engine does | nil. first: sv_setpos's look after the physics comes first
+    log={} P.kh2soraSetAt=nil P.kh2soraPullRun=nil P.kh2soraLagRun=nil P.kh2soraWay=nil P.draw=vec() P.pos=vec()
+    local seen={}
+    for t=-5,n or 6 do
+      tc=tc+1 now=now+.015 P.gfr=P.gfr+1
+      hooks.Tickkh2sora_setpos() hooks.Tickkh2sora_move_post()
+      if (P.pos-P.draw):Length()>4 then KH2Sora.Log("EXTERN %.1f",(P.pos-P.draw):Length()) KH2Sora.PushWay(P) P.draw=P.pos end
+      if not (where(t,"late")) then
+        P.draw=P.draw+vec(0,8,0) P.pos=P.draw KH2Sora.PushWay(P,P.draw)
+        hooks.PlayerPostThinkkh2sora_prephys(P) hooks.PlayerPostThinkkh2sora_setpos(P)
+      end
+      local by=where(t,"think") if by then P:SetPos(P.pos+by) end
+      sents.kh2sora_setpos.Think(keeper)
+      by=where(t,"map") if by then P.pos=P.pos+by end
+      by=where(t,"engine") if by then P.pos=P.pos+by end
+      local a,b=sents.kh2sora_setpos,sents.kh2sora_postphys if not first then a,b=b,a end
+      a.AcceptInput(nil,first and "kh2sora_setpos" or "kh2sora_postphys") b.AcceptInput(nil,first and "kh2sora_postphys" or "kh2sora_setpos")
+      seen[t]=P.pos
+    end
+    return seen
+  end
+  local function begin()
+    assert(loadfile("addon/kh2sora/lua/kh2sora/sv_setpos.lua"))() P.SetPos=PLY.SetPos
+    local mode,touch=KH2Sora.BoardMode,act.GetPos
+    KH2Sora.BoardMode=function() return "board_grind" end act.GetPos=function() return vec(900,900,0) end P.kh2soraPushTouch=nil
+    GetConVar("kh2sora_feature_shadowlag").v=1
+    return function() KH2Sora.BoardMode=mode act.GetPos=touch P.SetPos=own P.kh2soraSetAt=nil GetConVar("kh2sora_feature_shadowlag").v=0 end
+  end
+  for _,first in ipairs{true,false} do
+    local name=first and " (sv_setpos looks first)" or " (sv_setpos looks last)"
+    check.run("he grinds and somebody sets his place in a Think: near or far, back along his way as the ring does, or aside: taken"..name,function()
+      local over=begin()
+      for _,by in ipairs{vec(0,-16,0),vec(0,-21,0),vec(12,0,0),vec(0,200,0),vec(-3000,0,0)} do
+        grind(first,function(t,what) return t==1 and what=="think" and by or nil end)
+        check.eq(count("EXTERN"),1,by.x.." "..by.y) check.eq(count("put back"),0,by.x.." "..by.y)
+      end
+      over() end)
+    check.run("he grinds and the map itself takes him away (no Lua): taken when it is farther than he has come in the last ticks"..name,function()
+      local over=begin()
+      for _,by in ipairs{vec(0,-200,0),vec(60,0,0),vec(3000,0,0)} do
+        grind(first,function(t,what) return t==1 and what=="map" and by or nil end)
+        check.eq(count("EXTERN"),1,by.x.." "..by.y) check.eq(count("put back"),0)
+      end
+      over() end)
+    check.run("he grinds and the bench holds his body: put back each tick, also when none of his commands came in a tick; our own put-back is nobody's SetPos"..name,function()
+      local over=begin()
+      grind(first,function(t,what) if t<1 or t>40 then return nil end if what=="late" then return t%5==0 or t%5==1 end return what=="engine" and vec(t%2*4,-18,-3) or nil end,45)
+      check.eq(count("EXTERN"),0) check.eq(count("why=rail")>=24,true,count("why=rail"))
+      check.eq((P.pos-P.draw):Length()<.05,true)
+      over() end)
+  end
+end
 check.run("dragged 3 u a tick for 40 ticks: put back for RUN_T, then taken every tick",function()
   P.kh2soraPullRun=nil run({"host","3","6","think","40"},50)
  

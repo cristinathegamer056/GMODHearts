@@ -259,8 +259,8 @@ function KH2Sora.MapDim() -- -> r, g, b (1 = as it is) | nil: not darker (the gl
 end
 hook.Add("PreDrawOpaqueRenderables", "kh2sora_limit_dim", function(depth, sky, sky3d)
 	local r, g, b = dimNow()
-	if depth or sky or sky3d or not r or render.GetRenderTarget and render.GetRenderTarget() then return end
-	dimMat = dimMat or CreateMaterial("kh2sora_limit_dim", "UnlitGeneric", { ["$basetexture"] = "vgui/white", ["$vertexcolor"] = 1, ["$ignorez"] = 1 })
+	if depth or sky3d or sky3d == nil and sky or not r or render.GetRenderTarget and render.GetRenderTarget() then return end
+	dimMat = dimMat or CreateMaterial("kh2sora_limit_dim", "UnlitGeneric", { ["$basetexture"] = "vgui/white", ["$vertexcolor"] = 1, ["$ignorez"] = 1, ["$nofog"] = 1 })
 	render.OverrideBlend(true, BLEND_ZERO, BLEND_SRC_COLOR, BLENDFUNC_ADD) -- the picture x the colour
 	local ok, err = pcall(function()
 		cam.Start2D()
@@ -332,6 +332,7 @@ local function drawBlade(p, ply)
 	else
 		blade:SetPos(drawnAt(p))
 	end
+	if KH2Sora.KbDress then KH2Sora.KbDress(blade, ply) end -- a costume's colours: one model for everybody's throw
 	blade:SetupBones()
 	blade:DrawModel()
 end
@@ -354,12 +355,13 @@ function KH2Sora.LimitThrown()
 	return t
 end
 hook.Add("PostDrawOpaqueRenderables", "kh2sora_limit", function(depth, sky, sky3d)
-	if depth or sky or sky3d or KH2Sora.ArenaSkip and KH2Sora.ArenaSkip("limit", blades) then return end
+	if depth or sky3d or sky3d == nil and sky or KH2Sora.ArenaSkip and KH2Sora.ArenaSkip("limit", blades) then return end
 	blades()
 end)
 
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_limit", function(depth, sky, sky3d)
-	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
+	if KH2Sora.TownOrder then KH2Sora.TownOrder.first(depth, sky, sky3d) end -- what Twilight Town still owes (cl_townorder.lua)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
 	if depth or sky or sky3d then return end
 	for ply, st in pairs(per) do
 		for _, p in ipairs(IsValid(ply) and st.list or {}) do

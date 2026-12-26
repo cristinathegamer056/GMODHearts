@@ -5,6 +5,9 @@ local S = setmetatable({}, { __index = _G })
 setfenv(1, S)
 
 check = require("lib.check")
+-- a player's NW2Float is kept in 32 bits: a server time comes back a little off, so nothing may ask whether it is the same one
+local cell = require("ffi").new("float[1]")
+function f32(v) cell[0] = v; return tonumber(cell[0]) end
 Ring = require("lib.bossring") -- his places as every client gets them
 
 logs, chat, g2, cmds, hooks, cbs, nets = {}, {}, {}, {}, {}, {}, {}
@@ -22,7 +25,7 @@ function cvar(n)
 end
 _G.GetConVar = function(n) return cv[n] and cvar(n) or nil end
 _G.SERVER, _G.CLIENT = true, false
-_G.KH2Sora = { Log = function(fmt, ...) logs[#logs + 1] = string.format(fmt, ...) end }
+_G.KH2Sora = { Say = function(p, l) p:ChatPrint(l) end, Log = function(fmt, ...) logs[#logs + 1] = string.format(fmt, ...) end }
 _G.SetGlobal2String = function(k, v) g2[k] = v end
 _G.concommand = { Add = function(n, fn) cmds[n] = fn end }
 may = true -- what GMod's own rules say to "may he be hurt?" (sbox_godmode, another addon): PlayerShouldTakeDamage
@@ -90,7 +93,7 @@ function mkply(id, x, y, o)
 	p.nw2 = {}
 	function p:SetNW2Entity(k, v) self.nw2[k] = v end -- plan 3 Task 5
 	function p:SetNW2Int(k, v) self.nw2[k] = v end -- plan 4 Task 7: the hold
-	function p:SetNW2Float(k, v) self.nw2[k] = v end
+	function p:SetNW2Float(k, v) self.nw2[k] = f32(v) end
 	function p:SetNW2String(k, v) self.nw2[k] = v end
 	function p:SetNW2Vector(k, v) self.nw2[k] = v end
 	function p:Ping() return self.ping or 0 end
@@ -179,6 +182,7 @@ end
 function think(e, n) for _ = 1, n do e:Think() end end
 function BD_delta(a, b) return (b - a + 180) % 360 - 180 end -- plan 4 Task 8
 
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 assert(loadfile("addon/kh2sora/lua/kh2sora/sv_boss.lua"))()
 -- the tests below spawn as fast as they like: each request a few seconds after the last (Task 0 item 3's cooldown has
 -- its own test at the end, with the raw command)

@@ -139,7 +139,7 @@ check.run("test_netvar_drive", function()
 	check.eq(r.KS_form, 0); check.eq(r.KS_drive_done, 0); check.eq(r.KS_hjump, false); check.eq(r.KS_drive_to, 0)
 	local c = NetVars.count()
 	-- main: Int 26 / Float 26 / Bool 12; Task 6 packed Int 2 / Float 1 / Bool 1; Task 7 adds Int 3 / Float 2 (below)
-	check.eq(c.Int, 31); check.eq(c.Float, 31); check.eq(c.Bool, 22) -- Bool: + KS_hang_off (ledge grab); Float: + SparkSeq, KS_cast_latch (magic task 7); Bool: final task 4: + KS_gbank_l / _r, master task 4: + KS_adodge_ok, items: + ItemL1..4, limit task 7: + KS_rc_latch
+	check.eq(c.Int, 31); check.eq(c.Float, 31); check.eq(c.Bool, 24) -- Bool: + Engine, EngineWet (sh_engmove.lua), + KS_hang_off (ledge grab); Float: + SparkSeq, KS_cast_latch (magic task 7); Bool: final task 4: + KS_gbank_l / _r, master task 4: + KS_adodge_ok, items: + ItemL1..4, limit task 7: + KS_rc_latch
 end)
 
 -- drive task 7: the server's Drive queue head (DriveSeq / DriveReq), the gauge points (DrivePts) and the form gauge

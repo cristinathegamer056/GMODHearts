@@ -212,6 +212,7 @@ check.run("genload_known_rels: every table a reader asks for is in the list the 
 		local fh = assert(io.open(dir .. f .. ".lua", "rb"))
 		local src = fh:read("*a"):gsub("%-%-[^\n]*", "")
 		fh:close()
+		src = src:gsub('"kh2sora/gen/[%w_]+%.lua", { mine = true', "") -- (this PC's own build alone: the server is never asked)
 		for name in src:gmatch('"kh2sora/gen/([%w_]+)%.lua"') do want("kh2sora/gen/" .. name .. ".lua", f) end
 		for part in src:gmatch('"kh2sora/gen/" %.%. [%w_%.]+ %.%. "(_%w+)%.lua"') do
 			for _, d in pairs(Forms.DEFS) do want("kh2sora/gen/" .. d.key .. part .. ".lua", f) end

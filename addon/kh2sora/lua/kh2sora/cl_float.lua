@@ -51,7 +51,7 @@ local function ready(ent)
 	if st.body then
 		local whole = true
 		for _, c in ipairs(st.list) do whole = whole and IsValid(c) end
-		if whole and st.look.char == KH2Sora.CharacterOf(st.ply) then return st end -- (else: a part the engine took, another character: all anew)
+		if whole and st.look.char == KH2Sora.LookOf(st.ply) then return st end -- (else: a part the engine took, another character or costume: all anew)
 		remove(st)
 		st.body = nil
 	end
@@ -75,16 +75,24 @@ local function ready(ent)
 	local fl = moves and moves:LookupSequence(Floating.SEQ)
 	if moves and (not fl or fl < 0) then moves:Remove(); moves = nil end -- (a build from before it)
 	st.own = moves ~= nil
-	for i, m in ipairs(st.look.mdls) do
-		local c = i == #st.look.mdls and moves or model(m)
-		if c then
-			c:SetParent(body)
-			c:SetPos(body:GetPos())
-			c:SetAngles(body:GetAngles())
-			c:AddEffects(EF_BONEMERGE)
-			st.list[#st.list + 1] = c
-			if m == st.look.skin then st.skin = c end
+	local function hang(mdls, own)
+		for i, m in ipairs(mdls) do
+			local c = i == #mdls and own or model(m)
+			if c then
+				c:SetParent(body)
+				c:SetPos(body:GetPos())
+				c:SetAngles(body:GetAngles())
+				c:AddEffects(EF_BONEMERGE)
+				st.list[#st.list + 1] = c
+				if m == st.look.skin then st.skin = c end
+			end
 		end
+	end
+	hang(st.look.mdls, moves)
+	if st.look.skin and st.look.plain and #st.list <= #st.look.mdls then -- never half of Roxas or a costume (cl_parts.lua whole)
+		for i = #st.list, 2, -1 do st.list[i]:Remove(); st.list[i] = nil end
+		st.skin, st.own = nil, false
+		hang(st.look.plain)
 	end
 	return st
 end
@@ -126,7 +134,7 @@ local function shadow(ent, st)
 		local at = ent:GetPos()
 		st.ground = Floating.ground({ x = at.x, y = at.y, z = at.z, yaw = ent:GetAngles().y,
 			line = function(a, b)
-				local tr = util.TraceLine({ start = Vector(a.x, a.y, a.z), endpos = Vector(b.x, b.y, b.z), mask = MASK_SOLID_BRUSHONLY,
+				local tr = KH2Sora.MapLine({ start = Vector(a.x, a.y, a.z), endpos = Vector(b.x, b.y, b.z),
 					filter = function(e) return string.sub(e:GetClass(), 1, 5) == "func_" end }) -- the map; what can move away is no floor for it
 				return tr.StartSolid and 0 or tr.Fraction, tr.StartSolid == true
 			end,
@@ -239,7 +247,7 @@ local function mine(me)
 end
 
 local function line(a, b)
-	local tr = util.TraceHull({ start = Vector(a.x, a.y, a.z), endpos = Vector(b.x, b.y, b.z), mins = -HULL, maxs = HULL, mask = MASK_SOLID_BRUSHONLY })
+	local tr = KH2Sora.MapHull({ start = Vector(a.x, a.y, a.z), endpos = Vector(b.x, b.y, b.z), mins = -HULL, maxs = HULL })
 	return tr.StartSolid and 0 or tr.Fraction, tr.StartSolid == true
 end
 local function stick(dt) -- deg

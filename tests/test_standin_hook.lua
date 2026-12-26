@@ -65,3 +65,16 @@ check.run("leaving Sora gives him his shadow back and removes the stand-in", fun
 	check.eq(hooks.PrePlayerDraw(p), nil, "GMod draws him")
 	check.eq(p.shadow, true)
 end)
+
+check.run("Twilight Town: the stand-in is drawn in his ground's colour (cl_townsky.lua), and the light goes off again", function()
+	local p, lit, seen = newPly(), false, nil
+	world = { p }
+	local make = _G.ClientsideModel
+	_G.ClientsideModel = function() local c = make() c.DrawModel = function() seen = lit end return c end
+	KH2Sora.TownLight, KH2Sora.TownUnlight = function(e) check.eq(e, p) lit = true return true end, function() lit = false end
+	check.eq(hooks.PrePlayerDraw(p), true) check.eq(seen, true) check.eq(lit, false)
+	lit, _G.ClientsideModel = true, function() return nil end -- cl_townsky.lua's own hook came first
+	world = { newPly() } p = world[1]
+	check.eq(hooks.PrePlayerDraw(p), true) check.eq(lit, false, "no stand-in could be made")
+	KH2Sora.TownLight, KH2Sora.TownUnlight, _G.ClientsideModel = nil, nil, make
+end)

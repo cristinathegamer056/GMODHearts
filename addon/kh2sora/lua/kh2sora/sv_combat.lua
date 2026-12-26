@@ -31,8 +31,8 @@
 --   that instance is the only one that sweeps; it is published as KH2Sora.Blade for later glue. Damage / React / Strike
 --   hold no data (Params is a static table).
 -- HP (spec 9, same scale both ways): KH2Sora.ApplySoraHp(ply, on): on become / respawn as Sora while
---   kh2sora_feature_combat is 1, max HP = HP = soraHp (20, DATA) x kh2sora_hp_scale x kh2sora_hp_max / 100; become 0: back to max 100 (sandbox)
---   when we had set it (whatever the feature is by then).
+--   kh2sora_feature_combat is 1, max HP = HP = soraHp (20, DATA) x kh2sora_hp_scale x kh2sora_hp_max / 100; become 0: back to the maximum he had before
+--   (ply.kh2sora_plainmax) when we had set ours (whatever the feature is by then). In the middle of a life both keep his share of health, and a boss fight's maximum is the fight's.
 -- Log (kh2sora_debug_combat 1):
 --   kh2sora: SWING %s d74=%d d75=%d wep=%s len=%.1f k=%.3f   per swing start (motion name, combo counters after the
 --       press, the weapon class, its length (u) and the sphere scale: 33.5 / 1.000 for the Keyblade)
@@ -305,19 +305,39 @@ cvars.AddChangeCallback("kh2sora_hp_max", function()
 	end
 end, "kh2sora_combat_hp")
 
-function KH2Sora.ApplySoraHp(ply, become)
+-- his health after his maximum became `max`: the same share of it (off and on again would heal him otherwise)
+local function share(ply, max)
+	local hp = math.min(max, Damage.keep_share(ply:Health(), ply:GetMaxHealth(), max))
+	ply:SetMaxHealth(max)
+	ply:SetHealth(hp)
+end
+-- the server's own maximum of a player who has none of ours: before Sora's, and before a fight's (sv_boss.lua hpApply)
+function KH2Sora.KeepPlainMax(ply)
+	if not ply.kh2sora_bosshp then ply.kh2sora_plainmax = ply:GetMaxHealth() end
+end
+-- keep: he becomes Sora in the middle of a life; else (a new life, the host's switches) his health is full
+function KH2Sora.ApplySoraHp(ply, become, keep)
 	if not IsValid(ply) then return end
 	if become then
 		if not on() then return end
+		local had, inFight = ply.kh2sora_hp, keep and ply.kh2sora_bosshp
+		ply.kh2sora_hp = true
+		if inFight then return end -- the fight's own maximum: sv_boss.lua puts his back
+		if not had then KH2Sora.KeepPlainMax(ply) end
 		local hp = soraMax()
+		if keep then share(ply, hp) return end
 		ply:SetMaxHealth(hp)
 		ply:SetHealth(hp)
-		ply.kh2sora_hp = true
 	elseif ply.kh2sora_hp then
 		ply.kh2sora_hp = nil
-		ply:SetMaxHealth(100) -- sandbox's player class
-		if ply:Health() > 100 then ply:SetHealth(100) end
+		if not ply.kh2sora_bosshp then share(ply, ply.kh2sora_plainmax or 100) end
 	end
+end
+-- a new life begins (sh_player_class.lua, before the game mode's own spawn code): the server's maximum again, and what the spawn makes of it is kept anew
+function KH2Sora.SoraHpEnd(ply)
+	if not ply.kh2sora_hp then return end
+	ply.kh2sora_hp = nil
+	ply:SetMaxHealth(ply.kh2sora_plainmax or 100)
 end
 
 -- ---------------------------------------------------------------- step records (from sh_move.lua)

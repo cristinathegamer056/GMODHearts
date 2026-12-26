@@ -99,7 +99,7 @@ local function start(opts)
 	_G.IsValid = function(p) return type(p) == "table" end
 	_G.file = { Exists = function(f) return f == MODEL and opts.model == true end }
 	_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
-	_G.KH2Sora = { Log = function(f, ...) log[#log + 1] = string.format(f, ...) end,
+	_G.KH2Sora = { Say = function(p, l) p:ChatPrint(l) end, Log = function(f, ...) log[#log + 1] = string.format(f, ...) end,
 		GenLoad = { read = function(_, rel) opts.reads = opts.reads or {}; opts.reads[rel] = (opts.reads[rel] or 0) + 1; return opts.tables and not (opts.lack or {})[rel] and {} or nil end } }
 	dofile("addon/kh2sora/lua/kh2sora/sv_nobuild.lua")
 	local function ply(bot, host)
@@ -188,7 +188,6 @@ check.run("own build: missing, half, different; not when it matches or when the 
 end)
 check.run("own build, client glue: one chat line once he is Sora and the tables are compared, then never again", function()
 	local chat, tick, sora, waiting, removed = {}, nil, false, 1, false
-	_G.chat = { AddText = function(...) local s = ""; for _, a in ipairs({ ... }) do if type(a) == "string" then s = s .. a end end; chat[#chat + 1] = s end }
 	_G.Color = function() return {} end
 	_G.color_white = {}
 	_G.timer = { Create = function(_, _, _, f) tick = f end, Remove = function() removed = true end }
@@ -197,7 +196,7 @@ check.run("own build, client glue: one chat line once he is Sora and the tables 
 	_G.GetConVar = function() return nil end
 	_G.file = { Exists = function() return true end }
 	_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
-	_G.KH2Sora = { Log = function() end, IsSora = function() return sora end,
+	_G.KH2Sora = { OwnLine = function(l) chat[#chat + 1] = l end, Log = function() end, IsSora = function() return sora end,
 		GenLoad = { known = function() return known("differ", "aa") end, waiting = function() return waiting end } }
 	dofile("addon/kh2sora/lua/kh2sora/cl_buildtell.lua")
 	tick(); sora = true; tick()
@@ -219,11 +218,10 @@ local function player_reads(o)
 	local is = on(unpack(o.on or {}))
 	for _, f in ipairs(NoBuild.needs(DEFS, is)) do if f ~= MODEL then L:read(f, { shared = true }) end end
 	local said, log, tick = {}, {}, nil
-	_G.chat = { AddText = function(...) said[#said + 1] = select(select("#", ...), ...) end }
 	_G.timer = { Create = function(_, _, _, f) tick = f end, Remove = function() tick = function() end end }
 	_G.GetConVar = function(n) return { GetBool = function() return is(n) end } end
 	_G.file = { Exists = function(f) return not o.gone[f] end }
-	_G.KH2Sora = { Log = function(f, ...) log[#log + 1] = string.format(f, ...) end, IsSora = function() return true end, GenLoad = L }
+	_G.KH2Sora = { OwnLine = function(l) said[#said + 1] = l end, Log = function(f, ...) log[#log + 1] = string.format(f, ...) end, IsSora = function() return true end, GenLoad = L }
 	dofile("addon/kh2sora/lua/kh2sora/cl_buildtell.lua")
 	for _ = 1, 3 do tick() end
 	return said, log
@@ -254,14 +252,13 @@ local function boss_told(o)
 	if not o.late then boss.GetBossName = named end
 	local none = { none = true }
 	local me = { GetNW2Entity = function(_, k) return k == "kh2sora_boss" and o.fighter ~= false and boss or none end }
-	_G.chat = { AddText = function(...) chat[#chat + 1] = select(select("#", ...), ...) end }
 	_G.timer = { Create = function(n, _, _, f) ticks[n] = f end, Remove = function(n) ticks[n] = nil end }
 	_G.LocalPlayer = function() return me end
 	_G.IsValid = function(e) return e ~= nil and not e.none end
 	_G.GetConVar = function() return nil end
 	_G.GetGlobal2String = function(k) return k == "kh2sora_boss_list" and "roxas=Roxas;axel=Axel;new_one=The Next" or "" end
 	_G.file = { Exists = function() return o.model ~= false end }
-	_G.KH2Sora = { Log = function(f, ...) log[#log + 1] = string.format(f, ...) end, IsSora = function() return true end,
+	_G.KH2Sora = { OwnLine = function(l) chat[#chat + 1] = l end, Log = function(f, ...) log[#log + 1] = string.format(f, ...) end, IsSora = function() return true end,
 		GenLoad = { known = function() return known(o.own or "match", "aa") end, waiting = function() return o.waiting or 0 end },
 		BossDrawn = function(e) check.eq(e, boss); assert(e:GetBossName()); if o.drawn then return false, o.drawn end; return true end }
 	dofile("addon/kh2sora/lua/kh2sora/cl_buildtell.lua")

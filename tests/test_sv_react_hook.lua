@@ -76,6 +76,7 @@ _G.KH2Sora = {
 }
 _G.KH2Sora.GenLoad = { read = function(_, rel) return rel == "kh2sora/gen/blade.lua" and {} or nil end,
 	when = function(_, rel, _, fn) fn(rel == "kh2sora/gen/blade.lua" and {} or nil, "server") end }
+require("kh2sora.sh_mapask")
 require("kh2sora.sv_combat")
 require("kh2sora.sv_react")
 

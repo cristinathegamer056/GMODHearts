@@ -17,6 +17,9 @@
 --   PC's gen/looks/<key>.lua (GenLoad opts.mine: never the server's) + its texture and puts it behind the sequence name
 --   "command" (Hud.look = { key, data, mat }, nil = Twilight Town, gen/hud.lua's own). One look at a time: the old one is
 --   let go first. why: "unknown" | "missing" | HudData.check_look's | "damaged" | "material look_<name>"; then Twilight Town is drawn.
+--   KH2Sora.HudCostume(key | "none") -> ok, why: the portraits of a world costume from this PC's gen/costume/<key>.lua, over today's of the same name;
+--   read when his costume changes (Think), one that is missing or damaged alone falls back to today's. Source keeps a loaded picture until the map
+--   changes: who tries all four costumes has up to 56 MB more in memory by then.
 --   KH2Sora.HudBake(seq) -> data, material of a sequence's sheet: every draw asks this. Textures go when Source drops them.
 --
 -- Draw (task 7), only while KH2Sora.HudOn() (read live every call: Sora off / death / feature 0 brings GMod's HUD back
@@ -85,6 +88,7 @@ Hud.data, Hud.mats, Hud.ok, Hud.why = nil, {}, false, "not loaded"
 Hud.ok2, Hud.why2 = false, "not loaded"
 Hud.ok4, Hud.why4 = false, "not loaded" -- HUD H4: the ability screen's parts (cl_abilmenu.lua)
 Hud.look = nil
+Hud.costume = nil
 
 local function featureOn() return cvHud ~= nil and cvHud:GetBool() end
 
@@ -160,15 +164,55 @@ function KH2Sora.HudLook(key)
 	return true
 end
 
+local FACE_AGS = Params.hudFaceAg.value[1]
+local FORM_FACE = {} -- form id -> its portrait's sheet and sequence
+for id, f in pairs(Forms.DEFS) do FORM_FACE[id] = "face_" .. f.key end
+local toRead = {} -- the costume's portraits still to be read: a PNG takes about 7 ms, so one a frame, the one on the screen first
+local function readFace()
+	local C, name = Hud.costume, table.remove(toRead)
+	if not (C and name) then return end
+	local m = sheetMat(C.data.sheets[C.data.seqs[name].sheet])
+	if not m then return "material " .. name end
+	C.mats[name] = m
+	HudSeq.look_through(C.data, name)
+end
+function KH2Sora.HudCostume(key)
+	Hud.costume = nil
+	toRead = {}
+	HudMesh.drop()
+	if key == "none" then return true end
+	if not Hud.ok then return false, "no hud bake" end
+	local t = KH2Sora.GenLoad:read("kh2sora/gen/costume/" .. key .. ".lua", { mine = true, once = true })
+	if type(t) ~= "table" or type(t.seqs) ~= "table" then return false, "missing" end
+	local why
+	local me = LocalPlayer()
+	local now = IsValid(me) and me.GetKS_form and FORM_FACE[me:GetKS_form()] or "face"
+	for name in pairs(t.seqs) do
+		local ok, w = HudData.check_face(t, name)
+		-- every row once, as for a look: a damaged file is found here, not as an error in every HUDPaint
+		if ok and not pcall(function()
+			for _, id in pairs(FACE_AGS) do
+				HudSeq.frame(t, name, HudSeq.new(id))
+				for _, a in ipairs(HudData.anims(t, name, id)) do HudSeq.quads(t, name, id, a[3]) end
+			end
+		end) then ok, w = false, "damaged " .. name end
+		if ok then toRead[#toRead + 1] = name else why = w end
+	end
+	if #toRead == 0 then return false, why or "empty" end
+	table.sort(toRead, function(a, b) return a ~= now and (b == now or a > b) end) -- (taken from the end)
+	Hud.costume = { key = key, data = t, mats = {} }
+	return true, readFace() or why
+end
+
 function KH2Sora.HudBake(seq)
+	local C = Hud.costume
+	if C and C.mats[seq] then return C.data, C.mats[seq] end
 	local L, d = Hud.look, Hud.data
 	if L and seq == "command" then return L.data, L.mat end
 	local q = d and d.seqs[seq]
 	return d, q and Hud.mats[q.sheet]
 end
 
-local FORM_FACE = {} -- form id -> its portrait's sheet and sequence
-for id, f in pairs(Forms.DEFS) do FORM_FACE[id] = "face_" .. f.key end
 
 local tried = false
 local function load()
@@ -234,6 +278,20 @@ function KH2Sora.HudOn()
 end
 
 hook.Add("Think", "kh2sora_hud_load", poll)
+local dressed = "none" -- the costume whose portraits were asked for
+hook.Add("Think", "kh2sora_hud_costume", function()
+	if not featureOn() or not Hud.ok or not KH2Sora.CostumeOf then return end
+	local me = LocalPlayer()
+	local key = IsValid(me) and KH2Sora.CostumeOf(me) or "none"
+	if key == dressed then
+		local lack = toRead[1] and readFace()
+		if lack then KH2Sora.Log("HUD costume portraits %s: %s: Sora's are shown for it", key, lack) end
+		return
+	end
+	dressed = key
+	local _, why = KH2Sora.HudCostume(key)
+	if why then KH2Sora.Log("HUD costume portraits %s: %s: Sora's are shown for it", key, why) end
+end)
 
 -- ---------------------------------------------------------------- drawing helpers (KH2Sora.HudDraw: H2 / H3 / H4 reuse)
 local function dbg(fmt, ...)
@@ -780,6 +838,9 @@ end
 -- face of the leader's body anew when that is another one, EXE), else Sora's. It changes in the same picture as
 -- the plate and its burst (PUBLIC SN 54.6 s, back 81.4 s): FormTotal, as DriveGauge.view. The step's own form (KS_form) can be ahead of that
 local faceName, worn = "face", nil -- worn = the last form seen under the form gauge
+local faceFrom = nil -- the costume it was from
+local function has(name) return Hud.costume and Hud.costume.mats[name] or Hud.mats[name] end
+local function faceBake(d, name) return Hud.costume and Hud.costume.mats[name] and Hud.costume.data or d end
 local function facePick(d, me)
 	if Hud.mats.face_roxas and d.sheets.face_roxas and KH2Sora.CharacterOf and KH2Sora.CharacterOf(me) == "roxas" then return "face_roxas" end
 	if not (me.GetFormTotal and me:GetFormTotal() > 0) then
@@ -788,7 +849,7 @@ local function facePick(d, me)
 	end
 	local n = me.GetKS_form and FORM_FACE[me:GetKS_form()]
 	worn = n or worn
-	return worn and Hud.mats[worn] and worn or "face"
+	return worn and has(worn) and worn or "face"
 end
 local function buildFace(d, name)
 	local L = { n = 0 }
@@ -827,6 +888,7 @@ end
 -- the face (Sora's, or Roxas' while he plays as Roxas), over the frame and the HP gauge
 local function drawFace(d, ox, oy, unit)
 	local name = faceName
+	d = faceBake(d, name)
 	local own = ownFace()
 	if own then -- in the colour KH2 gives the face now (red at low HP and at a hit)
 		local q = d.seqs[name] and HudSeq.quads(d, name, faceSt.ag, HudSeq.frame(d, name, faceSt))[1]
@@ -848,8 +910,9 @@ local faceWant = FACE_AG.normal
 local function faceState(d, low, hit, dt, ko)
 	local want = ko and FACE_AG.ko or low and FACE_AG.low or FACE_AG.normal
 	local name = facePick(d, LocalPlayer())
-	if name ~= faceName then -- another body's face: made in the state's group (EXE), also during the hurt face
-		faceName, faceWant = name, want
+	d = faceBake(d, name)
+	if name ~= faceName or Hud.costume ~= faceFrom then -- another body's face: made in the state's group (EXE), also during the hurt face
+		faceName, faceWant, faceFrom = name, want, Hud.costume
 		HudSeq.restart(faceSt, want)
 	end
 	if hit then HudSeq.restart(faceSt, FACE_AG.hurt) end

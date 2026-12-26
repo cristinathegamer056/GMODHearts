@@ -52,6 +52,7 @@ local function body(o)
 		if k:match("^Is") or k:match("^Get") or k:match("^In") then return function() return false end end
 	end })
 end
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 dofile("addon/kh2sora/lua/kh2sora/sh_move.lua")
 for _, n in ipairs({ "actorpush", "pushpost" }) do GetConVar("kh2sora_feature_" .. n).v = 1 end
 local DRAW_JUMP = 4
@@ -161,4 +162,29 @@ check.run("what is still taken", function()
 	check.eq(moved(vec(3, 2, 72.5), body({ mt = 3 })), true, "any other ground: no lift")
 	GetConVar("kh2sora_feature_actorpush").v = 0
 	check.eq(moved(vec(3, 2, 72.5)), false, "actorpush 0 = as before"); GetConVar("kh2sora_feature_actorpush").v = 1
+end)
+
+-- Twilight Town's stage comes up under a crowd (seen live 2026-12-24): a SetPos beside others looks like the shadow's push and is put back; MoveBy is not
+check.run("the ground comes up under a crowd: SetPos is undone beside another, KH2Sora.MoveBy takes him along", function()
+	for _, way in ipairs({ "SetPos", "MoveBy" }) do
+		local act, q = ACT.player(), sora(3, vec(900, 0, 0))
+		local p = sora(2, vec(29, 5, 0))
+		function p:SetDrawPos(v) self.draw = v end
+		function p:GetStepPos() return self.step end
+		function p:SetStepPos(v) self.step = v end
+		function p:GetStepPrev() return self.prev end
+		function p:SetStepPrev(v) self.prev = v end
+		p.step, p.prev, p.kh2soraWay = vec(29.5, 5, 0), vec(28.5, 5, 0), { { x = 28, y = 5, z = 0 } }
+		all = { act, p, q }
+		act.pos = act.pos + vec(0, 0, 39)
+		if way == "SetPos" then p:SetPos(p.pos + vec(0, 0, 39)) else KH2Sora.MoveBy(p, vec(0, 0, 39)) end
+		hooks["Tick/kh2sora_move_post"]()
+		if way == "SetPos" then check.eq(p.pos.z, 0, "undone (if this ever changes, MoveBy may go)")
+		else
+			check.eq(p.pos.z, 39) check.eq(p.draw.z, 39) check.eq(p.step.z, 39) check.eq(p.prev.z, 39)
+			check.eq(p.step.x, 29.5, "in the middle of his step") check.eq(p.kh2soraWay, nil, "his old way is no way back")
+		end
+	end
+	local plain = body({ index = 4, player = true, mt = 2, pos = vec(1, 2, 3) })
+	KH2Sora.MoveBy(plain, vec(0, 0, 5)) check.eq(plain.pos.z, 8, "whoever is no Sora: a SetPos")
 end)

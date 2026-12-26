@@ -28,16 +28,26 @@ check.run("no switch that is not for players: own builds, debug, combat basics",
 end)
 check.run("a feature that is off by default has a switch here, or is named here as none for a host; so has every form", function()
 	local NONE = { kh2sora_feature_wephand = true, kh2sora_feature_guardclang = true,
-		kh2sora_feature_pushpull = true, kh2sora_feature_shadowlag = true } -- details of weapons / sound, for tuning
+		kh2sora_feature_pushpull = true, kh2sora_feature_shadowlag = true, -- details of weapons / sound, for tuning
+		kh2sora_feature_townareas = true } -- (should it ever go off again) the town's other areas: no row, for they go with the map's own switch
 	local have = {}
 	for _, r in ipairs(HostSet.ROWS) do have[r.switch] = true end
 	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	for _, n in ipairs({ "kh2sora_feature_costumes", "kh2sora_feature_nametags" }) do check.eq(have[n], true, n .. ": on from the start, and the guide says the host can switch it") end
 	for n in init:gmatch('CreateConVar%("(kh2sora_feature_[%w_]+)", "0"') do
 		if n ~= "kh2sora_feature_ownbuild" and n ~= "kh2sora_feature_standin" then
 			check.eq(have[n] == true or NONE[n] == true, true, n .. ": add a row to core/hostset.lua")
 		end
 	end
 	for _, d in pairs(require("kh2sora.core.forms").DEFS) do check.eq(d.feature == nil or have[d.feature] == true, true, d.key) end
+end)
+check.run("the Twilight Town map: the host's switch, on from the start", function()
+	local r, v = HostSet.parse("town", "1")
+	check.eq(r and r.switch, "kh2sora_feature_town"); check.eq(v, 1); check.eq(r and r.label, "Twilight Town map"); check.eq(r and r.needs, nil)
+	check.eq(r and r.note, nil, "it works at once (sv_town.lua)")
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	check.eq(init:match('CreateConVar%("kh2sora_feature_town", "(%d)"'), "1")
+	check.eq(HostSet.decode("town 1\n").town, 1)
 end)
 check.run("who may: console, single player, host, superadmin; a plain admin and a guest not", function()
 	for _, k in ipairs({ "console", "single", "host", "super" }) do check.eq(HostSet.allowed({ [k] = true }), true, k) end
@@ -194,6 +204,13 @@ check.run("every level, number and Keyblade a host sets on the page has its limi
 	local init = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local it = init:read("*a"); init:close()
 	for _, r in ipairs(HostSet.SETTINGS) do check.eq(it:find('CreateConVar("' .. r.cvar .. '"', 1, true) ~= nil, true, r.cvar) end
 end)
+check.run("the Sandlot's day is one of them: 0 or 1, replicated, normal at the start, kept as the others", function()
+	local s = HostSet.setting("kh2sora_town_day")
+	check.eq(s ~= nil and s.lo == 0 and s.hi == 1, true); check.eq(HostSet.value("kh2sora_town_day", 1), "1"); check.eq(HostSet.value("kh2sora_town_day", 2), nil)
+	check.eq(HostSet.decode(HostSet.encode({ kh2sora_town_day = "1" })).kh2sora_town_day, "1")
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	check.eq(init:find('CreateConVar%("kh2sora_town_day", "0", FCVAR_REPLICATED, [^\n]*, 0, 1%)') ~= nil, true)
+end)
 check.run("the saved text holds both; every value is checked against its own limits", function()
 	local t = { pvp = 1, kh2sora_roll_level = "0", kh2sora_keyblade = "r0" }
 	check.eq(HostSet.encode(t), "pvp 1\nkh2sora_roll_level 0\nkh2sora_keyblade r0\n")
@@ -233,7 +250,7 @@ check.run("every host command tells HostKeep after its own check, and after a re
 	local cmds, kept = {}, {}
 	_G.math.Clamp = function(v, lo, hi) return math.min(math.max(v, lo), hi) end
 	_G.concommand = { Add = function(n, fn) cmds[n] = fn end }
-	local own = KH2Sora.HostKeep; KH2Sora.HostKeep = function(_, c, v) kept[#kept + 1] = c .. " " .. v end; KH2Sora.KbOn = function() return true end
+	local own = KH2Sora.HostKeep; KH2Sora.AskLog = function(_, ...) KH2Sora.Log(...) end; KH2Sora.HostKeep = function(_, c, v) kept[#kept + 1] = c .. " " .. v end; KH2Sora.KbOn = function() return true end
 	assert(loadstring(src:sub(a, b - 1)))()
 	local ARGS = { kh2sora_set_form_level = { "master", "3" }, kh2sora_set_form_keyblade = { "master", "20" } }
 	local n = 0
@@ -272,4 +289,11 @@ check.run("Data Axel: a switch of his own under the bosses', on from the start",
 	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
 	check.eq(init:match('CreateConVar%("kh2sora_feature_axel", "(%d)", FCVAR_REPLICATED'), "1"); check.eq(r.help:find("being made"), nil)
 	check.eq(HostSet.why("axel", on("kh2sora_feature_axel")), "The host has switched this off (Organization XIII bosses).")
+end)
+check.run("the world costumes and the names over players are on for everybody from the start (costumes plan Task 11)", function()
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	for _, n in ipairs({ "costumes", "nametags" }) do
+		local v, words = init:match('CreateConVar%("kh2sora_feature_' .. n .. '", "(%d)", FCVAR_REPLICATED, "([^"]*)"')
+		check.eq(v, "1", n); check.eq(words:find("being made"), nil, words)
+	end
 end)

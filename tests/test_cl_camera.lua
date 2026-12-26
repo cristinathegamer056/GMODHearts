@@ -39,6 +39,9 @@ function me:GetVelocity() return Vector(0, 0, 0) end
 function me:GetNW2Int(_, d) return d end
 me.GetNW2Float = me.GetNW2Int
 function me:KeyDown() return false end
+function me:GetObserverMode() return self.observer or 0 end
+function me:GetViewEntity() return self.through or self end
+_G.OBS_MODE_NONE = 0
 _G.LocalPlayer = function() return me end
 _G.KH2Sora = { Log = function() end, IsSora = function() return true end }
 dofile("addon/kh2sora/lua/kh2sora/cl_camera.lua")
@@ -196,6 +199,96 @@ check.run("a door, a rail and a low wall stop the camera no more than before", f
 	end)
 end)
 
+-- Twilight Town (Task 10): KH2's own walls for the camera (sh_town.lua TownWalls / TownRay), here made-up ones; its body ground is an entity
+local Town = require("kh2sora.core.town")
+local MARGIN = 5 / 2.54 -- u: KH2's 5 cm off the face
+local function camWall(x, y0, y1, z0, z1, flag) return { flag or 0x3F0, x, y1, z0, x, y0, z0, x, y0, z1, x, y1, z1 } end -- open to -x, where he stands
+local function inTown(faces, things, fn)
+	local soup = Town.grid(Town.soup({ camera = faces }, "camera"), 256)
+	KH2Sora.TownWalls = function(set) return set == "camera" or nil end
+	KH2Sora.TownRay = function(set, a, b) check.eq(set, "camera") return Town.ray(soup, a.x, a.y, a.z, b.x - a.x, b.y - a.y, b.z - a.z, true) end
+	local ok, err = pcall(inWorld, things, false, fn)
+	KH2Sora.TownWalls, KH2Sora.TownRay = nil, nil
+	if not ok then error(err, 0) end
+end
+local function rest(x, y, z) -- where the eye comes to rest behind him (he looks to -x)
+	me.pos = Vector(x, y or 0, z or -144)
+	me.alive = false; view(); me.alive = true
+	local v
+	for _ = 1, 200 do v = view() end
+	return v.origin
+end
+
+check.run("Twilight Town: the camera ends 5 cm before KH2's own wall, asked as KH2 asks: a line, from the open side only", function()
+	local free
+	inTown({}, { FLOOR }, function() free = rest(900) end)
+	check.eq(free.x > 1050, true, "nothing in the way: " .. free.x)
+	inTown({ camWall(1000, -500, 500, -144, 300) }, { FLOOR }, function()
+		check.near(rest(900).x, 1000 - MARGIN, 0.1, "before the wall")
+		check.near(rest(990).x, 1000 - MARGIN, 0.1, "his back near it")
+		check.near(rest(1010).x, free.x + 110, 0.5, "behind that wall: it does not hold it")
+	end)
+	inTown({ camWall(1000, -500, -10, -144, 300), camWall(1000, 10, 500, -144, 300) }, { FLOOR }, function()
+		check.near(rest(900).x, free.x, 0.5, "KH2's walls have no holes by mistake: a gap of 20 u is one")
+	end)
+end)
+
+check.run("Twilight Town: a player without this ground: neither KH2's walls nor the ground hold his camera, things do", function()
+	local free
+	inTown({}, { FLOOR }, function() free = rest(900) end)
+	KH2Sora.TownPlain = function(p) return p == me and me.kh2sora_townplain == true end
+	KH2Sora.IsTownGround = function(e) return e.town == true end
+	me.kh2sora_townplain = true
+	local ok, err = pcall(function()
+		inTown({ camWall(1000, -500, 500, -144, 300) }, { FLOOR }, function() check.near(rest(900).x, free.x, 0.5, "through the wall") end)
+		inTown({ camWall(1000, -500, 500, -144, 300) }, { FLOOR, box(960, -200, -144, 980, 200, 100) }, function() check.near(rest(900).x, 960 - 4 - MARGIN, 0.5, "a thing") end)
+		local no = function() return false end
+		local ground, got = { town = true, IsPlayer = no, IsNPC = no, IsNextBot = no, GetClass = function() return "kh2sora_town" end }, {}
+		local line, hull = _G.util.TraceLine, _G.util.TraceHull
+		_G.util.TraceHull = function(t) got[#got + 1] = t.filter(ground) return hull(t) end
+		_G.util.TraceLine = function(t) got[#got + 1] = t.filter(ground) return line(t) end
+		for _ = 1, 3 do view() end
+		_G.util.TraceLine, _G.util.TraceHull = line, hull
+		check.eq(#got > 0, true) for _, v in ipairs(got) do check.eq(v, false, "the ground, also in a build without walls") end
+	end)
+	me.kh2sora_townplain, KH2Sora.TownPlain, KH2Sora.IsTownGround = nil, nil, nil
+	if not ok then error(err, 0) end
+end)
+
+check.run("Twilight Town: a flat face of kind 5 over the square holds only the eye's height (EXE)", function()
+	local lid = { 0x5, 0, -500, -50, 0, 500, -50, 2000, 500, -50, 2000, -500, -50 } -- open to below
+	local low, high
+	inTown({}, { FLOOR }, function() high = rest(900) end)
+	check.eq(high.z > -50, true, "the eye would be over it: " .. high.z)
+	inTown({ lid }, { FLOOR }, function() low = rest(900) end)
+	check.near(low.z, -50 - MARGIN, 0.1, "5 cm under it") check.near(low.x, high.x, 1.5, "as far off as before")
+	lid[1] = 0x3F0
+	inTown({ lid }, { FLOOR }, function() low = rest(900) end)
+	check.eq(low.x < high.x - 20, true, "any other kind draws it in: " .. low.x)
+end)
+
+check.run("Twilight Town: things stop the camera as on every map, the nearer counts; the body's ground does not", function()
+	local thing = box(960, -200, -144, 980, 200, 100)
+	inTown({ camWall(1000, -500, 500, -144, 300) }, { FLOOR, thing }, function() check.near(rest(900).x, 960 - 4 - MARGIN, 0.5, "the thing before the wall") end)
+	inTown({ camWall(940, -500, 500, -144, 300) }, { FLOOR, thing }, function() check.near(rest(900).x, 940 - MARGIN, 0.1, "the wall before the thing") end)
+	local no = function() return false end
+	local ground = { IsPlayer = no, IsNPC = no, IsNextBot = no, GetClass = function() return "kh2sora_town" end }
+	KH2Sora.IsTownGround = function(e) return e == ground end
+	local got = {}
+	local function look()
+		local line, hull = _G.util.TraceLine, _G.util.TraceHull
+		_G.util.TraceHull = function(t) got[#got + 1] = t.filter(ground) return hull(t) end
+		_G.util.TraceLine = function(t) got[#got + 1] = t.filter(ground) return line(t) end
+		for _ = 1, 3 do view() end
+		_G.util.TraceLine, _G.util.TraceHull = line, hull
+	end
+	inTown({}, { FLOOR }, look)
+	check.eq(#got > 0, true) for _, v in ipairs(got) do check.eq(v, false, "with walls of its own") end
+	got = {} look()
+	check.eq(#got > 0, true) for _, v in ipairs(got) do check.eq(v, true, "a build without them: the ground stops it") end
+	KH2Sora.IsTownGround = nil
+end)
+
 check.run("without the boss files: the KH2 camera's own view", function()
 	local v = view()
 	check.eq(v ~= nil and v.drawviewer, true)
@@ -205,6 +298,74 @@ check.run("CameraOn: the KH2 camera is this player's view (cl_boss.lua: his even
 	check.eq(KH2Sora.CameraOn(me), true)
 	cvs.kh2sora_feature_camera = "0"; check.eq(KH2Sora.CameraOn(me), false, "off = first person"); cvs.kh2sora_feature_camera = "1"
 	me.alive = false; check.eq(KH2Sora.CameraOn(me), false); me.alive = true
+end)
+
+check.run("in deep water his view angles are level (the KH2 camera looks down on him: swimming on would take him under), on a ladder and on land the camera's", function()
+	for _ = 1, 30 do view() end
+	for _, way in ipairs({ "water", "ladder", "dry", "none" }) do
+		KH2Sora.EngineWay = function() return way ~= "none" and way or nil end
+		local got = {}
+		local cmd = { SetViewAngles = function(_, a) got[#got + 1] = a.p end }
+		local p = view().angles.p
+		hooks["InputMouseApply/kh2sora_camera"](cmd, 0, 0); hooks["CreateMove/kh2sora_camera"](cmd)
+		check.eq(#got, 2); check.eq(p > 3, true, "it looks down: " .. p)
+		for _, a in ipairs(got) do check.eq(a, way == "water" and 0 or p, way) end
+	end
+	KH2Sora.EngineWay = nil
+end)
+
+-- mistake hunt, in 1.3.0: the Camera tool's key, a prop's "Drive", an admin's spectating did nothing on the picture
+check.run("somebody else has given him a view (Camera tool, a map's camera, Drive, spectating): all of ours steps aside, and comes back behind him", function()
+	local function hands() -- what this file takes: the picture, his own body in it, the mouse, the view angles, the crosshair
+		local set = 0
+		local cmd = { SetViewAngles = function() set = set + 1 end }
+		local v = view()
+		local mouse = hooks["InputMouseApply/kh2sora_camera"](cmd, 5, 5)
+		hooks["CreateMove/kh2sora_camera"](cmd)
+		return v ~= nil, hooks["ShouldDrawLocalPlayer/kh2sora_camera"](me) == true, mouse == true, set, hooks["HUDShouldDraw/kh2sora_camera"]("CHudCrosshair") == false, KH2Sora.CameraActive()
+	end
+	local function are(on, what)
+		local v, body, mouse, set, cross, active = hands()
+		check.eq(v, on, what .. ": picture"); check.eq(body, on, what .. ": body"); check.eq(mouse, on, what .. ": mouse"); check.eq(set, on and 2 or 0, what .. ": angles")
+		check.eq(cross, on, what .. ": crosshair"); check.eq(active, on, what)
+	end
+	are(true, "his own")
+	for _, how in ipairs({ "through", "observer" }) do
+		me[how] = how == "through" and {} or 5
+		for _ = 1, 3 do are(false, how) end
+		check.eq(KH2Sora.CameraOn(me), true, "a boss's scenes ask this: they keep their right")
+		me[how] = nil
+		are(true, "back from " .. how); check.eq(view().origin.x < -50, true, "behind him")
+	end
+	for _, scene in ipairs({ "BossHold", "BossWatch", "BossIntroWants" }) do
+		local was = KH2Sora[scene]
+		me.through = {}
+		KH2Sora[scene] = function() return scene == "BossWatch" and Vector(500, 0, 50) or true end
+
+		check.eq(view() ~= nil, true, scene .. ": a boss's scene has the picture")
+		KH2Sora[scene], me.through = was, nil
+	end
+	KH2Sora.BossIntroOn, KH2Sora.BossIntroWants, me.through = function() return true end, function() return false end, {}
+	are(false, "the fight itself, after its start scene")
+	KH2Sora.BossIntroOn, KH2Sora.BossIntroWants, me.through = nil, nil, nil
+	view()
+end)
+
+check.run("a gun's shoulder camera steps aside too, at once and with no turn of his view", function()
+	local on, turned, eye, draw = true, 0, KH2Sora.ShoulderEye, KH2Sora.ShoulderCamOn
+	KH2Sora.ShoulderCamOn, KH2Sora.ShoulderEye = function() return on end, function() return Vector(-30, 10, 60) end
+	KH2Sora.ShoulderAim, me.SetEyeAngles = function() end, function() turned = turned + 1 end
+	for _ = 1, 40 do view() end
+	check.eq(KH2Sora.ShoulderW(), 1); turned = 0
+	me.through = {}
+	check.eq(view(), nil); check.eq(KH2Sora.ShoulderW(), 0); check.eq(hooks["ShouldDrawLocalPlayer/kh2sora_camera"](me), nil)
+	check.eq(hooks["HUDShouldDraw/kh2sora_camera"]("CHudCrosshair"), nil); check.eq(turned, 0)
+	me.through = nil
+	for _ = 1, 40 do view() end
+	check.eq(KH2Sora.ShoulderW(), 1)
+	on = false
+	for _ = 1, 40 do view() end
+	KH2Sora.ShoulderCamOn, KH2Sora.ShoulderEye, me.SetEyeAngles = draw, eye, nil
 end)
 
 check.run("D-BOSS-32: the hook hands its finished view to the intro and shows what comes back", function()
@@ -640,4 +801,32 @@ check.run("KH2's start scene (Data Axel plan Task 20): the camera under it takes
 	end
 	check.near(turned(), 0, 0.01); holds = false; check.eq(turned() > 5, true)
 	_G.GetConVarNumber, KH2Sora.Pad, KH2Sora.BossIntroHolds = num, pad, nil
+end)
+
+check.run("on the skateboard the camera follows closer, as KH2's reads his run speed there (20 instead of 8)", function()
+	local function lag(run)
+		KH2Sora.BoardRun = run and function(p) check.eq(p, me) return run end or nil
+		local was, far = me.pos, 0
+		me.pos = Vector(0, 0, 0)
+		for _ = 1, 120 do view() end
+		for i = 1, 60 do me.pos = Vector(i * 4, 0, 0); far = me.pos:Distance(view().origin) end
+		me.pos = was; KH2Sora.BoardRun = nil
+		return far
+	end
+	local foot, board = lag(nil), lag(20)
+	check.near(lag(8), foot, 0.05, "8 = as on foot")
+	check.eq(board > foot + 1 and board < 193, true, "he comes toward it from 193 u away, and it keeps more of that: " .. foot .. " " .. board)
+end)
+
+check.run("he is put far away in the dark (Twilight Town's hidden arena): CameraAnew, and it stands behind him in the next picture; without it it flies there. No camera: nothing", function()
+	local function away(p, e) return math.sqrt((p.x - e.x) ^ 2 + (p.y - e.y) ^ 2 + (p.z - e.z) ^ 2) end
+	KH2Sora.BossIntroOn, KH2Sora.DrawYaw = nil, function() return 90 end
+	me.alive = false view() KH2Sora.CameraAnew() me.alive = true
+	for _ = 1, 100 do view() end
+	local usual = away(me.pos, view().origin)
+	me.pos = Vector(-1640, -14138, 101) check.eq(away(me.pos, view().origin) > 5000, true, "it flies")
+	me.pos = Vector(0, 0, 4480) KH2Sora.CameraAnew()
+	local e = view().origin check.near(away(me.pos, e), usual, 5) check.eq(e.y < me.pos.y - 50, true, "behind him")
+	for _ = 1, 30 do check.near(away(me.pos, view().origin), usual, 5) end
+	me.pos, KH2Sora.DrawYaw = Vector(0, 0, 0), nil me.alive = false view() me.alive = true
 end)

@@ -39,7 +39,7 @@
 --   row sys13 (se000 #107).
 -- Wall spark (fx plan task 6): a Sora's mode goes into the wall rebound (mode wall / airwall, KS_mseq moved: core/fxpick.lua
 --   wall_step) -> "hit_guard" (W_EX010 element 3, EXE) at the blade's contact with the world: the drawn Keyblade's
---   grip -> tip line (kb02 basis, as the trail) traced against the map (MASK_SOLID_BRUSHONLY) when this client sees the mode
+--   grip -> tip line (kb02 basis, as the trail) traced against the map (sh_mapask.lua) when this client sees the mode
 --   start (no netvar for the spot; GUESS: he has moved a few units with the rebound by then), turned from the hit normal
 --   (FxPick.wall_yaw), + the wall clank (cl_sound.lua play_effect "wall" = se500 #10, EXE, needs kh2sora_feature_sound
 --   and a build that carries the clip). The blade line missed or starts inside the wall (the rebound pose points it elsewhere):
@@ -89,7 +89,8 @@
 --   Drive 0 a Sora is watched from the networked start of such a move to the end of the drawn one; nobody else costs anything,
 --   nothing is read before the first such move. A pack nobody needs for DRIVE_GRACE s is dropped alone ("why=unworn form=ground").
 --   An index without them: ONE "FX no ability effects for <move> ..".
--- KH2Sora.FX.spawn(elemName, pos, yaw) -> bool   (task 6 uses it for the wall spark) pos Vector, yaw GMod degrees.
+-- KH2Sora.FX.spawn(elemName, pos, yaw, by) -> bool   (task 6 uses it for the wall spark) pos Vector, yaw GMod degrees, by = whose it is (nil = nobody's:
+--   it keeps its colours in every costume).
 -- KH2Sora.FX.code(ply, what, at, tag) / .code_end(ply, tag)   effects started by code (fx hookup task 4; no caller yet: Limit)
 -- KH2Sora.FX.on_hit(attacker, pos, n, yaw, left, eoh, body, form)   (cl_sound.lua's receiver) the spark of the window's owner (fx hookup task 3): the
 --   Keyblade's, or for a body volume / atkp Flags & 2 the form's own (packs) / base Sora's (pack "ground" / "air")
@@ -189,6 +190,28 @@ local function check()
 end
 
 -- ---- materials ----
+-- What belongs to a Sora in Timeless River's clothes has no colour (costumes plan Task 8). greyTex = this build's gen/fxgrey.lua; none = nothing is grey, a
+-- picture without a grey copy on this PC keeps its colours, and so do its corners
+local greyTex, greyOf
+do
+local Grey, GREY = include("kh2sora/core/fxgrey.lua"), include("kh2sora/core/costume.lua").GREY
+local asked = false
+function greyOf(who) -- -> bool
+	if not (KH2Sora.CostumeOf and who and IsValid(who) and who.IsPlayer and who:IsPlayer()) or not GREY[KH2Sora.CostumeOf(who)] then return false end
+	if not asked then
+		asked = true
+		greyTex = Grey.check((KH2Sora.GenLoad:read("kh2sora/gen/fxgrey.lua", { mine = true, once = true })))
+	end
+	return greyTex ~= nil
+end
+local there = {} -- picture -> bool
+function Pub.greyed(tex) -- can it be? (no picture: always)
+	if not tex then return true end
+	if there[tex] == nil then there[tex] = greyTex[tex] ~= nil and (not KH2Sora.HasFile or KH2Sora.HasFile("materials/kh2sora/fx/" .. tex .. "_g.vtf")) end
+	return there[tex]
+end
+function Pub.uncolour(v, n, tex) Grey.colours(v, n, tex and greyTex[tex] or Grey.PLAIN) end
+end
 local mats = {}
 local OVER = 16 -- batch flag (core/fxpack.lua): KH2 draws it with its depth test off. Only where its owner says so (inst.over: sight below; cl_bossfx.lua)
 local FRONT = 32 -- .. only the triangles that face the eye (core/fxplay.lua front)
@@ -214,14 +237,15 @@ cvars.AddChangeCallback("kh2sora_fx_bright", function()
 	askLight()
 	for m, full in pairs(dimmed) do shine(m, full) end
 end, "kh2sora_fx")
-local function matFor(tex, blend, over, half, scene)
+local function matFor(tex, blend, over, half, scene, grey) -- grey: its copy without colour (core/fxgrey.lua)
 	local kh2 = cvLook:GetBool()
 	local dims = kh2 and (blend or 0) == 0 and not scene
 	local name = FxPick.mat_name(tex, blend, over, kh2 and ((half and "h" or "k") .. (scene and blend == 0 and "s" or "")) or nil)
+	if grey then name = name .. "_g" end
 	local m = mats[name]
 	if m then return m end
 	local kv = {
-		["$basetexture"] = tex and ("kh2sora/fx/" .. tex) or "vgui/white",
+		["$basetexture"] = tex and ("kh2sora/fx/" .. tex .. (grey and "_g" or "")) or "vgui/white",
 		["$vertexcolor"] = 1, ["$vertexalpha"] = 1, ["$nocull"] = 1,
 	}
 	if kh2 then kv["$gammacolorread"], kv["$linearwrite"] = 1, 1 end
@@ -440,11 +464,13 @@ local function drawQuads(mat, v, n)
 	render.SetMaterial(mat)
 	hand(v, n, 4)
 end
-function quads(L, v)
+function quads(L, v, who)
 	local n = #v / STRIDE
 	if n < 4 then return end
+	local grey = greyOf(who) and Pub.greyed(L.tex)
+	if grey then Pub.uncolour(v, n, L.tex) end
 	if L.half and not cvLook:GetBool() then FX.cut_full(v, n) end
-	local mat, view = matFor(L.tex, L.blend or 0, nil, L.half), nil
+	local mat, view = matFor(L.tex, L.blend or 0, nil, L.half, nil, grey), nil
 	if not cvPlain:GetBool() and EyePos then
 		C.frameNo = FrameNumber()
 		view = viewNow(EyeAngles(), EyePos())
@@ -480,7 +506,7 @@ local function sight(live)
 		if inst and inst.e and inst.e.over then
 			eye = eye or EyePos()
 			local p = f.pos
-			inst.over = not util.TraceLine({ start = eye, endpos = Vector(p.x, p.y, p.z + OVER_UP), mask = MASK_SOLID_BRUSHONLY }).Hit or nil
+			inst.over = not KH2Sora.MapLine({ start = eye, endpos = Vector(p.x, p.y, p.z + OVER_UP) }).Hit or nil
 		end
 	end
 end
@@ -493,8 +519,8 @@ local SITS, RISE = 8, 16 -- units
 local wallTr, wallOut, wallTo = {}, {}, Vector(0, 0, 0)
 local function covered(x, y, z)
 	wallTo.x, wallTo.y, wallTo.z = x, y, z
-	wallTr.start, wallTr.endpos, wallTr.mask, wallTr.output = C.eye, wallTo, MASK_SOLID_BRUSHONLY, wallOut
-	local tr = util.TraceLine(wallTr) or wallOut
+	wallTr.start, wallTr.endpos, wallTr.output = C.eye, wallTo, wallOut
+	local tr = KH2Sora.MapLine(wallTr) or wallOut
 	local p = tr.Hit and tr.HitPos
 	return p and (p.x - x) ^ 2 + (p.y - y) ^ 2 + (p.z - z) ^ 2 > SITS * SITS or false
 end
@@ -515,11 +541,11 @@ end
 
 -- the ground under an effect that lies on it (core/fxplay.lua FX.ground, D-BOSS-85): looked for once where it stands, again when it has gone 8 u
 -- (at most every 1/20 s)
-local GROUND = { mask = MASK_SOLID_BRUSHONLY, start = Vector(0, 0, 0), endpos = Vector(0, 0, 0) }
+local GROUND = { start = Vector(0, 0, 0), endpos = Vector(0, 0, 0) }
 local function probe(x, y, z)
 	GROUND.start:SetUnpacked(x, y, z + 30)
 	GROUND.endpos:SetUnpacked(x, y, z - 50)
-	local tr = util.TraceLine(GROUND)
+	local tr = KH2Sora.MapLine(GROUND)
 	return tr.Hit and not tr.StartSolid and tr.HitPos.z or nil
 end
 local function groundOf(f, b)
@@ -549,12 +575,14 @@ local function drawOne(f)
 		if e.packed and e.packed.flow then fd = e.packed.frames[f.frame + 1] end
 	end
 	if f.inst and f.inst.e and f.inst.e.aged then FX.trace(f) end
+	local his = f.inst and greyOf(f.inst.owner or f.inst.by or f.inst.kb or f.inst.follow) or nil
 	local rec, lie = C.meshes and f.inst and f.inst.e, f.inst and f.inst.e and f.inst.e.lie
 	local all = rec and (fd == rec.frames[f.frame + 1] and rec.frames or rec.packed and rec.packed.frames)
 	for bi, b in ipairs(fd.batches) do
 		local mask = lie and FX.mask(fd.batches, bi)
 		if math.floor((b.flags or 0) / MORE) % 2 == 0 and mask ~= "nothing" then
-			local mat = matFor(b.tex, b.blend, over and math.floor((b.flags or 0) / OVER) % 2 == 1, half and b.tex ~= nil, f.inst and f.inst.scene) -- (no picture: 255 = full, D-FX-25)
+			local grey = his and Pub.greyed(b.tex)
+			local mat = matFor(b.tex, b.blend, over and math.floor((b.flags or 0) / OVER) % 2 == 1, half and b.tex ~= nil, f.inst and f.inst.scene, grey) -- (no picture: 255 = full, D-FX-25)
 			local front = math.floor((b.flags or 0) / FRONT) % 2 == 1
 			if f.inst and f.inst.e and FX.grounded(f.inst.e, b) then groundOf(f, b) end
 			if b.push and behind == nil then behind = hidden(f) end
@@ -574,6 +602,7 @@ local function drawOne(f)
 				C.fwd = C.fwd or C.ang:Forward()
 				FX.nearer(vbuf, n, C.eye, C.fwd, type(b.push) == "table" and FX.toward(b.push, f.yaw or 0, basis, C.fwd) or b.push)
 			end
+			if grey and not m then Pub.uncolour(vbuf, n, b.tex) end
 			if half and b.tex and C.old then FX.cut_full(vbuf, n) end
 			if k and k.want then
 				m = Mesh(mat)
@@ -636,13 +665,15 @@ end
 function Pub.draw_quads(row, v) quads(row, v) end
 
 -- ---- public ----
-function Pub.spawn(elem, pos, yaw)
+function Pub.spawn(elem, pos, yaw, by) -- by: whose it is
 	if not on() or not check() then return false end
-	local ok = FX.spawn(fxp, elem, { x = pos.x, y = pos.y, z = pos.z }, yaw or 0, UnPredictedCurTime())
+	local ok = FX.spawn(fxp, elem, { x = pos.x, y = pos.y, z = pos.z }, yaw or 0, UnPredictedCurTime(), nil, by and { by = by } or nil)
 	if ok then dbg("FX spawn %s pos=%.0f,%.0f,%.0f", elem, pos.x, pos.y, pos.z) end
 	return ok
 end
 
+-- an element of gen/fx.lua as it is, also with the effects off | nil: this build has none (cl_orbs.lua)
+function Pub.elem(name) return check() and fxData.elements[name] or nil end
 -- sndfix2: true when this file plays the Guard spark (and its sound) for a BlockSeq rise: fx on and gen/fx.lua usable
 -- (the Think below returns before the Guard spark otherwise). cl_sound.lua's Guard clang fallback stays silent then.
 function Pub.guard_plays()
@@ -894,6 +925,7 @@ end
 -- a Sora drawn this frame (his parts, the Keyblade included, are drawn from PostPlayerDraw too); the trail steps in the
 -- translucent pass below, after every opaque draw, so the Keyblade's bones are this frame's
 hook.Add("PostPlayerDraw", "kh2sora_fx", function(ply)
+	if KH2Sora.PartsOf == ply then return end -- (cl_parts.lua: the engine asks again for each part that hangs on him)
 	if not on() or state ~= "on" then return end
 	Pub.stamp(ply)
 end)
@@ -941,7 +973,7 @@ end
 local function guardSpark(ply, seq, elem, dir)
 	local p, yaw = FxPick.guard_spot(at(ply), dir, yawOf(ply))
 	local pos = Vector(p.x, p.y, p.z)
-	Pub.spawn(elem, pos, yaw)
+	Pub.spawn(elem, pos, yaw, ply)
 	local key = KH2Sora.Sound and KH2Sora.Sound.play_effect and KH2Sora.Sound.play_effect(pos, elem) or nil
 	dbg("FX guard ply=%d seq=%d elem=%s snd=%s", ply:EntIndex(), seq, elem, key and tostring(key) or "none")
 end
@@ -978,16 +1010,24 @@ function Pub.item(ent, elem)
 		up = sora and Units.khcm_to_u(Items.fx_up(Forms.name(ent.GetKS_form and ent:GetKS_form() or 0))) or ent:OBBMaxs().z * Params.itemFxOther.value
 		yaw, how = ply and yawOf(ent) or ent:GetAngles().y, "body"
 	end
-	local ok = FX.spawn(fxp, elem, FX.raise({ x = pos.x, y = pos.y, z = pos.z }, up), yaw, UnPredictedCurTime(), up and ent or nil, { up = up })
+	local ok = FX.spawn(fxp, elem, FX.raise({ x = pos.x, y = pos.y, z = pos.z }, up), yaw, UnPredictedCurTime(), up and ent or nil, { up = up, by = ent })
 	dbg("FX item ent=%d elem=%s at=%s rel=%.0f,%.0f,%.0f drawnhand=%s ft=%.0f", ent:EntIndex(), elem, how, pos.x - p.x, pos.y - p.y,
 		pos.z - p.z + (up or 0), hand and string.format("%.0f", hand.z - p.z) or "-", RealFrameTime() * 1000) -- ft: ms, the last frame
 	return ok, not ok and "elem" or nil
 end
 
+-- an element tied to him, up units over his origin, two at most of his own (the glow of a Drive orb he took: cl_orbs.lua) -> bool
+function Pub.body(ent, elem, up)
+	if not on() or not check() then return false end
+	local p = at(ent)
+	return FX.spawn(fxp, elem, FX.raise({ x = p.x, y = p.y, z = p.z }, up), yawOf(ent), UnPredictedCurTime(), ent, { up = up, by = ent, owner = ent, pool = "orb", cap = 2 })
+end
+
 local keySpark -- (below: it needs the packs)
 local WALL_ELEM = "hit_guard"
 local function wallSpark(ply, mseq)
-	local pos, normal, hit, how = nil, nil, false, "tip"
+	local GROUNDZ = 0.7 -- a floor's normal (PUBLIC)
+	local pos, normal, hit, how, flat = nil, nil, false, "tip", false -- flat: ground of Twilight Town, which KH2 marks for attacks too
 	local kb = KH2Sora.PartEnt and KH2Sora.PartEnt(ply, "keyblade")
 	local b = IsValid(kb) and kb:LookupBone(TRAIL_BONE) or nil
 	local bm = b and kb:GetBoneMatrix(b)
@@ -999,9 +1039,9 @@ local function wallSpark(ply, mseq)
 		axis = Vector(TRAIL_AXIS)
 		axis:Rotate(bm:GetAngles())
 		axis:Normalize()
-		local tr = util.TraceLine({ start = base, endpos = base + axis * reach, mask = MASK_SOLID_BRUSHONLY, filter = ply })
-		if tr.Hit and not tr.StartSolid then
-			pos, normal, hit, how = tr.HitPos, tr.HitNormal, true, "blade"
+		local tr, mark = KH2Sora.MapLine({ start = base, endpos = base + axis * reach, filter = ply, town = "attack" }, ply)
+		if tr.Hit and not tr.StartSolid and not (KH2Sora.TownHides and KH2Sora.TownHides(Vector(ply:GetPos().x, ply:GetPos().y, base.z), base, ply)) then
+			pos, normal, hit, how, flat = tr.HitPos, tr.HitNormal, true, "blade", mark ~= nil and tr.HitNormal.z > GROUNDZ
 		end
 	end
 	if not pos then
@@ -1009,17 +1049,27 @@ local function wallSpark(ply, mseq)
 		-- height, from his own axis so the trace never starts inside it (GUESS)
 		local o = ply:GetPos()
 		local from = Vector(o.x, o.y, base and base.z or (o.z + Units.khcm_to_u(FxPick.GUARD_UP)))
-		local t2 = util.TraceLine({ start = from, endpos = from + Angle(0, yawOf(ply), 0):Forward() * reach * 3,
-			mask = MASK_SOLID_BRUSHONLY, filter = ply })
+		local ahead = Angle(0, yawOf(ply), 0):Forward()
+		local t2, mark = KH2Sora.MapLine({ start = from, endpos = from + ahead * reach * 3,
+			filter = ply, town = "attack" }, ply)
 		dbg("FX wall facing trace ply=%d from=%.0f,%.0f,%.0f yaw=%.0f hit=%s startsolid=%s frac=%.2f", ply:EntIndex(), from.x, from.y,
 			from.z, yawOf(ply), tostring(t2.Hit), tostring(t2.StartSolid), t2.Fraction)
-		if t2.Hit and not t2.StartSolid then
+		-- Twilight Town: a low air swing also rebounds from the ground (marked by KH2 itself). No wall as near as his blade is long: a line from his chest
+		-- to there, a little under his feet
+		local t3, low = nil, nil
+		if (mark or not t2.Hit) and KH2Sora.TownWalls and not KH2Sora.TownPlain(ply) and KH2Sora.TownWalls("attack") and not (t2.Hit and t2.Fraction * 3 <= 1) then
+			t3, low = KH2Sora.MapLine({ start = Vector(o.x, o.y, o.z + Units.khcm_to_u(FxPick.GUARD_UP)), endpos = o + ahead * reach - Vector(0, 0, FxPick.BELOW), filter = ply, town = "attack" }, ply)
+		end
+		local from_below = FxPick.from_below(t3, low)
+		if from_below then
+			pos, normal, hit, how, flat = t3.HitPos, t3.HitNormal, true, from_below, from_below == "ground"
+		elseif t2.Hit and not t2.StartSolid then
 			pos, normal, hit, how = t2.HitPos, t2.HitNormal, true, "facing"
 		else
-			pos = from + Angle(0, yawOf(ply), 0):Forward() * reach
+			pos = from + ahead * reach
 		end
 	end
-	local yaw = normal and FxPick.wall_yaw(normal) or (yawOf(ply) + 180)
+	local yaw = normal and not flat and FxPick.wall_yaw(normal) or (yawOf(ply) + 180)
 	keySpark(ply, WALL_ELEM, false, pos, yaw)
 	local key = KH2Sora.Sound and KH2Sora.Sound.play_effect and KH2Sora.Sound.play_effect(pos, "wall", nil, ply) or nil
 	dbg("FX wall ply=%d mseq=%d elem=%s trace=%s snd=%s", ply:EntIndex(), mseq, WALL_ELEM, how,
@@ -1397,7 +1447,7 @@ keySpark = function(ply, spark, left, pos, yaw)
 	if name and FxDrive.get(dCache, name) ~= false then -- (false: no pack, or it failed)
 		driveSpawn(ply, name, UnPredictedCurTime(), "hit", { x = pos.x, y = pos.y, z = pos.z, yaw = yaw })
 	else
-		Pub.spawn(spark, pos, yaw)
+		Pub.spawn(spark, pos, yaw, ply)
 	end
 end
 -- the sparks of the Keyblades he holds are decoded when he is first seen with them
@@ -1563,7 +1613,7 @@ local function driveWatch(ply, s, dorm, now, drive)
 		dbg("FX drive revert ply=%d n=%d", ply:EntIndex(), #set)
 	end
 	local pick = not dorm and KH2Sora.Anim and KH2Sora.Anim(ply) or nil
-	if not pick or not pick.base then
+	if not pick or not pick.base or pick.engine then
 		SndTrig.pause(s.dtrig)
 		driveCut(ply, s, now)
 		Pub.light.off(ply, s)
@@ -1973,7 +2023,7 @@ local function drawPass()
 						h.strip, h.quads = h.strip or {}, h.quads or {}
 						local v = FxPick.trail_quads(Trail.strip(h.r, L.segs or 64, h.strip), L.color or WHITE, h.quads)
 						h.maxq = math.max(h.maxq or 0, #v / (4 * STRIDE))
-						quads(L, v)
+						quads(L, v, ply)
 					end
 				end
 			end
@@ -2042,7 +2092,15 @@ local function costLine()
 end
 
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_fx", function(depth, sky, sky3d)
-	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
+	if KH2Sora.TownOrder then KH2Sora.TownOrder.first(depth, sky, sky3d) end -- what Twilight Town still owes (cl_townorder.lua)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
+	if KH2Sora.DrawOrbs and not (depth or sky or sky3d) then -- the Drive orbs (cl_orbs.lua), seen with the effects off too
+		local ok, err = pcall(KH2Sora.DrawOrbs)
+		if not ok and not Pub.orbs_bad then
+			Pub.orbs_bad = true
+			KH2Sora.Log("FX the Drive orbs could not be drawn: %s", tostring(err))
+		end
+	end
 	if depth or sky or sky3d or not on() or state ~= "on" then return end
 	if KH2Sora.BossDry and KH2Sora.BossDry("fx", fxp.live) then return end -- (the water's pictures in a boss fight: cl_bossfx.lua)
 	if not cvCost:GetBool() then

@@ -1,6 +1,6 @@
 -- A boss's moving face on this client (Data Axel plan Task 18, D-BOSS-150; rules: core/bossface.lua, core/face.lua; data: gen/face.lua boss_<name>). As
--- cl_face.lua does it for Sora: a copy of his skin texture (a 256 x 256 render target) with KH2's eye and mouth picture of this moment, painted only when a
--- picture changes, worn in the skin's place on his body. All at the drawn time, as the rest of him (cl_boss.lua), and on the game's time: in his end scene
+-- cl_face.lua does it for Sora: a copy of his skin texture (a 256 x 256 render target) with KH2's eye and mouth picture of this moment, painted when a
+-- picture changes and a few times a second (it may be lost: cl_rtback.lua), worn in the skin's place on his body. All at the drawn time, as the rest of him (cl_boss.lua), and on the game's time: in his end scene
 -- and when he has beaten the last fighter KH2 slows everything, his blink too (core/bossfxplay.lua age, as his effects: D-BOSS-23, D-BOSS-83).
 --   His motion's ranges count by the motion he is drawn in; what his script starts and stops (Data Axel's line at the start of the fight) comes as `face`
 --   records with his effects (core/bossfxnet.lua): this file reads them on their way to cl_bossfx.lua, which it leaves as they are.
@@ -14,6 +14,7 @@ local BossDraw = include("kh2sora/core/bossdraw.lua")
 local Clock = include("kh2sora/core/actorclock.lua")
 local Play = include("kh2sora/core/bossfxplay.lua")
 local OP = include("kh2sora/core/bossfxnet.lua").OP
+local Rt = include("kh2sora/cl_rtback.lua")
 
 local cvOn, cvDebug, cvPic = GetConVar("kh2sora_face"), GetConVar("kh2sora_debug_face"), GetConVar("kh2sora_debug_face_pic") -- cl_face.lua's
 local FAR = 500 -- units, as Sora's: the copy has no smaller versions, it would flicker
@@ -45,11 +46,14 @@ local function matsOf(key)
 	return mats[key][1], mats[key][2]
 end
 
+local P = { {}, {}, {}, {} } -- the corners, used again and again
+local function corner(i, x, y, u, v) local p = P[i]; p.x, p.y, p.u, p.v = x, y, u, v end
 -- four corners on whole texels (cl_face.lua)
 local function quad(x, y, w, h, u, v, size)
 	local u1, v1 = (u + w) / size, (v + h) / size
 	u, v = u / size, v / size
-	surface.DrawPoly({ { x = x, y = y, u = u, v = v }, { x = x + w, y = y, u = u1, v = v }, { x = x + w, y = y + h, u = u1, v = v1 }, { x = x, y = y + h, u = u, v = v1 } })
+	corner(1, x, y, u, v); corner(2, x + w, y, u1, v); corner(3, x + w, y + h, u1, v1); corner(4, x, y + h, u, v1)
+	surface.DrawPoly(P)
 end
 local function part(b, pic) if pic then quad(b.u, b.v, b.w, b.h, pic % b.cols * b.w, b.y + math.floor(pic / b.cols) * b.h, ATLAS) end end
 local function paint(f, key, body, e, m)
@@ -143,17 +147,15 @@ local function draw(ent, S, key, body, t)
 		S.f = copy()
 	end
 	local now = tostring(e) .. "/" .. tostring(m)
-	if now ~= S.key then
+	local new = now ~= S.key
+	if new or Rt.due(S) then
 		S.key = now
 		paint(S.f, key, body, e, m)
-		if cvDebug and cvDebug:GetBool() then KH2Sora.Log("FACE boss=%s slot=%d gfr=%d eyes=%s mouth=%s", ent:GetBossName(), slot or -1, math.floor(gfr), tostring(e), tostring(m)) end
+		Rt.done(S)
+		if new and cvDebug and cvDebug:GetBool() then KH2Sora.Log("FACE boss=%s slot=%d gfr=%d eyes=%s mouth=%s", ent:GetBossName(), slot or -1, math.floor(gfr), tostring(e), tostring(m)) end
 	end
 	if ent:GetSubMaterial(S.idx) ~= S.f.name then ent:SetSubMaterial(S.idx, S.f.name) end
 end
-
-hook.Add("OnScreenSizeChanged", "kh2sora_bossface", function() -- the screen was made anew: the copies are empty
-	for _, S in pairs(per) do S.key = nil end
-end)
 
 hook.Add("PreRender", "kh2sora_bossface", function() -- before the world, as cl_face.lua
 	for ent, S in pairs(per) do

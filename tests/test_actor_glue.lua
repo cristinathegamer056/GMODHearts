@@ -37,6 +37,7 @@ local function with(server, fn)
 	_G.MASK_SOLID, _G.MASK_SOLID_BRUSHONLY, _G.COLLISION_GROUP_PLAYER_MOVEMENT, _G.SOLID_BSP = 1, 2, 8, 1
 	_G.FCVAR_REPLICATED, _G.FCVAR_NONE, _G.FCVAR_ARCHIVE = 0, 0, 0
 	_G.KH2Sora = { Log = function() end, IsSora = function() return true end }
+	dofile("addon/kh2sora/lua/kh2sora/sh_mapask.lua")
 	local ok, err = pcall(fn)
 	for _, k in ipairs(names) do _G[k] = keep[k] end
 	if not ok then error(err, 0) end
@@ -70,7 +71,7 @@ check.run("a Drive orb falls through him", function()
 	with(true, function()
 		_G.ENT = {}
 		dofile("addon/kh2sora/lua/entities/kh2sora_driveorb.lua")
-		_G.ENT.StepFall({ vx = 0, vy = 0, vz = -5, GetPos = function() return V(0, 0, 90) end, SetPos = function() end }, 1)
+		_G.ENT:Sweep(0, 230, 0, 0, -12, 0)
 		passes(1)
 	end)
 end)

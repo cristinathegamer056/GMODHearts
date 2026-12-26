@@ -1,5 +1,5 @@
 -- Tells a player once per map, when he is Sora, that his OWN build is missing, incomplete or not the server's
--- (core/nobuild.lua NoBuild.mine): one chat line, also logged as "kh2sora: BUILD own=missing|nomodel|half|differ". Only the tables
+-- (core/nobuild.lua NoBuild.mine): one message (cl_ownlines.lua), also logged as "kh2sora: BUILD own=missing|nomodel|half|differ". Only the tables
 -- the server predicts with count, and only switches that are on; nothing when the server itself lacks them
 -- (sv_nobuild.lua tells him that). Looks once a second until it has told him: a switch can be turned on later.
 -- And once per map, when he fights a boss his own build lacks (cl_boss.lua draws a stand-in, no effects, no sounds): "kh2sora: BUILD own=noboss
@@ -14,8 +14,7 @@ end
 
 local function mineNow() return NoBuild.mine(NoBuild.needs(Forms.DEFS, isOn), KH2Sora.GenLoad:known(), file.Exists(NoBuild.MODEL, "GAME")) end
 local function tell(line)
-	chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
-	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end
+	KH2Sora.OwnLine(line)
 end
 local told = {}
 function KH2Sora.TellOnce(key, line) -- once per map (cl_parts.lua, cl_drawhook.lua: a Drive Form that cannot be seen)

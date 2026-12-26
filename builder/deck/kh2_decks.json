@@ -1,0 +1,10 @@
+{"what": "KH2's skateboard: what the main list lacks (deck/pickdecks.py): names, sizes, sha256, no KH2 bytes. Optional",
+ "files": [
+  ["kh2_first/original/obj/F_TT010_SORA.mdlx", 60192, "a8f5ceb4c088b44a92daa790b7e75eade839c8df42e994c64f78f9cc0f1d2b92"],
+  ["kh2_fifth/original/obj/F_TT010_HE.mdlx", 60192, "7d7ac28c00bdb835be0e45bd49534d9d859e5c4cde67c537c9708612eec81cd4"],
+  ["kh2_fifth/original/obj/F_TT010_AL.mdlx", 60192, "ac8189d32780d09cfcbb8a5e3e322a2f50575e61309d422b061a971d523b71bf"],
+  ["kh2_fifth/original/obj/F_TT010_CA.mdlx", 60192, "0a339054c35792194b0e4371ef98d1413119df84f50494a722c527cda09369af"],
+  ["kh2_fifth/original/obj/F_TT010_NM.mdlx", 60192, "ac14783a93c2c3eb640a784b2181bba0829b13c30ec08f57da9c316a6d5a74c2"],
+  ["kh2_fifth/original/obj/F_TT010_WI.mdlx", 60192, "5c08af88bea0b04c28987182a70930efa98b67615bc63e962cf83dbb2cce89f0"],
+  ["kh2_fifth/original/obj/F_TT010_TR.mdlx", 60192, "8ddb500c8e44e20ff79f3e47de083215d94165372a27d186e20c22236c05bf9e"]
+]}

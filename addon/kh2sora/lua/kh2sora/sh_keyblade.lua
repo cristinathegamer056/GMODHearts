@@ -124,12 +124,17 @@ function KH2Sora.HeldWallReaches(ply)
 	return { r = KH2Sora.HeldWallReach(ply), l = slot and KH2Sora.HeldWallReach(ply, slot) or nil }
 end
 
+-- the abilities of the Keyblade he holds and of his form's own one -> name | nil, name | nil
+function KH2Sora.KbAbilNames(ply)
+	local a = KH2Sora.HeldAbility(ply)
+	local slot = KH2Sora.HeldSlot(ply)
+	return a, slot and KH2Sora.HeldAbility(ply, slot) or nil
+end
+
 function KH2Sora.KbAbilCopies(ply, set_tbl)
 	if not on() then return set_tbl end
-	local a = KH2Sora.HeldAbility(ply)
+	local a, b = KH2Sora.KbAbilNames(ply)
 	if a then set_tbl = Keyblades.add_copy(set_tbl, a) end
-	local slot = KH2Sora.HeldSlot(ply)
-	local b = slot and KH2Sora.HeldAbility(ply, slot) or nil
 	if b then set_tbl = Keyblades.add_copy(set_tbl, b) end
 	return set_tbl
 end

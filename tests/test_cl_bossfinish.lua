@@ -60,6 +60,7 @@ _G.KH2Sora = {
 	WhiteAdd = function(id, fn) if id == "bossfinish" then white = fn else check.eq(id, "bossintro") end end,
 	CameraOn = function() return me.cam ~= false end, DrawOrigin = function() return Vector(10, 0, 0) end, DrawYaw = function() return me.yaw or 0 end,
 }
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 assert(loadfile("addon/kh2sora/lua/kh2sora/cl_boss.lua"))()
 
 local function finish(ids)

@@ -63,12 +63,14 @@ local function thing(model)
 	function c:Remove() self.removed = true end
 	return c
 end
-_G.ClientsideModel = function(m) local c = thing(m); models[#models + 1] = c; return c end
+local refuse
+_G.ClientsideModel = function(m) if refuse and m:find(refuse, 1, true) then return nil end; local c = thing(m); models[#models + 1] = c; return c end
 local look = { mdls = { "models/kh2sora/sora_hair.mdl", "models/kh2sora/sora_coat.mdl" }, name = "run", cycle = 0.4, char = "sora" }
 local char = "sora"
 local missing = {}
 _G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end, IsSora = function() return true end, HasFile = function(p) return not missing[p] end,
-	DeathLook = function() local o = {}; for k, v in pairs(look) do o[k] = v end; return o end, CharacterOf = function() return char end, HideBody = function(c) c.hidden = true end }
+	DeathLook = function() local o = {}; for k, v in pairs(look) do o[k] = v end; return o end, LookOf = function() return char end, HideBody = function(c) c.hidden = true end }
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 local function load() assert(loadfile("addon/kh2sora/lua/kh2sora/cl_float.lua"))() end
 load()
 local function player()
@@ -226,6 +228,31 @@ check.run("another character while he lies there, or his name comes late: made a
 	char, look.char = "roxas", "roxas"
 	step(); check.eq(models[1].removed, true); check.eq(#models, 6); step(); check.eq(#models, 6)
 	KH2Sora.FloatGone(e); char, look.char = "sora", "sora"
+end)
+
+check.run("a costume, and another one while he floats: four parts of it, one body, once", function()
+	local was, W = look.mdls, "models/kh2sora/costume/%s/sora_%s.mdl"
+	local function wear(k) char, look.char, look.mdls, look.skin = k, k, {}, W:format(k, "body"); for i, part in ipairs({ "body", "fingers", "hair", "coat" }) do look.mdls[i] = W:format(k, part) end end
+	wear("wi")
+	local e = scene(); KH2Sora.FloatDraw(e)
+	check.eq(#models, 5); check.eq(KH2Sora.FloatOf(me).skin, models[2]); check.eq(models[1].hidden, true, "his own body")
+	wear("nm"); step(); step(); check.eq(#models, 10)
+	for i = 1, 10 do check.eq(models[i].removed == true, i <= 5, tostring(i)) end
+	char, look.char, look.mdls, look.skin = "sora", "sora", was, nil
+	step(); for i = 6, 10 do check.eq(models[i].removed, true) end
+	KH2Sora.FloatGone(e)
+end)
+
+check.run("one of a costume's models is refused while he floats: all of normal Sora", function()
+	local was, W = look.mdls, "models/kh2sora/costume/wi/sora_%s.mdl"
+	char, look.char, look.skin, look.plain = "wi", "wi", W:format("body"), was
+	look.mdls = {}; for i, part in ipairs({ "body", "fingers", "hair", "coat" }) do look.mdls[i] = W:format(part) end
+	refuse = "wi/sora_hair"
+	local e = scene(); KH2Sora.FloatDraw(e)
+	local left = {}; for _, m in ipairs(models) do if not m.removed then left[#left + 1] = m.model end end
+	check.eq(table.concat(left, " "), BODY .. " " .. table.concat(was, " ")); check.eq(models[1].hidden, nil, "his own body is drawn"); check.eq(KH2Sora.FloatOf(me).skin, nil)
+	refuse, char, look.char, look.mdls, look.skin, look.plain = nil, "sora", "sora", was, nil, nil
+	KH2Sora.FloatGone(e)
 end)
 
 check.run("an addon puts its own CalcView round ours between two deaths: still his view, and the mouse turns it", function()

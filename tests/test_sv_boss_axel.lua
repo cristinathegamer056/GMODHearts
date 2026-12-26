@@ -1455,6 +1455,17 @@ check.run("start scene: one who swings or jumps as it begins starts it at rest, 
 	end
 end)
 
+check.run("start scene: a Drive asked for just before is cut off first, so it is paid back; 1, 4 and 8", function()
+	for _, n in ipairs({ 1, 4, 8 }) do
+		local cut, was = {}, KH2Sora.DriveCut
+		KH2Sora.DriveCut = function(p) cut[p] = (cut[p] or "") .. (p.mode ~= 0 and "in his swing " or "at rest ") end
+		startFight(n, { before = function(l) for i, p in ipairs(l) do p.mode = i % 2; function p:GetMode() return self.mode end; function p:SetMode(m) self.mode = m end end end }, function(_, l)
+			for i, p in ipairs(l) do check.eq(cut[p], i % 2 == 1 and "in his swing " or "at rest ", "once, before he is put at rest: " .. i) end
+		end)
+		KH2Sora.DriveCut = was
+	end
+end)
+
 check.run("start scene: he is a wall to whoever walks into him till GFR 300 (KH2's immovable body), then his own weight; 1, 4 and 8", function()
 	local Actor = require("kh2sora.core.actor")
 	for _, n in ipairs({ 1, 4, 8 }) do

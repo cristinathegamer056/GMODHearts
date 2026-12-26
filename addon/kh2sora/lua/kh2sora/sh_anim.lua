@@ -43,6 +43,8 @@ KH2Sora = KH2Sora or {}
 local AnimPick = include("kh2sora/core/animpick.lua")
 assert(AnimPick, "kh2sora: animpick.lua failed to load")
 KH2Sora.AnimPick = AnimPick
+local EngMove = include("kh2sora/core/engmove.lua")
+assert(EngMove, "kh2sora: engmove.lua failed to load")
 local Hurt = include("kh2sora/core/hurt.lua")
 assert(Hurt, "kh2sora: hurt.lua failed to load")
 local Attack = include("kh2sora/core/attack.lua")
@@ -374,6 +376,19 @@ function KH2Sora.Anim(ply)
 		local t = (CurTime() - st.t0) * 60
 		gfr, frac = math.floor(t), t - math.floor(t)
 	end
+	-- a ladder, deep water: the engine moves him (sh_engmove.lua), he plays one of his own motions
+	local way = name == nil and KH2Sora.EngineWay and KH2Sora.EngineWay(ply) or nil
+	local look
+	if way then
+		if way == "water" and not KH2Sora.EngineDeep(ply) then way = "dry" end -- he wades: his run
+		local v, at = ply:GetVelocity(), nil
+		look, at = EngMove.look(way, ply:OnGround(), math.sqrt(v.x * v.x + v.y * v.y), ply:GetPos().z)
+		if look ~= st.look then st.look, st.t0 = look, CurTime() end
+		form = drive and ply.GetKS_form and ply:GetKS_form() or nil
+		if form == 0 then form = nil end
+		local t = at or (CurTime() - st.t0) * 60 + (look == "fall" and AnimPick.loop("fall", form) or 0) -- (from the Fall's loop on: he does not begin to fall)
+		gfr, frac = math.floor(t), t - math.floor(t)
+	else st.look = nil end
 	local prevSeq = st.pick and st.pick.seq
 	-- empty hands: KH2's walk / run without the Keyblade, and no battle stance (it holds one)
 	local empty = name ~= nil and form == nil and KH2Sora.EmptyHands ~= nil and KH2Sora.EmptyHands(ply) and hasEmpty(ply) or false
@@ -447,7 +462,9 @@ function KH2Sora.Anim(ply)
 				o.w = math.max(0, math.min(1, (o.w or 0) + (mine and 10 or -10) * math.min(now - (o.at or now), 0.1)))
 				o.at = now
 				if mine then d = Vector(DO.other(o, now, ply:GetMode() * 4096 + ply:GetKS_mseq(), ply:GetModeGFR() + ply:GetClockFrac(), d.x, d.y, d.z, engine.TickInterval())) else o.o = nil end
-				if o.w > 0 and e:DistToSqr(d) < 250000 then drawOrg = e + (d - e) * o.w end
+				if o.w > 0 and e:DistToSqr(d) < 250000 then -- e + (d - e) * o.w
+					if mine then d:Sub(e) d:Mul(o.w) d:Add(e) drawOrg = d else drawOrg = e + (d - e) * o.w end -- (mine: d is a new one of ours)
+				end
 			end
 		end
 		gfr = math.floor(t)
@@ -462,13 +479,19 @@ function KH2Sora.Anim(ply)
 	end
 	-- recovery work (kh2sora_feature_recovery): KH2's A010 between the battle and field variants (EXE)
 	local recovery = name ~= nil and cvRecovery ~= nil and cvRecovery:GetBool() and hasA010(ply) or false
-	st.pick = AnimPick.track(st.tr, name, gfr, frac, anim, battle, recovery, mseq, form, empty)
+	st.pick = AnimPick.track(st.tr, look or name, gfr, frac, anim, battle, recovery, mseq, form, empty)
 	st.pick.form = form -- drive task 9: the form drawn (nil = base; cl_parts.lua draws the form body for it)
 	st.pick.mode = name or "none"
+	st.pick.swim = way == "water" or nil -- (cl_swim.lua)
+	st.pick.engine = look ~= nil or nil -- (no sounds or effects of that motion: cl_sound.lua, cl_fx.lua)
 	st.pick.mseq = mseq -- aerialrec task 5: the KS_mseq of the values drawn (cl_sound.lua's instance, as the mode)
 	st.pick.t = gfr + frac
 	st.pick.raw_t = rawT
 	st.pick.draw_yaw = drawYaw
+	if CLIENT and not inPred and KH2Sora.BoardFloor then -- the skateboard on a slope (cl_board.lua): on the floor under his middle
+		local low = KH2Sora.BoardFloor(ply, st.pick, drawOrg or ply:GetPos())
+		if drawOrg then drawOrg.z = drawOrg.z - low end -- (this picture's own Vector)
+	end
 	st.pick.draw_org = drawOrg
 	if CLIENT and not inPred then
 		if not drawOrg then st.dorg = nil end
@@ -554,8 +577,12 @@ if CLIENT then
 			ply:SetupBones()
 		end
 	end
-	hook.Add("PrePlayerDraw", "kh2sora_draworigin", function(ply) KH2Sora.ApplyDrawOrigin(ply) end)
+	hook.Add("PrePlayerDraw", "kh2sora_draworigin", function(ply)
+		if KH2Sora.PartsOf == ply then return end -- (cl_parts.lua: the engine asks again for each part that hangs on him)
+		KH2Sora.ApplyDrawOrigin(ply)
+	end)
 	hook.Add("PostPlayerDraw", "kh2sora_draworigin", function(ply)
+		if KH2Sora.PartsOf == ply then return end -- (cl_parts.lua: the engine asks again for each part that hangs on him)
 		local st = ply.kh2sora_anim
 		if not (st and st.engPos and cvDClock and cvDClock:GetBool()) or ply ~= LocalPlayer() then return end
 		local id = ply:LookupBone("b000")
@@ -612,7 +639,8 @@ hook.Add("UpdateAnimation", "kh2sora_anim", function(ply)
 	-- gun out the gun facing (KS_gun_face, weapons task 4: KH2Sora.DrawYaw in sh_move.lua)
 	-- s7: the per-frame facing from core/drawsmooth.lua when kh2sora_feature_drawsmooth is 1 (p.draw_yaw)
 	if CLIENT then
-		ply:SetRenderAngles(Angle(0, p.draw_yaw or (KH2Sora.DrawYaw and KH2Sora.DrawYaw(ply)) or ply:GetYaw(), 0))
+		local yaw = p.draw_yaw or (KH2Sora.DrawYaw and KH2Sora.DrawYaw(ply)) or ply:GetYaw()
+		ply:SetRenderAngles(KH2Sora.BoardAngle and KH2Sora.BoardAngle(ply, yaw) or Angle(0, yaw, 0)) -- (BoardAngle: he lies along a hill on the skateboard)
 	end
 	return true -- skip the gamemode's (playback rate from speed, ear / mouth flex)
 end)

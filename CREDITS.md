@@ -25,6 +25,10 @@ texture, animation, sound and data table is built on the player's PC from the pl
 - The builder kit's other programs, each under its own licence (texts and source links in
   [kit/LICENSES.md](kit/LICENSES.md)): vgmstream and its libraries (FFmpeg, mpg123, libvorbis, Speex, CELT and others), BusyBox-w32
   (Ron Yorston), Python, NumPy, Pillow, the .NET runtime.
+- **Cinzel** by Natanael Gama and the Cinzel Project Authors (SIL Open Font License 1.1), the letters of the name look **Stained glass**: `gmodhearts_cinzel.ttf`,
+  cut at one weight and renamed. Its licence: [addon/kh2sora/resource/fonts/gmodhearts_cinzel_OFL.txt](addon/kh2sora/resource/fonts/gmodhearts_cinzel_OFL.txt).
+- **Zen Antique** by the Zen Antique Project Authors (https://github.com/googlefonts/zen-antique, SIL Open Font License 1.1): the letters in our
+  Japanese pictures of the places' names in Twilight Town. Only the pictures are included, not the font.
 - **SDL2** 2.32.10 (zlib licence), with HIDAPI by Alan Ott, Signal 11 Software (BSD), linked into the
   controller module `gmcl_kh2pad_win64.dll` (source: `native/kh2pad`).
 - **Garry's Mod** by Facepunch Studios. The model and texture compilers (studiomdl, vtex) are Valve's and come with

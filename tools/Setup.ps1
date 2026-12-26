@@ -56,6 +56,16 @@ function Find-GMod {
 Say 'GMODHearts Setup'
 Say '================'
 
+# the measured sizes and minutes: one file for Setup, its tests and the players' texts. peak_gb, stays_gb = the work folder at its fullest and at the end, addon_gb = the finished
+# addon (GB of 1024^3, with the music). Asked for is each one times `margin`
+$numFile = "$PSScriptRoot\setup-numbers.json"
+function Get-Asked([double]$Gb) { return [Math]::Floor($Gb * $num.margin * 10 + 0.5) / 10 }
+try {
+    $num = [IO.File]::ReadAllText($numFile) | ConvertFrom-Json
+    foreach ($k in 'pc', 'disc') { foreach ($n in 'peak_gb', 'addon_gb') { if (-not ((Get-Asked $num.$k.$n) -gt 0)) { throw "$k $n" } } }
+    $min = $num.minutes
+} catch { Stop-Setup @("A file of GMODHearts is missing or damaged: $numFile", 'What to do: unzip GMODHearts again into this folder, then start Setup again.') }
+
 # ---------------------------------------------------------------- 1. Kingdom Hearts II
 $KH2 = Get-CleanPath $KH2; $PS2Iso = Get-CleanPath $PS2Iso; $GMod = Get-CleanPath $GMod
 if ($KH2 -and $PS2Iso) { Stop-Setup @('Give -KH2 (the PC game) or -PS2Iso (your disc image), not both.') }
@@ -274,10 +284,8 @@ function Get-Drive([string]$P) {   # name, GB free
     $r = [IO.Path]::GetPathRoot($P)
     try { return @($r.ToUpperInvariant(), ((New-Object IO.DriveInfo($r)).AvailableFreeSpace / 1GB)) } catch { return @($r, [double]::MaxValue) }   # (a network path)
 }
-# GB (1024^3) at the fullest moment, with the music, + 12 to 16 %. Measured with real Setups for Data Axel (2026-12-24): <Work> 11.4 from the PC game, while
-# the effects are recorded (9.1 stay); 3.8 from a disc (all of it stays), with the portraits from the PC game. The addon is 0.53 / 0.41, beside the installed one
-# until it is swapped in. What an earlier Setup left in these folders is replaced or used again before that moment: it counts for the player (over 1.2.0's
-# folder the drive lost 4.1 more; asked for are 6.4)
+# What is asked for: setup-numbers.json. The work folder is at its fullest while the effects are recorded (PC game) or at the end (disc). The addon lies beside the installed one until
+# it is swapped in. What an earlier Setup left in these folders is replaced or used again before that moment: it counts for the player
 function Get-FolderGB([string]$P) {
     $n = 0.0
     try { if ([IO.Directory]::Exists($P)) { foreach ($f in (New-Object IO.DirectoryInfo($P)).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) { $n += $f.Length } } } catch {}
@@ -285,11 +293,20 @@ function Get-FolderGB([string]$P) {
 }
 $old = 0.0
 foreach ($p in $bake, "$bake.tmp", "$bake.old", "$bake.work") { $old += Get-FolderGB $p }
-$needs = @(@($Work, [Math]::Max(0.7, $(if ($PS2Iso) { 4.4 } else { 12.8 }) - $old)), @($GMod, $(if ($PS2Iso) { 0.5 } else { 0.6 })))
+$ask1 = if ($PS2Iso) { $num.disc } else { $num.pc }
+$needs = @(@($Work, [Math]::Max(0.7, (Get-Asked $ask1.peak_gb) - $old)), @($GMod, (Get-Asked $ask1.addon_gb)))
 $sum = @{}; $has = @{}
 foreach ($n in $needs) { $d = Get-Drive $n[0]; $sum[$d[0]] += $n[1]; $has[$d[0]] = $d[1] }
-foreach ($d in $sum.Keys) {
-    if ($has[$d] -lt $sum[$d]) { Stop-Setup @(("There is too little free space on drive {0} ({1:N1} GB free, Setup needs about {2:N1} GB there)." -f $d, $has[$d], $sum[$d]), 'Free some space, or move the GMODHearts folder to another drive, then start Setup again.') }
+$short = @($sum.Keys | Where-Object { $has[$_] -lt $sum[$_] } | Sort-Object)
+if ($short.Count) {
+    $workDrive = (Get-Drive $Work)[0]; $lines = @()
+    foreach ($d in $short) {
+        $lines += "There is too little free space on drive {0} ({1:N1} GB free, Setup needs about {2:N1} GB there)." -f $d, $has[$d], $sum[$d]
+        $more = [Math]::Ceiling([Math]::Round(($sum[$d] - $has[$d]) * 10, 3)) / 10
+        $lines += $(if ($d -eq $workDrive) { "Free at least {0:N1} GB more there, or move the GMODHearts folder to a drive with more room." } else { "Free at least {0:N1} GB more there: Garry's Mod is on that drive, and the finished addon goes into it." }) -f $more
+    }
+    if ($short -contains $workDrive) { $lines += "Most of it is needed only while Setup works: afterwards you may delete the folder $Work." }
+    Stop-Setup ($lines + 'Then start Setup again. Nothing was changed.')
 }
 
 $cloud = ''
@@ -361,12 +378,12 @@ function Invoke-Step([string]$Script, [string[]]$StepArgs) {
     }).AddArgument($beat)
     $running = $thread.BeginInvoke()
     # what is being made when nothing else is said: a line of the build's log that shows it has begun -> (the line for the player, what "still working" says).
-    # Minutes measured 2026-12-24 on our PC, with other programs running. Each once, in this order
+    # The minutes: setup-numbers.json. Each once, in this order
     $parts = @(
-        @('^Build-KH2: making the music from the disc', 'making the music from the disc (about 5 minutes)', 'still working: the music (about 5 minutes)'),
-        @('^convert: root motion', 'animations ready, now the light effects (about 10 minutes)', 'still working: the light effects (about 10 minutes)'),
-        @('^convert: (?:fx: (?:ok|no fx)$|WARNING fx: )', 'now the faces, motions and sounds (about 5 minutes)', 'still working: faces, motions and sounds (about 5 minutes)'),
-        @('^convert: run .*\\studiomdl\.exe', 'now the models (1 to 2 minutes)', 'still working: the models (1 to 2 minutes)'))
+        @('^Build-KH2: making the music from the disc', "making the music from the disc ($($min.disc_music) minutes)", "still working: the music ($($min.disc_music) minutes)"),
+        @('^convert: root motion', "animations ready, now the light effects ($($min.lights) minutes)", "still working: the light effects ($($min.lights) minutes)"),
+        @('^convert: (?:fx: (?:ok|no fx)$|WARNING fx: )', "now the faces, motions and sounds ($($min.faces) minutes)", "still working: faces, motions and sounds ($($min.faces) minutes)"),
+        @('^convert: run .*\\studiomdl\.exe', "now the models ($($min.models) minutes)", "still working: the models ($($min.models) minutes)"))
     $next = 0
     function Set-Beat([switch]$Part) { $beat.At = [DateTime]::UtcNow; if ($Part) { $beat.From = $beat.At } }
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -374,13 +391,14 @@ function Invoke-Step([string]$Script, [string[]]$StepArgs) {
         & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $Script) @StepArgs 2>&1 | ForEach-Object {
             $l = "$_"
             Log $l
+            if ($l -match $FullWords) { $script:driveFull = $true }
             for ($i = $next; $i -lt $parts.Count; $i++) {
                 if ($l -match $parts[$i][0]) { $next = $i + 1; Write-Host "   $($parts[$i][1])"; $beat.Text = $parts[$i][2]; Set-Beat -Part; break }
             }
             if ($l -match '^\[progress\] (\d+)/(\d+)') { Write-Host "   part $($Matches[1]) of $($Matches[2]) done"; Set-Beat -Part }
             elseif ($l -match '^recordall: (\d+) files\b') { $script:fxAll = " of $($Matches[1])" }
             elseif ($l -match '^FILE \S+\s+\S+\s+ok\b') { $script:fxDone++; Write-Host "   effects: $($script:fxDone)$($script:fxAll) ready"; Set-Beat -Part }
-            elseif ($l -match '^(?:convert: )?((?:glass platform|wall of fire): .*)') { Write-Host "   $($Matches[1])"; Set-Beat }   # (the part goes on: its minutes too) builder\arena\glassbake.py, wallfx.py TELL: written for the player
+            elseif ($l -match '^(?:convert: )?((?:glass platform|wall of fire|Twilight Town): .*)') { Write-Host "   $($Matches[1])"; Set-Beat }   # (the part goes on: its minutes too) builder\arena\glassbake.py, wallfx.py, town\picktown.py TELL: written for the player
             elseif ($l -match '\S') { $script:last = @($script:last + $l | Select-Object -Last 6) }
         }
         return $LASTEXITCODE
@@ -394,19 +412,23 @@ function Stop-Failed([string]$What) {
         @('This disc image is not the supported one: KINGDOM HEARTS II FINAL MIX (Japan), SLPM-66675, version 1.01.')
     } elseif ($all -match 'heavy lock busy|Another .* setup is still running') {
         @('Another build is still running. Wait until it is done (or restart the PC), then start Setup again.')
-    } elseif ($all -match 'WinError 112\b|Errno 28\b|0x80070070|0x80070027') {   # numbers: Windows' texts are in the player's language
-        @('The drive is full. Free some space, then start Setup again.')
+    } elseif ($all -match $FullWords) {
+        @('The drive is full. Free some space, then start Setup again: finished parts are kept, and it says how much room it needs.')
     } elseif ($all -match 'WinError (5|32|225|1260)\b|Errno 13\b|0x80070005|0x80070020|0x800700E1|PermissionDenied|UnauthorizedAccess') {
         @('Windows did not let Setup write or run a file. Close Garry''s Mod, check your antivirus'' quarantine, then start Setup again.')
     } else { @('Start Setup again: finished parts are kept. If it stops at the same place, send setup.log with your question.') }
     Stop-Setup (@("$What did not work. The last messages were:") + @($script:last | ForEach-Object { "   $_" }) + @('', 'What to do:') + $tip + @("Details: $LogFile")) 1
 }
 
+# the drive was full while a part was made (Invoke-Step). By number: Windows' texts are in the player's language; the town's lines say it in our words (builder\town\safe.py why)
+$FullWords = 'WinError (112|39)\b|Errno 28\b|0x80070070|0x80070027|Twilight Town: .*\bthe drive is full\b'
+$script:driveFull = $false
+
 # ---------------------------------------------------------------- 3. build from KH2
 Say
 if ($built) { Say "Step 1 of 3: Sora's data is already built, nothing to do." }
 else {
-    Say 'Step 1 of 3: building Sora''s data from your game. This takes about 10 minutes, from a PS2 disc up to 20. Please leave this window open.'
+    Say "Step 1 of 3: building Sora's data from your game. This takes $(if ($PS2Iso) { $min.step1_disc } else { $min.step1_pc }) minutes. Please leave this window open."
     # a new GMODHearts version: every step again (sorabuild only knows that a step ran, not with which code)
     $done = "$bake.work\done"
     if (-not (Test-Path -LiteralPath $keyFile) -or [IO.File]::ReadAllText($keyFile).Trim() -ne "work $key") {
@@ -422,7 +444,7 @@ else {
 
 # ---------------------------------------------------------------- 4. Garry's Mod models, textures, sounds, effects
 # into a folder of ours, not into the addon: the converter empties its output folders, and the addon may hold the player's files
-Say "Step 2 of 3: making the Garry's Mod models, textures, sounds and effects. This takes 20 to 30 minutes."
+Say "Step 2 of 3: making the Garry's Mod models, textures, sounds and effects. This takes $($min.step2) minutes."
 $stage = Join-Path $gmWork 'addon'
 try { Remove-Tree $stage }   # (Get-FolderRefusal: $gmWork is ours)
 catch { $script:last = @($_.Exception.GetBaseException().Message); Log "error: $(Get-ErrorText $_)"; Stop-Failed "Emptying $stage" }
@@ -466,6 +488,10 @@ function Test-LinkOnWay([string]$File) {   # a link at $File or between it and t
     return $false
 }
 $swap = $false
+# the town's map is new to this Garry's Mod: GMODHearts is there, but not the map, or none of the town's tables (an update that broke off half way)
+$townMap = 'maps\gm_twilight_town.bsp'
+$townNew = ($code -contains $townMap) -and (Test-FirstLine $listFile $isList) -and
+    -not ((Test-Path -LiteralPath (Join-Path $addon $townMap)) -and (Test-Path -Path ([Management.Automation.WildcardPattern]::Escape("$addon\lua\kh2sora\gen") + '\town_*.lua')))
 try {
     Assert-NotRealUserPath $addon
     [void][IO.Directory]::CreateDirectory($addon)
@@ -497,6 +523,23 @@ try {
         Say "Garry's Mod (or its server) is running. Close it, then press Enter here."
         [void](Read-Host)
     }
+    # one file that another program holds open would stop the change in the middle, when the old models are already gone: each is asked for first. A virus
+    # scanner lets go after a moment, so a few tries
+    $held = @($todo)
+    for ($n = 1; ; $n++) {
+        $held = @($held | Where-Object {
+            $f = Join-Path $addon $_
+            if (-not [IO.File]::Exists($f)) { return $false }
+            try { [IO.File]::Open($f, 'Open', 'Read', 'None').Close(); $false } catch { $true }
+        })
+        if (-not $held.Count) { break }
+        if ($n -ge 10) {
+            Remove-Tree $next; foreach ($rel in $held) { Log "held open: $addon\$rel" }
+            Stop-Setup @("Another program holds a file of the installed addon open: $(Join-Path $addon $held[0])$(if ($held.Count -gt 1) { " (and $($held.Count - 1) more, see $LogFile)" })", 'The installed addon was not changed.',
+                "Close the program (a virus scanner, a backup, a model viewer or Explorer's preview, for example) or wait a moment, then start Setup again: finished parts are kept.")
+        }
+        Start-Sleep -Milliseconds 500
+    }
     $swap = $true   # from here on the addon changes: files are only renamed, which takes seconds
     if ([IO.File]::Exists($listFile) -and -not (Test-FirstLine $listFile $isList)) { Save-Own (Get-Rel $listFile $addon) }
     Save-List (@($ours.Keys) + @($now | Where-Object { -not $ours[$_] }))   # first: a Setup stopped in the middle still knows its files
@@ -511,16 +554,25 @@ try {
     foreach ($rel in $own) { Log "kept, not from Setup: $addon\$rel" }
     if ($own.Count) { Say "   $($own.Count) file(s) in $addon are not from Setup and stay: $(@($own | Select-Object -First 3) -join ', ')$(if ($own.Count -gt 3) { ', ... (all in setup.log)' })" }
 
+    # the game asks for a model's .mdl alone: an old one goes before anything new comes, a new one comes last (this window may be closed in the middle)
+    $todo = @($todo | Where-Object { $_ -notlike '*.mdl' }) + @($todo | Where-Object { $_ -like '*.mdl' })
+    foreach ($rel in @($todo | Where-Object { $_ -like '*.mdl' })) {
+        $to = Join-Path $addon $rel
+        if (-not [IO.File]::Exists($to) -or (Test-LinkOnWay $to)) { continue }
+        if (-not $ours["$rel $(Get-Sha $to)"]) { Save-Own $rel }
+        if ([IO.File]::Exists($to)) { Invoke-Patient { Remove-OneFile $to } }
+        Log "away first: $to"
+    }
     foreach ($rel in $todo) {
         $to = Join-Path $addon $rel
         if (Test-LinkOnWay $to) { throw "$to is behind a link: nothing is written through links" }
         if ([IO.File]::Exists($to)) {
             $sha = Get-Sha $to
             if (-not $ours["$rel $sha"]) { Save-Own $rel }
-            Remove-OneFile $to   # not written over: that would change a hard-linked file somewhere else too
+            Invoke-Patient { Remove-OneFile $to }   # not written over: that would change a hard-linked file somewhere else too
         }
         [void][IO.Directory]::CreateDirectory((Split-Path $to))
-        [IO.File]::Move((Join-Path $next $rel), $to)
+        Invoke-Patient { [IO.File]::Move((Join-Path $next $rel), $to) }
         Log "wrote $to"
     }
     Save-List $now
@@ -562,6 +614,22 @@ if ($noFx) { Say "(The Keyblade light effects could not be made; Sora plays with
 $opt = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\Build-KH2.ps1"), '(?m)^\$OptForms = @\(([^)]*)\)').Groups[1].Value
 $lack = @([regex]::Matches($opt, "'(\w+)'") | ForEach-Object { $_.Groups[1].Value } | Where-Object { -not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\$(if ($_ -eq 'roxas') { $_ } else { "${_}_combat" }).lua") } |
     ForEach-Object { if ($_ -eq 'roxas') { 'the Roxas skin'; return }; $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) + ' Form' })
+# the world costumes (Build-KH2.ps1 $CostumeName): the converter makes all 28 models of one, or none (builder\gmod\costumes.py)
+$row = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\Build-KH2.ps1"), '(?m)^\$CostumeName = @\{([^}]*)\}').Groups[1].Value
+$noCos = @([regex]::Matches($row, "'(\w+)' = '([^']+)'") | Where-Object { -not (Test-Path -LiteralPath "$addon\models\kh2sora\costume\$($_.Groups[1].Value)\sora_body.mdl") } | ForEach-Object { $_.Groups[2].Value })
+# what belongs to a costume that is there: its Keyblades' colours (pictures kbw_<world>_*, Build-KH2.ps1 $CostumeKbName) and its own voice ($CostumeVoice)
+$noKb = @(); $noVoice = @()
+$bk = [IO.File]::ReadAllText("$PSScriptRoot\Build-KH2.ps1")
+$cosNames = @{}; foreach ($m in [regex]::Matches($row, "'(\w+)' = '([^']+)'")) { $cosNames[$m.Groups[1].Value] = $m.Groups[2].Value }
+foreach ($m in [regex]::Matches([regex]::Match($bk, '(?m)^\$CostumeKbName = @\{([^}]*)\}').Groups[1].Value, "'(\w+)' = '([^']+)'")) {
+    $words = $m.Groups[2].Value
+    $worn = @($cosNames.Values | Where-Object { $words.Contains($_) -and $noCos -notcontains $_ })
+    if ($worn.Count -and -not (Get-ChildItem -LiteralPath "$addon\materials\models\kh2sora" -Filter "kbw_$($m.Groups[1].Value)_*.vmt" -ErrorAction SilentlyContinue | Select-Object -First 1)) { $noKb += $words }
+}
+foreach ($m in [regex]::Matches([regex]::Match($bk, '(?m)^\$CostumeVoice = @\(([^)]*)\)').Groups[1].Value, "'(\w+)'")) {
+    $k = $m.Groups[1].Value
+    if ($cosNames[$k] -and $noCos -notcontains $cosNames[$k] -and -not (Get-ChildItem -LiteralPath "$addon\sound\kh2sora\$k" -Filter '*.wav' -ErrorAction SilentlyContinue | Select-Object -First 1)) { $noVoice += $cosNames[$k] }
+}
 # the bosses, by the builder's own list (builder\boss\roster.py, asked with the kit's python): who is not there, who has no model, whose own weapons have none, and who
 # lacks light effects, his own or his weapons' (gen\fxdrive.lua names each one as "<prefix>.<number>"). No prefix = his effects are not recorded in this version: no word
 $noBoss = @(); $noLook = @(); $noArm = @(); $noLight = @(); $asked = $true
@@ -579,25 +647,80 @@ try {
         if (@($files | Where-Object { $_ -and -not $lights.Contains("`"$_.") }).Count) { $noLight += $name }
     }
 } catch { $asked = $false; Log "the list of bosses could not be read: $($_.Exception.GetBaseException().Message)" }
+# a file of the finished addon for the lines below; $null = it is there and cannot be read (an antivirus holds it): nobody says then that something is missing, and Setup goes on
+function Read-Made([string]$MadeFile) {
+    try { return (Invoke-Patient { [IO.File]::ReadAllText($MadeFile) }) } catch { Log "$MadeFile could not be read: $($_.Exception.GetBaseException().Message)"; return $null }
+}
 # the bosses' arenas: one file, an entry for each that could be made (builder\gmod\arenadata.py)
-$arenas = if (Test-Path -LiteralPath "$gen\arena.lua") { [IO.File]::ReadAllText("$gen\arena.lua") } else { '' }
-$noArena = @(@('roxas', 'glass platform', 'Roxas'), @('axel', 'room', 'Axel') | Where-Object { $arenas -notmatch "[{,]$($_[0])=\{" })
-# "everything else works" only when one part alone is missing: each line below is one, so are the light effects above, KH2's screen and a list of bosses nobody could read
-$gone = @($noFx, $lack, $noBoss, $noLook, $noArm, $noLight, (-not (Test-Path -LiteralPath "$gen\hud.lua")), (-not $asked) | Where-Object { $_ }).Count + $noArena.Count
+$arenas = if (Test-Path -LiteralPath "$gen\arena.lua") { Read-Made "$gen\arena.lua" } else { '' }
+$noArena = @(@('roxas', 'glass platform', 'Roxas'), @('axel', 'room', 'Axel') | Where-Object { $null -ne $arenas -and $arenas -notmatch "[{,]$($_[0])=\{" })
+# Twilight Town, by the builder's own list of areas (builder\town\areas.py): '' = whole or not all known, else what is missing, in one line for the player
+$townGone = ''
+$townHas = @(Get-ChildItem -LiteralPath $gen -File -Filter 'town_*.lua' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*_pic*.lua' }).Count
+if ($townHas) {
+    $query = 'import sys; sys.path.insert(0, sys.argv[1]); from town import areas; [print(''area'', a.key, a.name) for a in areas.AREAS.values()]'
+    $noGround = @(); $noPics = @(); $rows = @()
+    function Test-TownPictures([string]$Key) {   # gen\town_<key>_pic.lua and, when it says parts=<n>, its files _1 .. _n, or with pack=1 its one file in data_static (builder\gmod\towndata.py)
+        $head = "$gen\town_${Key}_pic.lua"
+        if (-not (Test-Path -LiteralPath $head)) { return $false }
+        $text = "$(Read-Made $head)"
+        if ($text -match '[{,]pack=1[,}]') { return (Test-Path -LiteralPath "$addon\data_static\kh2sora\town\$Key.dat") }
+        $m = [regex]::Match($text, '[{,]parts=(\d{1,3})[,}]')
+        for ($i = 1; $m.Success -and $i -le [int]$m.Groups[1].Value; $i++) { if (-not (Test-Path -LiteralPath "$gen\town_${Key}_pic_$i.lua")) { return $false } }
+        return $true
+    }
+    try {   # (python's words on stderr end a script under 'Stop', in spite of 2>$null: PS 5.1)
+        $rows = @(& (Join-Path $Kit 'python\python.exe') -I -B -c $query (Join-Path $Repo 'builder') 2>$null | Where-Object { $_ -match '^area \w+ \S' })
+        if (-not $rows.Count) { throw 'no answer' }
+    } catch { $asked = $false; Log "the list of Twilight Town's areas could not be read: $($_.Exception.GetBaseException().Message)" }
+    foreach ($row in $rows) {
+        $null, $k, $name = $row.Trim() -split ' ', 3
+        if (-not (Test-Path -LiteralPath "$gen\town_$k.lua")) { $noGround += "the $name" } elseif (-not (Test-TownPictures $k)) { $noPics += "the $name" }
+    }
+    foreach ($k in @($noGround | ForEach-Object { "$_ could not be made" }) + @($noPics | ForEach-Object { "$_ has no pictures" })) { Log "Twilight Town: $k" }
+    function Join-Places($Names) { if ($Names.Count -le 3) { $Names -join ' and ' } else { "$($Names[0]), $($Names[1]) and $($Names.Count - 2) more places" } }   # (all of them: setup.log)
+    $townGone = @($(if ($noGround) { "$(Join-Places $noGround) could not be made" }), $(if ($noPics) { "$(Join-Places $noPics) $(if ($noPics.Count -eq 1) { 'has no pictures and is' } else { 'have no pictures and are' }) shown in plain colours" }) | Where-Object { $_ }) -join ', and '
+    if ($townGone) { $townGone = "Twilight Town: $townGone" }
+} else { $townGone = 'Twilight Town could not be made: on its map gm_twilight_town there is only a plain floor' }
+$noBoard = -not (Test-Path -LiteralPath "$gen\board.lua")   # KH2's skateboard (builder\gmod\board.py)
+# "everything else works" only when one part alone is missing: each line below is one, so are the light effects above, KH2's screen and a list of bosses or areas nobody could read
+$gone = @($noFx, $lack, $noBoss, $noLook, $noArm, $noLight, (-not (Test-Path -LiteralPath "$gen\hud.lua")), (-not $asked), $noBoard, $townGone | Where-Object { $_ }).Count + $noArena.Count + $noCos.Count + $noKb.Count + $noVoice.Count
 $rest = if ($gone -le 1) { 'everything else works' } else { '' }
 $also = if ($rest) { "; $rest" } else { '' }
-if ($lack) { Say "($($lack -join ', ') could not be made$also. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
-if ($noBoss) { Say "(The boss fight against $($noBoss -join ', ') could not be made$also. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
-if ($noLook) { Say "(The look of the boss $($noLook -join ', ') could not be made: in that fight you see a stand-in figure. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
-if ($noArm) { Say "(The look of the boss's own weapons $($noArm -join ', ') could not be made: when they fight for you, you do not see them. To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+# the costumes' files are asked for one by one: one that a mod has changed is left out, and building again alone does not help
+# (a full drive while the parts were made is the likely reason for whatever is missing, not the certain one: each line says that first and keeps its other hint)
+$free1 = if ($driveFull) { 'The drive was probably full: free some space first. ' } else { '' }
+$else1 = if ($driveFull) { "${free1}If that does not help, " } else { '' }
+function Join-Hint([string]$Hint) { return $else1 + $(if ($else1) { $Hint.Substring(0, 1).ToLowerInvariant() + $Hint.Substring(1) } else { $Hint }) }
+$changed = Join-Hint $(if ($PS2Iso) { 'The disc image may be changed or incomplete: then make it again from your disc first.' } else { "The game's files may be changed or incomplete, for example by a mod: then let your launcher verify or repair the game first." })
+if ($lack) { Say "($($lack -join ', ') could not be made$also. ${free1}To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+if ($noCos) {
+    $s, $it = if ($noCos.Count -gt 1) { 's', 'them' } else { '', 'it' }
+    Say "(The costume$s of $($noCos -join ', ') could not be made$also. Who wears $it is drawn as normal Sora. $changed To try again, delete the folder $Work and start Setup again. Details: $LogFile)"
+}
+foreach ($w in $noKb) { Say "(No own colours for ${w}: they keep their normal ones$also. $changed To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+foreach ($w in $noVoice) { Say "(No own voice for the costume of ${w}: Sora speaks as always$also. $changed To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+if ($noBoss) { Say "(The boss fight against $($noBoss -join ', ') could not be made$also. ${free1}To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+if ($noLook) { Say "(The look of the boss $($noLook -join ', ') could not be made: in that fight you see a stand-in figure. ${free1}To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+if ($noArm) { Say "(The look of the boss's own weapons $($noArm -join ', ') could not be made: when they fight for you, you do not see them. ${free1}To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+if ($noBoard) { Say "(KH2's skateboard could not be made$also. $changed To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
 $works = if ($rest) { 'the fight and everything else work' } else { 'the fight works without them' }
-if ($noLight) { Say "(Light effects of the boss $($noLight -join ', ') are missing; $works. To try again, start Setup again. If they are still missing then, delete the folder $Work first. Details: $LogFile)" }
+if ($noLight) { Say "(Light effects of the boss $($noLight -join ', ') are missing; $works. ${free1}To try again, start Setup again. If they are still missing then, delete the folder $Work first. Details: $LogFile)" }
 foreach ($a in $noArena) {
-    Say "(KH2's $($a[1]) for the fight against $($a[2]) could not be made; that fight takes place on the normal map$(if ($rest) { ", $rest" }). Another program may have held one of its files, or the game's files are changed or incomplete. To try again, delete the folder $Work and start Setup again. Details: $LogFile)"
+    Say "(KH2's $($a[1]) for the fight against $($a[2]) could not be made; that fight takes place on the normal map$(if ($rest) { ", $rest" }). $(Join-Hint "Another program may have held one of its files, or the game's files are changed or incomplete.") To try again, delete the folder $Work and start Setup again. Details: $LogFile)"
+}
+if ($townGone) {
+    $where = "check your game's files (Epic: Manage > Verify; Steam: Properties > Installed Files) or your disc image"
+    if ($driveFull) { Say "($townGone$also. The drive was probably full. To try again, free some space, delete the folder $Work and start Setup again. If that does not help, $where. Details: $LogFile)" }   # (builder\town\safe.py why)
+    else { Say "($townGone$also. A file of it is missing or changed in your game, another program held one, or the drive was full. C$($where.Substring(1)). To try again, delete the folder $Work and start Setup again. Details: $LogFile)" }
+}
+$init = "$(Read-Made "$addon\lua\autorun\kh2sora_init.lua")"
+if ($townNew -and $townHas) {
+    Say ("New: Twilight Town. Kingdom Hearts II's town is now a map of its own: start a game on gm_twilight_town." +
+        $(if ($init -match 'CreateConVar\("kh2sora_feature_town", "0"') { ' It is still switched off: the host switches it on in Utilities > GMODHearts > Open GMODHearts settings > "Features on / off" > "Twilight Town map".' }))
 }
 Say "Now start Garry's Mod, start a game, hold Q and choose Utilities > GMODHearts > Become Sora."
-# parts that this version leaves off: read from the addon itself, so the list follows its defaults
-$init = [IO.File]::ReadAllText("$addon\lua\autorun\kh2sora_init.lua")
+# parts that this version leaves off: read from the addon itself ($init), so the list follows its defaults
 $off = @(foreach ($f in @('hud', "KH2's command menu and gauges"), @('drive', 'Drive Forms'), @('abilities_a', 'ground abilities'), @('master', 'Master Form, needs Drive'), @('keyblades', 'the other Keyblades'), @('items', 'items')) {
     if ($f[0] -eq 'hud' -and -not (Test-Path -LiteralPath "$addon\lua\kh2sora\gen\hud.lua")) { continue }   # the screen could not be made from this game
     if ($init -match ('CreateConVar\("kh2sora_feature_' + $f[0] + '", "0"')) { "  kh2sora_feature_$($f[0]) 1   ($($f[1]))" }

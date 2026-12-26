@@ -1,11 +1,16 @@
--- KH2 Drive orb (drive task 8): a shared scripted entity. Spawned only by sv_drive.lua (KH2Sora.OrbDrop: a kill by a Sora
--- with kh2sora_feature_drive 1, or kh2sora_dbg_orb_drop); anything else that creates one (ent_create) removes it at once.
--- Server: no physics. The orb pops up (orbPopUp) and drifts outward (orbSpread), falls with Sora's gravity row (GUESS)
--- until a trace finds the floor; on the floor it waits for core/orbs.lua Orbs.taker (the nearest Sora in KH2's pickup
--- reach, one taker), then flies to that Sora's centre at orbFlySpeed and is taken within orbTake (GUESS):
--- KH2Sora.OrbTake (sv_drive.lua: Drive.gain once, a full gauge / a form takes it for 0), then removed. Removed too after
--- orbLife (KH2Sora.OrbExpired: "ORB expire"), when the feature goes 0, at map cleanup, or as the oldest past orbMax.
--- Client: a yellow glow sprite (small / big size: GUESS look; KH2's obj/PRIZE.mdlx is later work). NW: Big (Bool).
+-- KH2 Drive orb (drive task 8; since 2026-12-25 with KH2's own flight and look): a shared scripted entity. Spawned only by sv_drive.lua (KH2Sora.OrbDrop: a
+-- kill by a Sora with kh2sora_feature_drive 1, or kh2sora_dbg_orb_drop); anything else that creates one (ent_create) removes it at once.
+-- Server: no engine physics. core/orbs.lua Orbs.step is KH2's own step (thrown up, falls, bounces, rests, fades), run 60 times a second whatever the
+--   server's tick is; ENT:Sweep is the way through the map. 256 can fly at once: so one trace asks for orbAhead steps, and only near something every step
+--   asks for itself. At rest it asks twice a second. Sent is its place and speed at the throw and whenever it touched something (ENT:Tell): between
+--   those a client works out the way itself. While it can be taken (Orbs.open), the nearest Sora in KH2's
+--   reach gets it (Orbs.taker: one taker): KH2Sora.OrbTake at once, as in KH2; its flight into him is a picture only, worked out by each client.
+--   It is removed after that flight, after orbLife (KH2Sora.OrbExpired: "ORB expire"), when the feature goes 0 and at map cleanup.
+--   Its place is the orb's lowest point (what lies on the floor; KH2 measures the reach from there too); the entity's own GetPos is that of the last turn.
+-- Client: cl_orbs.lua (the look from the player's own build, the flight into him, the sounds, the glow on him). A build without the look: the yellow glow
+--   sprite of before, at the same place.
+-- NW: Start (server time of the throw, sent once); From (u), Speed (KH2's: cm per 1/30 s, y up), Step (Int: that many steps after Start), Lies (Bool) = the last
+--   turn. A turn is told by its step and never by a time: a time is a 32-bit number, after days of running two turns would have the same one. Big (Bool), Taker (Entity) + TookAt (server time), Ends (server time its life is over), Landed (Int: how many landings were heard).
 AddCSLuaFile()
 
 ENT.Type = "anim"
@@ -24,23 +29,38 @@ local function P(k) return Params[k].value end
 
 function ENT:SetupDataTables()
 	self:NetworkVar("Bool", 0, "Big")
+	self:NetworkVar("Entity", 0, "Taker")
+	self:NetworkVar("Float", 0, "TookAt")
+	self:NetworkVar("Float", 1, "Ends")
+	self:NetworkVar("Int", 0, "Landed")
+	self:NetworkVar("Vector", 0, "From")
+	self:NetworkVar("Vector", 1, "Speed")
+	self:NetworkVar("Float", 2, "Start")
+	self:NetworkVar("Bool", 1, "Lies")
+	self:NetworkVar("Int", 1, "Step")
 end
 
 if CLIENT then
 	local mat = Material("sprites/light_glow02_add")
-	local COL = Color(255, 210, 40) -- GUESS: KH2's Drive orbs are yellow
-	local LIFT = 4 -- u above the floor point (GUESS look)
 
 	function ENT:Initialize()
-		self:SetRenderBounds(Vector(-16, -16, -16), Vector(16, 16, 24))
+		self:SetRenderBounds(Vector(-240, -240, -240), Vector(240, 240, 240)) -- (it is drawn on its way from the last turn, or to him)
+		if KH2Sora and KH2Sora.OrbAdd then KH2Sora.OrbAdd(self) end
+	end
+
+	function ENT:Think()
+		if KH2Sora and KH2Sora.OrbThink then KH2Sora.OrbThink(self) end
 	end
 
 	function ENT:Draw()
-		if KH2Sora and KH2Sora.ArenaSkip and KH2Sora.ArenaSkip(self, self.Draw, self) then return end
-		local s = self:GetBig() and 22 or 13 -- u, GUESS look
+		if not (KH2Sora and KH2Sora.OrbPlace) or KH2Sora.OrbLook() then return end -- KH2's look: cl_orbs.lua draws them all at once
+		if KH2Sora.ArenaSkip and KH2Sora.ArenaSkip(self, self.Draw, self) then return end
+		local pos, alpha = KH2Sora.OrbPlace(self, CurTime())
+		if not pos then return end
+		local s = self:GetBig() and 22 or 13 -- u
 		render.SetMaterial(mat)
-		render.DrawSprite(self:GetPos() + Vector(0, 0, LIFT), s, s, COL)
-		render.DrawSprite(self:GetPos() + Vector(0, 0, LIFT), s * 0.45, s * 0.45, color_white)
+		render.DrawSprite(pos, s, s, Color(255, 210, 40, 255 * alpha)) -- ours: only for a build older than KH2's own look
+		render.DrawSprite(pos, s * 0.45, s * 0.45, Color(255, 255, 255, 255 * alpha))
 	end
 	ENT.DrawTranslucent = ENT.Draw
 	return
@@ -51,10 +71,11 @@ local cvTools = GetConVar("kh2sora_debug_tools")
 local function on() return cvDrive ~= nil and cvDrive:GetBool() end
 local function dbg() return cvTools ~= nil and cvTools:GetBool() end
 
--- GMod (x, y, z up, u) -> KH (x, y up, z, cm), for Orbs.taker
+-- GMod (x, y, z up, u) -> KH (x, y up, z, cm), for core/orbs.lua
 local function kh(v)
 	return { x = Units.u_to_khcm(v.x), y = Units.u_to_khcm(v.z), z = Units.u_to_khcm(v.y) }
 end
+local function gm(x, y, z) return Vector(Units.khcm_to_u(x), Units.khcm_to_u(z), Units.khcm_to_u(y)) end
 
 local Actor = include("kh2sora/core/actor.lua")
 local function solidFor(e)
@@ -66,43 +87,109 @@ function ENT:Initialize()
 		self:Remove()
 		return
 	end
-	self:SetModel("models/props_junk/PopCan01a.mdl") -- never drawn (the client draws a sprite); gives the entity bounds
+	self:SetModel("models/props_junk/PopCan01a.mdl") -- never drawn; gives the entity bounds
 	self:SetMoveType(MOVETYPE_NONE)
 	self:SetSolid(SOLID_NONE)
 	self:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
 	self:DrawShadow(false)
-	self.born = CurTime()
-	self.state = "pop"
-	self.vz = self.vz or P("orbPopUp")
-	self.vx, self.vy = self.vx or 0, self.vy or 0
+	local p = kh(self:GetPos())
+	p.y = p.y - P("orbRadius")[self:GetBig() and 2 or 1]
+	self.orb = Orbs.new(p.x, p.y, p.z, math.random)
+	self.part, self.steps, self.heard = 0, 0, 0
+	self:SetStart(CurTime())
+	self.told, self.clear, self.close = 0, 0, 0
+	self.first = self:EntIndex() % P("orbAhead") + 1 -- so that the orbs of one kill do not ask in the same tick later on
+	self.news = {}
+	self:Note()
+	self:Tell()
+	self:SetEnds(CurTime() + P("orbLife") / 60)
+	local e = self
+	self.sweep = function(...) return e:Way(...) end
 end
 
--- pop-up / fall: one tick of gfr GFR; lands on a floor the trace finds
-function ENT:StepFall(gfr)
-	local dz, vz = Orbs.fall(self.vz, gfr)
-	self.vz = vz
-	local pos = self:GetPos()
-	local to = pos + Vector(Units.khcm_to_u(self.vx * gfr), Units.khcm_to_u(self.vy * gfr), Units.khcm_to_u(dz))
-	local tr = util.TraceLine({ start = pos, endpos = to, mask = MASK_SOLID, filter = solidFor })
-	if not tr.Hit then
-		self:SetPos(to)
-		return
-	end
-	if tr.HitNormal.z > 0.7 and dz <= 0 then
-		self:SetPos(tr.HitPos)
-		self.state = "floor"
-		self.vx, self.vy, self.vz = 0, 0, 0
-		if dbg() then self:LogLand("land") end
-		return
-	end
-	-- a wall or a ceiling: stop the drift / the rise, keep falling
-	self:SetPos(tr.HitPos + tr.HitNormal)
-	self.vx, self.vy = 0, 0
-	if self.vz > 0 then self.vz = 0 end
+function ENT:Where() return gm(self.orb.x, self.orb.y, self.orb.z) end
+
+-- everything a client needs until it touches something again, kept in the very step of the turn (a slow server makes several steps a tick) ..
+function ENT:Note()
+	local o = self.orb
+	self.told = o.turns
+	self.news[#self.news + 1] = { from = self:Where(), speed = Vector(o.vx, o.vy, o.vz), step = self.steps, lies = o.state == "rest", landed = self.heard }
+end
+-- .. and told one a tick: of two in one tick a client would only get the last. (orbLag has room for that)
+function ENT:Tell()
+	local t = table.remove(self.news, 1)
+	if not t then return end
+	self:SetPos(t.from)
+	self:SetFrom(t.from)
+	self:SetSpeed(t.speed)
+	self:SetStep(t.step)
+	self:SetLies(t.lies)
+	self:SetLanded(t.landed)
 end
 
+-- moved with what it lay on, or its floor is another one now (sv_town.lua: Twilight Town's other day). It is told with its next step (Think: Note), so that turn has a step of its own
+function ENT:Shift(by)
+	local o = self.orb
+	o.x, o.y, o.z = o.x + Units.u_to_khcm(by.x), o.y + Units.u_to_khcm(by.z), o.z + Units.u_to_khcm(by.y)
+end
+function ENT:Loose()
+	local o = self.orb
+	if not o or self.taken then return end
+	if o.state == "rest" then o.state = "fall" end
+	o.turns = o.turns + 1
+	self.clear, self.close = 0, 0 -- (what it knew about its way)
+end
+
+-- Sweep, with one trace for several steps where nothing is near: self.clear steps are known to be free, self.close ones ask one by one
+function ENT:Way(x, y, z, dx, dy, dz)
+	if self.orb.state == "rest" then return self:Sweep(x, y, z, dx, dy, dz) end
+	if self.clear > 0 then
+		self.clear = self.clear - 1
+		return x + dx, y + dy, z + dz, false
+	end
+	if self.close > 0 then
+		self.close = self.close - 1
+	else
+		local n, from = self.first or P("orbAhead"), gm(x, y, z)
+		self.first = nil
+		local tr = util.TraceLine({ start = from, endpos = from + gm(Orbs.ahead(self.orb, n)), mask = MASK_SOLID, filter = solidFor })
+		if not tr.Hit and not tr.StartSolid then
+			self.clear = n - 1
+			return x + dx, y + dy, z + dz, false
+		end
+		self.close = n - 1
+	end
+	local nx, ny, nz, floor, hit = self:Sweep(x, y, z, dx, dy, dz)
+	if hit then self.close = 0 end
+	return nx, ny, nz, floor
+end
+
+-- the way (dx, dy, dz) from (x, y, z), KH cm: where it ends, whether on a floor, whether it met anything. What it meets is slid along (KH2's own sweep, EXE, does so)
+local SKIN = 0.05 -- u, off what it met
+function ENT:Sweep(x, y, z, dx, dy, dz)
+	local from, way, floor, hit = gm(x, y, z), gm(dx, dy, dz), false, false
+	for _ = 1, 2 do
+		local tr = util.TraceLine({ start = from, endpos = from + way, mask = MASK_SOLID, filter = solidFor })
+		if tr.StartSolid then return x, y, z, true, true end -- inside something (a door that closed over it): it stays
+		if not tr.Hit then
+			if not hit then return x + dx, y + dy, z + dz, false, false end -- (as it is: through a Vector's 32 bits it would look like a turn)
+			from = from + way
+			break
+		end
+		local n = tr.HitNormal
+		hit = true
+		if n.z > 0.7 then floor = true end
+		from = tr.HitPos + n * SKIN
+		way = way * (1 - tr.Fraction)
+		way = way - n * way:Dot(n)
+	end
+	return Units.u_to_khcm(from.x), Units.u_to_khcm(from.z), Units.u_to_khcm(from.y), floor, hit
+end
+
+local list, pos, asked = {}, {}, nil -- the Soras who could take one, looked up once a tick for all orbs
 local function soraList()
-	local list, pos = {}, {}
+	if asked == engine.TickCount() then return list, pos end
+	asked, list, pos = engine.TickCount(), {}, {}
 	for _, p in ipairs(player.GetAll()) do
 		if KH2Sora.IsSora(p) and p:Alive() then
 			list[#list + 1] = p
@@ -113,10 +200,10 @@ local function soraList()
 	return list, pos
 end
 
--- debug (kh2sora_debug_tools 1; fix 1): where the orb landed / expired, the nearest living Sora's feet, KH cm, and
+-- debug (kh2sora_debug_tools 1; fix 1): where the orb came to rest / expired, the nearest living Sora's feet, KH cm, and
 -- Orbs.in_reach ("ORB land|expire ent=.. h=<horizontal cm> dy=<cm> reach=0|1")
 function ENT:LogLand(tag)
-	local o, bp, bd = self:GetPos(), nil, math.huge
+	local o, bp, bd = self.orb and self:Where() or self:GetPos(), nil, math.huge
 	for _, p in ipairs(player.GetAll()) do
 		if KH2Sora.IsSora(p) and p:Alive() then
 			local d = p:GetPos():DistToSqr(o)
@@ -134,51 +221,56 @@ end
 function ENT:Take(ply)
 	if self.taken then return end
 	self.taken = true
+	self.goneAt = CurTime() + P("orbFly") / 60 + 0.25 -- (a client hears of it a little later)
+	self:SetTookAt(CurTime())
+	self:SetTaker(ply)
 	if KH2Sora.OrbTake then KH2Sora.OrbTake(ply, self:GetBig()) end
-	self:Remove()
 end
 
 function ENT:Think()
-	if self.taken then return end
+	if self.goneAt then
+		if CurTime() >= self.goneAt or not on() then return self:Remove() end
+		self:NextThink(CurTime())
+		return true
+	end
+	if self.taken or not self.orb then return end
 	if not on() then
 		self:Remove()
 		return
 	end
-	if CurTime() - (self.born or CurTime()) >= P("orbLife") then
-		self.taken = true
-		if dbg() then self:LogLand("expire") end
-		if KH2Sora.OrbExpired then KH2Sora.OrbExpired(1) end
-		self:Remove()
-		return
+	local o = self.orb
+	self.part = self.part + engine.TickInterval() * 60 -- KH2 runs 60 GFR a second
+	while self.part >= 1 do
+		self.part = self.part - 1
+		self.steps = self.steps + 1
+		local before = o.state
+		local what = Orbs.step(o, self.sweep)
+		if what == "gone" then
+			self.taken = true
+			if dbg() then self:LogLand("expire") end
+			if KH2Sora.OrbExpired then KH2Sora.OrbExpired(1) end
+			self:Remove()
+			return
+		elseif what == "land" then
+			self.heard = self.heard + 1
+		end
+		if before ~= o.state and o.state == "rest" and dbg() then self:LogLand("land") end
+		if o.turns ~= self.told then self:Note() end
 	end
-	local gfr = engine.TickInterval() * 60 -- KH2 runs 60 GFR a second
-	if self.state == "pop" then
-		self:StepFall(gfr)
-	elseif self.state == "floor" then
-		local list, pos = soraList()
-		local i = Orbs.taker(kh(self:GetPos()), pos)
-		-- fix 1: kh2sora_debug_tools 1 -> "ORB floor .." every 30 ticks on the floor (the reach check's inputs)
-		self.floorN = (self.floorN or 0) + 1
-		if dbg() and self.floorN % 30 == 0 then self:LogLand("floor") end
+	self:Tell()
+	if Orbs.open(o) then
+		local who, at = soraList()
+		local i = Orbs.taker(o, at)
 		if i then
-			self.taker = list[i]
-			self.state = "fly"
+			self:Take(who[i])
+			self:NextThink(CurTime())
+			return true
 		end
 	end
-	if self.state == "fly" then
-		local ply = self.taker
-		if not (IsValid(ply) and KH2Sora.IsSora(ply) and ply:Alive()) then
-			self.taker, self.state, self.vz = nil, "pop", 0 -- back to the floor; another Sora may take it
-		else
-			local dest = ply:WorldSpaceCenter()
-			local d = Units.u_to_khcm(self:GetPos():Distance(dest))
-			local step = P("orbFlySpeed") * gfr
-			if d - step <= P("orbTake") then
-				self:Take(ply)
-				return
-			end
-			self:SetPos(self:GetPos() + (dest - self:GetPos()):GetNormalized() * Units.khcm_to_u(step))
-		end
+	-- fix 1: kh2sora_debug_tools 1 -> "ORB floor .." every 30 ticks on the floor (the reach check's inputs)
+	if o.state == "rest" and dbg() then
+		self.floorN = (self.floorN or 0) + 1
+		if self.floorN % 30 == 0 then self:LogLand("floor") end
 	end
 	self:NextThink(CurTime())
 	return true

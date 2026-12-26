@@ -68,7 +68,7 @@ local function put(ply, k, rag) -- rag nil: again, after a map cleanup (his ragd
 end
 local function make(ply, d)
 	local rag = ply:GetRagdollEntity()
-	local function solid(e) return e ~= rag and not Actor.is(e) end
+	local solid = KH2Sora.NotTown(ply, function(e) return e ~= rag and not Actor.is(e) end)
 	local at, yaw = Floating.place({ pos = d.pos, yaw = d.yaw, line = function(a, b)
 		local tr = util.TraceLine({ start = vec(a), endpos = vec(b), mask = MASK_SOLID, filter = solid })
 		return tr.StartSolid and 0 or tr.Fraction, tr.StartSolid == true

@@ -32,8 +32,10 @@ setfenv(f, env)
 f()
 
 local function mkply(blood)
-	return { cls = "player_sandbox", blood = blood, GetBloodColor = function(s) return s.blood end, SetBloodColor = function(s, c) s.blood = c end,
+	local p = { cls = "player_sandbox", blood = blood, GetBloodColor = function(s) return s.blood end, SetBloodColor = function(s, c) s.blood = c end,
 		Alive = function() return true end, IsPlayer = function() return true end, SetupHands = none, OnGround = function() return true end, HasWeapon = function() return false end }
+	for _, n in ipairs({ "SlowWalkSpeed", "WalkSpeed", "RunSpeed", "CrouchedWalkSpeed", "DuckSpeed", "UnDuckSpeed", "JumpPower", "AvoidPlayers" }) do p["Get" .. n], p["Set" .. n] = none, none end
+	return p
 end
 
 check.run("Sora does not bleed; his own colour comes back", function()

@@ -62,12 +62,20 @@ else
 	BStance = require("kh2sora.core.bstance")
 end
 
+local Board
+if include then
+	Board = include("kh2sora/core/board.lua")
+	assert(Board, "kh2sora: board.lua failed to load")
+else
+	Board = require("kh2sora.core.board")
+end
+
 local floor = math.floor
 
 local AnimPick = {}
 
-local function P(k)
-	return Params[k].value
+local function P(k) -- a Params row, or the number itself (core/board.lua)
+	return type(k) == "number" and k or Params[k].value
 end
 
 -- The Mode NetworkVar encoding belongs to core/loco_pack.lua (project decision): re-exported, no table of our own.
@@ -147,12 +155,21 @@ MOTION.hover = { len = "glideHoverFrames", loop = 0 }
 -- after a drop blend 16 (EXE)
 MOTION.hang = { len = "hangFrames", loop = "hangLoop" }
 MOTION.climb = { len = "climbFrames" }
+-- onto the tram (modes leap / leapon; core/leap.lua, D-TOWN-22): the tram's own motions of him, cuts in (its script: obj_motion_capture with blend 0), then Fall as out of a jump
+MOTION.leap = { len = "leapFrames", loop = "leapLoop" }
+MOTION.leapon = { len = "leapOnFrames", loop = "leapOnLoop" }
+CUTS.leap, CUTS.leapon = true, true
+-- the skateboard (core/board.lua): each mode is its motion's own name, fades Board.blend. The board's model plays the same names
+for m, r in pairs(Board.MOTION) do MOTION[m] = { len = r.frames, loop = r.loop } end
 local GLIDE = { glide = true, glide_l = true, glide_r = true, hover = true }
 -- master task 5: a viewer without the form's body draws base Sora, whose model lacks these motions: the nearest base one
 -- (GUESS: a334 = KH2's D332 / motion 185 / slot 740, a floating swing -> A330)
 -- (a base model built before Quick Run lacks it: the run / the idle pose, GUESS)
 -- (and before the Glide: Fall, GUESS)
-AnimPick.FALLBACK = { a334 = "a330", qrun = "run", qrun_end = "idle", glide = "fall", glide_l = "fall", glide_r = "fall", hover = "fall", hang = "fall", climb = "fall" }
+AnimPick.FALLBACK = { a334 = "a330", qrun = "run", qrun_end = "idle", glide = "fall", glide_l = "fall", glide_r = "fall", hover = "fall", hang = "fall", climb = "fall", leap = "jump", leapon = "jump" }
+-- (and before the skateboard: ours. He stands on it, runs while he pushes, and is in the air as in any jump)
+for m, r in pairs(Board.MOTION) do AnimPick.FALLBACK[m] = r.at == "air" and "fall" or "idle" end
+AnimPick.FALLBACK.board_push, AnimPick.FALLBACK.board_jump, AnimPick.FALLBACK.board_land = "run", "jump", "land"
 -- the Loco modes whose motion is not named like the mode
 local MODE_MOTION = { drive = "drivein", entry = "entry", adodge = "a160" }
 -- a form's rows: form id -> name -> { frames, loop }
@@ -382,6 +399,7 @@ end
 
 -- kh2blend.cpp fade() for motions 0..5. walkoff: this air time began by walking off a ledge.
 function AnimPick.fade(from, to, walkoff, form)
+	if Board.is(to) then return Board.blend(from, to), "EXE / DATA core/board.lua Board.blend" end
 	local loop, long = P("blendLoop"), P("blendLong")
 	local gfr, gsrc = guard_fade(from, to)
 	if gfr then return gfr, gsrc end
@@ -433,7 +451,7 @@ function AnimPick.fade(from, to, walkoff, form)
 		if walkoff then
 			return cut(long, "EXE walk-off, EXE")
 		end
-		if from == "jump" or from == "fall" or from == "a160" then
+		if from == "jump" or from == "fall" or from == "a160" or from == "leap" or from == "leapon" then
 			return cut(loop, "EXE JUMP next motion, EXE")
 		end
 		if from == nil or LOCO[from] then
@@ -505,6 +523,7 @@ local function recover(tr, loco, want, t, mseq, form)
 	return nxt, loco == tr.loco and t or 0
 end
 
+local ASK = {} -- what track asks pick, used again each time (pick keeps nothing of it)
 function AnimPick.track(tr, mode, gfr, frac, anim, battle, recovery, mseq, form, empty)
 	local loco = mode or false
 	mode = motion_of(mode, anim, battle, form, empty) or "idle"
@@ -532,8 +551,9 @@ function AnimPick.track(tr, mode, gfr, frac, anim, battle, recovery, mseq, form,
 	end
 	tr.loco = loco
 	tr.mseq = mseq
-	local r = AnimPick.pick({ mode = mode, gfr = gfr, frac = frac, from = tr.from, walkoff = tr.walkoff,
-		phase0 = tr.phase0, t0 = tr.t0, form = form })
+	local s = ASK
+	s.mode, s.gfr, s.frac, s.from, s.walkoff, s.phase0, s.t0, s.form = mode, gfr, frac, tr.from, tr.walkoff, tr.phase0, tr.t0, form
+	local r = AnimPick.pick(s)
 	tr.last = r
 	return r
 end

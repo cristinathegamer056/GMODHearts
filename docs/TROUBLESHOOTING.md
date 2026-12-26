@@ -4,13 +4,18 @@ Every GMODHearts message in Garry's Mod's console starts with `kh2sora:`. To kee
 Garry's Mod with the launch option `-condebug`: it writes `garrysmod\console.log`. Setup's own messages are in its
 window and in `build\setup.log`.
 
+"Message" below = what GMODHearts tells a player in the game: in a box above the command menu, or in the chat when that box
+cannot be shown (`kh2sora_chat_up 0` = always in the chat). The console has it too, as `kh2sora: MESSAGE ...`.
+
 ## In Garry's Mod
 
 | Console line | Cause | Fix |
 |---|---|---|
 | `BECOME 1 model=kleiner fallback=1` (Sora shows as Kleiner or an ERROR model) | This PC has no GMODHearts build (no `models\kh2sora\sora_body.mdl` in the addon). | Run `Setup.cmd`, restart Garry's Mod. |
-| `GMODHearts is not built on this server yet, ...` or `The GMODHearts build on this server is incomplete ...` (players read `This server has no GMODHearts build ...` in the chat) | The server has no complete build: Sora does not work there for anyone. | Run `Setup.cmd` on the server, or copy the `addons\kh2sora` folder you built on your own PC to it; restart the server. |
+| `GMODHearts is not built on this server yet, ...` or `The GMODHearts build on this server is incomplete ...` (players get the message `This server has no GMODHearts build ...`) | The server has no complete build: Sora does not work there for anyone. | Run `Setup.cmd` on the server, or copy the `addons\kh2sora` folder you built on your own PC to it; restart the server. |
 | `BOSS axel none (no gen/boss_axel.lua in this server's build: run Setup.cmd again)` | The build of this game or server has no Data Axel: he is not on the page **Boss battles**. Everything else, Data Roxas too, works without him. | Run `Setup.cmd` again. If Setup says at its end that he could not be made, follow that line. |
+| `COSTUME no wi in this PC's build: drawn as normal Sora (run Setup again)` (or `nm`, `xm`, `tr`) | Your build is from before the costumes, or this one could not be made; a player who wears it is drawn in Sora's normal clothes. Everything else works. | Get the newest GMODHearts, run `Setup.cmd` and restart Garry's Mod. If Setup itself says that a costume is missing, one of its files in your Kingdom Hearts II is changed (by a mod, for example) or incomplete: let the Epic Games Launcher (**Manage > Verify**) or Steam (**Properties > Installed Files > Verify**) repair the game first, then delete the `build` folder and run `Setup.cmd` again. Which file it is: look before you delete `build`, in `build\kh2.work\logs\_kh2costumes.log`, at the lines that start with `DIFF` or `NOT FOUND` (from a PS2 disc: in `build\kh2-ps2.work\logs\build-kh2.log`, the line `not on this disc or not the original files`). |
+| `HUD costume portraits wi: ...: Sora's are shown for it` | This costume's pictures for the health bar are missing. | Run `Setup.cmd` again. |
 | `combat: no combo data (gen/combat.lua missing): no attacks` | The build has no combo table. | Run `Setup.cmd` again. |
 | `FX no data (run Setup)` | No effects table (`gen/fx.lua`) in your build: no trail, sparks or Guard spark. | Run `Setup.cmd` again. |
 | `FX no gen/blade.lua: no trail, no hit spark (run Setup)` | The build lacks the Keyblade's blade table. | Run `Setup.cmd` again. |
@@ -21,13 +26,20 @@ window and in `build\setup.log`.
 | `PARTS no kh2sora/gen/scalekeys.lua: KH2 bone scale off (run tools\Convert-Sora.ps1)` | The build lacks KH2's animated bone scale: Sora's pose is slightly off. | Run `Setup.cmd` again. |
 | `JOY warning: joystick=1 while Sora (set joystick 0)` | Garry's Mod's own joystick layer reads the pad a second time. | Type `joystick 0` in the console. |
 | `GEN differ rel=... here=... server=...` | Your build's table differs from the server's (another game version, a PS2 build, or another GMODHearts version). That table is not predicted on your side; play goes on. | Nothing needed; for the smoothest play build from the same game version and the same GMODHearts version as the server. |
-| Chat: `Your GMODHearts build is not the same as this server's ...` (console `BUILD own=differ`) | You and the server built from different versions. Your own swings show a little late, and what is new in the server's version may be missing on your PC. | Ask the server's owner which version he uses, then run `Setup.cmd` again with that one. |
-| Chat: `Your GMODHearts build has no Sora model ...` (console `BUILD own=nomodel`) | `models\kh2sora\sora_body.mdl` is missing on this PC: Sora players are drawn as a stock model. | Run `Setup.cmd` again, restart Garry's Mod. |
-| Chat: `Your GMODHearts build has no Data Axel, so you see a stand-in ...` (console `BUILD own=noboss boss=axel`; the same for any other boss) | Your build is from before this boss, or he could not be made. You see a stand-in figure, and you cannot see or hear the attacks that hurt you. | Get the newest GMODHearts, run `Setup.cmd`, restart Garry's Mod. If Setup says at its end that the boss could not be made, follow that line. |
-| Chat: `The game may run slower this time. ...` (console `JIT client place for fast code: none, ...`) | Garry's Mod found no room for its fast code at this start. That is bad luck, not a broken build. GMODHearts looks for room again every 30 seconds. | If it lags, close Garry's Mod and start it again: that can help. |
-| Chat: `Dodge Roll is off in your saved abilities. ...` | Older versions could switch it off by themselves. | Put it on again on the ability screen (press OPTIONS shortly, or **Abilities** in the GMODHearts settings). |
-| Chat: `Not enough Ability Points for all you had on ...` | This server allows fewer Ability Points than your abilities need. | Choose the ones you want on the ability screen. The host can raise **Ability Points** (settings, page **Gameplay**). |
-| Chat: `Your PC has no GMODHearts build ...` / `Your GMODHearts build is incomplete ...` (console `BUILD own=missing` / `half`) | Setup was not run on this PC, or files are missing. | Run `Setup.cmd`, restart Garry's Mod. |
+| Message: `Your GMODHearts build is not the same as this server's ...` (console `BUILD own=differ`) | You and the server built from different versions. Your own swings show a little late, and what is new in the server's version may be missing on your PC. | Ask the server's owner which version he uses, then run `Setup.cmd` again with that one. |
+| Message: `Your GMODHearts build has no Sora model ...` (console `BUILD own=nomodel`) | `models\kh2sora\sora_body.mdl` is missing on this PC: Sora players are drawn as a stock model. | Run `Setup.cmd` again, restart Garry's Mod. |
+| Message: `Your GMODHearts build has no Data Axel, so you see a stand-in ...` (console `BUILD own=noboss boss=axel`; the same for any other boss) | Your build is from before this boss, or he could not be made. You see a stand-in figure, and you cannot see or hear the attacks that hurt you. | Get the newest GMODHearts, run `Setup.cmd`, restart Garry's Mod. If Setup says at its end that the boss could not be made, follow that line. |
+| `gm_twilight_town` is not in Garry's Mod's list of maps | Your GMODHearts is older than the map. | Get the newest GMODHearts, run `Setup.cmd`, restart Garry's Mod. |
+| A sign and a message: `Run Setup to see Twilight Town. ...` | Your build has no Twilight Town, or not the same one as the server. You stand on a plain floor; you can still play. | Run `Setup.cmd` again and restart Garry's Mod. If the message says that yours is not the same as the server's, ask the owner which version he uses. |
+| `The GMODHearts build on this server has no Twilight Town ...` (on your own PC: `... on this PC ...`) | The build of the server or host is older than the map, or was not finished: everyone stands on the plain floor. | Run Setup again, for a server copy the finished `addons\kh2sora` folder to it again, then restart it. |
+| On the screen or in a message: `... Run Setup to see the rest of the town.` | Your build does not have the place behind this way, or not the same one as the server. The way is closed for you; the rest of the town works. | Run `Setup.cmd` again and restart Garry's Mod. |
+| On the screen: `This way is closed right now.` | A boss fight is going on close by, or the place behind this way is missing in the server's or host's build. | Wait until the fight is over. If there is none, the owner runs Setup again; for a server copy the finished `addons\kh2sora` folder to it again, then restart it. |
+| Message: `There is no room at the other side of this door just now. ...` | Other players or props stand where you would arrive. | Wait a moment, or ask them to step aside. |
+| `TOWN no pictures ...`: Twilight Town is there, but in plain colours | The pictures could not be made or are missing. | Run `Setup.cmd` again and follow the line about Twilight Town at its end, if there is one. |
+| Message: `The game may run slower this time. ...` (console `JIT client place for fast code: none, ...`) | Garry's Mod found no room for its fast code at this start. That is bad luck, not a broken build. GMODHearts looks for room again every 30 seconds. | If it lags, close Garry's Mod and start it again: that can help. |
+| Message: `Dodge Roll is off in your saved abilities. ...` | Older versions could switch it off by themselves. | Put it on again on the ability screen (press OPTIONS shortly, or **Abilities** in the GMODHearts settings). |
+| Message: `Not enough Ability Points for all you had on ...` | This server allows fewer Ability Points than your abilities need. | Choose the ones you want on the ability screen. The host can raise **Ability Points** (settings, page **Gameplay**). |
+| Message: `Your PC has no GMODHearts build ...` / `Your GMODHearts build is incomplete ...` (console `BUILD own=missing` / `half`) | Setup was not run on this PC, or files are missing. | Run `Setup.cmd`, restart Garry's Mod. |
 | `GEN missing rel=...` | Your PC has no build: no prediction for that table. | Run `Setup.cmd`. |
 | `no local build: stand-in model for Sora players (...)` | Your PC has no build: Sora players are drawn as a stock model. | Run `Setup.cmd` to see Sora. |
 
@@ -39,6 +51,9 @@ Try these in this order, one at a time:
 3. Check that **More room for fast code** is on (GMODHearts settings > **Screen and controls**).
 4. In boss fights, switch off **Shadows in the boss arena** (same page). It helps most with many players.
 5. **Close Garry's Mod and start it again.** Now and then one start is slower than the next.
+
+**On the map gm_twilight_town:** switch off **Shadows in Twilight Town**, then **Soft glow in Twilight Town**, then **Sun and smoke in Twilight Town** (same page). Each works
+at once.
 
 **Steam Deck and Linux:** we have not tested them. One player told us that GMODHearts runs on a Steam Deck, sometimes well and sometimes slowly, from one start to
 the next. Setup itself needs Windows.
@@ -60,6 +75,7 @@ the next. Setup itself needs Windows.
 | `The builder kit is missing or not complete` | The kit is not next to `Setup.cmd`, or an antivirus removed a file. | Unzip the kit again so that the folder `kit` is next to `Setup.cmd`; check the antivirus' quarantine. |
 | `The builder kit is in the wrong place: ...` | The kit was unzipped beside the GMODHearts folder, not into it. | Move what is in the folder Setup names into the `kit` folder it names. |
 | `Garry's Mod is running` | Files in use cannot be replaced. | Close Garry's Mod, start Setup again. |
+| `(Twilight Town could not be made: ...` or `(Twilight Town: ... could not be made ...`, at the end | A file of the town is missing or changed in your game (by a mod, for example), the drive was full, or an antivirus held a file. All the rest is installed and works. | Does the line say that the drive was full? Free some space. Otherwise check your game's files (Steam: verify; Epic: verify) or your disc image. Then delete the `build` folder and start Setup again. |
 | `... did not work. The last messages were:` | A step failed; the lines under it say why, with what to do. | Start Setup again: finished parts are kept. Every detail is in `build\setup.log`. |
 
 ## Still stuck

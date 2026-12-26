@@ -35,6 +35,7 @@ timer.Create("kh2sora_remember", 0.5, 0, function()
 	if not IsValid(ply) then return end
 	local live = GetConVar("kh2sora_live_enable")
 	if live and live:GetBool() then return end
+	if KH2Sora.CanBeSora and not KH2Sora.CanBeSora() then return end -- a game mode without him (sh_player_class.lua): not asked, not forgotten
 	mem = mem or Remember.new(string.Trim(file.Read(FILE, "DATA") or "") == "1")
 	local what = Remember.step(mem, KH2Sora.IsSora(ply), ply:Alive(), RealTime())
 	if what == "become" then

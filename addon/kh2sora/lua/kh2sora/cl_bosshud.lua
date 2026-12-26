@@ -121,7 +121,7 @@ net.Receive("kh2sora_boss_offer", function()
 	end
 end)
 
--- what to do when nothing seems to beat him (BossCmd.hint, D-BOSS-217): one line, in the chat and above the menu, with the button of the player's own device
+-- what to do when nothing seems to beat him (BossCmd.hint, D-BOSS-217): one message (cl_ownlines.lua), with the button of the player's own device
 local cvHints = CreateClientConVar("kh2sora_boss_hints", "1", true, false, "1 = a message in a boss fight says what to do when hits no longer beat him (this client only)", 0, 1)
 net.Receive("kh2sora_boss_hint", function()
 	local kind, b = net.ReadUInt(2), boss()
@@ -129,8 +129,7 @@ net.Receive("kh2sora_boss_hint", function()
 	local dev = Glyph.device(KH2Sora.InputDevice, KH2Sora.PadName and KH2Sora.PadName())
 	local line = BossCmd.hint_text(kind, b.GetBossName and b:GetBossName() == "roxas" and "Roxas" or "Axel", BossCmd.BUTTON[dev] or string.upper(input.LookupBinding("+use") or "E"))
 	if not line then return end
-	chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
-	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end
+	KH2Sora.OwnLine(line, nil, 2) -- (2: to be done now, core/ownlines.lua SOON_MARK)
 	KH2Sora.Log("BOSS hint %d", kind)
 end)
 

@@ -21,6 +21,10 @@
 --     d:ok() false = a channel died; d:stop() releases every channel
 --   Music.choose(gen, id, field, battle) -> the same set with his own songs in it    Music.songs(gen, first) -> {{id, name, kind}, ...}    Music.title(n)
 --   Music.pick(gen, id) -> the set {id, name, field, battle} (the first one for an unknown id) | nil
+--   Music.world(gen, id) -> exactly that world's set | nil (it or one of its songs is not in this build)
+--   Music.mode(setting, in_town, town_music[, own]) -> "off" | "boss" (a boss's song only) | "all", set | nil      setting = kh2sora_music's number; set = the
+--                                  world that plays whatever he chose (nil = his own choice); in_town = the Twilight Town map's area stands (KH2Sora.TownArea); own = the world of the area the camera is in, when it has one of its own
+--   Music.town(set, has) -> set, or the town's own when has(set) is not true | nil: neither
 --   Music.boss(gen, song) -> the set that plays a boss's song for both | nil (not in this build)
 local Params
 if include then
@@ -271,7 +275,7 @@ function Music.songs(gen, first)
 	local tracks = type(gen) == "table" and type(gen.tracks) == "table" and gen.tracks or {}
 	local world, rank, out = {}, {}, {}
 	for _, s in ipairs(type(gen) == "table" and type(gen.sets) == "table" and gen.sets or {}) do
-		world[s.field], world[s.battle] = s.name, s.name
+		world[s.field], world[s.battle] = world[s.field] or s.name, world[s.battle] or s.name -- (the Mysterious Tower fights to the town's song)
 	end
 	for i, k in ipairs(first or {}) do rank[k] = i end
 	for i, k in ipairs(ORDER) do rank[k] = rank[k] or 10 + i end
@@ -312,6 +316,24 @@ function Music.pick(gen, id)
 	for _, r in ipairs(sets) do if r.id == id then s = r end end
 	local tr = type(gen) == "table" and gen.tracks
 	return s and type(tr) == "table" and tr[s.field] and tr[s.battle] and s or nil
+end
+
+function Music.world(gen, id)
+	local s = Music.pick(gen, id)
+	return s and s.id == id and s or nil
+end
+
+Music.TOWN = "tt" -- the town's own pair
+-- set = what Music.mode named, has(id) -> it can be played -> the pair to play: that one, else the town's | nil
+function Music.town(set, has)
+	if not set or has(set) then return set end
+	return set ~= Music.TOWN and has(Music.TOWN) and Music.TOWN or nil
+end
+function Music.mode(setting, in_town, town_music, own)
+	if setting == 0 then return "off" end
+	if setting > 0 then return "all" end
+	if in_town and town_music then return "all", own or Music.TOWN end
+	return "boss"
 end
 
 return Music

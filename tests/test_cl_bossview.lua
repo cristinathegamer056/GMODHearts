@@ -63,6 +63,7 @@ function boss:GetAngles() return Angle(0, self.yaw, 0) end
 local list = { boss }
 _G.ents = { FindByClass = function(c) return c == "kh2sora_boss" and list or {} end }
 _G.KH2Sora = { Log = function() end }
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 assert(loadfile("addon/kh2sora/lua/kh2sora/cl_boss.lua"))()
 
 check.run("Task 7: boss view off by default: no view", function()
@@ -449,6 +450,17 @@ check.run("M2: BossIntroOn: only a fighter with a start time is asked at all", f
 	as(1600); check.eq(KH2Sora.BossIntroOn(me), true)
 	as(0); check.eq(KH2Sora.BossIntroOn(me), false)
 	as(nil); check.eq(KH2Sora.BossIntroOn(me), false)
+end)
+
+-- seen live 2026-12-25: a Camera tool's view stayed away for the whole fight; the start time is only cleared at its end
+check.run("BossIntroWants: from the start time on, before the shot runs too, until it is over; not for the rest of the fight", function()
+	as(1650); check.eq(KH2Sora.BossIntroWants(me), true, "it has to be asked, or it would never begin")
+	intro(1650, 1652); check.eq(KH2Sora.BossIntroWants(me), true)
+	intro(1652, 1660); check.eq(KH2Sora.BossIntroWants(me), false); check.eq(KH2Sora.BossIntroOn(me), true, "the fight goes on")
+	as(1700); check.eq(KH2Sora.BossIntroWants(me), true, "the next fight's")
+	intro(1700, 1702); me.nw2.kh2sora_introt = 0
+	check.eq(KH2Sora.BossIntroWants(me), true, "one that breaks off is asked once more"); intro(1702.1, 1702.1); check.eq(KH2Sora.BossIntroWants(me), false)
+	as(nil); check.eq(KH2Sora.BossIntroWants(me), false)
 end)
 
 check.run("D-BOSS-32: something between the two cameras: a clean cut, no flight through the wall", function()

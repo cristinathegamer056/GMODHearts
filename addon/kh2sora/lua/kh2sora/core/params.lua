@@ -455,6 +455,10 @@ local Params = {
 	hangDropGfr = { value = 16, unit = "GFR", src = "DATA P_EX100.mset slot 30 range 1 AIR from 16" },
 	hangFrames = { value = 190, unit = "GFR", src = "DATA P_EX100.mset slot 30 (A100) length" },
 	hangLoop = { value = 110, unit = "GFR", src = "DATA P_EX100.mset slot 30 loop start" },
+	leapFrames = { value = 26, unit = "GFR", src = "DATA F_TT000.mset slot 252 (AX70, entry 0010) length" },
+	leapLoop = { value = 8, unit = "GFR", src = "DATA F_TT000.mset slot 252 loop start" },
+	leapOnFrames = { value = 24, unit = "GFR", src = "DATA F_TT000.mset slot 253 (AX71, entry 0010) length" },
+	leapOnLoop = { value = 12, unit = "GFR", src = "DATA F_TT000.mset slot 253 loop start" },
 	climbFrames = { value = 30, unit = "GFR", src = "DATA P_EX100.mset slot 34 (A101) length" },
 	qrunFrames = { value = 60, unit = "GFR", src = "DATA P_EX100.mset slot 814 (A150) length, loops whole" },
 	qrunEndFrames = { value = 36, unit = "GFR", src = "DATA P_EX100.mset slot 818 (A151) length" },
@@ -498,21 +502,36 @@ local Params = {
 	animDriveInLoop = { value = 40, unit = "GFR", src = "DATA P_EX100.mset slot 210 SKRM loop (sora_motion.bin, measured 2026-12-14)" },
 	animEntryLen = { value = 6, unit = "GFR", src = "DATA P_EX100_BTLF.mset slot 215 A121 length (drive task 1 pin; base has no 215, R17)" },
 	-- drive task 8: Drive orbs (core/orbs.lua, entities/kh2sora_driveorb.lua). Points per orb (KH2 prize).
-	orbSmall = { value = 1, unit = "points", src = "EXE (via Kairi sora_drive.h:20)" },
-	orbBig = { value = 3, unit = "points", src = "EXE (via Kairi sora_drive.h:20)" },
+	orbSmall = { value = 1, unit = "points", src = "EXE, table EXE row 7" },
+	orbBig = { value = 3, unit = "points", src = "EXE, table EXE row 8" },
+	orbRadius = { value = { 14.4, 27.2 }, unit = "cm, small / big: how far its middle is over the floor", src = "EXE rows 7 / 8" },
 	-- pickup reach: horizontal radius / vertical half height around Sora's feet
 	orbReach = { value = 120, unit = "cm", src = "EXE (via Kairi sora_abil_use2.h:10-12)" },
 	-- master task 7: Draw (item 405): + this much horizontal reach per copy (Master Form carries two)
 	drawReach = { value = 125, unit = "cm", src = "EXE via Kairi (research 2026-12-14-master R10 item 8)" },
 	orbReachH = { value = 30, unit = "cm", src = "EXE (via Kairi sora_abil_use2.h:10-12)" },
-	orbLife = { value = 15, unit = "s", src = "GUESS" },
-	orbFlySpeed = { value = 20, unit = "cm/GFR", src = "GUESS" },
-	orbPopUp = { value = 12, unit = "cm/GFR", src = "GUESS" },
-	orbMax = { value = 64, unit = "count", src = "GUESS" },
-	-- the contact distance that takes a flying orb (from the orb to the point it flies to)
-	orbTake = { value = 20, unit = "cm", src = "GUESS" },
-	-- the outward speed of a dropped orb while it pops up and falls (spreads a drop's orbs on the floor)
-	orbSpread = { value = 0.5, unit = "cm/GFR", src = "GUESS" },
+	-- how it flies (our notes). KH2 keeps its speeds in cm per 1/30 s, also at 60 pictures a second
+	orbLife = { value = 900, unit = "GFR", src = "EXE: +0x3C = 900" },
+	orbFade = { value = 12, unit = "GFR", src = "EXE: the last 12 it fades (no blinking) and cannot be taken" },
+	orbMax = { value = 256, unit = "count", src = "EXE: a list of 0x100; full = no new ones (EXE)" },
+	orbThrowSide = { value = 20, unit = "cm per 1/30 s", src = "EXE: rand x 40 - 20 along x and along z" },
+	orbThrowUp = { value = { 20, 40 }, unit = "cm per 1/30 s", src = "EXE: rand x 20 - 40, y down" },
+	orbGravity = { value = 1.5, unit = "cm per 1/30 s, each GFR", src = "EXE (3.0 a step at 30 pictures a second)" },
+	orbFallMax = { value = 50, unit = "cm per 1/30 s", src = "EXE" },
+	orbDrag = { value = 0.97153, unit = "x a GFR, along the floor", src = "EXE: EXE(0.95)" },
+	orbBounce = { value = 0.8, unit = "x the speed it lands with", src = "EXE = -0.8" },
+	orbRest = { value = 5, unit = "cm per 1/30 s", src = "EXE: landing no faster than this it stays" },
+	orbLandSounds = { value = 2, unit = "landings heard", src = "EXE: +0x40 < 2" },
+	orbLook = { value = 30, unit = "GFR", src = "EXE: +0x41 = 0x1E, at rest it asks for its floor that often" },
+	orbAhead = { value = 6, unit = "GFR", src = "GUESS: ours, no KH2 number: one trace asks for so many steps at once (the way bends 4 cm at most from its line)" },
+	orbLag = { value = 0.1, unit = "s", src = "GUESS: ours, no KH2 number: a client shows it that far behind, as GMod shows every moving thing (cl_interp 0.1): so its next turn is known in time; at least 2.5 ticks (cl_orbs.lua)" },
+	-- .. and into the Sora who took it: its way to him turns while it gets shorter
+	orbFly = { value = 40, unit = "GFR", src = "EXE +0x3C = 40, EXE" },
+	orbFlyArc = { value = 30, unit = "cm of a circle round him a GFR", src = "EXE" },
+	orbFlyTurn = { value = 0.5934119, unit = "rad a GFR at most", src = "EXE (34 deg)" },
+	orbUp = { value = 85, unit = "cm", src = "EXE: his first collision row of type 1; DATA P_EX100.mdlx and the forms: root, 85 up" },
+	orbUpAnti = { value = 65, unit = "cm", src = "DATA P_EX100_HTLF.mdlx collision row type 1 (Anti Form)" },
+	orbGlow = { value = { 30, 60 }, unit = "GFR", src = "EXE rows 7 / 8 -> EXE: the glow on him after a small / big one" },
 	-- the orbs a kill drops, by the victim's GetMaxHealth() (GMod HP): the first row with max_hp <= maxHp. A killed
 	-- player = row 1.
 	orbTiers = { value = { { maxHp = 99, small = 2, big = 0 }, { maxHp = 499, small = 0, big = 2 }, { maxHp = math.huge, small = 0, big = 4 } },

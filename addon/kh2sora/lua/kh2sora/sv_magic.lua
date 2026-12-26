@@ -66,16 +66,21 @@ local function kh(v) return M.from_gmod(v.x, v.y, v.z) end
 local function gm(p) return Vector(M.to_gmod(p)) end
 
 -- the map only: props are targets, not walls
-local function bspOnly(ent) return ent:GetSolid() == SOLID_BSP end
-local function line(a, b)
-	return util.TraceLine({ start = a, endpos = b, mask = MASK_SOLID_BRUSHONLY, filter = bspOnly })
+local function line(a, b, ply)
+	return KH2Sora.MapLine({ start = a, endpos = b, filter = KH2Sora.MapBrush }, ply)
 end
-local function wall(a, b) return line(gm(a), gm(b)).Hit end
-local function ground(p, up)
+local function wall(a, b, ply) return line(gm(a), gm(b), ply).Hit end
+local function ground(p, up, ply)
 	local a = gm({ x = p.x, y = p.y + up, z = p.z })
-	local tr = line(a, a - Vector(0, 0, FLOOR_DOWN))
+	local tr = line(a, a - Vector(0, 0, FLOOR_DOWN), ply)
 	if not tr.Hit or tr.StartSolid then return nil end
 	return kh(tr.HitPos).y
+end
+
+-- the two for ply's spells (on Twilight Town's plain floor its ground does not count for him)
+local function mapFor(ply)
+	if not KH2Sora.TownPlain(ply) then return wall, ground end
+	return function(a, b) return wall(a, b, ply) end, function(p, up) return ground(p, up, ply) end
 end
 
 local function write(ply, slot, o)
@@ -145,6 +150,7 @@ local function shot(ply, s, pos, e)
 	if not pool then return lost("nopool") end
 	local again = e.form ~= nil and e.shot > 1
 	if MP.charging(pool) and not again then return lost("charge") end -- (the client's value is late; a Limit can start one during the cast)
+	local wall, ground = mapFor(ply)
 	local p = kh(pos)
 	local at = { pos = p, yaw = s.yaw, air = e.air, form = e.form, shot = e.shot }
 	local tgt = cast and cast.swing == s.swing and cast.target or nil
@@ -315,7 +321,7 @@ hook.Add("Tick", "kh2sora_magic", function()
 		if not IsValid(ply) or not on() or not KH2Sora.IsSora(ply) or not ply:Alive() or ply:GetMode() == 0 then
 			dropAll(ply)
 		else
-			local ctx = { owner_pos = kh(ply:GetPos()), wall = wall }
+			local ctx = { owner_pos = kh(ply:GetPos()), wall = (mapFor(ply)) }
 			local keep = {}
 			for _, o in ipairs(list) do
 				o.acc = o.acc + due

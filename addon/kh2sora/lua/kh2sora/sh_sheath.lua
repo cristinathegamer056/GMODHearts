@@ -12,7 +12,7 @@ local NW = "kh2sora_kb_away"
 local function mode(ply) return ply.GetMode and Pack.mode_name(ply:GetMode()) or nil end
 local function form(ply) return ply.GetKS_form and ply:GetKS_form() or 0 end
 
-function KH2Sora.KbAway(ply) return ply:GetNW2Bool(NW, false) and Sheath.hidden(true, mode(ply), form(ply)) end
+function KH2Sora.KbAway(ply) return Sheath.hidden(ply:GetNW2Bool(NW, false), mode(ply), form(ply)) end
 
 local WepDraw = include("kh2sora/core/wepdraw.lua")
 local cvCombat

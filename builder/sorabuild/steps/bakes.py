@@ -17,6 +17,8 @@ from sb import Step
 if os.path.dirname(sb.HERE) not in sys.path:
     sys.path.append(os.path.dirname(sb.HERE))   # builder/
 from boss import roster  # noqa: E402
+from costume import roster as costumes  # noqa: E402
+from deck import roster as deck  # noqa: E402
 
 CS_TOOLS = ["sorabake", "partybake"]   # (GmodSora) gobake dropped: step floating poses the Game Over motion with sorabake
 BK = os.path.join(sb.HERE, "bakes")
@@ -529,21 +531,26 @@ def summon_outputs(n):
     return ["forms/%s_%s.bin" % (n, k) for k in ("model", "pose", "motion", "hits")] + ["forms/%scall_%s.bin" % (n, k) for k in ("pose", "motion")]
 
 
-# ---------------------------------------------------------------- outfits: <outfit>_<body>_model.bin = the body's own model env with ONLY the body mdlx swapped
-OUTFITS = ["nm", "xm", "tr", "wi"]      # Halloween Town, Christmas Town, Space Paranoids, Timeless River
-BODIES = {"sora": "", "valor": "_BTLF", "wisdom": "_MAGF", "limit": "_KH1F", "master": "_TRIF", "final": "_ULTF", "anti": "_HTLF"}
+# ---------------------------------------------------------------- GMODHearts: Sora's world costumes (builder/costume/roster.py): one step each, optional
+def _costume(key):
+    def run(ctx):
+        for body, out in zip(costumes.BODIES, costumes.outputs(key)):
+            run_tool(ctx, "sorabake", "model", [ctx.outp(out)], costumes.body_env(key, body))
+    return run
 
 
-def _outfits(ctx):
-    for o in OUTFITS:
-        for b, sfx in BODIES.items():
-            if b == "sora":
-                env = dict(SORA_ALT, SORABAKE_KB_ALT=alts(ctx)["A1"])
-            else:
-                env = form_env(b, model=True, ctx=ctx)
-            env["SORABAKE_MODEL"] = "P_EX100_%s%s" % (o.upper(), sfx)
-            env["SORABAKE_MSET"] = "P_EX100" + sfx      # outfit mdlx have no mset: the form's own (skeletons are equal)
-            run_tool(ctx, "sorabake", "model", [ctx.outp("outfits/%s_%s_model.bin" % (o, b))], env)
+def _costume_kb(world):
+    """his Keyblades in a world's colours: the base Sora model's step (_sora_model) with their other copies; only the Keyblades are used of it"""
+    def run(ctx):
+        run_tool(ctx, "sorabake", "model", [ctx.outp(p) for p in costumes.kb_outputs(world)], dict(SORA_ALT, **costumes.kb_env(world, alts(ctx)["A1"])))
+    return run
+
+
+def _costume_voice(key):
+    def run(ctx):
+        ctx.py(os.path.join(ctx.tools, "..", "costume", "voice.py"), "--kh2", ctx.kh2, "--out", os.path.dirname(ctx.outp(costumes.voice_outputs(key)[0])), "--key", key,
+               *(["--vgmstream", ctx.cfg["vgmstream"]] if ctx.cfg.get("vgmstream") else []))
+    return run
 
 
 # ---------------------------------------------------------------- (s263) looks: another KH2 character's mesh rebound on Sora's skeleton
@@ -618,6 +625,7 @@ BOSSES = roster.BOSSES
 # D-BOSS-55: ally_<hand>_*.bin = the weapons of his own (Roxas: two Keyblades) as models of their own (they fight for Sora after The End), the same kind of extra
 CONPOSES = os.path.join(os.path.dirname(sb.HERE), "gmod", "conposes.py")
 BOSS_PY = os.path.join(os.path.dirname(sb.HERE), "boss")
+DECK = os.path.join(os.path.dirname(sb.HERE), "deck")
 
 
 def boss_outputs(name):
@@ -659,6 +667,81 @@ def _floating(ctx):
             if os.path.exists(f):
                 os.remove(f)
         ctx.log("WARNING floating: Roxas' own motion not baked (%s): his hair and clothes do not move with it" % e)
+
+
+def _leap(ctx):
+    """D-TOWN-22: KH2's two motions with which Sora gets onto the tram of Tram Common, DATA obj/F_TT000.mset slots 252 (AX70) and 253 (AX71), entry 2 = "0010" (his own
+    228 bones), flattened and posed as `floating`; the Keyblade's own half is 252's entry 6 ("0011"; 253 has none: its idle grip). builder/gmod/leap.py makes the
+    sequences. Run only when the town's part of the build has fetched the file (tools/Build-KH2.ps1)"""
+    src, w = os.path.join(ctx.kh2, "kh2_first", "original", "obj", "F_TT000.mset"), wd(ctx, "leap")
+    ctx.need(src)
+    kb = os.path.join(w, "blade.mset")
+    ctx.py(os.path.join(BK, "flatten_summon_mset.py"), src, kb, "--into", os.path.join(ctx.kh2, "kh2_sixth", "original", "obj", "W_EX010.mset"), "252:6")
+
+    def pose(flat, out, form, base, *entries):
+        ctx.py(os.path.join(BK, "flatten_summon_mset.py"), src, flat, *entries)
+        env = dict(base, SORABAKE_MSET=flat, SORABAKE_KB_MSET=kb, SORABAKE_FORM=form)
+        run_tool(ctx, "sorabake", "pose", [out], env, extra=["252", "253"])
+        _constraints(ctx, "leap", out, env)
+    pose(os.path.join(w, "flat.mset"), ctx.outp("leap_pose.bin"), "leap", {}, "252:2", "253:2")
+    # the Roxas skin: his own motions there (entry 14 = "0140"); only his hair and clothes are taken of them. An extra, as in `floating`
+    rx = ctx.outp("leap_roxas_pose.bin")
+    if os.path.exists(rx):
+        os.remove(rx)   # never an older bake's
+    try:
+        pose(os.path.join(w, "flat_roxas.mset"), rx, "leaproxas", ROXAS, "252:14", "253:14")
+    except (Exception, SystemExit) as e:
+        for f in (rx, rx + ".tmp"):
+            if os.path.exists(f):
+                os.remove(f)
+        ctx.log("WARNING leap: Roxas' own motions not baked (%s): his hair and clothes swing by physics in them" % e)
+
+
+def _board(ctx):
+    """KH2's skateboard (builder/deck): the 14 motions with Sora on it, flattened and posed as `floating` (his hands are empty: the Keyblade's bones keep its idle grip,
+    builder/gmod/board.py makes nothing of them); the board's own 14 and its rest pose; what they say of sounds and his face. Without these there is no board.
+    Each on its own, one line for what fails: the mesh and picture of each deck whose file is there (deck/pickdecks.py), Roxas' own motions, the sounds"""
+    kh2, o = ctx.kh2.replace("\\", "/"), lambda k: ctx.outp("board/" + k)
+    own, w = "%s/%s" % (kh2, deck.mset(deck.MSET)), wd(ctx, "board")
+    ctx.need(own, "%s/%s" % (kh2, deck.mdlx("roxas")))
+    os.makedirs(os.path.dirname(o("pose.bin")), exist_ok=True)
+    for x in [os.path.basename(x) for x in deck.outputs() + deck.extras()]:   # never an older bake's
+        for p in (o(x), o(x) + ".tmp"):
+            if os.path.exists(p):
+                os.remove(p)
+    t = o("triggers.json")
+    ctx.py(os.path.join(DECK, "motions.py"), "--mset", own, "--out", t + ".tmp")
+    ctx.commit(t + ".tmp", t)
+
+    def riders(src, entry, out, form, base):
+        flat = os.path.join(w, form + ".mset")
+        ctx.py(os.path.join(BK, "flatten_summon_mset.py"), src, flat, *["%d:%d" % (s, entry) for s in deck.SLOT.values()])
+        env = dict(base, SORABAKE_MSET=flat, SORABAKE_FORM=form)
+        run_tool(ctx, "sorabake", "pose", [out], env, extra=[str(s) for s in deck.SLOT.values()])
+        _constraints(ctx, "board", out, env)
+
+    def one(what, do, *outs):
+        try:
+            do()
+        except (Exception, SystemExit) as e:
+            for x in outs:
+                for p in (o(x), o(x) + ".tmp"):
+                    if os.path.exists(p):
+                        os.remove(p)
+            ctx.log("WARNING board: %s not baked (%s)" % (what, e))
+    riders(own, 2, o("pose.bin"), "board", {})
+    # KB_JOINT, KB_NOMESH: sorabake hangs W_EX010 on a hand bone of the body; the board has 8 bones (as _allies)
+    env = {"SORABAKE_MODEL": "%s/%s" % (kh2, deck.mdlx("roxas")), "SORABAKE_MSET": own, "SORABAKE_KB_NOMESH": "1", "SORABAKE_KB_JOINT": "0", "SORABAKE_FORM": "boardown"}
+    run_tool(ctx, "sorabake", "pose", [o("board_pose.bin")], env, extra=[str(deck.PARKED[1])] + [str(s - deck.OWN) for s in deck.SLOT.values()])
+    run_tool(ctx, "sorabake", ["skel", env["SORABAKE_MODEL"]], [o("skel.txt")], env)
+    for k in deck.DECKS:
+        p = "%s/%s" % (kh2, deck.mdlx(k))
+        if os.path.isfile(p):
+            one("the deck " + k, lambda: run_tool(ctx, "sorabake", "model", [o(k + "_model.bin")], dict(env, SORABAKE_MODEL=p)), k + "_model.bin")   # noqa: B023 (called at once)
+    one("Roxas' own motions", lambda: riders("%s/%s" % (kh2, deck.mset(deck.MSET_ROXAS)), 2, o("roxas_pose.bin"), "boardroxas", ROXAS), "roxas_pose.bin")
+    if ctx.cfg.get("ps2_sfx") is not False:   # (-NoPS2Sfx)
+        one("its sounds", lambda: ctx.py(os.path.join(DECK, "sounds.py"), "--kh2", ctx.kh2, "--out", os.path.dirname(t), "--triggers", t,
+                                         *(["--ps2"] if ctx.cfg.get("source") == "ps2" else [])), "sounds.json")
 
 
 def _allies(ctx, name, rows, o):
@@ -776,7 +859,14 @@ STEPS = [
     Step("form_roxas", _form_roxas, outputs=["forms/roxas_model.bin", "forms/roxas_pose.bin"], deps=["cs_build"]),
     # D-BOSS-89: KH2's Game Over motion (Sora floats where he died)
     Step("floating", _floating, outputs=["floating_pose.bin"], deps=["cs_build"]),
+    # D-TOWN-22: onto the tram of Tram Common; only when the town has fetched its file
+    Step("leap", _leap, outputs=["leap_pose.bin"], deps=["cs_build"]),
+    # KH2's skateboard (builder/deck)
+    Step("board", _board, outputs=deck.outputs(), deps=["cs_build"]),
     # GMODHearts plan 3 Task 1: the bosses (builder/boss/roster.py: AI bytes, motion sets, tables, body)
 ] + [Step("boss_" + n, _boss(n), outputs=boss_outputs(n), deps=["cs_build"]) for n in BOSSES
+] + [Step("costume_" + k, _costume(k), outputs=costumes.outputs(k), deps=["cs_build"]) for k in costumes.KEYS
+] + [Step("costume_kb_" + w, _costume_kb(w), outputs=costumes.kb_outputs(w), deps=["cs_build"]) for w in costumes.WORLDS
+] + [Step("costume_voice_" + k, _costume_voice(k), outputs=costumes.voice_outputs(k), deps=["cs_build"]) for k in costumes.VOICE
 ] + [Step("summon_" + n, _summon(n), outputs=summon_outputs(n), deps=["cs_build"]) for n in KEEP_SUMMONS]
 next(st for st in STEPS if st.name == "kh2mot").stale = _kh2mot_stale   # (config pose / kh2mot sources / exe changed: re-run + its dependents)

@@ -7,7 +7,7 @@ local hooks, cvars, wait, chans, logs, files, now, me, gen, pending
 local function boot(opts)
 	opts = opts or {}
 	hooks, wait, chans, logs, files, now = {}, {}, {}, {}, {}, 0
-	cvars = { kh2sora_feature_music = 1, kh2sora_music = 1, kh2sora_music_volume = 1, kh2sora_music_set = "", kh2sora_music_field = "", kh2sora_music_battle = "", snd_musicvolume = 1 }
+	cvars = { kh2sora_feature_music = 1, kh2sora_music = 1, kh2sora_town_music = 1, kh2sora_music_volume = 1, kh2sora_music_set = "", kh2sora_music_field = "", kh2sora_music_battle = "", snd_musicvolume = 1 }
 	me = { sora = true, alive = true, bmode = 0, fight = nil, GetNW2Int = function(s, k, d) check.eq(k, "kh2sora_music_fight"); return s.fight or d end, GetKS_bmode = function(s) return s.bmode end, Alive = function(s) return s.alive end }
 	gen = { v = 1, sets = { { id = "tt", name = "Twilight Town", field = "052", battle = "053" }, { id = "hb", name = "HB", field = "052", battle = "152" } }, tracks = {} }
 	for _, n in ipairs({ "052", "053", "152" }) do
@@ -439,10 +439,8 @@ end)
 -- the line for those whose saved 0 may be no choice (decided, 2026-12-23)
 local TOLD = "kh2sora/boss_song_told.txt"
 local function tellBoot(disk, value)
-	_G.Color, _G.color_white = function(...) return { ... } end, {}
 	local said_ = {}
-	_G.chat = { AddText = function(...) local a = { ... }; said_[#said_ + 1] = a[2] .. a[4] end }
-	bossBoot(); with("151"); settings({ kh2sora_music = value or "0" })
+	bossBoot(); with("151"); KH2Sora.OwnLine = function(l) said_[#said_ + 1] = l end; settings({ kh2sora_music = value or "0" })
 	_G.file = { Read = function(p, where) check.eq(p .. where, TOLD .. "DATA"); return disk[p] end, CreateDir = function(d) check.eq(d, "kh2sora") end, Write = function(p, t) if not disk.full then disk[p] = t end end }
 	_G.CurTime = function() return now end
 	me.GetNW2Float = function(s, k) check.eq(k, "kh2sora_introt"); return s.boss and s.introt or 0 end
@@ -535,4 +533,206 @@ check.run("Task 6: not a fighter (a watcher), or his song not in this build: the
 	check.eq(#files, 4, "no 066 here: the world's music goes on")
 	check.eq(chan("052_i").st, 1)
 	check.eq(said("^MUSIC boss song 066 is not in this build"), 1)
+end)
+
+-- the Twilight Town map (town plan Task 11). KH2Sora.TownArea (sh_town.lua) is a stub here
+local TOWN_TOLD = "kh2sora/town_music_told.txt"
+local function townBoot(value, disk)
+	local lines = tellBoot(disk or {}, value or "-1")
+	_G.file.Read = function(p) return (disk or {})[p] end
+	KH2Sora.TownArea = function() if me and me.away then return nil end return { id = "sandlot" }, "tt04" end
+	return lines
+end
+
+check.run("the town, nothing touched: its own pair by itself, whatever world and songs he chose for Always; battle in a fight", function()
+	townBoot(); cvars.kh2sora_music_set, cvars.kh2sora_music_battle = "hb", "152"
+	frames(2); check.eq(#files, 4); check.eq(files[1]:match("(%d+_%a)") .. files[3]:match("(%d+_%a)"), "052_i053_i"); loaded(); frames(5)
+	check.eq(KH2Sora.MusicStatus(), "Playing: The Afternoon Streets, in a fight Working Together")
+	me.bmode = 1; frames(70); check.eq(chan("053_i").st, 1); me.bmode = 0; frames(240); check.eq(chan("052_i").st, 1)
+	check.eq(#files, 4, "loaded once")
+end)
+
+check.run("the town: another map, the area gone, its music off, KH2 music off = as before; Always = his own choice", function()
+	townBoot(); me.away = true; frames(60); check.eq(#files, 0); check.eq(KH2Sora.MusicStatus(), "Plays in boss fights")
+	me.away = nil; frames(2); loaded(); frames(5); check.eq(alive(), 4); me.away = true; frames(2); check.eq(alive(), 0); check.eq(KH2Sora.MusicStatus(), "Plays in boss fights")
+	townBoot(); cvars.kh2sora_town_music = "0"; frames(60); check.eq(#files, 0)
+	cvars.kh2sora_town_music = "1"; frames(2); loaded(); frames(5); check.eq(alive(), 4); cvars.kh2sora_town_music = "0"; frames(2); check.eq(alive(), 0, "at once")
+	townBoot("0"); frames(60); check.eq(#files + #logs, 0); check.eq(KH2Sora.MusicStatus(), "Off")
+	townBoot("1"); cvars.kh2sora_music_set = "hb"; frames(2); check.eq(files[3]:match("(%d+_%a)"), "152_i"); loaded(); frames(5)
+	cvars.kh2sora_town_music = "0"; frames(5); check.eq(alive(), 4); check.eq(#files, 4, "his own choice goes on")
+	townBoot(); me.sora = false; frames(60); check.eq(#files, 0, "only while he is Sora")
+end)
+
+check.run("the town: a boss's song comes and goes, then the town's again; without the town's music silence again", function()
+	for _, on in ipairs({ "1", "0" }) do
+		townBoot(); cvars.kh2sora_town_music = on; frames(2); loaded(); frames(5); local n = #files
+		me.boss = ROXAS; frames(1); check.eq(#files, n + 2); loaded(); frames(70); check.eq(alive(), 2); check.eq(chan("066_i").st, 1)
+		me.boss = nil; frames(1); loaded(); frames(70)
+		check.eq(#files, on == "1" and n + 6 or n + 2, on); check.eq(alive(), on == "1" and 4 or 0, on)
+		if on == "1" then check.eq(chan("052_i").st, 1) end
+	end
+end)
+
+check.run("the town, a build without its pair: boss songs only, one line, no other world in its place", function()
+	local lines = townBoot(); table.remove(gen.sets, 1)
+	frames(300); check.eq(#files, 0); check.eq(said("^MUSIC town: tt is not in this build: only boss songs$"), 1); check.eq(#lines, 0, "no chat line about music he does not hear")
+	check.eq(KH2Sora.MusicStatus(), "Plays in boss fights")
+	me.boss = ROXAS; frames(1); loaded(); frames(5); check.eq(chan("066_i").st, 1); me.boss = nil; frames(80); check.eq(alive(), 0); check.eq(said("^MUSIC town:"), 1)
+	townBoot(); gen = nil; frames(300); check.eq(#files, 0); check.eq(#logs, 1, "no music at all: the line of today")
+end)
+
+-- half a build: the table names a file that does not open. Later files open again when `bad` is emptied
+local function failing(bad)
+	local real = _G.sound.PlayFile
+	_G.sound.PlayFile = function(path, flags, cb)
+		if not (bad[1] and path:find(bad[1], 1, true)) then return real(path, flags, cb) end
+		files[#files + 1] = path .. " " .. flags
+		wait[#wait + 1] = function() cb(nil, 2, "BASS_ERROR_FILEOPEN") end
+	end
+	return bad
+end
+local function fight(boss) me.boss = boss; frames(2); loaded(); frames(70) end
+
+-- an area of the town with a pair of its own (Town.AREAS `music`; KH2Sora.TownMusic, cl_townload.lua): the Mysterious Tower
+local function towerBoot(value, disk)
+	local lines = townBoot(value, disk)
+	table.insert(gen.sets, 2, { id = "mt", name = "Mysterious Tower", field = "133", battle = "053" })
+	gen.tracks["133"] = { intro = "sound/kh2sora_music/133_i.ogg", loop = "sound/kh2sora_music/133_l.ogg", rate = 48000, loop_start = 480000, loop_len = 2880000 }
+	KH2Sora.TownMusic = function() return me.area end
+	return lines
+end
+local function go(area) me.area = area; frames(2); loaded() end
+local function plays() local o = {} for _, c in ipairs(chans) do if not c.gone and c.st == 1 then o[#o + 1] = c.path:match("(%d+)_%a") end end return table.concat(o, " ") end
+
+check.run("the Tower: its own song when he arrives, the town's when he comes back, each softly; the chat line once for both", function()
+	local lines = towerBoot(nil, {}); frames(2); loaded(); frames(60); check.eq(plays(), "052"); check.eq(#lines, 1)
+	local town = chan("052_i"); go("mt"); check.eq(said("^MUSIC area mt$"), 1); frames(20)
+	check.eq(town.gone, nil); check.eq(town.vol > 0 and town.vol < 1, true, "it goes out"); check.eq(chan("133_i").st, 1, "while the other one comes")
+	frames(60); check.eq(town.gone, true); check.eq(plays(), "133"); check.eq(alive(), 4); check.eq(KH2Sora.MusicStatus(), "Playing: Magical Mystery, in a fight Working Together")
+	me.bmode = 1; frames(140); check.eq(plays(), "053", "its battle song"); me.bmode = 0; frames(240); check.eq(plays(), "133")
+	local n = #files frames(200); check.eq(#files, n, "from room to room: it plays on")
+	go(nil); frames(80); check.eq(plays(), "052"); check.eq(alive(), 4); check.eq(#lines, 1, "not told twice")
+end)
+
+check.run("the Tower: his settings count as in the town: his own choice, off, the town's switch; a guest who is not Sora", function()
+	towerBoot("1"); cvars.kh2sora_music_set = "hb"; frames(2); loaded(); frames(5); local n = #files; go("mt"); frames(60); check.eq(#files, n, "Always: his own world goes on")
+	for _, how in ipairs({ "off", "town off", "not Sora" }) do
+		towerBoot(how == "off" and "0" or nil); me.area = "mt"
+		if how == "town off" then cvars.kh2sora_town_music = "0" elseif how == "not Sora" then me.sora = false end
+		frames(60); check.eq(#files, 0, how); check.eq(said("ERROR"), 0)
+	end
+	towerBoot(); go("mt"); frames(60); cvars.kh2sora_town_music = "0"; frames(2); check.eq(alive(), 0, "at once")
+end)
+
+check.run("the Tower: a boss's song comes and goes, then the Tower's again; arriving in his fight changes nothing", function()
+	towerBoot(); go("mt"); frames(60); fight(ROXAS); check.eq(plays(), "066"); fight(nil); check.eq(plays(), "133")
+	towerBoot(); frames(2); loaded(); frames(5); fight(ROXAS); local n = #files; go("mt"); frames(60); check.eq(#files, n); check.eq(plays(), "066"); fight(nil); check.eq(plays(), "133")
+end)
+
+check.run("the Tower, a build without its pair: the town's song plays on, one line, no error", function()
+	for _, how in ipairs({ "set", "song" }) do
+		towerBoot(); if how == "set" then table.remove(gen.sets, 2) else gen.tracks["133"] = nil end
+		frames(2); loaded(); frames(60); local n, town = #files, chan("052_i")
+		go("mt"); frames(200); check.eq(#files, n, "not even loaded anew"); check.eq(town.st, 1); check.eq(plays(), "052")
+		go(nil); go("mt"); frames(5); check.eq(said("^MUSIC town: mt is not in this build: the town's music$"), 1); check.eq(said("ERROR"), 0)
+		table.remove(gen.sets, 1); go("mt"); frames(80); check.eq(alive(), 0, "neither of them: boss songs only")
+	end
+end)
+
+check.run("the Tower, its song does not open or dies: one line, the town's music in its place until a setting is changed", function()
+	for _, how in ipairs({ "open", "die" }) do
+		towerBoot(); local bad = failing({ how == "open" and "133_l" or nil }); frames(2); loaded(); frames(60)
+		go("mt"); frames(5); if how == "die" then chan("133_i").gone = true; frames(2) end
+		frames(2); loaded(); frames(80); check.eq(plays(), "052", how); check.eq(said("ERROR"), 1); check.eq(said("^MUSIC town: mt failed: the town's music until a setting is changed$"), 1)
+		local n = #files go(nil); go("mt"); frames(80); check.eq(#files, n, "no second try"); check.eq(alive(), 4)
+		bad[1] = nil; cvars.kh2sora_town_music = "0"; frames(2); cvars.kh2sora_town_music = "1"; frames(2); loaded(); frames(5); check.eq(plays(), "133")
+	end
+end)
+
+check.run("the town, a file of its pair does not open: boss songs only, one try and one line, until a setting is changed", function()
+	townBoot(); local bad = failing({ "053_l" })
+	frames(2); loaded(); frames(300)
+	check.eq(#files, 4, "not again every frame"); check.eq(alive(), 0); check.eq(said("ERROR"), 1); check.eq(said("^MUSIC town: its music failed"), 1)
+	check.eq(KH2Sora.MusicStatus(), "Plays in boss fights")
+	for i = 1, 2 do
+		fight(ROXAS); check.eq(chan("066_i") and chan("066_i").st, 1, "fight " .. i)
+		fight(nil); check.eq(alive(), 0); check.eq(#files, 4 + 2 * i, "his song only")
+	end
+	check.eq(said("ERROR"), 1)
+	bad[1] = nil
+	for i, name in ipairs({ "kh2sora_town_music", "kh2sora_music" }) do
+		if i == 2 then chan("053_i").gone = true; frames(2); check.eq(alive(), 0) end
+		local v = cvars[name]; cvars[name] = "0"; frames(2); cvars[name] = v; frames(2); loaded(); frames(5); check.eq(alive(), 4, name)
+	end
+end)
+
+check.run("the town, its pair fails while his fight has begun: his song plays", function()
+	townBoot(); failing({ "053_l" }); frames(2); me.boss = ROXAS; frames(1); loaded(); frames(2); loaded(); frames(5)
+	check.eq(chan("066_i") and chan("066_i").st, 1); check.eq(said("ERROR"), 1)
+end)
+
+check.run("the town, a channel of its pair dies: boss songs go on", function()
+	townBoot(); frames(2); loaded(); frames(5); chan("053_i").gone = true; frames(60)
+	check.eq(said("ERROR"), 1); check.eq(alive(), 0); check.eq(#files, 4)
+	fight(ROXAS); check.eq(chan("066_i") and chan("066_i").st, 1)
+end)
+
+check.run("the town, a boss's song fails (does not open, or dies): one try a fight, then the town's music again, the next fight plays it", function()
+	for _, how in ipairs({ "open", "dies" }) do
+		townBoot(); local bad = failing({ how == "open" and "066_l" or nil }); frames(2); loaded(); frames(5)
+		fight(ROXAS)
+		if how == "dies" then chan("066_i").gone = true end
+		frames(120); check.eq(#files, 6, how); check.eq(said("ERROR"), 1, how); check.eq(KH2Sora.MusicStatus(), "Error, see the console", how)
+		bad[1] = nil
+		fight(nil); check.eq(chan("052_i") and chan("052_i").st, 1, how); check.eq(alive(), 4, how)
+		fight(ROXAS); check.eq(chan("066_i") and chan("066_i").st, 1, how); check.eq(alive(), 2, how)
+	end
+end)
+
+check.run("the town, an error of the songs for Always does not stay when he goes back to -1", function()
+	townBoot("1"); cvars.kh2sora_music_battle = "152"; failing({ "152_l" }); frames(2); loaded(); frames(60)
+	check.eq(said("ERROR"), 1); check.eq(#files, 4, "Always: no new try, as before")
+	cvars.kh2sora_music = "-1"; frames(2); loaded(); frames(5); check.eq(chan("052_i") and chan("052_i").st, 1)
+end)
+
+check.run("the town: his own choice for Always is the same world: an error of that one is not the town's", function()
+	townBoot("1"); cvars.kh2sora_music_set, cvars.kh2sora_music_field, cvars.kh2sora_music_battle = "tt", "", ""; failing({ "053_l" }); frames(2); loaded(); frames(60)
+	check.eq(files[1]:match("(%d+_%a)") .. files[3]:match("(%d+_%a)"), "052_i053_i"); check.eq(said("ERROR"), 1); check.eq(said("^MUSIC town:"), 0)
+end)
+
+check.run("the town: its switch, Always or the area gone for a moment in a fight leave the boss's song alone", function()
+	townBoot(); frames(2); loaded(); frames(5); fight(ROXAS)
+	local song, n = chan("066_i"), #files
+	local function same(why) local p = song.pos; frames(30); check.eq(song.gone, nil, why); check.near(song.pos, p + 0.5, 0.05, why); check.eq(#files, n, why) end
+	cvars.kh2sora_town_music = "0"; same("switch off"); cvars.kh2sora_town_music = "1"; same("switch on")
+	cvars.kh2sora_music = "1"; same("Always"); cvars.kh2sora_music = "-1"; same("back")
+	me.away = true; same("area gone"); me.away = nil; same("area back")
+	fight(nil); check.eq(chan("052_i") and chan("052_i").st, 1); check.eq(chan("066_i"), nil)
+end)
+
+check.run("the town's message: once on this PC, when its music has begun; not at Always, off, or elsewhere", function()
+	local want = "Twilight Town plays its own music. You can switch it off in the GMODHearts menu, page Music and sound. Videos with it can be claimed."
+	local disk = {}
+	local lines = townBoot(nil, disk); frames(5); check.eq(#lines, 0, "it still loads"); loaded(); frames(5)
+	check.eq(#lines, 1); check.eq(lines[1], want); check.eq(disk[TOWN_TOLD] ~= nil, true); frames(600); check.eq(#lines, 1)
+	lines = townBoot(nil, disk); frames(2); loaded(); frames(60); check.eq(#lines, 0, "the next game")
+	for _, how in ipairs({ "0", "1", "off", "away", "boss" }) do
+		disk = {}; lines = townBoot(tonumber(how) and how, disk)
+		if how == "off" then cvars.kh2sora_town_music = "0" elseif how == "away" then me.away = true elseif how == "boss" then me.boss = ROXAS end
+		frames(2); loaded(); frames(60); check.eq(#lines, 0, how); check.eq(disk[TOWN_TOLD], nil, how)
+	end
+	lines = townBoot(nil, { full = true }); frames(2); loaded(); frames(600); check.eq(#lines, 1, "a disk that cannot be written: once a game")
+end)
+
+check.run("8 players in the town, each his own setting: only this one's counts", function()
+	townBoot("0")
+	local all = { me }
+	for i = 2, 8 do all[i] = { sora = true, GetKS_bmode = function() error("asked for another player") end } end
+	_G.player = { GetAll = function() return all end }
+	frames(60); check.eq(#files, 0); cvars.kh2sora_music = "-1"; frames(2); loaded(); frames(5); check.eq(alive(), 4)
+end)
+
+check.run("an init line makes the setting: on at the start, saved, 0 or 1", function()
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local s = f:read("*a"); f:close()
+	check.eq(s:find('CreateClientConVar("kh2sora_town_music", "1", true, false,', 1, true) ~= nil, true)
 end)

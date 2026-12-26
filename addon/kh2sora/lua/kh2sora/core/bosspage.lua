@@ -7,6 +7,8 @@
 --   BossPage.refused(who, admin) -> nil | text                   who = Global2 "kh2sora_boss_who" ("admins" | "all")
 --   BossPage.why(e) -> nil | text                                e = { who, admin, fight (Global2 "kh2sora_boss_on"), sora, down, duel }; the bosses'
 --       own switch: core/hostset.lua. In the server's order; what a client cannot know (no room for the ring) is the chat line's
+--   BossPage.ways(e) -> { { id, label, button, help, words, command = { .. } } .. }      out of a fight, while one is on: e = { fight, fights (I am in it), others (somebody else is),
+--       admin }. The host's row is not there when it would do the same as his own
 local BossGen, BossSpawn
 if include then
 	BossGen, BossSpawn = include("kh2sora/core/bossgen.lua"), include("kh2sora/core/bossspawn.lua")
@@ -35,6 +37,19 @@ function BossPage.fights(list, dev)
 end
 
 function BossPage.command(name, mode) return { "kh2sora_boss_spawn", name, mode } end
+
+local WORDS = "quit stop exit give up end surrender abort leave boss" -- (what one may type in the search)
+local LEAVE = { id = "boss_leave", label = "Leave the fight", button = "Leave", words = WORDS, command = { "kh2sora_boss_leave" },
+	help = "You go out of the fight without winning or losing. Friends who are still in it fight on, and you can join the next fight." }
+local END = { id = "boss_end", label = "End the fight for everyone", button = "End", words = WORDS, command = { "kh2sora_boss_leave", "all" },
+	help = "The boss goes away for all players. Nobody wins or loses. Only the host and admins can do this." }
+function BossPage.ways(e)
+	local out = {}
+	if not e.fight then return out end
+	if e.fights then out[1] = LEAVE end
+	if e.admin and (e.others or not e.fights) then out[#out + 1] = END end
+	return out
+end
 
 function BossPage.refused(who, admin) return who == "admins" and not admin and BossSpawn.refuse_line("admins") or nil end
 

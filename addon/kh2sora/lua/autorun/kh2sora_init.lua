@@ -76,6 +76,9 @@ CreateConVar("kh2sora_debug_weapons", "0", FCVAR_REPLICATED, "1 = log weapon kin
 CreateConVar("kh2sora_hp_scale", "5", FCVAR_REPLICATED, "KH2 damage / HP x this = GMod HP (tuning, not a KH2 value)", 0.01, 1000)
 -- D-BOSS-89: a dead Sora floats in KH2's Game Over motion instead of lying there as a ragdoll (sv_float.lua); each player chooses with kh2sora_float
 CreateConVar("kh2sora_feature_float", "1", FCVAR_REPLICATED, "1 = a beaten Sora floats where he died, as on KH2's Game Over screen (each player's own kh2sora_float 0 = the ragdoll); 0 = the ragdoll for everybody", 0, 1)
+-- costumes plan task 3 (sh_costume.lua): Sora's world costumes; each player chooses with kh2sora_costume. A look only
+CreateConVar("kh2sora_feature_nametags", "1", FCVAR_REPLICATED, "1 = players see each other's names and health over their heads (multiplayer; each player's own kh2sora_nametags); 0 = nobody does, for example for hide and seek", 0, 1)
+CreateConVar("kh2sora_feature_costumes", "1", FCVAR_REPLICATED, "1 = Sora can wear his world costumes (each player's own kh2sora_costume; needs a build with them); 0 = everybody sees his normal clothes", 0, 1)
 CreateConVar("kh2sora_debug_camera", "0", FCVAR_REPLICATED, "1 = log the KH2 camera (kh2sora: CAM ...)", 0, 1)
 -- s7 combo-smooth: KH2's battle mode (an enemy within 1200 cm: battle idle / walk / run, the pose every ground swing starts
 -- and ends on; core/bstance.lua) and the drawn facing / motion time between physics steps and ticks (core/drawsmooth.lua). Both default 1 since s7 (combo_smooth.live passed, approved)
@@ -207,6 +210,7 @@ CreateConVar("kh2sora_debug_items", "0", FCVAR_REPLICATED, "1 = log every item u
 CreateConVar("kh2sora_feature_music", "1", FCVAR_REPLICATED, "1 = Sora players can hear KH2's field and battle music from their own build (each player's own setting: kh2sora_music)", 0, 1)
 if CLIENT then
 	CreateClientConVar("kh2sora_music", "-1", true, false, "KH2's music while you are Sora: -1 = only a boss's song in his fight, 1 = always, 0 = off (videos and streams with it can be claimed)", -1, 1)
+	CreateClientConVar("kh2sora_town_music", "1", true, false, "1 = the Twilight Town map plays its own music while you are Sora, also with kh2sora_music -1 (videos and streams with it can be claimed)", 0, 1)
 	CreateClientConVar("kh2sora_music_volume", "1", true, false, "KH2 music volume 0..1 (1 = KH2's own level)", 0, 1)
 	-- user info: the server measures it for him (sh_move.lua musicStep)
 	CreateClientConVar("kh2sora_music_range", "12", true, true, "KH2 music: how near an enemy must be for the battle music, 3..50 metres (12 = KH2's 1200 cm)", 3, 50)
@@ -214,6 +218,12 @@ if CLIENT then
 	CreateClientConVar("kh2sora_music_field", "", true, false, "KH2 music: your own field song (052, 152 ...; empty = the world's)")
 	CreateClientConVar("kh2sora_music_battle", "", true, false, "KH2 music: your own battle song (053, 153 ...; empty = the world's)")
 end
+
+-- Twilight Town (plan 2026-12-24, sv_town.lua): only on the map gm_twilight_town does it do anything
+CreateConVar("kh2sora_feature_board", "1", FCVAR_REPLICATED, "1 = players can ride KH2's skateboard", 0, 1)
+CreateConVar("kh2sora_feature_town", "1", FCVAR_REPLICATED, "1 = on the map gm_twilight_town KH2's Twilight Town stands, made on each PC from the player's own KH2; other maps do not change", 0, 1)
+CreateConVar("kh2sora_feature_townareas", "1", FCVAR_REPLICATED, "1 = the other areas of Twilight Town stand too, on the map gm_twilight_town, with KH2's fade between them; 0 = only the Sandlot", 0, 1)
+CreateConVar("kh2sora_town_day", "0", FCVAR_REPLICATED, "On the map gm_twilight_town: 0 = the Sandlot on a normal day, 1 = on the day of the Struggle, with the stage (the GMODHearts settings set it, host / admin)", 0, 1)
 
 -- plan 2 Task 7: Organization XIII bosses, the shared base (sv_boss.lua, entities/kh2sora_boss.lua; spec
 -- our notes). 0 = nothing of it runs (one "BOSS off" line), no spawn-menu list
@@ -231,11 +241,16 @@ CreateConVar("kh2sora_debug_boss", "0", FCVAR_REPLICATED, "1 = log the boss figh
 
 if SERVER then
 	AddCSLuaFile("kh2sora/sh_log.lua")
+	AddCSLuaFile("kh2sora/core/board.lua")
+	AddCSLuaFile("kh2sora/sh_board.lua")
+	AddCSLuaFile("kh2sora/cl_board.lua")
 	AddCSLuaFile("kh2sora/core/genload.lua") -- release task 1: every gen table is read through it
 	AddCSLuaFile("kh2sora/sh_fastcode.lua")
 	AddCSLuaFile("kh2sora/core/fastcode.lua")
 	AddCSLuaFile("kh2sora/core/fastroom.lua")
 	AddCSLuaFile("kh2sora/sh_gen.lua")
+	AddCSLuaFile("kh2sora/core/mapask.lua") -- "the map" for our own traces
+	AddCSLuaFile("kh2sora/sh_mapask.lua")
 	AddCSLuaFile("kh2sora/core/standin.lua") -- release task 2: the stand-in model (cl_standin.lua)
 	AddCSLuaFile("kh2sora/cl_standin.lua")
 	-- plan 3 Task 3: drawing a boss (cl_boss.lua: entities/kh2sora_boss.lua's Draw) and its pure cores
@@ -246,6 +261,7 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/evcam.lua") -- bossodd work: a boss's own camera motions (cl_boss.lua)
 	AddCSLuaFile("kh2sora/core/whitefade.lua") -- D-BOSS-73: the white over a player's own screen (cl_white.lua)
 	AddCSLuaFile("kh2sora/cl_white.lua")
+	AddCSLuaFile("kh2sora/cl_bonemover.lua") -- GMod's left-over bone objects
 	AddCSLuaFile("kh2sora/cl_boss.lua")
 	AddCSLuaFile("kh2sora/core/netend.lua") -- how every net message ends and goes
 	AddCSLuaFile("kh2sora/core/bossfxnet.lua") -- plan 5 Task 4 (entities/kh2sora_boss.lua sends it too)
@@ -271,7 +287,12 @@ if SERVER then
 	AddCSLuaFile("kh2sora/cl_drawhook.lua")
 	AddCSLuaFile("kh2sora/sh_player_class.lua")
 	AddCSLuaFile("kh2sora/sh_anim.lua")
+	AddCSLuaFile("kh2sora/core/costumeglow.lua") -- Space Paranoids' glowing lines
+	AddCSLuaFile("kh2sora/cl_costumeglow.lua")
+	AddCSLuaFile("kh2sora/cl_kbdress.lua") -- a costume's Keyblade colours
 	AddCSLuaFile("kh2sora/cl_parts.lua")
+	AddCSLuaFile("kh2sora/cl_swim.lua")
+	AddCSLuaFile("kh2sora/core/swim.lua")
 	AddCSLuaFile("kh2sora/cl_live.lua")
 	AddCSLuaFile("kh2sora/cl_pad.lua")
 	AddCSLuaFile("kh2sora/core/soradown.lua") -- D-BOSS-80: Sora beaten by a boss
@@ -280,6 +301,9 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/floating.lua") -- D-BOSS-89: he floats where he died
 	AddCSLuaFile("kh2sora/cl_float.lua")
 	AddCSLuaFile("kh2sora/sh_move.lua")
+	AddCSLuaFile("kh2sora/sh_engmove.lua") -- (sh_move.lua includes it)
+	AddCSLuaFile("kh2sora/core/engmove.lua")
+	AddCSLuaFile("kh2sora/sh_ladders.lua")
 	AddCSLuaFile("kh2sora/core/abil.lua") -- aircombo1 task 1
 	AddCSLuaFile("kh2sora/core/padgate.lua") -- HUD H4: cl_pad / cl_live read it
 	AddCSLuaFile("kh2sora/core/abilmenu.lua") -- HUD H4: the ability screen's rules
@@ -414,6 +438,7 @@ if SERVER then
 	AddCSLuaFile("kh2sora/cl_sound.lua")
 	AddCSLuaFile("kh2sora/core/fxplay.lua")
 	AddCSLuaFile("kh2sora/core/glide.lua") -- final task 4
+	AddCSLuaFile("kh2sora/core/fxgrey.lua")
 	AddCSLuaFile("kh2sora/core/fxlean.lua") -- the effects' corners: fewer for the same picture
 	AddCSLuaFile("kh2sora/core/fxjit.lua") -- the effects' hot loops stay compiled
 	AddCSLuaFile("kh2sora/core/fxflow.lua") -- fxsmooth: the effects drawn between KH2's steps
@@ -427,6 +452,7 @@ if SERVER then
 	AddCSLuaFile("kh2sora/cl_fxstore.lua")
 	AddCSLuaFile("kh2sora/core/fxbind.lua") -- s9: which effects stay where they started (cl_fx.lua, cl_magic.lua)
 	AddCSLuaFile("kh2sora/cl_fx.lua")
+	AddCSLuaFile("kh2sora/cl_orbs.lua") -- the Drive orbs as KH2 draws them
 	AddCSLuaFile("kh2sora/cl_shots.lua") -- wisdom task 9
 	-- HUD plan H1: the KH2 HUD (client) and its pure cores. gen/hud.lua (~0.5 MB, KH2-derived) is NOT sent: each client
 	-- draws from its own build (its materials are local too), as cl_fx.lua / cl_sound.lua read their gen files
@@ -452,6 +478,8 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/character.lua") -- Sora or Roxas
 	AddCSLuaFile("kh2sora/core/hem.lua") -- the hem of Roxas' jacket
 	AddCSLuaFile("kh2sora/sh_character.lua")
+	AddCSLuaFile("kh2sora/core/costume.lua") -- what Sora wears
+	AddCSLuaFile("kh2sora/sh_costume.lua")
 	AddCSLuaFile("kh2sora/core/respawn.lua") -- comforts: respawn with any button, Sora remembered
 	AddCSLuaFile("kh2sora/core/remember.lua")
 	AddCSLuaFile("kh2sora/cl_comfort.lua")
@@ -460,25 +488,63 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/face.lua") -- the moving face (gen/face.lua stays on each PC)
 	AddCSLuaFile("kh2sora/core/arena.lua") -- the glass platform of a boss fight
 	AddCSLuaFile("kh2sora/cl_arena.lua")
+	AddCSLuaFile("kh2sora/core/townobj.lua") -- Twilight Town: the trains, the cloths
+	AddCSLuaFile("kh2sora/cl_townobj.lua")
 	AddCSLuaFile("kh2sora/cl_arenashadow.lua")
 	AddCSLuaFile("kh2sora/core/arenashadow.lua")
+	AddCSLuaFile("kh2sora/cl_bossdark.lua") -- and the dark behind it on a normal map
 	AddCSLuaFile("kh2sora/cl_bosswall.lua") -- the wall of fire round Data Axel's ring (gen/bosswall.lua stays on each PC)
+	AddCSLuaFile("kh2sora/cl_town.lua") -- Twilight Town's picture (gen/town_<key>_pic.lua stays on each PC)
+	AddCSLuaFile("kh2sora/core/townpack.lua") -- its numbers, packed (data_static/kh2sora/town stays on each PC)
+	AddCSLuaFile("kh2sora/core/towncull.lua") -- and what of it cannot be on the screen
+	AddCSLuaFile("kh2sora/core/townsky.lua") -- Twilight Town's sky, haze and the colours on the figures
+	AddCSLuaFile("kh2sora/cl_townsky.lua")
+	AddCSLuaFile("kh2sora/core/townshadow.lua") -- and the figures' shadows on its ground
+	AddCSLuaFile("kh2sora/cl_townshadow.lua")
+	AddCSLuaFile("kh2sora/core/townglow.lua") -- and KH2's glow of its sky and lamps
+	AddCSLuaFile("kh2sora/cl_townglow.lua")
+	AddCSLuaFile("kh2sora/core/townfx.lua") -- and its sun, smoke and water
+	AddCSLuaFile("kh2sora/cl_townfx.lua")
+	AddCSLuaFile("kh2sora/cl_townorder.lua") -- and what is drawn over what
 	AddCSLuaFile("kh2sora/core/arenadata.lua") -- the glass platform's table (gen/arena.lua stays on each PC)
+	-- Twilight Town (the tables of its ground and picture stay on each PC)
+	AddCSLuaFile("kh2sora/core/town.lua")
+	AddCSLuaFile("kh2sora/core/townpass.lua") -- a passage one walks through between two of its areas (TRIAL)
+	AddCSLuaFile("kh2sora/core/townload.lua") -- many areas
+	AddCSLuaFile("kh2sora/core/towntram.lua") -- the tram of Tram Common
+	AddCSLuaFile("kh2sora/core/leap.lua") -- how Sora gets onto it
+	AddCSLuaFile("kh2sora/sh_towntram.lua")
+	AddCSLuaFile("kh2sora/cl_towntram.lua")
+	AddCSLuaFile("kh2sora/cl_townload.lua")
+	AddCSLuaFile("kh2sora/core/townarena.lua") -- the hidden arena of a boss fight without room
+	AddCSLuaFile("kh2sora/sh_townarena.lua") -- (sh_town.lua includes it)
+	AddCSLuaFile("kh2sora/cl_townarena.lua")
+	AddCSLuaFile("kh2sora/sh_town.lua")
+	AddCSLuaFile("kh2sora/cl_rtback.lua") -- our painted pictures after a reset of the graphics
 	AddCSLuaFile("kh2sora/cl_face.lua")
 	AddCSLuaFile("kh2sora/core/bossface.lua") -- a boss's (cl_bossface.lua)
 	AddCSLuaFile("kh2sora/cl_bossface.lua")
 	AddCSLuaFile("kh2sora/core/mpgauge.lua") -- MP bar plan: KH2's MP bar
 	AddCSLuaFile("kh2sora/cl_hudmp.lua")
-	AddCSLuaFile("kh2sora/core/ownlines.lua") -- the mod's own chat lines, above the command menu too
+	AddCSLuaFile("kh2sora/core/ownlines.lua") -- the mod's own messages: a box above the command menu
 	AddCSLuaFile("kh2sora/cl_ownlines.lua")
 	AddCSLuaFile("kh2sora/core/music.lua") -- music plan (gen/music.lua and the tracks are never sent)
 	AddCSLuaFile("kh2sora/cl_music.lua")
+	AddCSLuaFile("kh2sora/core/townexit.lua") -- the Twilight Town map: the line at a closed way out (town plan Task 11)
+	AddCSLuaFile("kh2sora/cl_townexit.lua")
+	AddCSLuaFile("kh2sora/core/townname.lua") -- and the name of a place on arriving there
+	AddCSLuaFile("kh2sora/core/townart.lua")
+	AddCSLuaFile("kh2sora/cl_townname.lua")
+	AddCSLuaFile("kh2sora/cl_towndoor.lua") -- and the word on a door of ours
 	AddCSLuaFile("kh2sora/core/kh2text.lua") -- HUD plan H2: the command menu and its pure cores
 	AddCSLuaFile("kh2sora/core/glyph.lua")
 	AddCSLuaFile("kh2sora/core/cmenu.lua")
 	AddCSLuaFile("kh2sora/core/cmenuinput.lua")
 	AddCSLuaFile("kh2sora/core/menustyle.lua") -- menu looks: their names (gen/looks/*.lua is never sent: each PC's own build)
 	AddCSLuaFile("kh2sora/cl_cmenu.lua")
+	AddCSLuaFile("kh2sora/core/nametag.lua") -- names over other players
+	AddCSLuaFile("kh2sora/cl_nametaglooks.lua")
+	AddCSLuaFile("kh2sora/cl_nametag.lua")
 	AddCSLuaFile("kh2sora/core/camp.lua") -- HUD H4: the ability screen
 	AddCSLuaFile("kh2sora/core/abilpage.lua")
 	AddCSLuaFile("kh2sora/cl_abilmenu.lua")
@@ -494,6 +560,7 @@ end
 include("kh2sora/sh_log.lua")
 include("kh2sora/sh_fastcode.lua") -- more room for LuaJIT's compiled code (before all that is to be compiled)
 include("kh2sora/sh_gen.lua")     -- release task 1: KH2Sora.GenLoad (before every gen reader)
+include("kh2sora/sh_mapask.lua")  -- KH2Sora.MapLine / MapHull (before all who ask for the map)
 include("kh2sora/sh_player_class.lua")
 include("kh2sora/sh_duel.lua")   -- duel plan task 2: duel opponent / may-hit (before sh_target: its kindOf asks it)
 include("kh2sora/sh_soradown.lua") -- D-BOSS-80: Sora beaten by a boss (before all who ask KH2Sora.DownT0)
@@ -507,9 +574,14 @@ include("kh2sora/sh_ledge.lua")   -- the ledge grab: finds the edge (before sh_m
 include("kh2sora/sh_sheath.lua")  -- L3: the Keyblade away / out
 include("kh2sora/sh_crown.lua")   -- the crown on / off
 include("kh2sora/sh_character.lua") -- Sora or Roxas
+include("kh2sora/sh_costume.lua") -- his world costumes (after sh_character.lua; off: kh2sora_feature_costumes 0)
+include("kh2sora/sh_ladders.lua") -- the map's ladders (before the map's things are made)
+include("kh2sora/sh_board.lua")   -- KH2's skateboard (before sh_move, which calls it; off: kh2sora_feature_board 0)
 include("kh2sora/sh_move.lua")    -- Task 12 move glue (shared, predicted)
 include("kh2sora/sh_items.lua")   -- items task 3: gate and latch of an item use (the Move hook calls it)
 include("kh2sora/sh_anim.lua")    -- Task 13 KH2 animation (shared)
+include("kh2sora/sh_town.lua")    -- Twilight Town: which area stands, its ground (off: kh2sora_feature_town 0, any other map)
+include("kh2sora/sh_towntram.lua") -- the tram of an area that has one: carries players, on both sides (after sh_town; asleep without one)
 include("kh2sora/sh_debug.lua")   -- test tools, off unless kh2sora_debug_tools 1
 
 if SERVER then
@@ -530,7 +602,7 @@ if SERVER then
 	include("kh2sora/sv_setpos.lua")  -- a server SetPos of a Sora with late commands is not lost (no switch)
 	include("kh2sora/sv_combat.lua")  -- phase 3 task 9: Keyblade hits, damage, Sora HP (off unless kh2sora_feature_combat 1)
 	include("kh2sora/sv_shots.lua")    -- wisdom task 8: Wisdom Form's bullets (after sv_combat: its hit path; off: kh2sora_feature_wisdom 0)
-	include("kh2sora/sv_ownlines.lua") -- the mod's own chat lines (Say)
+	include("kh2sora/sv_ownlines.lua") -- the mod's own messages (Say)
 	include("kh2sora/sv_nobuild.lua") -- a server without a (complete) build says so, once
 	include("kh2sora/sv_friend.lua")   -- s6: NW2 friendly flags on NPCs near Sora
 	include("kh2sora/sv_react.lua")   -- phase 3 task 9: push / blow on what the Keyblade hits
@@ -542,6 +614,12 @@ if SERVER then
 	include("kh2sora/sv_duel.lua")     -- duel plan task 3: duel requests, NW2 mirror, end hooks (off: kh2sora_feature_duel 0)
 	include("kh2sora/sv_ehud.lua")     -- HUD plan H3: the locked target's health to its locker (off: kh2sora_feature_hud 0)
 	include("kh2sora/sv_death.lua")    -- phase 3 task 12: death cleanup + ragdoll log (GMod's ragdoll and respawn)
+	include("kh2sora/sv_townnav.lua")  -- Twilight Town: areas for NextBots (before sv_town, which asks for them)
+	include("kh2sora/sv_townarena.lua") -- Twilight Town: a boss fight without room goes to a hidden arena (before sv_town, which wakes it)
+	include("kh2sora/sv_townload.lua") -- Twilight Town: its other areas (before sv_town, which asks for them; off: kh2sora_feature_townareas 0)
+	include("kh2sora/sv_towntram.lua") -- Twilight Town: its tram stops, goes, carries things (before sv_town, which asks for it)
+	include("kh2sora/sv_town.lua")     -- Twilight Town: puts the ground up, players on it (after sh_town)
+	include("kh2sora/sv_board.lua")    -- the skateboard: getting on and off, the boards that lie about (off: kh2sora_feature_board 0)
 	include("kh2sora/sv_camspots.lua") -- Task 14 test spots (off: kh2sora_test_camspots 0)
 end
 
@@ -556,10 +634,12 @@ if CLIENT then
 	include("kh2sora/cl_fxcolor.lua") -- TEST ONLY command: colours over full brightness, three ways
 	include("kh2sora/cl_hud.lua")    -- HUD plan H1: KH2 HP / Drive gauges, GMod HUD hide (off: kh2sora_feature_hud 0)
 	include("kh2sora/cl_items.lua")  -- items task 5: the Items page's rows, the slot editor, item effects (off: kh2sora_feature_items 0)
-	include("kh2sora/cl_ownlines.lua")
+	include("kh2sora/cl_ownlines.lua") -- the mod's own messages (OwnLine)
 	include("kh2sora/cl_smear.lua")
 	include("kh2sora/cl_ownface.lua")
 	include("kh2sora/cl_hudmp.lua")  -- MP bar plan: KH2's MP bar (off: kh2sora_feature_hud 0; else cl_mp.lua's stand-in)
+	include("kh2sora/cl_nametaglooks.lua")
+	include("kh2sora/cl_nametag.lua") -- names over other players (off: kh2sora_feature_nametags 0)
 	include("kh2sora/cl_cmenu.lua")  -- HUD plan H2: KH2 command menu, Drive page, Reaction slot art (off: kh2sora_feature_hud 0)
 	include("kh2sora/cl_abilmenu.lua") -- HUD H4: KH2 ability screen (off: kh2sora_feature_hud 0)
 	include("kh2sora/cl_setmenu.lua") -- the GMODHearts settings screen (after cl_abilmenu: it reads the pad for both)
@@ -575,10 +655,17 @@ if CLIENT then
 	include("kh2sora/cl_buildtell.lua") -- one chat line: the player's own build is missing or not the server's
 	include("kh2sora/cl_standin.lua") -- release task 2: KH2Sora.StandIn (before cl_parts / cl_sound / cl_fx skip by it)
 	include("kh2sora/cl_white.lua") -- D-BOSS-73: KH2Sora.WhiteAdd (before its users)
+	include("kh2sora/cl_bonemover.lua") -- before all that move bones: KH2Sora.BoneMoved
 	include("kh2sora/cl_boss.lua") -- plan 3 Task 3: KH2Sora.BossDraw (the boss's pose, parts, soft scale, stand-in)
 	include("kh2sora/cl_soradown.lua") -- D-BOSS-81 / 82 (after cl_white, cl_boss)
 	include("kh2sora/cl_arena.lua") -- the glass platform (after cl_boss)
+	include("kh2sora/cl_board.lua")   -- the skateboard on this screen: under its rider, parked, its sounds, its two prompts (after cl_reaction)
+	include("kh2sora/cl_towntram.lua") -- Twilight Town: its tram's clock, colour, sound (before cl_townobj, which draws it)
+	include("kh2sora/cl_townobj.lua") -- Twilight Town: the trains, the cloths (before cl_town, which draws them)
 	include("kh2sora/cl_float.lua") -- D-BOSS-89 (before cl_parts: FloatOf)
+	include("kh2sora/cl_costumeglow.lua")
+	include("kh2sora/cl_kbdress.lua")
+	include("kh2sora/cl_swim.lua") -- our own swimming, on his bones (before cl_parts)
 	include("kh2sora/cl_parts.lua")
 	include("kh2sora/cl_weapons.lua") -- weapons task 6 (after cl_parts: KH2Sora.PartEnt)
 	include("kh2sora/cl_gunpose.lua") -- weapons task 7 (gun pose; after cl_weapons: WeaponModelData / Section)
@@ -588,7 +675,9 @@ if CLIENT then
 	include("kh2sora/cl_limit.lua") -- limit task 10 (nothing runs without a Sora in Limit Form)
 	include("kh2sora/cl_shots.lua") -- wisdom task 9: Wisdom Form's bullets and Quick Run effect (off: kh2sora_feature_wisdom 0)
 	include("kh2sora/cl_fx.lua") -- fx plan task 5: Keyblade trail / hit / Guard sparks (off unless kh2sora_feature_fx 1)
+	include("kh2sora/cl_orbs.lua") -- the Drive orbs: KH2's look, their flight into him, their sounds (entities/kh2sora_driveorb.lua)
 	include("kh2sora/cl_bossfx.lua") -- plan 5 Task 5: a boss's effects (after cl_boss, cl_fx; off: kh2sora_feature_bosses 0 / _fx 0)
+	include("kh2sora/cl_bossdark.lua") -- the dark behind that wall on a normal map: only cl_bosswall.lua wakes it
 	include("kh2sora/cl_bosswall.lua") -- the wall of fire round Data Axel's ring (after cl_boss, cl_arena, cl_fx; off: kh2sora_feature_bosses 0 / _fx 0)
 	include("kh2sora/cl_bossface.lua") -- Data Axel plan Task 18: a boss's moving face (after cl_face, cl_boss, cl_bossfx)
 	include("kh2sora/cl_fxstore.lua") -- the effects' smoothing is read instead of worked out from the second time on (off: kh2sora_fx_store 0)
@@ -597,5 +686,16 @@ if CLIENT then
 	include("kh2sora/sh_bosswarm.lua") -- a boss's table and models are read before his first spawn
 	include("kh2sora/cl_bosssnd.lua") -- plan 5 Task 7: a boss's sounds and voice (after cl_boss, cl_sound; off: kh2sora_feature_bosses 0 / _sound 0)
 	include("kh2sora/cl_bossdim.lua") -- the map's darkness in a boss's storm (after cl_boss; cl_limit paints it)
+	include("kh2sora/cl_town.lua") -- Twilight Town's picture: only the entity kh2sora_town wakes it (after sh_gen, sh_town)
+	include("kh2sora/cl_townsky.lua") -- its sky, its haze and the colours on the figures: only cl_town.lua wakes it
+	include("kh2sora/cl_townshadow.lua") -- the figures' shadows on its ground (on cl_arenashadow.lua's page): only cl_town.lua wakes it
+	include("kh2sora/cl_townglow.lua") -- the glow of its sky and lamps: only cl_town.lua wakes it
+	include("kh2sora/cl_townfx.lua") -- its sun, smoke and water: only cl_town.lua wakes them
+	include("kh2sora/cl_townorder.lua") -- what is drawn over what, there: only its entity wakes it
+	include("kh2sora/cl_townarena.lua") -- the hidden arena's floor: only its entity wakes it
+	include("kh2sora/cl_townload.lua") -- which area's picture, what is hidden, KH2's fade: asleep while one area stands (after cl_town, cl_townsky, cl_townshadow, cl_townglow)
 	include("kh2sora/cl_music.lua") -- music plan task 4: KH2's music (off: kh2sora_feature_music 0 / kh2sora_music 0)
+	include("kh2sora/cl_towndoor.lua") -- a door of ours: does nothing until KH2Sora.TownDoors(true)
+	include("kh2sora/cl_townexit.lua") -- town plan Task 11: does nothing until KH2Sora.TownExits(true)
+	include("kh2sora/cl_townname.lua") -- the name of a place on arriving there: does nothing until KH2Sora.TownNames(true)
 end

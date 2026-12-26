@@ -22,6 +22,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, BUILDER)
 sys.path.insert(0, HERE)
 import glassfix as gf  # noqa: E402
+import objfix as ofix  # noqa: E402
 from PIL import Image  # noqa: E402
 from arena import dxt, glassbake, kh2map, roombake  # noqa: E402
 from gmod import arenadata  # noqa: E402
@@ -71,21 +72,15 @@ def rows(floor_y=0.0, floor=True):
 
 def fan_model(kind=3):
     """an object's model: one bone, one piece, a flat square of 200 cm in KH2's object axes (x right, y down)"""
-    vif = quad(-100, -100, 100, 100, 0.5, ((64, 64, 64, 128),) * 4)[8:]
-    return bytes(0x90) + struct.pack("<4I2H3I", kind, 0, 0, 0, 1, 1, 0, 0, 1) + struct.pack("<8I", 0, 0, 4, 0, 0x40, 0, 0, 0) \
-        + struct.pack("<4I", 3 << 28 | len(vif) // 16, 0x50, 0, 0) + vif
+    return ofix.model([(0, [(ofix.flat(-100, -100, 100, 100, 0.5), [0])])], kind=kind)
 
 
 def fan_motion(channel=4, turn=3.0, gfr=120.0):
-    head = struct.pack("<I", 0).ljust(0x30, b"\0") + struct.pack("<2I", 0x60, 1)
-    head = head.ljust(0x40, b"\0") + struct.pack("<3I", 0x68, 0x78, 0x80)
-    return bytes(0x90) + head.ljust(0x60, b"\0") + struct.pack("<HBBH2x", 0, channel, 2, 0) + struct.pack("<8H", 2, 0, 0, 0, 2 | 1 << 2, 1, 0, 0) \
-        + struct.pack("<4f", 0, gfr, 0, turn)
+    return ofix.motion([(0, channel, ofix.line((0, 0), (gfr, turn)))], 120)
 
 
 def fan_places(*at, turned=0.0):
-    rows_ = b"".join(struct.pack("<9f3i", *p, 0, turned, 0, 1, 1, 1, 0, 0, i).ljust(104, b"\0") for i, p in enumerate(at))
-    return struct.pack("<2I", 8, len(rows_)) + rows_
+    return ofix.places(*(ofix.at(*p, yaw=turned, motion=i) for i, p in enumerate(at)))
 
 
 PLACES = ((10.0, -1040.0, 5.0), (-600.0, -1040.0, 5.0))

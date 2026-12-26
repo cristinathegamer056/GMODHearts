@@ -11,12 +11,12 @@ _G.IsValid = function(e) return e ~= nil end
 _G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
 local radius = 500
 _G.GetConVar = function() return { GetFloat = function() return radius end } end
-_G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end, IsSora = function(p) return p.sora end }
-local function sweep(a, b, mn, mx)
+_G.KH2Sora = { Say = function(p, l) p:ChatPrint(l) end, Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end, IsSora = function(p) return p.sora end }
+local function sweep(a, b, mn, mx, mask)
 	mn, mx = mn or Vector(), mx or Vector()
 	traces = traces + 1
 	local best, solid = 1, false
-	for _, r in ipairs(boxes) do
+	for _, r in ipairs(boxes) do if not ((r.prop or r.town) and mask == 2 or mask == 3 and not r.town) then -- (MASK_SOLID_BRUSHONLY leaves props out, and Twilight Town's ground, an entity; 3: only that is asked for)
 		local t0, t1, inside = 0, 1, true
 		for i, k in ipairs({ "x", "y", "z" }) do
 			local lo, hi, p, d = r[i] - mx[k], r[i + 3] - mn[k], a[k], b[k] - a[k]
@@ -29,10 +29,11 @@ local function sweep(a, b, mn, mx)
 			end
 		end
 		if inside then best, solid = 0, true elseif t0 < t1 then best = math.min(best, t0) end
-	end
+	end end
 	return { Hit = best < 1, StartSolid = solid, Fraction = best, HitPos = Vector(a.x + (b.x - a.x) * best, a.y + (b.y - a.y) * best, a.z + (b.z - a.z) * best) }
 end
-_G.util = { TraceLine = function(t) return sweep(t.start, t.endpos) end, TraceHull = function(t) return sweep(t.start, t.endpos, t.mins, t.maxs) end }
+_G.util = { TraceLine = function(t) return sweep(t.start, t.endpos, nil, nil, t.whitelist and 3 or t.mask) end, TraceHull = function(t) return sweep(t.start, t.endpos, t.mins, t.maxs, t.whitelist and 3 or nil) end }
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 assert(loadfile("addon/kh2sora/lua/kh2sora/sv_ring.lua"))()
 local FLATGRASS = { { -1024, -1024, -12304, 1024, 1024, -12288 }, { -15000, -15000, -13000, 15000, 15000, -12800 } }
 local function who(x, y, z, sora)
@@ -54,6 +55,17 @@ check.run("gm_flatgrass, at the spawn points and looking over the edge: the ring
 	local ring = find(Vector(0, 3000, -12800), who(0, 2900, -12800), FLATGRASS); check.eq(ring.y, 3000, "on the grass: where he asked"); check.eq(logs[1]:find("moved"), nil)
 end)
 
+check.run("Twilight Town's hidden arena: the largest ring a host can set, and each smaller one, lies in its floor's middle", function()
+	local H = require("kh2sora.core.townarena")
+	for _, r in ipairs({ 200, 275.6, 500, 3000 }) do
+		boxes, logs, said = { { -H.HALF, -H.HALF, H.TOP - 10, H.HALF, H.HALF, H.TOP } }, {}, {}
+		local ring = KH2Sora.RingFind(Vector(0, 0, H.TOP), nil, r)
+		check.eq(ring ~= nil and ring.x == 0 and ring.y == 0 and ring.z == H.TOP and ring.r == r, true, table.concat(logs))
+	end
+	boxes = { { -100, -100, -10, 100, 100, 0 } } local ring, why = KH2Sora.RingFind(Vector(0, 0, 0), who(0, 0, 0), 275.6, true)
+	check.eq(ring, nil) check.eq(why, "uneven") check.eq(#said, 0, "quiet: sv_boss.lua says it")
+end)
+
 check.run("under a wall: the ring moves away from it, never through it to the other side", function()
 	local map = { { -9000, -9000, -10, 9000, 9000, 0 }, { -9000, 0, 0, 9000, 20, 400 } }
 	local ring = find(Vector(0, -2, 40), who(0, -150, 0), map) -- he looks at the wall
@@ -63,11 +75,25 @@ end)
 check.run("no good place near: one clear line, one log line; and not for ever", function()
 	local map = { { -300, -300, -10, 300, 300, 0 } }
 	check.eq(find(Vector(0, 0, 0), who(0, 0, 0), map), nil)
-	check.eq(#said, 1); check.eq(said[1], "Not enough flat ground here. Try a more open place."); check.eq(#logs, 1); check.eq(logs[1]:find("^BOSS ring refused uneven") ~= nil, true)
+	check.eq(#said, 1); check.eq(said[1], 'Not enough flat ground here. A smaller circle (250) would fit: page Gameplay, "Size of the boss ring" (the host\'s).'); check.eq(#logs, 1); check.eq(logs[1]:find("fits=250") ~= nil, true, logs[1]); check.eq(logs[1]:find("^BOSS ring refused uneven") ~= nil, true)
+	local M = require("kh2sora.core.setmenu")
+	for _, r in ipairs(M.rows()) do if r.id == "boss_ring" then check.eq(said[1]:find("page " .. M.cat_label(r.cat) .. ', "' .. r.label .. '"', 1, true) ~= nil, true, "the page and the name the menu has") end end
 	check.eq(traces < 4000, true, "traces " .. traces)
 	local posts = { { -9000, -9000, -10, 9000, 9000, 0 } } -- a forest
 	for x = -1500, 1500, 250 do for y = -1500, 1500, 250 do posts[#posts + 1] = { x, y, 0, x + 40, y + 40, 200 } end end
 	check.eq(find(Vector(100, 100, 0), who(100, 100, 0), posts), nil); check.eq(said[1], "Walls or props are in the way here. Try a more open place."); check.eq(traces < 8000, true, "traces " .. traces)
+end)
+
+check.run("refused: the line names the biggest smaller circle that would fit, and with it the boss comes; none fits, or his size is his own: as before", function()
+	local stage = { { -9000, -9000, -10, 9000, 9000, 0 }, { -315, -315, 0, 315, 315, 35 } } -- as the Struggle's stage
+	check.eq(find(Vector(0, 0, 35), who(100, 0, 35), stage), nil)
+	local n = tonumber(said[1]:match("^Not enough flat ground here%. A smaller circle %((%d+)%) would fit: page Gameplay, \"Size of the boss ring\""))
+	check.eq(n, 300, said[1]); check.eq(traces < 8000, true, "traces " .. traces)
+	radius = 350; check.eq(find(Vector(0, 0, 35), who(100, 0, 35), stage), nil); radius = 3000; check.eq(find(Vector(0, 0, 35), who(100, 0, 35), stage) == nil and said[1]:find("(300)", 1, true) ~= nil, true, said[1])
+	radius = n; check.eq(find(Vector(0, 0, 35), who(100, 0, 35), stage) ~= nil, true); check.eq(#said, 0)
+	radius = 200; check.eq(find(Vector(0, 0, 0), who(0, 0, 0), { { -150, -150, -10, 150, 150, 0 } }), nil); check.eq(said[1], "Not enough flat ground here. Try a more open place."); radius = 500
+	check.eq(find(Vector(0, 0, 0), who(0, 0, 0), { { -150, -150, -10, 150, 150, 0 } }), nil); check.eq(said[1], "Not enough flat ground here. Try a more open place.")
+	boxes, said = { { -250, -250, -10, 250, 250, 0 } }, {}; check.eq(KH2Sora.RingFind(Vector(0, 0, 0), who(0, 0, 0), 275.6), nil); check.eq(said[1], "Not enough flat ground here. Try a more open place.", "Axel's")
 end)
 
 check.run("a host who is no Sora: near where he looks; nobody (the console): the same", function()
@@ -134,6 +160,36 @@ check.run("a boss with a ring of his own: its middle at most 100 u from the call
 		local ring = KH2Sora.RingFind(Vector(d, 0, 0), who(0, 0, 0), 275.6)
 		check.eq(ring ~= nil and ring.x <= 200 - 275.6 and off(ring, 0, 0) <= 275.6 - 48, true, "before the wall, he is in it"); check.eq(logs[#logs]:find("moved=") ~= nil, true)
 	end
+end)
+
+-- mistake hunt, in 1.3.0: his own lines ask the map alone, so he stood 100 u under the plates
+check.run("on Twilight Town's ground, which is an entity high over the plain floor, a boss can be called; on props over it he cannot", function()
+	local piece = {}
+	KH2Sora.MapGround(piece)
+	local function town(t) t.town = true return t end
+	local plain, high = { -4096, -4096, -20, 4096, 4096, -4 }, town({ 6000, -3000, 700, 12000, 3000, 716 })
+	local ring = find(Vector(9000, 0, 716), who(9000, 0, 716), { plain, high })
+	check.eq(ring ~= nil, true, table.concat(logs)) check.eq(ring.z, 716) check.eq(#said, 0)
+	check.eq(find(Vector(0, 0, 60), who(0, 0, 60), { plain, town({ -3000, -3000, 0, 3000, 3000, 60 }) }) ~= nil, true, "the stage in the Sandlot")
+	local props = { 6000, -3000, 850, 12000, 3000, 860, prop = true }
+	check.eq(find(Vector(9000, 0, 860), who(9000, 0, 860), { plain, high, props }), nil) check.eq(logs[1]:find("^BOSS ring refused props") ~= nil, true)
+	for i = #KH2Sora.mapGround, 1, -1 do KH2Sora.mapGround[i] = nil end
+end)
+
+check.run("a floor of props over the ground: refused with one line that says why; the map's own floor, and plates lying on it, are good", function()
+	local ground, line = { -9000, -9000, -10, 9000, 9000, 0 }, "This floor is not the map's own (props, for example): the boss would fall through it. Spawn him on the map's ground."
+	local function plates(z, half) return { -half, -half, z - 4, half, half, z, prop = true } end
+	for _, half in ipairs({ 300, 600, 2000 }) do
+		boxes, logs, said = { ground, plates(100, half) }, {}, {}
+		check.eq(KH2Sora.RingFind(Vector(0, 0, 100), who(0, 0, 100), 275.6), nil, "half " .. half)
+		check.eq(#said, 1); check.eq(said[1], line); check.eq(#logs, 1); check.eq(logs[1]:find("^BOSS ring refused props") ~= nil, true)
+	end
+	boxes = { ground, { -9000, 0, 96, 9000, 9000, 100, prop = true }, { -9000, -9000, 0, 9000, 0, 100 } } -- half of it is the map's
+	local ring = KH2Sora.RingFind(Vector(0, -100, 100), who(0, -100, 100), 275.6); check.eq(ring ~= nil and ring.y <= -275 and ring.z == 100, true, "beside it, on the map's part")
+	boxes, said = { ground, plates(4, 600) }, {}
+	ring = KH2Sora.RingFind(Vector(0, 0, 4), who(0, 0, 4), 275.6); check.eq(ring ~= nil and ring.x == 0, true); check.eq(#said, 0)
+	boxes = { ground, plates(300, 600) } -- a roof of props over him
+	check.eq(KH2Sora.RingFind(Vector(0, 0, 0), who(0, 0, 0), 275.6) ~= nil, true)
 end)
 
 -- who is put out of the ring

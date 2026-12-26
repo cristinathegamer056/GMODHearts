@@ -144,6 +144,20 @@ function Remove-OneFile([string]$Path) {   # also a read-only one
     if ([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReadOnly) { [IO.File]::SetAttributes($Path, [IO.FileAttributes]::Normal) }
     [IO.File]::Delete($Path)
 }
+# Runs $PatientDo; when another program holds the file or folder (a virus scanner has just begun to read it), again: for about 8 seconds in all.
+# Only for something that may simply be done again. (Long names: the block sees this function's variables)
+$PatientWaits = 0.2, 0.5, 1, 2, 4   # s (ours)
+function Invoke-Patient([scriptblock]$PatientDo) {
+    foreach ($patientFor in $PatientWaits) {
+        try { return (& $PatientDo) } catch {
+            $patientWhy = $_.Exception.GetBaseException()
+            # Windows' numbers: 5 no access, 32 in use, 33 locked
+            if (($patientWhy -isnot [IO.IOException] -and $patientWhy -isnot [UnauthorizedAccessException]) -or (5, 32, 33) -notcontains ($patientWhy.HResult -band 0xFFFF)) { throw }
+        }
+        Start-Sleep -Milliseconds ($patientFor * 1000)
+    }
+    return (& $PatientDo)
+}
 # Deletes a folder that the caller has proven to be ours. A link in it is removed itself, never what it points to (PS 5.1's
 # Remove-Item -Recurse does not promise that). The files that prove a build folder is ours go last, so a half-deleted
 # folder is still known as ours.

@@ -1,0 +1,18 @@
+{
+  "margin": 1.14,
+  "measured": { "pc": "2026-12-25", "disc": "2026-12-25", "minutes": "2026-12-25" },
+  "pc":   { "peak_gb": 13.7, "stays_gb": 12.1, "addon_gb": 1.1, "music_mb": 185 },
+  "disc": { "peak_gb": 4.7, "stays_gb": 4.7, "addon_gb": 0.8, "music_mb": 126 },
+  "minutes": {
+    "whole": "30 to 40",
+    "both_steps": "28 to 35",
+    "step1_pc": "10 to 15",
+    "step1_disc": "15 to 20",
+    "step1_any": "10 to 20",
+    "step2": "15 to 30",
+    "disc_music": "about 3",
+    "lights": "about 7",
+    "faces": "about 6",
+    "models": "1 to 2"
+  }
+}

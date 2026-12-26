@@ -36,6 +36,7 @@
 --   GenLoad.hash(src) -> "xxxxxxxx"        FNV-1a 32-bit over the bytes, lowercase hex
 --   GenLoad.content(src) -> src without the whole "--" lines at its top (what publish / read hash)
 --   GenLoad.known_rels(form_defs) -> { rel, ... }   every gen table a build can have (form_defs = Forms.DEFS)
+--   GenLoad.map_only(rel) -> bool          the tables of the town map: published and read only where it stands
 --   GenLoad.state(server_hash, my_hash) -> "match" | "differ" | "missing" | "server_none"
 --   GenLoad.decide(state, ownbuild, shared) -> "use" | "skip"   ownbuild false: "use" (main's path decides by itself);
 --     shared: "use" only on "match"; drawn: "use" unless "missing"
@@ -53,6 +54,7 @@
 --   L:when(rel, opts, fn)   fn(tbl, why) once, as soon as read() is not "pending" (now, or from a later L:poll())
 --   L:poll() -> number of whens still pending   (client glue calls it each Think until 0; a callback's error is logged
 --     "GEN ERROR rel=<rel>: <error>" and the others still run)
+--   L:forget(rel)     drops the compiled file ownOf keeps
 --   L:main_mode() -> true once the server said "lua" (ownbuild 0)
 --   L:publish(rels)   server: publish the hash of each rel this server has, "-" for one it lacks
 --   L:known() -> { rel = { why, here, server } }   what this realm decided (kh2sora_dbg_gen_cache)
@@ -92,11 +94,14 @@ function GenLoad.content(src)
 	return at == 1 and src or src:sub(at)
 end
 
-local BASE_TABLES = { "blade", "bodyvol", "combat", "forms", "fx", "fxdrive", "hud", "kbreach", "kbsounds", "kbtrail",
+local BASE_TABLES = { "blade", "board", "bodyvol", "combat", "forms", "fx", "fxdrive", "hud", "kbreach", "kbsounds", "kbtrail",
 	"keyblades", "magic", "music", "rootmotion", "scalekeys", "sounds" }
 -- the server's alone: no hash is published, no client reads it (it differs between a PC and a PS2 disc build: D-HIT-1)
 -- (plan 2 Task 7: soralevel.lua, the boss fights' "Sora level": one brain on the server, the clients never use it)
 GenLoad.SERVER_ONLY = { ["kh2sora/gen/hitlines.lua"] = true, ["kh2sora/gen/soralevel.lua"] = true }
+-- the town map's ground (core/town.lua Town.AREAS). Not in known_rels: on every other map nobody reads or hashes them; sv_town.lua publishes the one that
+-- stands, each client reads its own as a shared table. A town_<key>_pic.lua is each PC's own ("mine") and never published
+function GenLoad.map_only(rel) return rel:find("^kh2sora/gen/town_") ~= nil end
 local FORM_TABLES = { "blade", "combat", "rootmotion", "scalekeys", "sounds" }
 function GenLoad.known_rels(defs)
 	local out = {}
@@ -137,6 +142,9 @@ function R:ownOf(rel, hashed)
 	end
 	return o or nil
 end
+
+-- its compiled file is not needed any more (read again when asked for)
+function R:forget(rel) self.own[rel] = nil end
 
 local function run(fn)
 	local ok, t = pcall(fn)

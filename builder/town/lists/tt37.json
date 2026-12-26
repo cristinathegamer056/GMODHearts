@@ -1,0 +1,32 @@
+{"what": "An area of Twilight Town for the map (town/picktown.py): names, sizes, sha256, no KH2 bytes. Optional",
+ "pc": [
+  ["kh2_fifth/original/map/tt37.map", 2682144, "88bd9fcddfe67795c8454a86d95fde94be9b628b796fc3c241ba7ea9a6d9294a"],
+  ["kh2_fifth/original/ard/us/tt37.ard", 8592, "602211ce07916112c66ed5b2c212691f27eb4b6faa4926da2cbda1f125cfc02b"],
+  ["kh2_fifth/remastered/map/tt37.map/-0.dds", 43856, "386f5831f31b39c9e2c7c2101eae3ddca79c901e2a12e4606eea649662ffcb64"],
+  ["kh2_fifth/remastered/map/tt37.map/-1.dds", 1398256, "dc97ae88c07a9ffd5c571250bf07595f9c23552fa61959eb7d70101aa860fa7f"],
+  ["kh2_fifth/remastered/map/tt37.map/-2.dds", 699216, "bce22acb66c707c7b31615d54b35acd5c1ee280019cc076aed094bfe44197b27"],
+  ["kh2_fifth/remastered/map/tt37.map/-3.dds", 1398256, "4092b75d1c9db32793e70e60028cd1be058cd544ba8266f285af5f3022bd1b23"],
+  ["kh2_fifth/remastered/map/tt37.map/-4.dds", 1398256, "f3ba018660dd6ff11441a2d8f70102aee9952e5e40c08a442f0a3c6be832bf40"],
+  ["kh2_fifth/remastered/map/tt37.map/-5.dds", 1398256, "59e1b10b91c0975967375f1c254d984c0cbe47817999da072412c0ec04656338"],
+  ["kh2_fifth/remastered/map/tt37.map/-6.dds", 1398256, "d4f7f8277387f8d640cff895da32ed9373a22cc66d05e3611d728f7699fa146a"],
+  ["kh2_fifth/remastered/map/tt37.map/-7.dds", 1398256, "5b0f06af9221524e3fd237ad366dd583ff8afa50697a0f8211537157a2fb5f1e"],
+  ["kh2_fifth/remastered/map/tt37.map/-8.dds", 1398256, "d01ad2694a05cc2a40e43bd8285d25303691d4563c684067cc9489af865d2e6b"],
+  ["kh2_fifth/remastered/map/tt37.map/-9.dds", 1398256, "d3874bc71b4329c2c432d58838872b6cecb47cfd25adc16067051f25fdf2e050"],
+  ["kh2_fifth/remastered/map/tt37.map/-10.dds", 349680, "fdb8f3ddd259438460efb61db7f245ea162edfb5bfb5a81688216d559b1b1f72"],
+  ["kh2_fifth/remastered/map/tt37.map/-11.dds", 1398256, "a3bb9b4f00cc9c37fecceb3d177e5f68989ded64fc9773d6ae4828a6c7ceda79"],
+  ["kh2_fifth/remastered/map/tt37.map/-12.dds", 349680, "1848c03d0a355f403c5a9246c1457084aaa90745e5ce2c15b465bec14dae4508"],
+  ["kh2_fifth/remastered/map/tt37.map/-13.dds", 1398256, "7a9c50dc21cdbd06200f6ca93642bbe7d06392d6daafc4ef51aafcc1abf09800"],
+  ["kh2_fifth/remastered/map/tt37.map/-14.dds", 1398256, "9beab559d620cbbabf9019cd2c25e1c9b5ed9db682b6ede5771d3435e12390b4"],
+  ["kh2_fifth/remastered/map/tt37.map/-15.dds", 1398256, "619ca8d4dac3084372b0f937ad41c836201c3e78868671dbb2ca7fa52ffe304c"],
+  ["kh2_fifth/remastered/map/tt37.map/-16.dds", 699216, "7aa2e7069282066232c505347cf16521ddd7deba07a0d7acdcb2f70f72302c64"],
+  ["kh2_fifth/remastered/map/tt37.map/-17.dds", 1398256, "86b48cf7e535aa813c4e46066d03f1c2b384fc1d2bd389b580bf2ce88eead4c9"],
+  ["kh2_fifth/remastered/map/tt37.map/-18.dds", 174928, "4e3951ca9f4525291d0dfbe93721e22f9bb11f00425bff31378046ec91903a3f"],
+  ["kh2_fifth/remastered/map/tt37.map/-19.dds", 349680, "3bdc5acb821c14719cef4969edf846694655fb89996ee3b7face07ce991b847c"],
+  ["kh2_fifth/remastered/map/tt37.map/-20.dds", 699216, "1f1d04c73a50637c9d93c9a316ee3f2a44f8f9866f7915a1029d5ad86e7fbae2"],
+  ["kh2_fifth/original/map/us/tt37.bar", 4544, "d44279e499b421138f03b974665a961c2f7ac94ec98d0de268dc38ba20e7f4b8"],
+  ["kh2_fifth/remastered/map/us/tt37.bar/US_tt37_bar0.dds", 2097280, "f11f857fee79f6b6b4feb64d10af4a94e102f016aca6a81911c4bc2fb7d25ff3"]
+],
+ "disc": [
+  ["kh2_fifth/original/map/tt37.map", "000tt/map/jp/tt37.map", 2718156, "c64e30395fb6a6a85a7c1e107b272c0a83b2dd0f1f4de619cde352055273d24e"],
+  ["kh2_fifth/original/ard/us/tt37.ard", "000tt/ard/tt37.ard", 8448, "7b09fd84580aa56952f4c93ffa39cf79878231be362e08a9b3d72df5aaad5400"]
+]}

@@ -302,13 +302,15 @@ end)
 
 check.run("sv_drive_orbs_max_and_off", function()
 	setFeature(1); made = {}; clear()
-	check.eq(KH2Sora.OrbDrop("here", 70, 0, "debug", 1), 64, "at most orbMax at once")
-	check.eq(liveCount(), 64)
-	local oldest = made[1]
+	check.eq(KH2Sora.OrbDrop("here", 254, 0, "debug", 1), 254)
+	check.eq(KH2Sora.OrbDrop("here", 1, 4, "debug", 1), 2, "KH2's list is full at 256: the rest never comes")
+	check.eq(liveCount(), 256); check.eq(made[1].valid, true, "the oldest stays")
+	check.eq(made[255].big, false); check.eq(made[256].big, true)
 	clear()
-	check.eq(KH2Sora.OrbDrop("here", 0, 4, "debug", 1), 4)
-	check.eq(liveCount(), 64, "still 64"); check.eq(oldest.valid, false, "the oldest went")
-	check.eq(made[4].valid, false); check.eq(made[5].valid, true)
+	check.eq(KH2Sora.OrbDrop("here", 0, 4, "debug", 1), 0); check.eq(#logs, 0)
+	made[1].taken = true -- one flies into a Sora: it has left the list
+	check.eq(KH2Sora.OrbDrop("here", 0, 4, "debug", 1), 1)
+	KH2Sora.OrbExpired(1); KH2Sora.OrbExpired(3)
 	tickN(1)
 	check.eq(has("ORB expire n=4"), true)
 	clear(); tickN(1)
@@ -475,4 +477,15 @@ check.run("sv_drive_over", function() -- D-HUD-65: the fight is decided: no form
 	check.eq(select(2, KH2Sora.DriveRequest(p, 1, 1, "net")), "over"); check.eq(p.v.DrivePts, 300); check.eq(p.v.DriveSeq, 0)
 	KH2Sora.FightOver = nil
 	check.eq(KH2Sora.DriveRequest(p, 1, 1, "net"), true)
+end)
+
+check.run("he is leaving a boss fight (sv_bossleave.lua): no Drive, no Limit, nothing is paid", function()
+	cv.kh2sora_feature_drive = 1
+	local p = newPly(77); players = { p }; clear()
+	KH2Sora.DriveFill(p, 300)
+	KH2Sora.BossLeaving = function(q) return q == p end
+	for _, op in ipairs({ 1, 3 }) do check.eq(select(2, KH2Sora.DriveRequest(p, op, 1, "net")), "leaving") end
+	KH2Sora.BossLeaving = nil
+	check.eq(p.v.DrivePts, 300); check.eq(p.v.DriveSeq, 0)
+	check.eq(KH2Sora.DriveRequest(p, 1, 1, "net"), true, "out: as ever")
 end)

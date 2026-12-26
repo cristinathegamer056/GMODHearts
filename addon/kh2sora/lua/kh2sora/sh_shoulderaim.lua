@@ -116,10 +116,11 @@ function KH2Sora.ShoulderEye(ply, ang)
 	local a, p = ang or ply:EyeAngles(), ply:GetPos()
 	local e = SC.eye({ p.x, p.y, p.z }, a.y, a.p)
 	local head, eye = p + Vector(0, 0, SC.UP), Vector(e[1], e[2], e[3])
+	local filter = KH2Sora.NotTown(ply, camFilter)
 	local tr = util.TraceHull({ start = head, endpos = eye, mins = HULL_MINS, maxs = HULL_MAXS, mask = MASK_SOLID,
-		filter = camFilter })
+		filter = filter })
 	if tr.StartSolid then
-		tr = util.TraceLine({ start = head, endpos = eye, mask = MASK_SOLID, filter = camFilter })
+		tr = util.TraceLine({ start = head, endpos = eye, mask = MASK_SOLID, filter = filter })
 		if tr.StartSolid then return head, true end
 	end
 	if tr.Hit then return tr.HitPos + tr.HitNormal * MARGIN, true end
@@ -142,7 +143,7 @@ local function crosshair(ply, ang)
 	local fwd = ang:Forward()
 	-- the prop the physgun holds is not a target (fix round: the held prop under the crosshair pulled the aim onto itself)
 	local tr = util.TraceLine({ start = eye, endpos = eye + fwd * SC.RANGE, mask = MASK_SHOT,
-		filter = { ply, ply:GetActiveWeapon(), ply:GetNW2Entity("kh2sora_physheld") } })
+		filter = KH2Sora.NotTown(ply, { ply, ply:GetActiveWeapon(), ply:GetNW2Entity("kh2sora_physheld") }) })
 	c = { t = now, pos = pos, ang = Angle(ang.p, ang.y, ang.r), pt = tr.HitPos, tr = tr, fwd = fwd, eye = eye }
 	ply.kh2sora_xhair = c
 	return c

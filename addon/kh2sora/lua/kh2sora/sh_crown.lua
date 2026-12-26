@@ -6,14 +6,15 @@ KH2Sora = KH2Sora or {}
 local NW = "kh2sora_nocrown"
 
 if SERVER then
+	local function tell(ply) -- a crown that is on is said once, too (why: sh_character.lua)
+		if not KH2Sora.Arrived(ply) then return end
+		local off, was = ply:GetInfo("kh2sora_crown") ~= "1", ply:GetNW2Var(NW) -- a bot has no setting: none
+		if was == off then return end
+		ply:SetNW2Bool(NW, off)
+		if off ~= (was or false) then KH2Sora.Log("CROWN ply=%d on=%d", ply:EntIndex(), off and 0 or 1) end
+	end
 	timer.Create("kh2sora_crown", 0.5, 0, function()
-		for _, ply in ipairs(player.GetAll()) do
-			local off = ply:GetInfo("kh2sora_crown") ~= "1" -- a bot has no setting: none
-			if ply:GetNW2Bool(NW, false) ~= off then
-				ply:SetNW2Bool(NW, off)
-				KH2Sora.Log("CROWN ply=%d on=%d", ply:EntIndex(), off and 0 or 1)
-			end
-		end
+		for _, ply in ipairs(player.GetAll()) do tell(ply) end
 	end)
 	return
 end

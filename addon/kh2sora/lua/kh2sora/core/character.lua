@@ -50,8 +50,8 @@ end
 
 function Character.has(has) return Character.models("roxas", "sora", has) ~= nil end
 
-function Character.shown(want, has)
-	return Character.clean(want) == "roxas" and Character.has(has) and "roxas" or "sora"
+function Character.shown(want, has, whole) -- whole() = Character.has(has), known already
+	return Character.clean(want) == "roxas" and (whole or Character.has)(has) and "roxas" or "sora"
 end
 
 local CAST = 7

@@ -6,8 +6,8 @@ GMODHearts is a free fan project. It is not affiliated with or endorsed by Squar
 Kingdom Hearts files**: your PC builds Sora from your own copy of the game.
 
 ## 1. What you need
-- A **Windows** PC (64-bit) with 13.4 GB of free space for the PC game, or 4.9 GB for the PS2 disc. Setup needs that much while it works; about 9 GB
-  (disc: 4 GB) stay in use afterwards, until you delete the `build` folder (section 2).
+- A **Windows** PC (64-bit) with 16.9 GB of free space for the PC game, or 6.3 GB for the PS2 disc. Setup needs that much while it works; about 12 GB
+  (disc: 5 GB) stay in use afterwards, until you delete the `build` folder (section 2).
 - **Garry's Mod** on Steam.
 - **Your own copy of Kingdom Hearts II Final Mix**, one of these two:
   - the PC game, part of *KINGDOM HEARTS -HD 1.5+2.5 ReMIX-* on Steam or the Epic Games Store. It must be installed and unmodified;
@@ -22,7 +22,7 @@ Start Garry's Mod once before you install, so that its folders exist.
 2. Unzip both into one folder, best `C:\Games\GMODHearts`: right-click each zip > **Extract All...**
    You should now see `Setup.cmd` and a folder named `kit` next to each other. If Windows asks about the folder `kit`
    that is there already, let it merge the two.
-   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 12 GB. Setup asks
+   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 14 GB. Setup asks
    first if you do.
 3. Close Garry's Mod.
 4. Double-click **`Setup.cmd`**. If Windows shows a blue warning, click **More info**, then **Run anyway**.
@@ -40,7 +40,7 @@ comes from your disc.
 
 **If Setup stops**, it says why and what to do. You can start it again at any time; finished parts are kept.
 
-**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 9 GB, from the PS2 disc 4 GB). The next Setup then
+**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 12 GB, from the PS2 disc 5 GB). The next Setup then
 starts from the beginning. Keep the folder `your-files-kept` if there is one: it holds your own versions of files that Setup
 replaced.
 
@@ -72,7 +72,7 @@ You are Sora, with the Kingdom Key in your hand. You stay Sora after you die. Un
 To try a fight, open the spawn menu, go to **NPCs** and spawn an enemy such as a Zombie.
 
 ### Boss battles: Data Roxas and Data Axel
-1. Become Sora and go to a large, flat, open place (gm_flatgrass, for example). Look at the ground where he should appear.
+1. Become Sora and go to a large, flat, open place (gm_flatgrass, for example). Look at the ground where he should appear. In Twilight Town any place will do (see below).
 2. Open the GMODHearts settings (on a controller: hold OPTIONS, Xbox: Menu), go one page to the right to **Boss battles**, and choose
    **Data Roxas** or **Data Axel**. The menu closes and he appears. Or use the spawn menu: **Utilities** > **GMODHearts** > **Bosses**.
 
@@ -82,6 +82,10 @@ are as hard as in Kingdom Hearts II.
 
 The fight begins with Kingdom Hearts II's own camera shots; any action button skips them. You see the boss's health bar during the whole
 fight. It is hidden only while Axel is inside the wall of fire, and in the short scenes in which a boss holds you.
+
+**You want to stop?** Open the settings again: the first row of **Boss battles** is now **Leave the fight**. The screen goes dark for a
+moment and you are out: not beaten, but it is no win either. Your friends fight on, and you can join the next fight. If you were the
+last one, the boss goes away.
 
 On a dedicated server only admins can call a boss, unless the owner allows everyone (section 7).
 The host's game or server needs the boss in its build. If your own build is from an older version, run Setup again, or you see a stand-in
@@ -130,11 +134,115 @@ round stained-glass floor for Roxas, the room with the wall of fire for Axel. Se
 - Axel's wall of fire is part of his fight: it is there on the normal map too, and those who watch see it as well.
 - It is only a picture: the ground, the ring and the hits stay the same, so one player can fight in the arena and another on the map.
 - You would rather see the map? Open the GMODHearts settings, page **Screen and controls**, and set **Boss arena** to **Normal map**. It works at
-  once, also in the middle of a fight.
+  once, also in the middle of a fight. In Twilight Town's hidden arena you always see the boss's own arena.
 - A build from the PC game has the sharp picture, one from the PS2 disc the disc's own, softer one.
 - You fight on the map although **Boss's own arena** is chosen? Then the arena is not in your build. Run Setup again. If Setup says at its
   end that the arena **could not be made**, that fight stays on the map. Check your game's
   files (Epic: Manage > Verify; Steam: Properties > Installed Files) or your disc image, then run Setup once more.
+
+### The skateboard
+
+**You played GMODHearts before? Run Setup again for the skateboard** (section 2): it comes from your own Kingdom Hearts II.
+
+1. Hold OPTIONS (Xbox: Menu) for the settings. On the page **Sora**, under **Skateboard**, choose **Get on**. That works on every map.
+2. Roll with the left stick (W A S D), jump, and do tricks. The command menu shows which button does what.
+3. Press Square (Xbox: X, keyboard: Shift) on the ground to get off. The board stays there for a minute, and anybody can take it. Choose **Put it away** in
+   the settings and it is gone at once.
+
+| | Circle (Xbox: B, left mouse button) | Cross (Xbox: A, Space) | Square (Xbox: X, Shift) | Triangle (Xbox: Y, E) |
+|---|---|---|---|---|
+| On the ground | Heelflip | Jump, higher than on foot | Get Off | Grind, near a rail |
+| In the air | 360° Spin | Air Walk | Method Grab | Grind, near a rail |
+| On a rail | 360° Spin, and off the rail | Pop-Jump | Handstand | |
+
+(With `kh2sora_layout west`, swap Circle and Cross, B and A.)
+
+- **No fighting on the board**, as in Kingdom Hearts II: no attack, magic, item, lock-on or Drive. Get off first. Garry's Mod weapons stay quiet too.
+- It is not for Drive Forms, boss fights and duels. Then the row is grey, and the line at the bottom says why. A hit throws you off.
+- **Eight boards.** Until you choose one yourself under **Deck**, you get the one that fits your costume. Your friends see it if their build has the skateboard.
+- **In Twilight Town** Kingdom Hearts II's own boards are parked where they are in the game: in the Sandlot, the Back Alley, Station Heights, Tram Common, Station Plaza,
+  Central Station and the Underground Concourse. Walk up and press Triangle (Xbox: Y, keyboard: E) for **Hop On**. A board you have taken is back at its place after a minute.
+- **Rails to grind on** are Kingdom Hearts II's own too, the benches in the Sandlot for example. There are some in the Sandlot, Station Heights, Tram Common,
+  Central Station and the Underground Concourse, and none on other maps.
+
+### Twilight Town
+
+**You played GMODHearts before? Run Setup again for Twilight Town.** Unzip this version over the old one and start `Setup.cmd` (section 2).
+Setup builds the town from your own Kingdom Hearts II. The map that comes with GMODHearts is empty: there is nothing of the game in the download.
+
+1. Choose **Start New Game** and pick the map **gm_twilight_town**.
+2. Become Sora as on any other map. You begin in the Sandlot, at sunset, and from there you can go everywhere in the town.
+
+**The places.** There are 32: 14 in and around the town, 8 rooms in the mansion, 9 at the Mysterious Tower, and Roxas's Room. They have the names and the ways of Kingdom Hearts II.
+
+| You are in | From there you get to |
+|---|---|
+| **Sandlot** | Back Alley, Station Heights, Tram Common |
+| **Back Alley** | The Usual Spot, Sandlot, Station Heights, Underground Concourse |
+| **The Usual Spot** | Back Alley |
+| **Market Street: Station Heights** | Station Plaza, Sandlot, Back Alley, Tram Common, **Roxas's Room** (see below) |
+| **Market Street: Tram Common** | The Woods, Sandlot, Station Heights, Underground Concourse |
+| **Station Plaza** | Central Station, Station Heights, Underground Concourse |
+| **Central Station** | Station Plaza, and by train to Sunset Station or The Tower |
+| **Underground Concourse** | Back Alley, Tram Common, Station Plaza, Tunnelway |
+| **Tunnelway** | Sunset Terrace, Underground Concourse |
+| **Sunset Terrace** | Sunset Station, Sunset Hill, Tunnelway |
+| **Sunset Station** | Sunset Terrace, and by train to Central Station |
+| **Sunset Hill** | Sunset Terrace |
+| **The Woods** | The Old Mansion, Tram Common |
+| **The Old Mansion** | its rooms, The Woods |
+
+- **In the mansion** you come into the **Foyer**. Its doors lead to the **Dining Room**, the **Library** and **The White Room**. From the Library, stairs go down to
+  the **Computer Room**, and behind it lie the **Basement Hall**, the **Basement Corridor** and the **Pod Room**.
+- **The Tower** has one way, from the bottom to the top: the **Entryway**, the **Wayward Stairs**, the **Star Chamber**, more stairs, the **Moon Chamber**, the last
+  stairs, the **Sorcerer's Loft** and the **Wardrobe**.
+- **Roxas's Room:** in Station Heights, close to the way to the Back Alley, stand right before the wooden door with the purple letter box, in the sun. **Enter** lights up: press E
+  (Triangle, Xbox: Y). Normal Garry's Mod players can go in too, with their Use key. To get out, press the same at the door with the moon and the stars.
+  In Kingdom Hearts II you see this room only in the story; the way in is ours.
+- **From place to place:** walk up to a way out. The screen goes dark for a moment, and you are there. Only between these places you just walk, both ways, without the dark:
+  Back Alley - The Usual Spot, Tram Common - The Woods, Station Heights - Station Plaza, Sunset Terrace - Sunset Station, Sunset Terrace - Sunset Hill.
+- **Its name** shows on the screen for about 2 seconds when you come into a place. You can choose the look or switch it off: page **Screen and controls**, **Names of places in
+  Twilight Town**.
+- **The trains** wait at the platforms. Walk up to one, and you arrive at its other station. You do not see the ride.
+- **The tram** drives its round through Tram Common. It stops when you stand in front of it. As Sora, go to its front or back end: **Jump** lights up. Press E
+  (Triangle, Xbox: Y), and in the air, when **Jump on** lights up, press again. You land on its roof, and it takes you along. Anti Form cannot do this.
+
+What you can do there:
+- Everything Sora can do elsewhere: run, climb, glide, cast spells, change into a Drive Form. Normal Garry's Mod players can walk around too.
+- **Fight.** Duel a friend, or call Data Roxas or Data Axel, anywhere in the town. You see the boss's own arena as always; to see the fight in the town, set **Boss arena**
+  to **Normal map** (page **Screen and controls**).
+- **No room for a boss?** Then the screen goes dark, and you fight in a hidden arena. Friends who are Sora or Roxas and stand near you come along. After the fight, or when you are
+  beaten, you are back where you were. In the hidden arena you always see the boss's own arena.
+- **Build.** Put down props, enemies and friendly characters, and use your tools. The town itself stays as it is: nobody can move or remove it.
+- **The day of the Struggle.** The host can put up the stage in the middle of the Sandlot: settings, page **Gameplay**, **The Sandlot**. The rest of the town
+  stays the same.
+- **Listen.** While you are Sora, the town plays its own music, and the Mysterious Tower has its own song. Videos and streams with it can be claimed or muted. You can
+  switch it off: page **Music and sound**, **Twilight Town plays its music**.
+
+**With friends**
+- Everyone needs **this version** of GMODHearts: the map comes with it. Other maps are not affected.
+- Everyone builds the town from **their own** Kingdom Hearts II, the PC game or the PS2 disc. Both stand on the same ground.
+- Everyone can go their own way. You see only those who are in the same place as you, or in the next one if you can just walk there.
+- Has your friend the map, but not run Setup again? They can join. They stand on a plain floor and read **Run Setup to see Twilight Town**. If only some places are
+  missing in their build, the ways there stay closed for them, and they read **Run Setup to see the rest of the town**.
+
+**On a slower PC**
+- Switch off **Shadows in Twilight Town** first, then **Soft glow in Twilight Town**, then **Sun and smoke in Twilight Town** (page **Screen and controls**). Each works at once,
+  so you can see what helps. The tips in section 8 ("It lags") count here too.
+- Your PC gets a place ready when you come near it. If it needs longer, the screen stays dark a little longer, or you see plain colours for a moment.
+
+Good to know:
+- A way with the dark takes you off the skateboard, and so does the hidden arena. Your Drive Form stays.
+- In a duel or a boss fight, the ways out with the dark do not take you away. Near a boss fight, a way you can normally just walk through can be shut; then you
+  read **This way is closed right now**.
+- Props, enemies and characters stay in the place where you put them. Doors do not take you along in a car or while you fly with noclip.
+- The town is quiet: its people, shops, treasure chests and jobs are not there. The light in the corner of the Basement Hall leads nowhere.
+- In his Timeless River costume Sora stays black and white, in the orange evening light too.
+- If you are beaten, you start again in the Sandlot; after a boss fight in the hidden arena, where you were before it. If you fall out of the town by some trick, you are put back to where you last stood.
+- **PC game or PS2 disc?** The places, the ways, the ground, the tram and the skateboard are the same. A build from the PC game has the sharper pictures and the places' names in English;
+  one from the PS2 disc has the disc's own, softer pictures and the names in Japanese with English below.
+- Your flashlight does not light up the houses, and shots leave no holes in them.
+- Half-Life 2's characters stand and fight there, but they do not find their way around corners. Cars do not drive well on this ground.
 
 **About the console.** Some things below are typed in the console. To turn it on: **Options > Keyboard > Advanced >
 Enable Developer Console**. Then press the **`** key (left of 1), type the line and press Enter. `kh2sora_become 1`
@@ -160,15 +268,17 @@ the console. `kh2sora_layout jp` goes back. Your choice is saved.
 | Attack, combo | Left mouse button | Circle | B |
 | Dodge Roll (while moving) | Shift | Square | X |
 | Guard (standing still) | Shift | Square | X |
+| Swim up / down (deep water) | Space / Ctrl | Cross / Square | A / X |
+| Climb a ladder / let go | Walk against it with W / Space | Left stick against it / Cross | Left stick against it / A |
 | Recover in the air after a big hit | Space | Cross | A |
 | Lock on / let go | Right mouse button | R1 | RB |
 | Next target while locked on | Hold the right mouse button and flick the mouse sideways | Hold R2 and flick the right stick | Hold RT and flick the right stick |
 
-With `kh2sora_layout west`, swap Cross and Circle (Xbox: A and B) in this table.
+With `kh2sora_layout west`, swap Cross and Circle (Xbox: A and B) in this table. In deep water and on a ladder Sora cannot fight, use magic or change into a form.
 
 The Xbox column is worked out from where the buttons are. **Nobody has tried it yet**, so it may not work as written.
 
-Garry's Mod's own Use (E) and Reload (R) have no pad button yet: use the keyboard for doors and vehicles.
+Garry's Mod's own Use (E) and Reload (R) have no pad button yet: use the keyboard for the doors of other maps and for vehicles.
 
 ### Command menu, magic and forms
 Everything here is on from the start, except Garry's Mod weapons.
@@ -194,6 +304,9 @@ Circle and the left mouse button attack only while **Attack** is chosen in the c
 | What | Keyboard and mouse | PS5 pad | Xbox pad (**untested**) |
 |---|---|---|---|
 | **Quick Run** | Hold Shift | Hold Square | Hold X |
+| **Skateboard:** tricks, jump, get off (section 3) | Left mouse button, Space, Shift | Circle, Cross, Square | B, A, X |
+| **Skateboard:** onto a parked board, grind on a rail | E | Triangle | Y |
+| **Twilight Town:** the door of Roxas's Room, onto the tram (section 3) | E | Triangle | Y |
 | **Glide** | Hold Shift in the air | Hold Square in the air | Hold X in the air |
 | **Upper Slash, Horizontal Slash, Finishing Leap, Retaliating Slash** | Shift during a combo, or while sent flying | Square | X |
 | **Limit:** follow-up attack | E | Triangle | Y |
@@ -247,16 +360,22 @@ without one it has a plain look.
 |---|---|
 | **Become Sora** | Turns you into Sora, or back. |
 | **Character** | Sora or Roxas. Roxas has his own look, face, portrait and voice; he fights with Sora's moves, and he stays Roxas in every Drive Form. Everyone with Roxas in their build sees him; the others see Sora. Grey if your build has no Roxas: run Setup again. |
+| **Costume** (list) | What Sora wears: his normal clothes, or his look from **Halloween Town**, **Christmas Town**, **Space Paranoids** or **Timeless River**. Each has its own Drive Forms, Keyblade colours (Christmas Town has Halloween Town's, as in Kingdom Hearts II), portrait and face. Timeless River is black and white, his effects too, and his voice sounds like an old film. It is only a look: he fights the same. Everyone with the costumes in their build sees it; the others see normal Sora. Grey if your build has none: run Setup again. Not for Roxas. |
 | **Keyblade** (list) | Your Keyblade, one of 24. Each has its own strength, reach, sounds and ability. |
 | **Wear the crown** | The crown on Sora's head. It starts off. |
 | **Sora floats when beaten** | When Sora is beaten he floats in the air where it happened, as on Kingdom Hearts II's Game Over screen. Everyone sees it. Off: he falls as a ragdoll. It needs a build made with this version: run Setup again. |
 | **Faces move** | Sora, Roxas and Axel blink, and their mouths move when they speak. It starts on. |
+| **Skateboard** (button) | **Get on**: the menu closes and you stand on the board. While you ride, the button says **Put it away**. If you cannot get on right now, it is grey and the line at the bottom says why (section 3). |
+| **Deck** (list) | How your board looks: **By your clothes**, or one of eight from Kingdom Hearts II's worlds. The picture shows it. Everyone sees it. A grey one is not in your build. |
 
 **Boss battles**
 
 One row for each boss the server has. Choose one: the menu closes and the boss appears where you are looking (section 3). If you cannot
 call one right now, the rows are grey and the line at the bottom says why: a fight is already on, only admins may call a boss on this
 server, you are not Sora or Roxas, you are down or in a duel, or the host has switched the bosses off.
+
+While a fight is on, there is more above these rows: **Leave the fight**, if you are in it, and for the host and admins **End the fight for
+everyone**, when others are in it. The search finds both, for example with "quit".
 
 **Abilities, items and magic**
 
@@ -271,18 +390,27 @@ server, you are not Sora or Roxas, you are down or in a duel, or the host has sw
 | Option | What it does |
 |---|---|
 | **Look** (list) | The look of the command menu: 28 looks, from Twilight Town to Kingdom Hearts. Only you see it. A grey look is not in your build. |
-| **Our messages above the menu** | Garry's Mod's chat lies on the command menu and cannot be moved. So GMODHearts' own messages are shown above the menu as well, for a few seconds. Off: only in the chat. Only you see it. It starts on. |
+| **Our messages in a box** | GMODHearts' own messages stand in a box above the command menu for a few seconds, not in Garry's Mod's chat, which lies on the menu. Where the box cannot be shown (you are not Sora, or a camera hides the HUD) they come in the chat. A duel invite also comes in the chat while a menu is open. Off: always in the chat. They are in the console too, so you can read them again. Other players' chat stays as it is. Only on your own screen. It starts on. |
+| **Names over other players** | In multiplayer: everybody else's name, health and Drive Form over their head. The bar is green, yellow under a half, red under a quarter. From further away you see a small one, and past 50 metres none. A wall, a prop or a car in between hides it. In a boss fight you see only those who fight with you, small. Only on your own screen. It starts on. |
+| **Look of the names** (list) | **Plain letters**, **Slanted plate** (how it starts), **Ring** or **Stained glass**. The picture below shows it, also when you play alone. Only on your own screen. |
 | **Use own portraits**, **Reload own portraits**, **Show where it is** | Your own pictures of Sora and Roxas at the health bar, only on your screen. See "Your own portraits" below. Without pictures nothing changes. |
 | **Garry's Mod screen effects as Sora** | The red flash when hurt, colour fades, and everything from Garry's Mod's own effects menu (bloom, blur and so on). It starts off; your own effect settings are kept and come back when you stop being Sora. |
 | **Drive Forms hold against other addons** | Another addon can keep GMODHearts from drawing Sora, and then a Drive Form looks like normal Sora. This helps where it can. It starts on; turn it off if another addon does not work as it should. |
+| **Smeared picture as in KH2** | At a Drive, a Quick Run and some of the fight's moves the picture smears for a moment. Turn it off if it makes you dizzy. Only on your own screen. |
+| **Darker map during a Limit or Drive** | Kingdom Hearts II darkens the place while one of Limit Form's attacks runs and while you change into a form. Only on your own screen. |
 | **Smoother KH2 effects** | Draws Kingdom Hearts II's effects between their own 30 steps a second. Off is how the game looks. |
 | **Brightness of the light effects** | 100 is as in Kingdom Hearts II. Lower it, down to 40, if bright maps or Data Axel's fire blind you: flashes and glows get softer, solid things like Curaga's flower stay. Only on your own screen. |
 | **More room for fast code** | Makes Kingdom Hearts II's effects run much faster (on one PC, a boss fight went from 102 to 139 pictures a second). It gives Lua, the language addons are written in, more room for its fast code, so it counts for all your addons, uses a little more memory, and replaces what another addon has set for this earlier. It starts on. Switch it off if another addon has trouble; that counts at once. It does nothing in the 32-bit Garry's Mod. |
 | **Model for Soras without a build** (list) | The model you see for Sora if you have no build of your own. |
 | **Attack and confirm button** | Circle attacks and Cross jumps, as in the Japanese game, or the other way round. |
 | **Camera follows by itself** | The camera turns behind Sora while you run. It starts on. |
-| **Boss arena** (list) | Where you see a boss fight: **Boss's own arena** (Roxas: Kingdom Hearts II's stained glass in the dark; Axel: his room with the wall of fire) or **Normal map**. Only on your own screen. It starts with the arena. |
+| **Boss arena** (list) | Where you see a boss fight: **Boss's own arena** (Roxas: Kingdom Hearts II's stained glass in the dark; Axel: his room with the wall of fire) or **Normal map**. In the hidden arena you always see the boss's own arena. Only on your own screen. It starts with the arena. |
+| **Dark around Data Axel's fire** | When you fight Data Axel with **Boss arena** on **Normal map**: what lies behind his wall of fire gets dark, much like the black room behind it in Kingdom Hearts II. Off: your map stays as bright as it is. It works at once, also during a fight, and only on your own screen. It starts on. |
 | **Shadows in the boss arena** | The shadows of Sora, his friends and the boss on the arena's floor. Off makes boss fights faster on a slow PC, most with many players. It works at once, also during a fight, and only on your own screen. It starts on. |
+| **Shadows in Twilight Town** | Only on the map gm_twilight_town: the shadows of players, characters, bosses and things on its streets. Off makes the map faster on a slow PC, most with many players. It works at once, and only on your own screen. It starts on. |
+| **Soft glow in Twilight Town** | Only on the map gm_twilight_town: the sky and the street lamps shine softly over the roofs, as in Kingdom Hearts II. Off: the sky is only made brighter, which is faster on a slow PC. It works at once, and only on your own screen. It starts on. |
+| **Sun and smoke in Twilight Town** | Only on the map gm_twilight_town: the bright sun, the smoke from the chimneys, the splashing water and the sparks in the mansion's cellar, as in Kingdom Hearts II. Off can help on a slow PC. It works at once, and only on your own screen. It starts on. |
+| **Names of places in Twilight Town** (list) | Only on the map gm_twilight_town: when you come into a place, its name shows for about 2 seconds, also when you are not Sora. **KH2's own picture** (how it starts): the one from your game, in English from the PC game, in Japanese with English below from the PS2 disc. **Our Japanese picture**: drawn by us, Japanese with English below, for everybody. **Plain English text**, or **Off**. **KH2's own picture** needs a new Setup: until then you see the text. Not during a boss fight or a duel. Only on your own screen. |
 | **Camera shot when a boss fight starts** | KH2's own camera shots before he attacks; every fighter is put in front of him for them, and nobody is hurt, the boss neither, until they are over (5 seconds). You cannot move while you watch; any action button skips the shots, then you can. With this off you are still put in front of him, and the boss takes no damage for the first 5 seconds. The HUD is hidden during it, also the HUD of other addons. It starts on. |
 | **Hints in a boss fight** | When your hits no longer beat the boss (Axel's floor burns, or only the last blow of a combo is missing), a message says once in the fight what to do. Only for you. It starts on. |
 
@@ -290,7 +418,8 @@ server, you are not Sora or Roxas, you are down or in a duel, or the host has sw
 
 | Option | What it does |
 |---|---|
-| **KH2 music** (list) | Only for you: the music from your own Kingdom Hearts II while you are Sora. **Only in boss fights** (how it starts): you hear the boss's song in his fight and nothing else. **Always**: field and battle music too. **Off**: none. Videos and streams with this music can be claimed or muted, so switch it off when you record. If you played an older version, your choice from there stays: it was off unless you had turned it on, and one chat message in your first boss fight tells you where to switch the song on. Grey until the host turns the music on. |
+| **KH2 music** (list) | Only for you: the music from your own Kingdom Hearts II while you are Sora. **Only in boss fights** (how it starts): you hear the boss's song in his fight and nothing else. **Always**: field and battle music too. **Off**: none. Videos and streams with this music can be claimed or muted, so switch it off when you record. If you played an older version, your choice from there stays: it was off unless you had turned it on, and one message in your first boss fight tells you where to switch the song on. Grey until the host turns the music on. |
+| **Twilight Town plays its music** | Only for you, and only on the map gm_twilight_town: Twilight Town's own field and battle music while you are Sora, and the Mysterious Tower's own song in the Tower, although **KH2 music** stands on **Only in boss fights**. It starts on, and one message says so the first time. Videos and streams with it can be claimed or muted. Grey while **KH2 music** is **Off** (then the town is silent too) or **Always** (then you hear the songs you chose, there too). |
 | **Music volume** (0 to 100) | Only for you. 100 is Kingdom Hearts II's own level. |
 | **Battle music from** (3 to 50 m) | Only for you. How near an enemy must be for the battle music. 12 is Kingdom Hearts II's own distance. |
 | **World** (list) | The world whose music you hear. Only the worlds in your build are there. |
@@ -316,6 +445,7 @@ The host's own changes are remembered (on a dedicated server: a superadmin's); a
 | **Power Boosts** (0 to 100) | Kingdom Hearts II's item that makes Sora stronger: +1 strength each, for every Sora, only in boss fights. It starts at 0, a Sora who used none. At level 99 the first few (5 with the Kingdom Key) change nothing against a Data boss, and more than about 25 do nothing more. |
 | **Size of the boss ring** (200 to 3000) | Its radius. It starts at 500, as large as Roxas' place in Kingdom Hearts II. Data Axel's ring always has KH2's size. |
 | **Most fighters in one ring** (1 to 8) | The player who calls the boss and those nearest the boss fight, the others watch. It starts at 8. |
+| **The Sandlot** (list) | Only on the map gm_twilight_town: **Normal day** or **Day of the Struggle**, with the stage in the middle. Only the Sandlot changes, not the rest of the town. For everyone on the server, after a short dark: whoever stands where the stage comes up is put on top of it. Not during a boss fight or a duel. What was welded or tied to the ground is loose afterwards. |
 | **Bars of the Drive gauge** (3 to 9) | How much Drive you can save up. It starts at 9. |
 | **Every Sora's gauge** (button) | Fills the Drive gauge of every Sora, once. |
 | **Drive gauge always full** | Every Sora can change into a form at any time. The form itself still runs out. It starts off. |
@@ -325,6 +455,7 @@ The host's own changes are remembered (on a dedicated server: a superadmin's); a
 **Features on / off** (for the host). One switch for each feature. Nearly all are on at the start. Only the
 host of the game or a superadmin can change them. They count for everyone and work at once. The host's choices are remembered for
 the next map and the next time; on a dedicated server, a superadmin's too. If a switch is also in `server.cfg` (section 6), `server.cfg` wins.
+**Twilight Town map** (under **Screen and music**) puts up the town on the map gm_twilight_town; off, there is only a plain floor.
 The last one, **More room for fast code on the server**, does for the server what **More room for fast code** does for your own game: it
 counts for all the server's addons, so switch it off if another addon has trouble there.
 
@@ -332,7 +463,7 @@ counts for all the server's addons, so switch it off if another addon has troubl
 
 Put PNG pictures into `garrysmod\data\kh2sora\portrait` (made at the first start). To get there, open your Garry's Mod
 folder (Steam: right-click Garry's Mod > **Manage > Browse local files**), then `garrysmod` > `data` > `kh2sora` > `portrait`. The setting
-**Show where it is** writes this into the chat.
+**Show where it is** tells you the same in a message.
 `readme.txt` there lists all names, `template.png` shows where eyes, chin and hair should be. 512 x 512 with a see-through background is good.
 
 - `sora.png` is enough: it is used in every state. `sora_hurt.png`, `sora_low.png` and `sora_beaten.png` are extra.
@@ -341,7 +472,7 @@ folder (Steam: right-click Garry's Mod > **Manage > Browse local files**), then 
 - One picture with all four faces: `sora_all.png`, `roxas_all.png`, `sora_valor_all.png` and so on. It is cut into four equal boxes: top left
   normal, top right hurt, bottom left low HP, bottom right beaten (`template_all.png`). 1024 x 1024 is good. An empty box counts as a missing
   picture, and a single file such as `sora_hurt.png` goes before the box. Another order or number of faces has to be rearranged first.
-- After a change press **Reload own portraits**. The chat says when a file name does not fit (`sora.png.png`, `sora.jpg`); a broken or too big
+- After a change press **Reload own portraits**. A message says when a file name does not fit (`sora.png.png`, `sora.jpg`); a broken or too big
   picture is named in the console, with the reason.
 - Use only pictures you may use. Nothing is sent to other players.
 
@@ -378,7 +509,11 @@ switch them in the GMODHearts settings (section 5).
 | `kh2sora_feature_support 1` | Makes the support abilities below work: Second Chance, Once More, Damage Control, Combo Boost, Air Combo Boost and Defender. |
 | `kh2sora_feature_items 1` | Items: Potion, Hi-Potion, Ether, Elixir, Mega-Potion, Mega-Ether and Megalixir. Use them from the command menu, standing on the ground. Used slots are filled again when you respawn. |
 | `kh2sora_feature_music 1` | Players can hear Kingdom Hearts II's music: the boss's song in a boss fight, and field and battle music for whoever sets **KH2 music** to **Always**. A build made from the PS2 disc has the disc's own songs. |
+| `kh2sora_feature_town 1` | Twilight Town stands on the map gm_twilight_town (section 3). `0` leaves only a plain floor there. Other maps never change. |
+| `kh2sora_feature_board 1` | Players can ride the skateboard (section 3). `0` switches it off, and whoever rides gets off. |
 | `kh2sora_feature_duel 1` | Two Soras can agree to a duel. |
+| `kh2sora_feature_costumes 1` | Players can choose a costume. `0`: everybody sees Sora in his normal clothes. |
+| `kh2sora_feature_nametags 1` | Players see each other's name and health. `0`: nobody does, for example for hide and seek. |
 | `kh2sora_feature_bosses 1` | Players can call a boss and fight him (section 3). `0` switches the bosses off. |
 | `kh2sora_feature_axel 1` | Data Axel can be called too. `0` leaves only Data Roxas. |
 | `kh2sora_boss_admins` -1, 0 or 1 | Who can call a boss. `-1` is normal: everyone in a game that a player hosts, only admins on a dedicated server. `0`: everyone. `1`: only admins. |
@@ -432,8 +567,15 @@ finishers. The rest is off until the player picks it.
 | `kh2sora_fast_code 0` | No extra room for fast code (section 5). `1` is normal. The host's own for the server: `kh2sora_fast_code_server 0`. |
 | `kh2sora_layout jp` or `west` | Which of Circle and Cross attacks, and which jumps. |
 | `kh2sora_camera_auto 0` | The camera stops turning by itself. `1` is normal. |
-| `kh2sora_boss_arena 0` | You see boss fights on the normal map. `1` is normal: in the boss's own arena. |
+| `kh2sora_boss_arena 0` | You see boss fights on the normal map (in the hidden arena always the boss's own arena). `1` is normal: in the boss's own arena. |
+| `kh2sora_boss_dark 0` | Your map stays bright behind Data Axel's wall of fire. `1` is normal: it gets dark there. |
 | `kh2sora_boss_shadows 0` | No shadows in the boss's own arena, which is faster. `1` is normal. |
+| `kh2sora_town_shadows 0` | No shadows on the streets of the map gm_twilight_town, which is faster. `1` is normal. |
+| `kh2sora_town_glow 0` | No soft glow on the map gm_twilight_town: its sky is only made brighter, which is faster. `1` is normal. |
+| `kh2sora_town_effects 0` | No sun, smoke, splashing water and sparks on the map gm_twilight_town. `1` is normal. |
+| `kh2sora_town_music 0` | The map gm_twilight_town does not play its music by itself. `1` is normal. |
+| `kh2sora_town_names` 0 to 3 | The names of the places on the map gm_twilight_town: `1` is normal, Kingdom Hearts II's own picture. `2`: our Japanese picture, `3`: plain English text, `0`: none. |
+| `kh2sora_board_tilt 0` | Riders on the skateboard stand level on a hill, as in Kingdom Hearts II. `1` is normal: they lie along the ground. |
 | `kh2sora_boss_intro 0` | No camera shots at the start of a boss fight; you are still put in front of him, and he takes no damage for the first 5 seconds. `1` is normal. |
 | `kh2sora_boss_hints 0` | No message in a boss fight about what to do when your hits no longer beat him. `1` is normal. |
 | `kh2sora_snd_voice 0` | No voice for Sora. `1` is normal. |
@@ -451,7 +593,11 @@ also not for players who have a build. Run Setup on your own PC with Kingdom Hea
 into the server's `garrysmod\addons` folder, and restart the server. (Setup can also build straight into a server's folder with
 `Setup.cmd -GMod "<folder>"`, but only if that folder has Garry's Mod's model tools, `bin\win64\studiomdl.exe`. Most servers do
 not have them, and we have not tested this.) If the build is missing or incomplete, the server's console says so at the start, and a player who picks Sora
-reads it in the chat.
+gets a message.
+
+**Twilight Town on a dedicated server:** the server needs a finished build of this version and the map. The `kh2sora` folder you copy has both. If your
+server has an older one, run Setup again and copy the folder again: places that are missing in the server's build are closed for everyone. Then start the server with `+map gm_twilight_town`, or type `changelevel gm_twilight_town` into its
+console. If its build has no Twilight Town, everyone stands on a plain floor, and the server's console says why.
 
 **Bosses on a dedicated server:** only admins can call a boss there, because the ring puts everyone who does not fight outside. To
 let every player call one, set **Who can call a boss** to **Everyone** (settings, page Gameplay; a superadmin's choice is remembered) or put
@@ -472,11 +618,16 @@ Good to know:
 - **Everyone uses their own build.** The server never sends anyone's built files. The server decides what is possible, for
   example which Keyblades can be picked; your own PC draws and plays it.
 - A friend **without** a build can join, but sees a normal Garry's Mod character (Kleiner) instead of Sora.
-- A friend with **another** build (another GMODHearts version, for example) can play. Their own swings show a little late. The
-  chat says so once per map. A build from the PC game and one from the PS2 disc play together.
+- A friend with **another** build (another GMODHearts version, for example) can play. Their own swings show a little late. A
+  message says so once per map. A build from the PC game and one from the PS2 disc play together.
 - Soras cannot hurt friends or friendly NPCs unless the host turns on `kh2sora_pvp 1`, or two players agree to a duel.
 - **Duels** (on at first; the host can turn them off: `kh2sora_feature_duel 0`): both are Sora with the Keyblade out, and stand close together. One presses
   E or Triangle, the other accepts. In chat, `!accept`, `!decline` and `!surrender` work too.
+- **Names:** you see the others' names and health over their heads. Each player chooses the look, or switches them off, on the page **Screen and
+  controls**. For hide and seek, the host switches **Names over players** off (Features on / off). With Spike for Garry's Mod installed too, its own names are shown and
+  these stay off, until you type `spike_nametags 0`.
+  They are there only in Sandbox and in game modes made from it. If such a mode draws names of its own (DarkRP, for example), the host switches **Names over players** off.
+- **Costumes:** everyone can wear another one. A friend whose build is from before the costumes sees normal Sora.
 - **In a boss fight** the fighters are always friends: no duels, and they cannot hurt, push away or lock on to each other with
   Sora's attacks, also with `kh2sora_pvp 1`. A Mega item heals all of them. After the fight everything is as before.
 
@@ -484,22 +635,37 @@ Good to know:
 > Workshop, FastDL or a file host. Copying it to your own server is fine. It is made from the game's own data. Everyone builds their own.
 
 ## 8. Something is wrong
-Messages from GMODHearts in the console start with `kh2sora:`.
+Messages from GMODHearts in the console start with `kh2sora:`. What GMODHearts tells you in the game stands in a box above the command menu, or in the chat
+when that box cannot be shown. Missed one? Look for `kh2sora: MESSAGE` in the console.
 
 | What you see | What to do |
 |---|---|
 | There is no GMODHearts in the Utilities tab | Check that the folder is exactly `garrysmod\addons\kh2sora`, not a folder inside another folder. Restart Garry's Mod. |
 | I am Kleiner (a man in a lab coat), or the console says `model=kleiner fallback=1` | Sora is not built on this PC, or on the server. Close Garry's Mod, start `Setup.cmd` and wait for `Setup done`, then start Garry's Mod again. |
-| The chat says `This server has no GMODHearts build` or `build is incomplete` | The server's owner must run Setup on the server, or copy their own finished `kh2sora` folder to it, and restart it (section 7). Nothing is wrong on your PC. |
-| The chat says `Your GMODHearts build is not the same as this server's` | You and the server built from different versions. You can play; your own swings show a little late, and what is new in the server's version may be missing for you. To fix it, ask the owner which version they use and run Setup again with that one. |
-| The chat says `Your PC has no GMODHearts build`, `Your GMODHearts build has no Sora model` or `Your GMODHearts build is incomplete` | Run Setup on your PC (again), then restart Garry's Mod. |
-| The chat says `Your GMODHearts build has no Data Axel` | Your build is older than this boss, so you see a stand-in and cannot see or hear his attacks. Get the newest GMODHearts, run Setup and restart Garry's Mod. |
-| The chat says `The game may run slower this time` | Garry's Mod had bad luck at this start: it found no room for its fast code. If it lags, close Garry's Mod and start it again: that can help. |
+| A message says `This server has no GMODHearts build` or `build is incomplete` | The server's owner must run Setup on the server, or copy their own finished `kh2sora` folder to it, and restart it (section 7). Nothing is wrong on your PC. |
+| A message says `Your GMODHearts build is not the same as this server's` | You and the server built from different versions. You can play; your own swings show a little late, and what is new in the server's version may be missing for you. To fix it, ask the owner which version they use and run Setup again with that one. |
+| A message says `Your PC has no GMODHearts build`, `Your GMODHearts build has no Sora model` or `Your GMODHearts build is incomplete` | Run Setup on your PC (again), then restart Garry's Mod. |
+| A message says `Your GMODHearts build has no Data Axel` | Your build is older than this boss, so you see a stand-in and cannot see or hear his attacks. Get the newest GMODHearts, run Setup and restart Garry's Mod. |
+| A message says `The game may run slower this time` | Garry's Mod had bad luck at this start: it found no room for its fast code. If it lags, close Garry's Mod and start it again: that can help. |
 | Other Soras look like Kleiner, or Sora is a red ERROR sign | Your PC has no build. Same fix. |
 | Sora does not attack | Take the Keyblade in hand: scroll the mouse wheel to it, or click it under spawn menu > **Weapons > GMODHearts**. If the console says `no combo data`, build again. |
 | No sound from Sora (`SOUND off`) | Build again. Do not move files out of the `kh2sora` folder. Check `kh2sora_snd_gain`. |
 | No sparks or sword trail (`FX no data`) | Build again. |
+| The console says `COSTUME no ... in this PC's build: drawn as normal Sora`, or **Costume** is grey | Your build has no costumes, or not this one. Get the newest GMODHearts, run Setup and restart Garry's Mod. If Setup says that a costume could not be made, a mod may have changed the game's files: let your launcher verify or repair the game first. For Roxas it is always grey. |
+| There is no **Costume** on the page **Sora** | The host has switched the costumes off: settings, page **Features on / off**, **Costumes** (`kh2sora_feature_costumes 0`). |
+| A friend does not see my costume | Their build has no costumes: they run Setup again. Or the host has switched the costumes off. |
+| I do not see the others' names | You are alone, or the host has switched **Names over players** off, or yours are off (GMODHearts settings > Screen and controls), or this is another game mode: they are there only in Sandbox and in modes made from it. In a boss fight you see only those who fight with you. |
 | A boss is fought on the map, not in his own arena | See "The arenas" in section 3. |
+| `gm_twilight_town` is not in the list of maps | Your GMODHearts is older than this map. Get the newest one, run Setup and restart Garry's Mod. |
+| I stand on a plain floor and read `Run Setup to see Twilight Town` | Your build is from before the town, or could not make it. Run Setup again and restart Garry's Mod. If the message says that yours is not the same as the server's, ask the owner which version they use. |
+| Everyone stands on a plain floor in Twilight Town | The host's or server's build has no town: the owner runs Setup again. Or the host has switched **Twilight Town map** off (Features on / off). |
+| I read `Run Setup to see the rest of the town` | Your build does not have the place behind this way, or not the same one as the server. Run Setup again and restart Garry's Mod. Until then the way stays closed for you; the rest of the town works. |
+| I read `This way is closed right now` | A boss fight is going on close by: it opens again after the fight. If there is no fight, the place is missing in the host's or server's build: the owner runs Setup again. |
+| A message says `There is no room at the other side of this door just now` | Other players or props stand where you would arrive. Wait a moment, or ask them to step aside. |
+| A message says `The hidden arena is still in use` | A boss fight there has only just ended. Call him again in a moment. |
+| I came through a door and I am off the skateboard | That is how it works in Twilight Town: a way with the dark ends the ride. Get on again. |
+| **Get on** (skateboard) is grey | The line at the bottom says why: you are in a Drive Form, a fight, a seat, the water or the air, for example. If it says **Not in your build**, run Setup again. |
+| Twilight Town has only plain colours | For a moment after you come into a place: your PC is still loading its pictures. If they stay plain, its pictures are missing in your build. Run Setup again; if it says at its end that something of Twilight Town is missing, follow that line. |
 | Data Axel is not on the page **Boss battles** | The host's build is from an older version: the host runs Setup again. Or the host has switched **Data Axel** off (Features on / off). |
 | Data Axel's health bar is empty, but he does not fall | The floor still burns. Put the fire out first (section 3): keep hitting him, and when he vanishes into the flames, wait in the middle for **Burst Frontier**. |
 | The fire in Data Axel's fight is too bright | Lower **Brightness of the light effects** (GMODHearts settings > Screen and controls). |
@@ -525,7 +691,7 @@ Messages from GMODHearts in the console start with `kh2sora:`.
 
 **Not in GMODHearts yet:** summons, enemies from Kingdom Hearts II and the reaction commands against them.
 
-**Not supported yet:** riding lifts and moving platforms, conveyor belts, crawling under low openings, and pushing
+**Not supported yet:** riding lifts and moving platforms (the tram in Twilight Town works), conveyor belts, crawling under low openings, and pushing
 loose objects by walking into them.
 
 To ask for help, add `-condebug` to Garry's Mod's launch options (Steam > Properties > General), play until it happens,

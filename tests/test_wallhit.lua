@@ -249,3 +249,16 @@ check.run("rebound by a block", function()
 	end
 	s = go("idle", { atk = false }); check.eq(s.mode, "idle", "no swing any more: nothing"); check.eq(s.hit_result, false)
 end)
+
+check.run("a face that KH2 itself marks for attacks (Twilight Town): it counts as it is, whatever way it looks and however low", function()
+	local function tr(nz, z, solid) return { Hit = true, StartSolid = solid == true, HitNormal = { x = 0, y = 0, z = nz }, HitPos = { x = 0, y = 0, z = z } } end
+	for _, t in ipairs({ tr(0, 40), tr(0, 5), tr(1, 0), tr(-1, 90) }) do
+		check.eq(WallHit.is_wall(t, 0, 18, true, true), true)
+		check.eq(WallHit.is_wall(t, 0, 18, false, true), true)
+	end
+	check.eq(WallHit.is_wall(tr(1, 0), 0, 18, false), false, "a map's own floor does not")
+	check.eq(WallHit.is_wall(tr(0, 40, true), 0, 18, true, true), false, "started in something")
+	check.eq(WallHit.is_wall({ Hit = false }, 0, 18, true, true), false)
+	local f = assert(io.open("addon/kh2sora/lua/kh2sora/sh_move.lua", "rb")) local s = f:read("*a") f:close()
+	check.eq(s:find('WallHit.is_wall(tr, pos.z, ply:GetStepSize(), s.mode ~= "airattack", mark ~= nil)', 1, true) ~= nil, true, "the Move hook hands the mark on")
+end)

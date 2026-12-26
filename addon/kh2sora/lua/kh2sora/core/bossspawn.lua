@@ -19,6 +19,10 @@
 --       client spamming kh2sora_boss_spawn); false = drop this one. A clock that went back (a new map) never holds.
 --   BossSpawn.refuse_line(why) -> the chat line (also "nofighters": nobody to fight inside the ring; "duel": and he
 --       is in a duel himself)
+--       Leaving (sv_bossleave.lua): "nofight", "notin", "noend"
+--   BossSpawn.leave(e) -> "leave" | "all" | nil, why      kh2sora_boss_leave: e = { all (the word "all"), admin, busy (a fight is on or on its way), fight (it has begun), fights (he is in it) }.
+--       Nobody is in a fight that is still on its way to the hidden arena: whoever asks then waits for it
+--   BossSpawn.ENDED = what the others read when a host or an admin has ended it
 --   BossSpawn.outside_line(was) -> what somebody put out of the ring is told; was = he was a fighter of this fight
 --   BossSpawn.level(mode, host_level) -> the boss's level
 --   BossSpawn.fighters(cands, inside, max[, caller]) -> fighter ids, push ids   cands = { { id, x, y, sora, alive, duel } }
@@ -75,8 +79,20 @@ local WHY = {
 	fight = "A boss fight is already on. One fight per server: wait until it ends.",
 	nofighters = "Nobody can fight the boss here: stand close, as Sora or Roxas, when you spawn him.",
 	duel = "You are in a duel: finish it before you call a boss.",
+	nofight = "There is no boss fight now.",
+	notin = "You are not in this boss fight.",
+	noend = "Only the host or an admin can end the fight for everyone.",
 }
 function BossSpawn.refuse_line(why) return WHY[why] or ("The boss cannot be spawned (" .. tostring(why) .. ").") end
+
+BossSpawn.ENDED = "The host or an admin has ended the boss fight."
+function BossSpawn.leave(e)
+	if e.all and not e.admin then return nil, "noend" end
+	if not e.busy then return nil, "nofight" end
+	if e.all then return "all" end
+	if e.fight and not e.fights then return nil, "notin" end
+	return "leave"
+end
 
 function BossSpawn.outside_line(was)
 	return (was and "You are out of this fight." or "A boss fight is going on.") .. " You can join the next one."

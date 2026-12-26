@@ -95,7 +95,8 @@ check.run("on the map: painted before anything else is in the picture; with a Li
 	local pre = hooks["PreDrawOpaqueRenderables/kh2sora_limit_dim"]
 	pre(false, false, false); check.eq(painted, nil)
 	KH2Sora.BossDimEvents(b, { light(101, 1, 80, 60) }); now = 103
-	pre(true, false, false); pre(false, true, false); pre(false, false, true); check.eq(painted, nil, "not into the depth pass or the skies")
+	pre(true, false, false); pre(false, true, true); pre(false, false, true); pre(false, true); check.eq(painted, nil, "not into the depth pass or the 3D sky (or an older GMod's two words)")
+	pre(false, true, false); check.eq(painted[1], 160, "a map without a 3D sky (gm_twilight_town) has its sky in the main picture: GMod says sky = true, sky3d = false there (live 2026-12-24)"); painted = nil
 	pre(false, false, false); check.eq(painted[1], 160, "x 2: the blend halves it"); check.eq(painted[3], 160)
 	KH2Sora.DriveDark = { w = 1, idx = 5 } -- 48 of 128 (core/limitdim.lua)
 	check.near(dark(103), 80 * 48 / 128, 1e-6, "KH2 multiplies all of them")

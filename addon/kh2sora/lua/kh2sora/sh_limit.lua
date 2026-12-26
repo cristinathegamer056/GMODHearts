@@ -24,14 +24,13 @@ local MARGIN = 16 -- u added to the query (as sv_combat.lua's)
 
 local function kh(v) return M.from_gmod(v.x, v.y, v.z) end
 local function gm(p) return Vector(M.to_gmod(p)) end
-local function bspOnly(ent) return ent:GetSolid() == SOLID_BSP end
-local function line(a, b)
-	return util.TraceLine({ start = a, endpos = b, mask = MASK_SOLID_BRUSHONLY, filter = bspOnly })
+local function line(a, b, ply)
+	return KH2Sora.MapLine({ start = a, endpos = b, filter = KH2Sora.MapBrush }, ply)
 end
 
-local function ground(p, up, down)
+local function ground(p, up, down, ply)
 	local a = gm(p)
-	local tr = line(a + Vector(0, 0, Units.khcm_to_u(up)), a - Vector(0, 0, Units.khcm_to_u(down)))
+	local tr = line(a + Vector(0, 0, Units.khcm_to_u(up)), a - Vector(0, 0, Units.khcm_to_u(down)), ply)
 	if not tr.Hit or tr.StartSolid then return nil end
 	return kh(tr.HitPos).y
 end
@@ -62,6 +61,7 @@ local function targets(ply, near)
 end
 
 function KH2Sora.LimitCtx(ply, mode, form, motion, seq, list)
+	local ground = KH2Sora.TownPlain(ply) and function(p, up, down) return ground(p, up, down, ply) end or ground -- (his own floor)
 	if form ~= LIMIT or mode == nil then return { ground = ground } end
 	local ctx = { owner = true, motion = motion or "-", seq = seq, ground = ground, wall = KH2Sora.LimitWall, tgt = target(ply), body = kh(ply:GetPos()) }
 	ctx.body.y = ctx.body.y + Params.cureRingUp.value -- bone word 0x4001

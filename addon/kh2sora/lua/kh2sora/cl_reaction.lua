@@ -6,7 +6,8 @@
 --   KH2Sora.ReactionSlot.clear(id)
 --   KH2Sora.ReactionSlot.top() -> entry | nil      (entry.id = its id; an entry past until_t (CurTime) is dropped)
 --   KH2Sora.ReactionSlot.drawn(id)   cl_cmenu.lua: KH2's slot art drew this entry in this frame
---   ids by priority: "boss_rc" (cl_bosshud.lua, plan 3 Task 5: a boss's reaction command; action "boss", .cmd / .slot) > "limit_react" (cl_limit.lua: a Limit's follow-up; the button is its own then) > "duel_invite" > "duel_prompt" > "duel_wait" > "duel_msg" (unknown ids rank below them).
+--   ids by priority: "boss_rc" (cl_bosshud.lua, plan 3 Task 5: a boss's reaction command; action "boss", .cmd / .slot) > "limit_react" (cl_limit.lua: a Limit's follow-up; the button is its own then) > "duel_invite" (it runs out, and its line names these buttons) > "tram_rc" (cl_towntram.lua: onto the tram; action "tram") > "board_rc" (cl_board.lua: the skateboard; "Grind": action "tram", "Hop On": action "board") > "town_door" (cl_towndoor.lua; action "town") > on the skateboard the invite > a dark "tram_rc" > a dark "board_rc" > "duel_prompt" > a "board_rc" that is dark for a whole Drive Form > "duel_wait" > "duel_msg" (unknown ids rank below them).
+--   A dark entry takes no button and hides none that works. While he rides an invite is dark: E / Triangle are his Grind, and a press a moment too early would accept a duel.
 --   action = "req" | "accept" (what the reaction key does, cl_input.lua); keys = which GMod keys the entry consumes
 --   (use = E / IN_USE, reload = R / IN_RELOAD). Triangle / D-pad Down are not GMod keys and are never masked.
 --
@@ -56,7 +57,10 @@ local DY = 150 -- GUESS, KH cm, |height difference| (spec 6.2)
 local MSG_TIME = 2 -- GUESS, s, the "Duel!" start message (spec 6.4)
 local USE_REACH = 100 -- GUESS, GMod units from the eye: GMod's own +use reach is about 72-85 u; a little more is safe
 
-local PRIO = { boss_rc = 6, limit_react = 5, duel_invite = 4, duel_prompt = 3, duel_wait = 2, duel_msg = 1 }
+local PRIO = { boss_rc = 6, limit_react = 5, duel_invite = 4.6, tram_rc = 4.5, board_rc = 4.4, town_door = 4.3, duel_prompt = 3, duel_wait = 2, duel_msg = 1 }
+local HOP = 4.25 -- "Hop On" (action "board") under a door: a board left before it does not lock it, one step aside gives the board back ; Grind stays over it
+local LASTS = 0.5 -- dark for as long as his Drive Form lasts (entry.lasts): under all else, the offer of a duel, which works, and what only tells him something (duel_wait, duel_msg). Dark for a moment (a swing, a jump) it keeps its place, or a press for it would ask for a duel
+local DARK = { duel_invite = 3.9, tram_rc = 3.5, board_rc = 3.4 }
 local HURT = { flinch = true, airflinch = true, blow = true, blowland = true } -- core/loco.lua HURT
 
 local cvDebug = GetConVar("kh2sora_debug_duel")
@@ -84,7 +88,7 @@ function RS.top()
 		if e.until_t and now >= e.until_t then
 			RS.entries[id] = nil
 		else
-			local p = PRIO[id] or 0
+			local p = e.dim and (e.lasts and LASTS or DARK[id]) or e.action == "board" and HOP or PRIO[id] or 0
 			if p > bp then best, bp = e, p end
 		end
 	end
@@ -93,7 +97,7 @@ end
 
 local inviteDrawn = nil -- RealTime when KH2's slot last drew an invite
 function RS.drawn(id)
-	if id == "duel_invite" then inviteDrawn = RealTime() end
+	if id == "duel_invite" and not (KH2Sora.OwnCovered and KH2Sora.OwnCovered()) then inviteDrawn = RealTime() end
 end
 
 -- ---------------------------------------------------------------- duel state -> entries
@@ -123,16 +127,25 @@ net.Receive("kh2sora_duel_cool", function()
 end)
 
 -- the invite's chat line, kept back while KH2's slot shows it (header)
-local held = nil -- { t, text }
-net.Receive("kh2sora_duel_invchat", function() held = { t = RealTime(), text = net.ReadString() } end)
-local function inviteChat(ply, live)
+local held = nil -- { t, text, about }
+local told = nil -- { about, who }: said; when that invite is over it is no more to be said (cl_ownlines.lua), should nobody have seen it yet
+net.Receive("kh2sora_duel_invchat", function() held = { t = RealTime(), text = net.ReadString(), about = net.ReadString() } end)
+local function rides(ply) return KH2Sora.BoardMode ~= nil and KH2Sora.BoardMode(ply) ~= nil end
+local ON_BOARD = ": get off the skateboard first, or type !accept (or !decline)"
+local function inviteChat(ply, live, who)
+	if told then
+		if live then told.who = told.who or who end
+		if told.who and (not live or who ~= told.who) then KH2Sora.OwnLineOver(told.about); told = nil end
+	end
 	if not held then return end
-	local menu = KH2Sora.CMenuActive ~= nil and KH2Sora.CMenuActive()
+	local board = rides(ply)
+	local menu = not board and KH2Sora.CMenuActive ~= nil and KH2Sora.CMenuActive() -- (there Grind may have the slot: at once)
 	local what = DuelPrompt.invite_chat(held, RealTime(), live, inviteDrawn, menu)
 	if not what then return end
-	if what == "show" then
-		ply:ChatPrint(held.text)
-		if KH2Sora.OwnLine then KH2Sora.OwnLine(held.text) end
+	if what == "show" then -- (cl_ownlines.lua: our box, or the chat; 3 = it passes, and must be answered within seconds)
+		local asks = board and held.text:match("^(.*): E / ") -- (sv_duel.lua: the line names buttons that are the board's now)
+		KH2Sora.OwnLine(asks and asks .. ON_BOARD or held.text, held.about, 3)
+		told = { about = held.about, who = live and who or nil }
 	end
 	if debugOn() then KH2Sora.Log("duel: invite chat %s menu=%d after=%.2fs", what == "show" and "shown" or "hidden", menu and 1 or 0, RealTime() - held.t) end
 	held = nil
@@ -158,6 +171,7 @@ local function promptTarget(ply)
 	if not KH2Sora.DuelOn() then return nil, "off" end
 	if not fitFor(ply) then return nil, "me" end
 	if hurt(ply) then return nil, "hurt" end
+	if KH2Sora.BoardMode and KH2Sora.BoardMode(ply) then return nil, "board" end -- (no duel is begun from the skateboard)
 	if IsValid(ply:GetNW2Entity("kh2sora_duel_out", NULL)) then return nil, "out" end
 	local pos = ply:GetPos()
 	local k = M.from_gmod(pos.x, pos.y, pos.z)
@@ -205,13 +219,14 @@ hook.Add("Think", "kh2sora_reaction", function()
 	local calm = sora and not inBoss(ply)
 	if inBoss(ply) then held = nil end -- (an invite that came with the boss: the server drops it)
 	if calm and IsValid(inv) and invT > now then
+		local board = rides(ply)
 		RS.set("duel_invite", { text = string.format("Accept \226\128\148 %s %d", inv:Nick(), math.ceil(invT - now)),
-			sub = "R / \226\134\147 Decline", until_t = invT, glyph = true, action = "accept",
-			keys = { use = true, reload = true } })
+			sub = board and "Get off first, or !accept" or "R / \226\134\147 Decline", until_t = invT, glyph = not board or nil, action = not board and "accept" or nil,
+			keys = { use = not board or nil, reload = true }, dim = board or nil })
 	else
 		RS.clear("duel_invite")
 	end
-	inviteChat(ply, IsValid(inv) and invT > now)
+	inviteChat(ply, IsValid(inv) and invT > now, inv)
 	-- prompt
 	local t, why = nil, "notsora"
 	if sora then t, why = promptTarget(ply) end

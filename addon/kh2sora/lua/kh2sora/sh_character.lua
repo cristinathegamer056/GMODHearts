@@ -9,14 +9,24 @@ assert(Character, "kh2sora: character.lua failed to load")
 local NW = "kh2sora_character"
 
 if SERVER then
+	-- Everybody's word is said once, plain Sora's too. A value the server never set is not empty on the clients: what the first player
+	-- got while he was still joining (this very word, 0.1 to 0.3 s after he came) stood in every newcomer's own table there, and no default in the
+	-- call helps against that (measured: all of them Roxas in 5 of 5 games). The same in sh_costume.lua and sh_crown.lua
+	-- Not at once: on a listen server some of what is set in the tick he joins in never came to the host's screen (seen). He is loading then anyway
+	local came = setmetatable({}, { __mode = "k" })
+	function KH2Sora.Arrived(ply) -- -> he has been here for a second
+		came[ply] = came[ply] or CurTime()
+		return CurTime() - came[ply] >= 1
+	end
+	local function tell(ply)
+		if not KH2Sora.Arrived(ply) then return end
+		local is, was = Character.clean(ply:GetInfo(NW)), ply:GetNW2Var(NW) -- a bot has no setting: Sora; was = nil: not said yet
+		if was == is then return end
+		ply:SetNW2String(NW, is)
+		if is ~= (was or "sora") then KH2Sora.Log("CHARACTER ply=%d is=%s", ply:EntIndex(), is) end
+	end
 	timer.Create("kh2sora_character", 0.5, 0, function()
-		for _, ply in ipairs(player.GetAll()) do
-			local is = Character.clean(ply:GetInfo(NW)) -- a bot has no setting: Sora
-			if ply:GetNW2String(NW, "sora") ~= is then
-				ply:SetNW2String(NW, is)
-				KH2Sora.Log("CHARACTER ply=%d is=%s", ply:EntIndex(), is)
-			end
-		end
+		for _, ply in ipairs(player.GetAll()) do tell(ply) end
 	end)
 	return
 end
@@ -27,10 +37,14 @@ function KH2Sora.HasFile(path) -- this PC's build; it stays as it is while the g
 	if has[path] == nil then has[path] = file.Exists(path, "GAME") end
 	return has[path]
 end
-local said = false
+local said, whole = false, nil -- whole = this PC's build has all of him: asked once (HasFile)
+local function built()
+	if whole == nil then whole = Character.has(KH2Sora.HasFile) end
+	return whole
+end
 function KH2Sora.CharacterOf(ply)
 	local want = ply:GetNW2String(NW, "sora")
-	local is = Character.shown(want, KH2Sora.HasFile)
+	local is = Character.shown(want, KH2Sora.HasFile, built)
 	if is ~= Character.clean(want) and not said then
 		said = true
 		KH2Sora.Log("CHARACTER no Roxas in this PC's build: drawn as Sora (run Setup again)")

@@ -181,9 +181,7 @@ local told = {} -- once() in this game, should its file not be writable
 local LATE = 30 -- s after a pick in which a change of that ability is still taken for its answer (ours)
 local WHERE = "the ability screen (a short press of OPTIONS, Xbox: Menu, or Abilities in the settings)"
 local function tell(line, ...)
-	line = string.format(line, ...)
-	chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
-	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end -- (cl_ownlines.lua: the chat lies on the command menu)
+	KH2Sora.OwnLine(string.format(line, ...)) -- (cl_ownlines.lua)
 end
 local function once(word)
 	if told[word] then return false end

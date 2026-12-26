@@ -64,7 +64,7 @@ local function serverRels()
 	local out, seen = {}, {}
 	for _, rel in ipairs(KNOWN) do seen[rel] = true; out[#out + 1] = rel end
 	for _, f in ipairs(file.Find(GEN_DIR .. "*.lua", "LUA") or {}) do
-		if not seen[GEN_DIR .. f] and not GenLoad.SERVER_ONLY[GEN_DIR .. f] then out[#out + 1] = GEN_DIR .. f end
+		if not seen[GEN_DIR .. f] and not GenLoad.SERVER_ONLY[GEN_DIR .. f] and not GenLoad.map_only(GEN_DIR .. f) then out[#out + 1] = GEN_DIR .. f end
 	end
 	table.sort(out)
 	return out

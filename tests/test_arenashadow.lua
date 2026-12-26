@@ -10,6 +10,15 @@ check.run("half of the floor's light; less with the height, none from 3 m; less 
 	check.near(S.strength(0, 1600 * cm), 0.5, 1e-9) check.near(S.strength(0, 1800 * cm), 0.25, 1e-9) check.near(S.strength(0, 2000 * cm), 0, 1e-9)
 	check.near(S.strength(150 * cm, 1800 * cm), 0.125, 1e-9)
 end)
+check.run("the town: the area's own number of 128 makes it weaker (footage of the Sandlot: three quarters of the light are left)", function()
+	check.near(S.strength(0, 100, 65 / 128), 0.2539, 1e-4) check.near(S.strength(150 * cm, 1800 * cm, 40 / 128), 0.125 * 40 / 128, 1e-9) check.eq(S.strength(0, 100, 1), 0.5)
+	local seen = {}
+	for i = 1, 32 do
+		local x, y = S.tile(i, 128, S.TOWN) local a, b = S.tile(i, 64, S.TOWN) check.eq(a - x, 32) check.eq(b - y, 32)
+		check.eq(x >= 8 and y >= 8 and x + 128 + 8 <= S.PAGE and y + 128 + 8 <= S.PAGE, true) check.eq(seen[x .. " " .. y], nil) seen[x .. " " .. y] = true
+	end
+	check.eq(S.TOWN - 128 >= 2 * 2 * S.STEP, true, "nobody's edge gets into the next picture")
+end)
 check.run("the height: his feet; held high by a capture: his hips", function()
 	check.eq(S.lift(10, 43, 10), 0) check.eq(S.lift(60, 93, 10), 50) check.eq(S.lift(10, 20, 10), 0, "he kneels") check.eq(S.lift(10, 155, 10), 100) check.eq(S.lift(10, nil, 10), 0)
 end)

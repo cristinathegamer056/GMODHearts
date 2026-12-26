@@ -114,6 +114,7 @@ function M.new(o)
 	if not K.HudDraw then dofile("addon/kh2sora/lua/kh2sora/cl_hud.lua") end
 	function S.think()
 		S.hooks["Think/kh2sora_hud_load"]()
+		S.hooks["Think/kh2sora_hud_costume"]()
 		S.hooks["Think/kh2sora_hud"]()
 	end
 	-- the HUDPaint hooks in o.paint order (default: cl_hud's alone)

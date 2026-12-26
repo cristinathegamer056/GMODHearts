@@ -68,8 +68,10 @@ local function rig(o)
 		BossList = function() return S.list end, BossDrawnTime = function() return S.t end, BossDrawn = function(e) return not e.standin end, BossPlace = function(e) return place(e.x) end,
 		BossFxTable = function(n) return {}, { motions = { [0] = { len = 240, loop_top = 0 }, [10] = { len = 60, loop_top = 60 }, [201] = { len = 84, loop_top = 84 } }, motion_sets = {} } end,
 		BossFxEvents = function() S.passed = S.passed + 1 end }
+	_G.RealTime, _G.system, package.loaded["kh2sora.cl_rtback"] = function() return S.t end, { HasFocus = function() return S.away ~= true end }, nil
 	S.again = function() dofile("addon/kh2sora/lua/kh2sora/cl_bossface.lua") end
 	S.again()
+	function S.think() hooks.Think() end
 	function S.screen() if hooks.OnScreenSizeChanged then hooks.OnScreenSizeChanged() end end
 	function S.boss(name)
 		local e = { x = 0, sub = {}, nw = { BossName = name or "axel", MSlot = 0, MSet = 1, MStart = 100, MF0 = 0, MSpeed = 1 } }
@@ -102,7 +104,7 @@ check.run("glue: the blink on his own skin, painted only when a picture changes,
 	shows(S, 100, eyes(4), mouth(0)); check.eq(e.sub[1], "!kh2sora_bossface_1_m"); check.eq(e.sub[0], nil); check.eq(e.sub[2], nil)
 	shows(S, 100 + 3 / 60, eyes(5), mouth(0)); shows(S, 100 + 7 / 60, mouth(0)); local n = #S.painted
 	for i = 8, 30 do S.frame(100 + i / 60) end
-	check.eq(#S.painted, n, "nothing new: not painted"); check.eq(S.rts, 1)
+	check.eq(#S.painted <= n + 1, true, "nothing new: only a few times a second (cl_rtback.lua)"); check.eq(table.concat(S.painted[#S.painted], "|"), table.concat(S.painted[n], "|")); check.eq(S.rts, 1)
 end)
 
 check.run("glue: a flinch from the drawn time on that it starts at, then the blink", function()
@@ -172,6 +174,12 @@ check.run("glue: another screen size: the copy is painted again", function()
 	local S = rig(); S.boss(); S.frame(100); local n = #S.painted; S.frame(100); check.eq(#S.painted, n); S.screen(); S.frame(100); check.eq(#S.painted, n + 1)
 end)
 
+check.run("glue: a reset of the graphics (his face would stay black until he blinks): painted at once when he is back, a few times a second anyway", function()
+	local S = rig(); S.boss(); S.cv.kh2sora_debug_face_pic = "0_0"; S.frame(100); S.think(); local n = #S.painted; S.frame(100.1); S.think(); S.frame(100.2); check.eq(#S.painted, n, "nothing new")
+	S.away = true; S.think(); S.away = false; S.think(); S.frame(100.2); check.eq(#S.painted, n + 1, "alt-tab"); S.frame(100.2); check.eq(#S.painted, n + 1, "once")
+	n = #S.painted; for i = 1, 60 do S.t = 100.2 + i / 60; S.think(); S.frame() end; check.eq(#S.painted >= n + 2 and #S.painted <= n + 4, true, "a second: " .. #S.painted - n)
+	n = #S.painted; S.think(); S.t = S.t + 0.15; S.think(); S.frame(); local soon = #S.painted; S.t = S.t + 5; S.think(); S.frame(); check.eq(#S.painted, soon + 1)
+end)
 check.run("glue: nothing is kept for one without a face: Roxas, a weapon, also when the table comes later", function()
 	local many = {}; for i = 1, 50 do many[i] = { op = OP.face, t = 1000, id = 33, on = true, handle = 0 } end
 	local weak = setmetatable({}, { __mode = "k" })

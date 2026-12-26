@@ -56,5 +56,5 @@ function KH2Sora.NoBuildTell(ply)
 	if state == "ok" or toldPly[ply] or not IsValid(ply) or ply:IsBot() then return end
 	toldPly[ply] = true
 	local line = NoBuild.chat(state, game.IsDedicated() and "dedicated" or ply:IsListenServerHost() and "host" or "guest")
-	if not (KH2Sora.Say and KH2Sora.Say(ply, line)) then ply:ChatPrint(line) end -- (sv_ownlines.lua)
+	if line then KH2Sora.Say(ply, line) end -- (sv_ownlines.lua)
 end

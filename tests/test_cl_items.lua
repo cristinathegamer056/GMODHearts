@@ -236,3 +236,16 @@ check.run("test_cl_items_keyblade_tab", function() -- user 2026-12-16: L1 / R1 o
 	fresh(); tap(0x0200); tap(0x0020); check.eq(page():find("Keyblades", 1, true), nil, "Keyblades off: as before"); tap(0x0200)
 	S.KbOn, S.KbPickList, S.HeldKeyblade = nil, nil, nil
 end)
+check.run("the tabs name the buttons of what he plays with: keys, PlayStation, Xbox", function()
+	fresh() S.KbOn, S.HeldKeyblade = function() return true end, function() return "00" end
+	S.KbPickList = function() return { { set = "00", name = "Blade", str = 1, mag = 1, label = "" } } end
+	local had, pad = S.InputDevice, S.PadName
+	tap(0x0200)
+	for _, c in ipairs({ { "keyboard", nil, "Q", "E" }, { "pad", "DualSense", "L1", "R1" }, { "pad", "Xbox Controller", "LB", "RB" }, { "live", "XInput", "LB", "RB" } }) do
+		S.InputDevice, S.PadName = c[1], function() return c[2] end
+		drawn = {} panel:Paint(1920, 1080)
+		local t = "|" .. table.concat(drawn, "|") .. "|"
+		check.eq(t:find("|" .. c[3] .. "|", 1, true) ~= nil and t:find("|" .. c[4] .. "|", 1, true) ~= nil, true, c[3] .. ": " .. t)
+	end
+	tap(0x0200) S.InputDevice, S.PadName, S.KbOn, S.KbPickList, S.HeldKeyblade = had, pad, nil, nil, nil
+end)

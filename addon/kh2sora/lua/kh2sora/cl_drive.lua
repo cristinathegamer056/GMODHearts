@@ -14,7 +14,7 @@
 --     both consumed only while open.
 --   In Limit Form (limit task 11): the four Limit commands with their MP cost, then Revert; a pick sends op 3 + UInt(4) index
 --     (sv_limit.lua). It does not open while a Limit runs (why=limit: Triangle and E are the follow-up's).
---   R16: the picker never opens while the duel reaction slot shows (cl_reaction.lua KH2Sora.ReactionSlot.top(): E and
+--   R16: the picker never opens while an entry of the reaction slot shows that takes the button (a dark one without an action, as Hop On in a Drive Form, does not) (cl_reaction.lua KH2Sora.ReactionSlot.top(): E and
 --     Triangle are its keys), and closes when one appears (src=duel), so one press never answers both.
 --   confirm = `kh2sora_drive_menu_pick <form key>|revert` (the exact path; also with the picker closed, for live tests): the
 --     row's grey check, then net "kh2sora_drive" (sv_drive.lua: UInt(2) op 1 Drive + UInt(4) form, 2 Revert, 3 Limit + UInt(4) index); the
@@ -99,7 +99,8 @@ end
 local menu -- nil = closed, else core/drivemenu.lua state
 
 local function duelSlot()
-	return KH2Sora.ReactionSlot ~= nil and KH2Sora.ReactionSlot.top() ~= nil
+	local e = KH2Sora.ReactionSlot ~= nil and KH2Sora.ReactionSlot.top() or nil
+	return e ~= nil and not (e.dim and not e.action) -- (a dark one without an action takes no button ; a boss's dark command has one: the press is its own)
 end
 
 function KH2Sora.DriveMenuOpen() return menu ~= nil end
@@ -327,7 +328,7 @@ local function picker(s)
 	local head = math.floor(30 * s)
 	local h = head + rowH * #menu.rows + math.floor(8 * s)
 	local x = math.floor(ScrW() * 0.03)
-	local y = math.floor(ScrH() * 0.765) -- the reaction slot's spot: the two never show together (R16)
+	local y = math.floor(ScrH() * 0.765) -- the reaction slot's spot: the two show together only when that one is dark (R16)
 	surface.SetDrawColor(COL_BOX)
 	surface.DrawRect(x, y, w, h)
 	surface.SetDrawColor(COL_EDGE)

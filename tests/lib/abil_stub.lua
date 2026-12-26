@@ -18,8 +18,6 @@ return function(bake, mesh)
 	_G.concommand = { Add = function(n, fn) S.cmds[n] = fn end }
 	_G.IsValid = function(e) return e ~= nil and e ~= false and not e.removed end
 	S.chat = {}
-	_G.Color, _G.color_white = function() return "c" end, "w"
-	_G.chat = { AddText = function(_, _, _, s) S.chat[#S.chat + 1] = s end }
 	_G.CurTime, _G.RealTime, _G.FrameTime = function() return now end, function() return now end, function() return 1 / 60 end
 	local frameNo = 1
 	_G.FrameNumber = function() frameNo = frameNo + 1; return frameNo end
@@ -81,7 +79,7 @@ return function(bake, mesh)
 	S.me = me
 	_G.LocalPlayer = function() return me end
 	package.loaded["kh2sora.core.loco_pack"] = { mode_name = function(m) return m end }
-	_G.KH2Sora = { Log = function(f, ...) S.logs[#S.logs + 1] = string.format(f, ...) end, IsSora = function(p) return p.sora end,
+	_G.KH2Sora = { OwnLine = function(l) S.chat[#S.chat + 1] = l end, Log = function(f, ...) S.logs[#S.logs + 1] = string.format(f, ...) end, IsSora = function(p) return p.sora end,
 		HasKeyblade = function() return true end, EngineMoves = function() return false end,
 		Sound = { play_ui = function(n) S.sounds[#S.sounds + 1] = n end }, GenLoad = { read = function() return dofile(bake) end } }
 	for _, f in ipairs({ "cl_pad", "sh_abil", "cl_hud", "cl_cmenu", "cl_abilmenu" }) do dofile("addon/kh2sora/lua/kh2sora/" .. f .. ".lua") end

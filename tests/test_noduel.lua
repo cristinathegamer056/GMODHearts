@@ -41,6 +41,7 @@ _G.Color = function(...) return { ... } end
 _G.GetConVar = function() return { GetBool = function() return true end } end
 _G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
 _G.KH2Sora = {
+	Say = function(p, l) p:ChatPrint(l) end,
 	Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end,
 	IsSora = function() return true end, HasKeyblade = function() return true end,
 	DownT0 = function(p) return p:GetNW2Float("kh2sora_down", 0) end, -- sh_soradown.lua
@@ -110,6 +111,30 @@ check.run("a running duel is not ended by it", function()
 	check.eq(KH2Sora.DuelOpp(a), b)
 end)
 
+check.run("Twilight Town: no accept once a door is between them, or while one is on his way through it; the offer is gone; one apart in one direction only (an open passage) may", function()
+	local far, dark = nil, nil
+	KH2Sora.TownApart = function(p, q) return far == "both" or far == p end
+	KH2Sora.TownPassing = function(p) return p == dark end
+	local function try() free(); check.eq(KH2Sora.DuelOp(a, "req", b, "test"), true) end
+	for _, c in ipairs({ { "both", nil }, { nil, a }, { nil, b } }) do
+		try(); far, dark = c[1], c[2]
+		check.eq(select(2, KH2Sora.DuelOp(b, "accept", nil, "test")), "apart"); check.eq(KH2Sora.DuelOpp(a), nil)
+		check.eq(IsValid(b:GetNW2Entity("kh2sora_duel_inv", NULL)), false); local told = false for _, l in ipairs(said) do told = told or l == "Bob: Duel: can't accept (they are in another part of town)" end check.eq(told, true)
+		far, dark = nil, nil
+	end
+	try(); far = a; check.eq(KH2Sora.DuelOp(b, "accept", nil, "test"), true); far = nil
+	try(); check.eq(KH2Sora.DuelOp(b, "accept", nil, "test"), true)
+	KH2Sora.TownApart, KH2Sora.TownPassing = nil, nil
+end)
+
+check.run("who takes his offer back by leaving Sora or dying waits as after a no; the one he asked may ask another", function()
+	for _, why in ipairs({ "unsora", "death", "respawn" }) do
+		free(); check.eq(KH2Sora.DuelOp(a, "req", b, "test"), true); KH2Sora.DuelLeave(a, why)
+		check.eq(select(2, KH2Sora.DuelOp(a, "req", b, "test")), "cooldown", why); check.eq(KH2Sora.DuelOp(b, "req", c, "test"), true)
+		free(); check.eq(KH2Sora.DuelOp(a, "req", b, "test"), true); KH2Sora.DuelLeave(b, why); check.eq(KH2Sora.DuelOp(a, "req", b, "test"), true, "the asked one's doing: " .. why)
+	end
+end)
+
 check.run("the client: no prompt for or about a fighter, no invite or waiting line for him, his keys stay his", function()
 	free()
 	_G.SERVER, _G.CLIENT = false, true
@@ -133,4 +158,41 @@ check.run("the client: no prompt for or about a fighter, no invite or waiting li
 	a.nw, b.nw = {}, { kh2sora_introt = now }
 	players = { a, b, c }
 	think(); check.eq(RS.top() and RS.top().ent, c, "an outsider next to a fighter: the other outsider")
+end)
+local INVITED = function() return { kh2sora_duel_inv = b, kh2sora_duel_inv_t = now + 9 } end
+local function client(ride)
+	local RS, think = KH2Sora.ReactionSlot, hooks["Think/kh2sora_reaction"]
+	RS.entries, players = {}, { a, b }
+	a.nw, b.nw = {}, {}
+	KH2Sora.BoardMode = function(p) return p == a and ride or nil end
+	return RS, function() think() local e = RS.top() return e and e.id or nil end
+end
+check.run("the client on foot: boss, Limit, an invite, the tram, Hop On, a door, dark ones, the offer of a duel; a dark one hides none that works", function()
+	local RS, top = client(nil)
+	check.eq(top(), "duel_prompt")
+	RS.set("board_rc", { dim = true }) check.eq(top(), "board_rc", "alone it is shown, dark") RS.set("tram_rc", { dim = true }) check.eq(top(), "tram_rc")
+	RS.set("town_door", { action = "town" }) check.eq(top(), "town_door") RS.set("board_rc", { action = "board" }) check.eq(top(), "town_door", "a board left there does not lock the door") RS.set("board_rc", { action = "tram" }) check.eq(top(), "board_rc", "Grind") RS.set("tram_rc", { action = "tram" }) check.eq(top(), "tram_rc")
+	a.nw = INVITED() check.eq(top(), "duel_invite") check.eq(RS.top().action, "accept") check.eq(RS.top().keys.use, true) check.eq(RS.top().dim, nil)
+	RS.set("limit_react", {}) check.eq(top(), "limit_react") RS.set("boss_rc", {}) check.eq(top(), "boss_rc")
+end)
+check.run("the client in a Drive Form beside a parked board: Hop On is dark as long as the form lasts, so it does not hide the offer of a duel; dark for a moment (a swing) it keeps the slot", function()
+	local RS, top = client(nil)
+	RS.set("board_rc", { dim = true, lasts = true }) check.eq(top(), "duel_prompt") check.eq(RS.top().action, "req")
+	RS.set("board_rc", { dim = true }) check.eq(top(), "board_rc")
+	b.pos, b.nw = b.pos, { kh2sora_introt = now } RS.set("board_rc", { dim = true, lasts = true }) check.eq(top(), "board_rc", "nobody to ask: it is shown, dark")
+	b.nw = {}
+	-- what only tells him something is seen over it, too: his own offer runs, his duel begins ; a prompt of the tram's that Anti Form cannot use, the same
+	for _, id in ipairs({ "board_rc", "tram_rc" }) do
+		RS.clear("board_rc") RS.set(id, { dim = true, lasts = true })
+		a.nw = { kh2sora_duel_out = b } check.eq(top(), "duel_wait", id) a.nw = {} b.nw = { kh2sora_introt = now } check.eq(top(), id)
+		b.nw = {} a.nw = { kh2sora_duel_opp = b } check.eq(top(), "duel_msg", id) a.nw = {} top() RS.clear(id)
+	end
+end)
+check.run("the client on the skateboard: an invite takes neither E nor Triangle and hides neither Grind nor a door; it says how to answer; off the board it is as ever", function()
+	local RS, top = client("board_roll")
+	a.nw = INVITED() check.eq(top(), "duel_invite")
+	local e = RS.top() check.eq(e.action, nil) check.eq(e.keys.use, nil) check.eq(e.dim, true) check.eq(e.sub:find("!accept", 1, true) ~= nil, true, e.sub) check.eq(e.sub:find("Get off", 1, true) ~= nil, true)
+	RS.set("town_door", { action = "town" }) check.eq(top(), "town_door") RS.set("board_rc", { action = "tram" }) check.eq(top(), "board_rc", "Grind")
+	KH2Sora.BoardMode = function() end RS.clear("board_rc") check.eq(top(), "duel_invite") check.eq(RS.top().action, "accept")
+	KH2Sora.BoardMode = nil
 end)

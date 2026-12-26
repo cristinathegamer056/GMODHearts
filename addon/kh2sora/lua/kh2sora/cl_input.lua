@@ -44,6 +44,8 @@
 --   the Keyblade out) the D-pad, the layout's confirm / cancel, +attack and +jump go through it first (cmenuInput below):
 --   IN_ATTACK leaves only for a press that ran the Attack row, IN_JUMP not for one that closed the Drive page. With the
 --   feature 0 nothing here runs.
+-- The skateboard (KH2Sora.BoardMode, core/board.lua): while he rides his attack goes out as IN_BULLRUSH whatever he holds, jump and roll as ever; no lock-on, spell, item, Drive
+--   picker, second fire, reload or Use. The menu takes nothing then (cl_cmenu.lua CMenuTakes). "Hop On" (action "board") runs kh2sora_board_hop <entity>.
 -- KH2Sora.InputDevice = "pad" | "keyboard" | "live": the last device that did something (the HUD's button glyphs).
 KH2Sora = KH2Sora or {}
 local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
@@ -113,6 +115,7 @@ local function pickDrop() -- a spell / an item picked where no command can carry
 	if KH2Sora.TakeCast then KH2Sora.TakeCast() end
 	if KH2Sora.ItemPickDrop then KH2Sora.ItemPickDrop() end
 end
+local function rides(ply) return KH2Sora.BoardMode ~= nil and KH2Sora.BoardMode(ply) ~= nil end
 local function castIdle()
 	pickDrop()
 	if KH2Sora.ShortcutL1 then KH2Sora.ShortcutL1(false) end
@@ -120,6 +123,7 @@ local function castIdle()
 end
 
 local function castInput(ply, lp, real)
+	if rides(ply) then return castIdle() end
 	if not (KH2Sora.MagicOn and KH2Sora.MagicOn()) then
 		scHide = 0
 		scL.last, scL.strip = 0xFFFF, 0 -- a button held when it comes on is no press
@@ -225,6 +229,7 @@ local cvDebugMove = GetConVar("kh2sora_debug_move") -- sh_move.lua (replicated)
 --     D-pad Down (0x2000 = Pad.BTN.DOWN). Held buttons come from the live input while one runs, else the pad.
 --   IN_USE / IN_RELOAD are removed from the command while the entry consumes them (also scratch commands), so GMod's
 --   use / reload never see them; with no entry (or a usable thing under the crosshair: cl_reaction's E rule) they pass.
+--   action "tram" (cl_towntram.lua): nothing is sent, the press goes in the command (IN_GRENADE1 / 2).
 --   Edges are taken per real command; a key already held when the entry appears does not fire it.
 -- Sends net "kh2sora_duel" (sv_duel.lua): UInt(3) op 1 req + Entity target, 2 accept, 3 decline. The server re-checks
 -- everything. Log (always; a key press is rare): "kh2sora: duel: send req|accept|decline [<name>] (<key>)".
@@ -245,6 +250,7 @@ local function duelSend(op, ent, key)
 	KH2Sora.Log("duel: send %s%s (%s)", op, (op == "req" and IsValid(ent)) and (" " .. ent:Nick()) or "", key)
 end
 
+local tramL = {} -- the press goes in the command itself, as a Limit's follow-up does, so that his own PC foresees the jump (sh_move.lua)
 local function duelInput(cmd, ply, lp)
 	local RS = KH2Sora.ReactionSlot
 	local e = RS and RS.top() or nil
@@ -259,7 +265,7 @@ local function duelInput(cmd, ply, lp)
 	end
 	held = band(held, bnot(scHide))
 	local kE, kR = cmd:KeyDown(IN_USE), cmd:KeyDown(IN_RELOAD)
-	if keys.use then cmd:RemoveKey(IN_USE) end
+	if keys.use or tramL.e then cmd:RemoveKey(IN_USE) end
 	if keys.reload then cmd:RemoveKey(IN_RELOAD) end
 	if cmd:CommandNumber() == 0 then return end
 	local tri, down = band(held, DUEL_TRI) ~= 0, band(held, DUEL_DOWN) ~= 0
@@ -267,8 +273,28 @@ local function duelInput(cmd, ply, lp)
 	local triUp = (tri and not duelLast.tri) or band(lp, DUEL_TRI) ~= 0
 	local downUp = (down and not duelLast.down) or band(lp, DUEL_DOWN) ~= 0
 	duelLast.e, duelLast.r, duelLast.tri, duelLast.down = kE, kR, tri, down
+	local onto = e ~= nil and e.action == "tram" and (triUp or eUp and keys.use == true)
+	if onto or (tramL.left or 0) > 0 then
+		local key = Limit.react_send(tramL, onto, cmd:CommandNumber())
+		if key ~= 0 then cmd:SetButtons(bor(cmd:GetButtons(), key == 1 and IN_GRENADE1 or IN_GRENADE2)) end
+	end
+	tramL.e = kE and (tramL.e or onto and keys.use == true) or false -- E held on past the prompt (he is up there by now): GMod's own use does not get it
+	if onto then
+		if KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed() end
+		return
+	end
 	if not e then return end
-	if e.action == "boss" and (triUp or (eUp and keys.use)) then -- plan 3 Task 5: a boss's reaction command (cl_bosshud.lua)
+	if e.action == "board" then -- cl_board.lua: onto a parked board
+		if triUp or eUp and keys.use then
+			RunConsoleCommand("kh2sora_board_hop", tostring(e.ent:EntIndex()))
+			if KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed() end
+		end
+	elseif e.action == "town" then -- cl_towndoor.lua
+		if triUp or eUp and keys.use then
+			RunConsoleCommand("kh2sora_town_door")
+			if KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed() end
+		end
+	elseif e.action == "boss" and (triUp or (eUp and keys.use)) then -- plan 3 Task 5: a boss's reaction command (cl_bosshud.lua)
 		if KH2Sora.BossCmdPress then KH2Sora.BossCmdPress(e.cmd, e.slot or 0, triUp and "triangle" or "E") end
 	elseif e.action and (triUp or (eUp and keys.use)) then
 		duelSend(e.action, e.ent, triUp and "triangle" or "E")
@@ -284,14 +310,16 @@ end
 -- press), E (IN_USE) confirms; IN_USE is removed from the command and the returned mask (confirm | Triangle | Down) is
 -- taken out of the pad / live attack, so nothing else sees them (a button that closed it stays taken until released).
 -- The mouse wheel: cl_drive.lua PlayerBindPress.
--- R16: the picker never opens / closes itself while the duel reaction slot shows (cl_drive.lua).
+-- R16: the picker never opens, and closes, while an entry of the reaction slot takes the button; a dark one without an action does not (cl_drive.lua duelSlot).
 local DRV_UP, DRV_DOWN, DRV_TRI = 0x1000, 0x2000, 0x0008 -- Pad.BTN.UP / DOWN / TRIANGLE (same bits in the live file)
 local cvDriveOn = GetConVar("kh2sora_feature_drive")
 local drvLast = { up = false, down = false, tri = false, conf = false, e = false, swallow = 0 }
 
 local function driveInput(cmd, lp)
 	if not (cvDriveOn and cvDriveOn:GetBool()) or not KH2Sora.DriveMenuToggle then return 0 end
-	if KH2Sora.CMenuActive and KH2Sora.CMenuActive() and not KH2Sora.DriveMenuOpen() then
+	local board = rides(LocalPlayer())
+	if board and KH2Sora.DriveMenuOpen() then KH2Sora.DriveMenuClose("board") end
+	if board or KH2Sora.CMenuActive and KH2Sora.CMenuActive() and not KH2Sora.DriveMenuOpen() then
 		-- HUD H2: KH2's command menu has the D-pad; a button held when it goes away is no fresh press here
 		drvLast.up, drvLast.down, drvLast.tri, drvLast.conf, drvLast.e = true, true, true, true, true
 		drvLast.swallow, drvLast.eHold = 0, false
@@ -411,6 +439,33 @@ local function cmenuFilter(cmd, on, ran, eaten, atk, jump)
 	return atk, jump
 end
 
+-- on a ladder and in deep water Garry's Mod's movement has him (sh_engmove.lua), and it knows no pad: the stick goes in as its keys would, the jump button swims up. Down
+-- is Square, or Ctrl under the KH2 camera, which has no look down of his (without it he dives where he looks, as everybody). The keys stay the engine's
+local function engineInput(cmd, ply, lp)
+	local way = KH2Sora.EngineWay and KH2Sora.EngineWay(ply)
+	if not way then return end
+	local live = KH2Sora.GetLiveInput and KH2Sora.GetLiveInput()
+	local pad = not live and not cvNoPad:GetBool() and KH2Sora.Pad and KH2Sora.Pad.Read() or nil
+	local held = bor(live and live.buttons or pad and pad.buttons or 0, lp)
+	local x, y = 0, 0
+	if live and live.stick then x, y = live.stick.x, live.stick.y elseif pad then x, y = pad.lx, pad.ly end
+	local keys = cmd:GetButtons()
+	if Stick.read(x, y).mag > 0 then
+		local f, s = M.encode_stick(x, y)
+		cmd:SetForwardMove(f)
+		cmd:SetSideMove(s)
+		if y ~= 0 then keys = bor(keys, y > 0 and IN_FORWARD or IN_BACK) end
+		if x ~= 0 then keys = bor(keys, x > 0 and IN_MOVERIGHT or IN_MOVELEFT) end
+	end
+	if band(held, jumpMask()) ~= 0 then keys = bor(keys, IN_JUMP) end
+	if way == "water" then
+		local duck = band(keys, IN_DUCK) ~= 0 and KH2Sora.CameraActive and KH2Sora.CameraActive()
+		if duck then keys = band(keys, bnot(IN_DUCK)) end
+		if duck or band(held, rollMask()) ~= 0 then cmd:SetUpMove(-M.STICK_SCALE) end
+	end
+	cmd:SetButtons(keys)
+end
+
 hook.Add("CreateMove", "kh2sora_input", function(cmd)
 	local ply = LocalPlayer()
 	if not IsValid(ply) or not KH2Sora.IsSora(ply) then
@@ -447,6 +502,7 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 	if KH2Sora.EngineMoves and KH2Sora.EngineMoves(ply) then
 		if cmd:CommandNumber() ~= 0 then pickDrop() end
 		cmenuFilter(cmd, false, false, false, false, false)
+		engineInput(cmd, ply, lp)
 		return
 	end
 	if cmd:CommandNumber() ~= 0 then sendPick(cmd) end
@@ -519,6 +575,7 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 		local me = Btn.mouse_lock(lockMouse, cmd:KeyDown(IN_ATTACK2), cmd:GetMouseX() + cvTestMx:GetInt(), locked, MOUSE_FLICK_ON,
 			MOUSE_FLICK_OFF)
 		if me == "toggle" then pend.lock = true elseif me then pend.sw = me end
+		if rides(ply) then pend.lock, pend.sw = false, 0 end
 		local b = band(cmd:GetButtons(), bnot(IN_ATTACK2))
 		if atk then b = bor(b, IN_ATTACK) end
 		cmd:SetButtons(lockButtons(cmd, b))
@@ -548,6 +605,12 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 			if gunLock then b = lockButtons(cmd, b) end -- task 10
 			cmd:SetButtons(b)
 		end
+	end
+	if rides(ply) then
+		pend.lock, pend.sw = false, 0
+		local b = cmd:GetButtons()
+		if atk or band(b, IN_ATTACK) ~= 0 then b = bor(b, IN_BULLRUSH) end
+		cmd:SetButtons(band(b, bnot(bor(IN_ATTACK, IN_ATTACK2, IN_RELOAD, IN_USE))))
 	end
 	lastR1 = r1
 	lastM3 = m3
@@ -603,6 +666,5 @@ hook.Add("Think", "kh2sora_joystick", function()
 	KH2Sora.JoyWarned = true -- once per session (kept in KH2Sora across a Lua refresh)
 	KH2Sora.Log("JOY warning: joystick=%s while Sora (set joystick 0)", c:GetString())
 	local line = "GMod's joystick layer is on and reads your controller too. Type  joystick 0  in the console to turn it off."
-	chat.AddText(Color(255, 200, 80), "[KH2 Sora] ", color_white, line)
-	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end
+	KH2Sora.OwnLine(line)
 end)

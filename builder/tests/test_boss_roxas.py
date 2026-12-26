@@ -1413,8 +1413,10 @@ class RealBake(unittest.TestCase):
             r = fxdata.boss_ribbons(src, bake + ".work/kh2", "roxas", sets["roxas"], lambda t, _s, _t: "fx%d" % t, log.append)
             self.assertEqual((sorted(r), log), ([19, 20], []), bake)
             look = lambda i: [r[i][k] for k in ("blend", "color", "tail", "samples", "segs")]   # noqa: E731
-            self.assertEqual(look(19), [0, [254, 254, 254], [[238, 242, 254], [226, 234, 254], [214, 226, 254]], 8, 64], bake)
-            self.assertEqual(look(20), [1, [210, 218, 254], [[151, 139, 206], [131, 99, 163], [111, 67, 119]], 6, 64], bake)
+            # KH2's own bytes, 128 = full (7181a1a2); `half` tells the client's material to bring the factor
+            self.assertEqual([r[i]["half"] for i in (19, 20)], [True, True])
+            self.assertEqual(look(19), [0, [128, 128, 128], [[120, 122, 128], [114, 118, 128], [108, 114, 128]], 8, 64], bake)
+            self.assertEqual(look(20), [1, [106, 110, 128], [[76, 70, 104], [66, 50, 82], [56, 34, 60]], 6, 64], bake)
             near(r[19]["a"], 96, -18.152, -2.730, 0)
             near(r[19]["b"], 96, -82.314, -3.726, 0.060)
             near(r[20]["a"], 107, -29.550, 0, 0)

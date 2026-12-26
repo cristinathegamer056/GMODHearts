@@ -144,6 +144,13 @@ concommand.Add("kh2sora_menu_roll_level", function(_, _, args)
 	menuRollLevel(math.floor(v))
 end)
 
+-- the skateboard: the settings screen's row (the server decides: sv_board.lua, core/board.lua WHY)
+concommand.Add("kh2sora_menu_board", function(_, _, args)
+	if args[1] ~= "0" and args[1] ~= "1" then return KH2Sora.Log("ERROR usage: kh2sora_menu_board 0|1") end
+	KH2Sora.Log("MENU board %s", args[1])
+	RunConsoleCommand("kh2sora_board", args[1])
+end)
+
 -- drive task 10: the Drive settings (the server commands of drive task 7 do the work and the admin check)
 local function menuInt(what, setcmd, n)
 	KH2Sora.Log("MENU %s %d", what, n)
@@ -199,6 +206,7 @@ intCommand("kh2sora_menu_sora_level_data", "data sora level", "kh2sora_set_sora_
 intCommand("kh2sora_menu_power_boosts", "power boosts", "kh2sora_set_power_boosts", 0, 100)
 intCommand("kh2sora_menu_boss_ring", "boss ring", "kh2sora_set_boss_ring", 200, 3000)
 intCommand("kh2sora_menu_boss_max", "boss max", "kh2sora_set_boss_max", 1, 8)
+intCommand("kh2sora_menu_town_day", "town day", "kh2sora_set_town_day", 0, 1) -- (sv_town.lua)
 
 -- master task 1: per form row (Forms.DEFS lvCvar / kbCvar)
 local FormsM = include("kh2sora/core/forms.lua")

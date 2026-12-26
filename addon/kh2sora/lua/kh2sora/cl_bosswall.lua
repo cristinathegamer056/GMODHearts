@@ -7,6 +7,8 @@
 --     steps (1/30 s; with kh2sora_fx_smooth 1 also between them). The flames face the eye, so they go the way of every other effect (KH2Sora.FX.draw).
 --   When in the picture: after everything solid and before every other effect, so it hides who stands in or behind it, and what burns inside is laid over it. On
 --     the glass platform that moment comes later: KH2Sora.ArenaSkip, asked behind the fighters.
+--     In Twilight Town (the user's open Sandlot) it waits for the town's own see-through things: cl_townorder.lua.
+--     Just before it, for those who fight inside: what lies behind it gets dark (cl_bossdark.lua; not on the glass platform).
 --     From outside of the ring (a watcher) its near side is before all of that: then only the far side is drawn here, cut off by a plane where a line from
 --     the eye just touches it, and the near side after his effects (KH2Sora.BossWallNear, asked by cl_bossfx.lua).
 --   Colours as cl_fx.lua (D-FX-19, D-FX-21): KH2's own numbers, no exposure of the map's, the player's brightness on what is added.
@@ -76,6 +78,7 @@ local function drop(why, stay) -- stay: the walls are still there, only what is 
 	for i = #fxp.live, 1, -1 do fxp.live[i] = nil end
 	fxp.out = nil -- (its rows hold the flames too)
 	if not s then return end
+	if KH2Sora.BossDark then KH2Sora.BossDark.over() end
 	for _, l in ipairs(s.shapes) do if l.mesh:IsValid() then l.mesh:Destroy() end end
 	if s.file then s.file.close() end
 	if why then KH2Sora.Log("BOSSWALL off why=%s", why) end
@@ -259,8 +262,23 @@ end
 
 local cost = { at = 0, n = 0, sum = 0, max = 0, ms = nil } -- ms: the last picture's, whose near side may still come
 local again = {} -- the walls whose near side is still to be drawn in this picture -> on the glass
+-- behind the wall it is dark, for those who fight inside of it and only on a normal map (cl_bossdark.lua)
+local function dark(glass, now)
+	local p = LocalPlayer()
+	local own = KH2Sora.BossOf and KH2Sora.BossOf(p)
+	local late = own == nil and KH2Sora.InBossFight ~= nil and KH2Sora.InBossFight(p) -- (beaten, or his finish scene)
+	local at, w, k = p:GetPos(), nil, 0
+	for ent, x in pairs(walls) do
+		if IsValid(ent) then
+			w = w or x
+			if not glass and (ent == own or late) and (at.x - x.x) ^ 2 + (at.y - x.y) ^ 2 < (x.r + NEAR) ^ 2 then w, k = x, strength(x, false, now) end
+		end
+	end
+	if w then KH2Sora.BossDark.draw(w.x, w.y, w.z, set.E.r / Units.KHCM_PER_UNIT, k, glass and true or nil) end
+end
 local function all(glass)
 	local now, me = CurTime(), glass and LocalPlayer():GetPos() or nil
+	if KH2Sora.BossDark then dark(glass, now) end
 	shine()
 	for ent, w in pairs(walls) do
 		if IsValid(ent) and (not me or (me.x - w.x) ^ 2 + (me.y - w.y) ^ 2 < (w.r + NEAR) ^ 2) then
@@ -315,13 +333,14 @@ function KH2Sora.BossWallBehind(ent, at)
 	return (at.x - w.x) ^ 2 + (at.y - w.y) ^ 2 < (set.E.r / Units.KHCM_PER_UNIT) ^ 2
 end
 local function drawn(glass)
-	safe(glass)
+	safe(glass or false)
 	if KH2Sora.BossFaded then KH2Sora.BossFaded() end
 end
 function draw(depth, sky, sky3d)
-	if depth or sky or sky3d or render.GetRenderTarget() then return end
+	if depth or sky3d or sky3d == nil and sky or render.GetRenderTarget() then return end -- (as cl_arena.lua mainPass)
 	for e in pairs(again) do again[e] = nil end
 	if KH2Sora.ArenaSkip and KH2Sora.ArenaSkip("bosswall", drawn, true) then return end
+	if KH2Sora.TownOrder and KH2Sora.TownOrder.late(drawn) then return end
 	drawn(false)
 end
 
@@ -343,7 +362,8 @@ hook.Add("Think", HOOK, function()
 	for _, ent in ipairs(list) do
 		local n = ent:GetBossName()
 		local x, y, z, r = Ring.of(ent)
-		if x and n ~= "" and not on(n) then
+		if KH2Sora.TownArenaHides and KH2Sora.TownArenaHides(ent) then walls[ent] = nil -- (Twilight Town: he fights high over it, out of sight)
+		elseif x and n ~= "" and not on(n) then
 			walls[ent], off = nil, true
 		elseif x and n ~= "" and not bad[ent] then
 			local e, why = entry(n)

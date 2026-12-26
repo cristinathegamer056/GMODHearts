@@ -21,7 +21,8 @@ local Page = include("kh2sora/core/abilpage.lua")
 local HudClip = include("kh2sora/core/hudclip.lua")
 local KH2Text = include("kh2sora/core/kh2text.lua")
 local MenuStyle = include("kh2sora/core/menustyle.lua")
-assert(M and Gate and Btn and Glyph and Page and HudClip and KH2Text and MenuStyle, "kh2sora: a settings screen core file did not load")
+local Board = include("kh2sora/core/board.lua")
+assert(Board and M and Gate and Btn and Glyph and Page and HudClip and KH2Text and MenuStyle, "kh2sora: a settings screen core file did not load")
 
 local SEND_AFTER = 0.35 -- s (longer than a held direction waits for its first repeat)
 local PEND_MAX = 1.5 -- s a new value is shown while the server has not answered
@@ -95,6 +96,16 @@ local function refresh()
 	local tools = GetConVar("kh2sora_debug_tools")
 	env.dev = tools ~= nil and tools:GetBool()
 	env.sora = there and KH2Sora.IsSora(me) or false
+	env.spike_tags = KH2Sora.NameTagsSpike and KH2Sora.NameTagsSpike() or nil
+	env.other_mode = KH2Sora.NameTagsMode ~= nil and not KH2Sora.NameTagsMode()
+	if not env.costumes and KH2Sora.CostumesBuilt and (tonumber(env.str("kh2sora_feature_costumes")) or 0) ~= 0 then env.costumes = KH2Sora.CostumesBuilt() end -- (no file asked for while it is off)
+	env.boards, env.board_on, env.board_no = nil, nil, nil
+	if (tonumber(env.str("kh2sora_feature_board")) or 0) ~= 0 then -- (nothing is read while the host has it off)
+		env.boards = KH2Sora.BoardsBuilt and KH2Sora.BoardsBuilt() or nil
+		env.board_on = there and KH2Sora.BoardMode ~= nil and KH2Sora.BoardMode(me) ~= nil
+		local why = there and KH2Sora.BoardRefuse and KH2Sora.BoardRefuse(me)
+		env.board_no = why and (Board.WHY[why] or Board.WHY.busy) or nil
+	end
 	env.kb_on = KH2Sora.KbOn ~= nil and KH2Sora.KbOn()
 	env.held = env.kb_on and env.sora and KH2Sora.HeldKeyblade and KH2Sora.HeldKeyblade(me) or nil
 	env.dead = there and not me:Alive()
@@ -103,8 +114,20 @@ local function refresh()
 	env.bosses = g2 and g2("kh2sora_boss_list", "") or ""
 	env.boss_who = g2 and g2("kh2sora_boss_who", "") or ""
 	env.boss_fight = g2 ~= nil and g2("kh2sora_boss_on", "") == "1"
+	local function fights(p) return p.GetNW2Float ~= nil and p:GetNW2Float("kh2sora_introt", 0) ~= 0 end -- (sv_boss.lua: from its start until he is out)
+	env.boss_in, env.boss_others = env.boss_fight and there and (fights(me) or me:Alive() and KH2Sora.TownGoesUp ~= nil and KH2Sora.TownGoesUp()), false
+	for _, p in ipairs(env.boss_fight and player.GetAll() or {}) do env.boss_others = env.boss_others or p ~= me and fights(p) end
 	env.down = env.dead or there and KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0
 	env.duel = there and KH2Sora.DuelOpp ~= nil and KH2Sora.DuelOpp(me) ~= nil
+	-- the Sandlot's day (sv_town.lua)
+	env.town_here = KH2Sora.Town ~= nil and (game.GetMap() == KH2Sora.Town.MAP or KH2Sora.TownArea() ~= nil)
+	env.others_fight = false -- (as sv_town.lua fights(): any duel, any boss's scene)
+	if env.town_here then
+		for _, p in ipairs(player.GetAll()) do
+			if KH2Sora.DuelOpp and KH2Sora.DuelOpp(p) or KH2Sora.InBossFight and KH2Sora.InBossFight(p) then env.others_fight = true break end
+		end
+	end
+	env.town_days = g2 and g2("kh2sora_town_days", "") or ""
 	env.no_screen = look() == "plain" and not cvPlain:GetBool() and "The ability screen is not in your build. Run Setup again."
 		or there and me:GetNW2String("kh2sora_abil", "") == "" and "The server has not sent your abilities yet." or nil
 	env.look_note = nil
@@ -626,7 +649,7 @@ local function control(r, y, a)
 		surface.DrawPoly({ { x = X(1684), y = Y(y + 21) }, { x = X(1706), y = Y(y + 21) }, { x = X(1695), y = Y(y + 34) } })
 	else
 		pill(1250, y + 5, 472, 44, dimmed({ 112, 80, 0 }, a))
-		say(1486, y + 10, r.button, { 255, 240, 170 }, 0.64, "mid", a)
+		say(1486, y + 10, M.say(r.button, env), { 255, 240, 170 }, 0.64, "mid", a)
 	end
 end
 
@@ -651,7 +674,8 @@ local function drawList()
 			say(620, y + 2, it.head, BLUE, 0.6)
 			rect(620, y + 36, 1116, 2, { 60, 90, 200 })
 		elseif it.pic then
-			if not (env.str("kh2sora_feature_hud") == "1" and KH2Sora.CMenuPreview and KH2Sora.CMenuPreview(472 * S, (it.h - 12) * S, X(1250), Y(y + 2))) then
+			local pic = it.pic == "nametag" and KH2Sora.NameTagPreview or it.pic == "board" and KH2Sora.BoardPreview or it.pic == "cmenu" and env.str("kh2sora_feature_hud") == "1" and KH2Sora.CMenuPreview
+			if not (pic and pic(472 * S, (it.h - 12) * S, X(1250), Y(y + 2))) then
 				say(1486, y + it.h / 2 - 20, "No picture: switched off, or not in your build", { 130, 165, 215 }, 0.52, "mid")
 			end
 		else

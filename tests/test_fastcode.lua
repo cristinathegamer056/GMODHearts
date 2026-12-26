@@ -58,11 +58,12 @@ for _, server in ipairs({ false, true }) do
 		local name = server and "kh2sora_fast_code_server" or "kh2sora_fast_code"
 		put("SERVER", server); put("CLIENT", not server); put("jit", j)
 		put("include", function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end)
-		put("KH2Sora", { Log = function(...) logs[#logs + 1] = string.format(...) end })
+		local chats = {}
+		put("KH2Sora", { OwnLine = function(l) chats[#chats + 1] = l end, Log = function(...) logs[#logs + 1] = string.format(...) end })
 		put("cvars", { AddChangeCallback = function(n, f) cbs[n] = f end })
 		local cv = { GetBool = function() return value == 1 end }
 		put("GetConVar", function(n) return n == name and cv or nil end)
-		local room, think, t, chats, here = 1, {}, 0, {}, false
+		local room, think, t, here = 1, {}, 0, false
 		local rcv = { GetBool = function() return room == 1 end }
 		local rname = server and "kh2sora_test_fastroom_server" or "kh2sora_test_fastroom"
 		-- a LuaJIT that finds no place: a run of the small loop costs 40 times its twin's
@@ -71,9 +72,8 @@ for _, server in ipairs({ false, true }) do
 		j.is, j.util = true, { funcbc = function(_, pc) return pc == 2 and 77 or pc == 3 and (found and 81 or 79) or 1 end }
 		put("hook", { Add = function(e, n, f) think[e .. n] = f end })
 		put("SysTime", function() return t end)
-		put("FCVAR_NONE", 0); put("color_white", 1); put("Color", function() return 2 end)
+		put("FCVAR_NONE", 0)
 		put("LocalPlayer", function() return here end); put("IsValid", function(e) return e end)
-		put("chat", { AddText = function(...) chats[#chats + 1] = table.concat({ ... }, " ") end })
 		put("CreateConVar", function(n, d) check.eq(server, true); check.eq(n, rname); check.eq(d, "1") return rcv end)
 		put("CreateClientConVar", function(n, d, save)
 			check.eq(server, false)

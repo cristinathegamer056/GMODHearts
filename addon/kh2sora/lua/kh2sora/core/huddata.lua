@@ -14,6 +14,7 @@
 --                                      bake without the menu's parts still draws H1's gauges
 --   HudData.check_look(t, groups) -> ok, why   a command menu look (gen/looks/<key>.lua, core/menustyle.lua: v, seqs.command,
 --                                      sheets.command only) that has every animation group id in groups; why as check + "agroup <id>"
+--   HudData.check_face(t, name) -> ok, why   one portrait of a world costume (gen/costume/<key>.lua)
 --   HudData.sprite(t, seq, id) -> row {left, top, right, bottom, u_scroll, v_scroll, col_l, col_t, col_r, col_b} | nil
 --                                 (left .. bottom = the sprite's rect in PS2 px of its sheet)
 --   HudData.sgroup(t, seq, sg) -> { part rows {left, top, right, bottom, sprite} } | nil (memoised: read only)
@@ -195,6 +196,18 @@ function HudData.check_look(t, groups)
 	for _, id in ipairs(groups) do
 		if type(q.agroups[id]) ~= "table" then return false, "agroup " .. tostring(id) end
 	end
+	return true, nil
+end
+
+-- a world costume's portraits (gen/costume/<key>.lua: v, seqs, sheets): can `name` be drawn?
+function HudData.check_face(t, name)
+	if type(t) ~= "table" then return false, "not a table" end
+	if t.v ~= HudData.VERSION then return false, "version " .. tostring(t.v) end
+	if type(t.sheets) ~= "table" then return false, "sheets" end
+	local lacks = seqLacks(t, name)
+	if lacks then return false, lacks end
+	local sh = t.sheets[t.seqs[name].sheet]
+	if not sheetNamed(sh) or not sheetSized(sh) then return false, "sheet " .. name end
 	return true, nil
 end
 

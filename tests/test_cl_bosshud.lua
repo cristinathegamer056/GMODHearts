@@ -260,20 +260,19 @@ check.run("COMBO! belongs to the command: Flags bit 3 in this PC's own table; ne
 	check.eq(S.entries.boss_rc.combo, true, "used: the same row goes on")
 end)
 
-check.run("the hint: one line with the button of his own device, in the chat and above the menu; not with the switch off, not for a watcher", function()
+check.run("the hint: one line with the button of his own device, by the one way for our messages; not with the switch off, not for a watcher", function()
 	local S = rig()
-	local said, own, was, inp = {}, {}, _G.chat, _G.input
-	_G.chat = { AddText = function(...) said[#said + 1] = (select(4, ...)) end }
+	local said, inp = {}, _G.input
 	_G.input = { LookupBinding = function() return "f" end }
-	S.K.OwnLine = function(l) own[#own + 1] = l end
+	local mark; S.K.OwnLine = function(l, _, m) said[#said + 1] = l; mark = m end
 	local b = bossEnt(1, 100); b.GetBossName = function() return "axel" end
 	local function hint(k) S.msg = { k }; S.nets.kh2sora_boss_hint() end
 	hint(1); check.eq(#said, 0, "a watcher")
 	S.me.nw.kh2sora_boss = b
-	hint(1); check.eq(#said .. #own, "11"); check.eq(said[1], own[1]); check.eq(said[1]:find("press F for", 1, true) ~= nil, true, said[1])
+	hint(1); check.eq(#said, 1); check.eq(mark, 2, "not for after the menu: he can do it now"); check.eq(said[1]:find("press F for", 1, true) ~= nil, true, said[1])
 	S.K.InputDevice, S.K.PadName = "pad", function() return "DualSense" end
 	hint(1); check.eq(said[2]:find("press Triangle for", 1, true) ~= nil, true, said[2])
 	hint(2); check.eq(said[3]:find("Axel", 1, true) ~= nil, true)
 	S.cv.kh2sora_boss_hints = "0"; hint(1); check.eq(#said, 3, "off")
-	_G.chat, _G.input = was, inp
+	_G.input = inp
 end)

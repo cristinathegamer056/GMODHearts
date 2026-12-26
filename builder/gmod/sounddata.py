@@ -8,17 +8,20 @@ aircombo2 task 5, wait: sndfix2),
 in every motion (s9, user: Explosion had no blast), but for OWN_KEYS. Such a row carries fx = true: cl_sound.lua gives it its own channel.
 Only the subset the triggers need goes in, so the addon's sound folder stays small. KH2-derived: gen/sounds.lua is never committed.
 """
+import json
 import os
 import re
+import shutil
 import sys
 import wave
 
 from boss import roster   # (builder/ is on sys.path: this package is found there)
 
-from . import combatdata
+from . import combatdata, soundfiles
 
 OWN_KEYS = ("se/se000.win32.scd#114", "se/se000.win32.scd#115")   # the Drive start / revert: cl_sound.lua driveSound plays them itself
 
+SORA_VOICE = "voice/us/battle/hb0_sora.win32.scd"   # DATA: the bank of his and his forms' lines
 ROXAS = "20"                    # the recipe's actor with his voice
 SOUND_ROOT = "kh2sora"          # sound path prefix: addon sound/kh2sora/...
 STEP_FIRST, STEP_LAST = 16, 26  # se705 #16..#26 (hb footstep bank), EXE (HELPER_kh2steps.md)
@@ -204,6 +207,11 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
     if "se/se500.win32.scd#10" in table:
         effects["wall"] = use("se/se500.win32.scd#10")
 
+    # --- a Drive orb lands / is taken (se000 #30 / #31, EXE): entities/kh2sora_driveorb.lua, at its place
+    for n in ("orb_land", "orb_get"):
+        if (sysd.get(n) or {}).get("sound") in table:
+            effects[n] = use(sysd[n]["sound"])
+
     # --- magic task 4: the spell elements' own sounds (recipe "effects" <spell>_<tier>.<element id>, DATA the .mag PAX), Sora
     #     only; wait = GFR after the element starts. The cast voices (magc) are vtbl rows 7 / 11 / 12 / 13 / 22 / 23 above
     magic = {}
@@ -267,6 +275,48 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
     if boss:
         out["boss"] = boss
     return dict(out, roxas_vtbl=roxas) if roxas else out
+
+
+def drop_costume(out, gen, key):
+    """a costume that failed after its voice had been written: its clips, and the line `costume=` of gen/sounds.lua (only one costume has a voice)"""
+    from costume import roster
+    assert set(roster.VOICE) == {key}, "another costume's voice stands in the same line"
+    shutil.rmtree(os.path.join(out, "sound", "kh2sora", key), ignore_errors=True)
+    path = os.path.join(gen, "sounds.lua")
+    if os.path.isfile(path):
+        with open(path, encoding="ascii", newline="") as f:
+            lines = f.readlines()
+        with open(path, "w", encoding="ascii", newline="") as f:
+            f.writelines(x for x in lines if not x.startswith("costume="))
+
+
+def costume_voice(bake, key, files, log=None):
+    """{normal voice key: a row as in files} for the lines of files (every table's) that the costume's own voice bank has (costume/voice.py). The number
+    behind the # means the same line in both banks (DATA). A clip that cannot be read is
+    left out, one log line for all"""
+    d = os.path.join(bake, "out", "outfits")
+    p = os.path.join(d, f"voice_{key}.json")
+    if not os.path.isfile(p):
+        return {}
+    with open(p, encoding="utf-8") as f:
+        vol = json.load(f)["vol"]
+    out, bad = {}, []
+    for k in sorted(files):
+        bank, n = k.split("#")
+        name = f"voice_{key}_{int(n):03d}.wav"
+        if bank != SORA_VOICE or n not in vol or not os.path.isfile(os.path.join(d, name)):
+            continue
+        try:   # as soundfiles.write_subset reads it: a clip that fails there would stop the whole convert
+            x, rate = soundfiles.read_wav(os.path.join(d, name))
+            if not len(x) or not rate:
+                raise ValueError("no samples, or none a second")
+        except (ValueError, wave.Error, EOFError, OSError):
+            bad.append(int(n))
+            continue
+        out[k] = {"file": f"{SOUND_ROOT}/{key}/{int(n):03d}.wav", "src": "out/outfits/" + name, "vol": vol[n], "dur": round(len(x) / rate, 3)}
+    if bad and log:
+        log(f"WARNING costume {key}: his voice: clips {', '.join(map(str, sorted(bad)))} cannot be read: the normal ones are heard there")
+    return out
 
 
 def write_lua(data, path, header=""):

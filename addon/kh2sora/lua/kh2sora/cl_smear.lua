@@ -141,7 +141,7 @@ local function passes(now, heat) -- heat: only those that go on (Axel's burning 
 	local R, U, F = ang:Right(), ang:Up(), ang:Forward()
 	local cm = 1 / Units.KHCM_PER_UNIT
 	mat = mat or CreateMaterial("kh2sora_smear", "UnlitGeneric", { ["$basetexture"] = "_rt_FullFrameFB", ["$translucent"] = 1, ["$vertexcolor"] = 1, ["$vertexalpha"] = 1,
-		["$nocull"] = 1 })
+		["$nocull"] = 1, ["$nofog"] = 1 }) -- (the picture it copies has the haze already)
 	local eye, set_ = EyePos(), nil
 	local function now_() -- the picture as it is now, once a frame
 		if not set_ then
@@ -172,7 +172,7 @@ local function passes(now, heat) -- heat: only those that go on (Axel's burning 
 					if ahead(p) > balls[4] * cm + NEAR then
 						if last then
 							lastMat = lastMat or CreateMaterial("kh2sora_smear_last", "UnlitGeneric", { ["$basetexture"] = "_rt_FullFrameFB", ["$translucent"] = 1,
-								["$vertexcolor"] = 1, ["$vertexalpha"] = 1, ["$nocull"] = 1 })
+								["$vertexcolor"] = 1, ["$vertexalpha"] = 1, ["$nocull"] = 1, ["$nofog"] = 1 })
 							lastMat:SetTexture("$basetexture", last)
 							render.SetMaterial(lastMat)
 						else now_() end
@@ -196,7 +196,8 @@ local function show(heat)
 	end
 end
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_smear", function(depth, sky, sky3d)
-	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
+	if KH2Sora.TownOrder then KH2Sora.TownOrder.first(depth, sky, sky3d) end -- what Twilight Town still owes (cl_townorder.lua)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
 	if depth or sky or sky3d or not live[1] or not cv:GetBool() or render.GetRenderTarget() then return end
 	show(false)
 end)

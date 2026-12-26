@@ -45,9 +45,10 @@ class ListTests(unittest.TestCase):
         ids = lambda w: [s["id"] for s in mb.choose(w)]
         self.assertEqual(ids("tt"), ["tt"])
         self.assertEqual(ids(" HB, tt ,tt"), ["tt", "hb"])            # list order, once each
+        self.assertEqual([(s["name"], s["field"], s["battle"]) for s in mb.choose("mt")], [("Mysterious Tower", "133", "053")])   # KH2: 133 / 134, and 134 is 053 once more
         self.assertEqual(len(ids("all")), len(mb.load_list()["sets"]))
         self.assertEqual(ids("none"), [])
-        with self.assertRaisesRegex(ValueError, "zz.*tt, hb"):
+        with self.assertRaisesRegex(ValueError, "zz.*tt, mt, hb"):
             mb.choose("tt,zz")
 
 
@@ -260,8 +261,8 @@ class BakeTests(unittest.TestCase):
             mb.bake(self.kit, "img", self.work, self.out, run=self.run_)
         with open(os.path.join(self.out, "music.json"), encoding="utf-8") as f:
             j = json.load(f)
-        self.assertEqual(len(j["sets"]), 13)
-        self.assertEqual(len(j["tracks"]), 26 + len(mb.load_list()["extra"]))
+        self.assertEqual(len(j["sets"]), 14)
+        self.assertEqual(len(j["tracks"]), 27 + len(mb.load_list()["extra"]))   # (the town and the tower share a battle song)
         self.assertIn("188", j["tracks"])                              # One-Winged Angel: a boss song, in no set
         self.bad = "music188"                                          # one bad song costs that song only
         os.remove(os.path.join(self.work, "kh2", "kh2_fifth", "original", "bgm", "music188.win32.scd"))

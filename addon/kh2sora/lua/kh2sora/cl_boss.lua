@@ -103,6 +103,7 @@ local cvStand = GetConVar("kh2sora_standin_model")
 
 local BOUNDS = 1200 -- u each way (ours: p242's 27 m root = ~1063 u)
 local ONE = Vector(1, 1, 1)
+local boneMoved = KH2Sora.BoneMoved or function() end -- cl_bonemover.lua
 local RECS = 8 -- motion records kept per boss (ours: the drawn time is at most BossClock.MAX behind)
 local PROBE_STEP = 0.5 -- s between two ACTOR lines (plan 3 Task 7, the summon spike's)
 local STEP_LOG = 24 -- u: a drawn step longer than this logs "BOSS drawstep" (debug; fix round 1, ours: his lunge is ~10 u a frame at 60 fps)
@@ -544,6 +545,7 @@ local function drawModel(ent, st, g, whole)
 						st.scales[b] = v
 					end
 					tg[1]:ManipulateBoneScale(tg[2], v)
+					boneMoved(tg[1])
 					now[b] = tg
 				end
 			end
@@ -1095,7 +1097,7 @@ local function heldView(fov)
 	local eye, look = BossCmd.hold_view({ x = mp.x, y = mp.y, z = mp.z }, { x = bp.x, y = bp.y, z = bp.z },
 		me.GetYaw and me:GetYaw() or me:EyeAngles().y)
 	local lv, ev = Vector(look.x, look.y, look.z), Vector(eye.x, eye.y, eye.z)
-	local tr = util.TraceLine({ start = lv, endpos = ev, mask = MASK_SOLID_BRUSHONLY })
+	local tr = KH2Sora.MapLine({ start = lv, endpos = ev })
 	if tr.Hit then ev = tr.HitPos + tr.HitNormal * 4 end
 	if holdLogged ~= h.t0 then
 		holdLogged = h.t0
@@ -1152,6 +1154,12 @@ function KH2Sora.BossIntroHolds()
 end
 -- also true once more after the start time went (the fight's end, out) while the shot ran: that step ends and logs it
 function KH2Sora.BossIntroOn(ply) return introTime(ply) > 0 or IN.st.state == "run" end
+-- .. and whether that scene still wants the screen: from the start time on (it begins only when asked) until it is over. The start time itself stays all
+-- the fight, so BossIntroOn does too (cl_camera.lua otherView: a Camera tool's view waits for the scene, not for the fight)
+function KH2Sora.BossIntroWants(ply)
+	local t0 = introTime(ply)
+	return IN.st.state == "run" or t0 > 0 and cvIntro:GetBool() and (IN.st.state ~= "done" or IN.st.t0 ~= t0)
+end
 local INTRO_HULL = Vector(4, 4, 4)
 local function introStep(ply, now)
 	local b = ply:GetNW2Entity("kh2sora_boss")

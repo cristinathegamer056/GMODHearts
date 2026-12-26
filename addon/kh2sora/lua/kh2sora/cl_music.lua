@@ -18,7 +18,12 @@
 -- A saved 0 may be a choice or just what an older version saved (D-BOSS-141): such a player is told once, in his first boss fight after the start scene, where
 -- the song is switched on (decided, 2026-12-23). Remembered in data/kh2sora/boss_song_told.txt on his own PC. His setting is not touched.
 -- Who switches the music off while this runs has seen the setting: remembered as told, no line.
--- Logs: MUSIC told | none ... | load <id> | field start | battle | battle back | field | dead | leave | join <n> off=<ms> | stop <why> |
+-- The Twilight Town map (town plan Task 11, D-TOWN-7): while its area stands (KH2Sora.TownArea, sh_town.lua) and kh2sora_town_music is 1, -1 plays the
+-- town's own pair too (Music.mode); he is told so once on this PC when it has begun (data/kh2sora/town_music_told.txt).
+-- An area with a pair of its own (`music` in its row of Town.AREAS, KH2Sora.TownMusic: the Mysterious Tower's "mt") plays that while this screen shows it, with the same
+-- fade as round a boss's song. A build without that pair, or it failed: the town's in its place.
+-- The town's set failed: only boss songs until a setting changes; a boss's song failed: the town's music after the fight, his song again in the next.
+-- Logs: MUSIC told | town told | town: tt is not in this build ... | town: its music failed ... | town: <id> failed ... | area <id> | none ... | load <id> | field start | battle | battle back | field | dead | leave | join <n> off=<ms> | stop <why> |
 -- boss <song> | boss end | boss song <n> is not in this build ... | ERROR ...
 if not CLIENT then return end
 
@@ -34,7 +39,12 @@ local GEN = "kh2sora/gen/music.lua"
 local cvFeature, cvOn = GetConVar("kh2sora_feature_music"), GetConVar("kh2sora_music")
 local cvVol, cvSet = GetConVar("kh2sora_music_volume"), GetConVar("kh2sora_music_set")
 local cvField, cvBattle = GetConVar("kh2sora_music_field"), GetConVar("kh2sora_music_battle") -- his own songs (decided s9)
-local function choice(song) return cvSet:GetString() .. "|" .. cvField:GetString() .. "|" .. cvBattle:GetString() .. "|" .. (song or "") end
+local cvTown = GetConVar("kh2sora_town_music")
+local function choice(song, set) -- set: the town's (Music.mode); it does not count while a boss's song plays
+	if set and not song then return "town:" .. set .. "|||" end -- (his own choice may be the same world: another key)
+	return cvSet:GetString() .. "|" .. cvField:GetString() .. "|" .. cvBattle:GetString() .. "|" .. (song or "")
+end
+local function towns(id) return id ~= nil and id:find("^town:") ~= nil end
 local function songOf(id) return id and id:match("|([^|]*)$") or "" end
 
 -- after a live file ran this again: the old channels must not play on
@@ -46,13 +56,30 @@ local loading, setId      -- the load that counts ({} per load; a file that come
 local last, thought = nil, false
 local menuEnd, freeze     -- kh2sora_dbg_music
 local fading = {}         -- directors going out after a boss's song came or went: { d, last, left }
-local lacks = {}          -- boss songs this build lacks (their line was written)
+local lacks = {}          -- boss songs this build lacks, and the town's set (their line was written)
+local broken = {}         -- [a set of the town] = true: it failed (a file, a dead channel): as if the build lacked it, until a setting changes or the town is gone
 
 local function featureOn() return cvFeature ~= nil and cvFeature:GetBool() end
 local function wanted() -- > 0 always, < 0 only a boss's song, 0 off
 	return cvOn and cvOn:GetFloat() or 0
 end
 local function log(fmt, ...) KH2Sora.Log("MUSIC " .. fmt, ...) end
+local function instead(id) return id == Music.TOWN and "only boss songs" or "the town's music" end
+local function playable(id) -- a set of the town
+	if broken[id] then return false end
+	if not gen or Music.world(gen, id) then return true end
+	if not lacks[id] then lacks[id] = true; log("town: %s is not in this build: %s", id, instead(id)) end
+	return false
+end
+local function plays() -- -> true = only a boss's song, the set that plays whatever he chose | nil (not asked while the music is off)
+	local mode, set = Music.mode(wanted(), KH2Sora.TownArea ~= nil and KH2Sora.TownArea() ~= nil, cvTown ~= nil and cvTown:GetBool(), KH2Sora.TownMusic and KH2Sora.TownMusic())
+	if not set then
+		if next(broken) then broken = {} end
+		return mode == "boss"
+	end
+	set = Music.town(set, playable)
+	return set == nil, set
+end
 
 local function stop(why)
 	if director or loading then log("stop %s", why) end
@@ -67,11 +94,16 @@ local function fail(fmt, ...)
 	log("ERROR " .. fmt, ...)
 	stop("error")
 	status = "Error, see the console"
+	if towns(setId) then
+		local id = setId:match("^town:([^|]*)")
+		broken[id] = true
+		log("town: %s: %s until a setting is changed", id == Music.TOWN and "its music failed" or id .. " failed", instead(id))
+	end
 end
 
-local function start(set, song)
+local function start(set)
 	local chans, n = {}, 0
-	loading, setId, status = chans, choice(song), "Loading"
+	loading, status = chans, "Loading"
 	log("load %s field=%s battle=%s", set.id, set.field, set.battle)
 	local nums = set.field ~= set.battle and { set.field, set.battle } or { set.field } -- the same song twice: it plays on through a fight
 	local function track(num) return Music.track(gen.tracks[num], chans[num .. "intro"], chans[num .. "loop"], num) end
@@ -122,21 +154,22 @@ local function hisSong(ply)
 	end
 	return song
 end
-local function bossSong(ply) -- when this build has it
+local function bossSong(ply, only) -- when this build has it
 	local song = hisSong(ply)
 	if song and not Music.boss(gen, song) then
-		if not lacks[song] then lacks[song] = true; log("boss song %s is not in this build: %s", song, wanted() < 0 and "no music" or "the world's music") end
+		if not lacks[song] then lacks[song] = true; log("boss song %s is not in this build: %s", song, only and "no music" or "the world's music") end
 		return nil
 	end
 	return song
 end
 
--- load his song's set, else the chosen world set
-local function begin(song)
-	local set = song and Music.boss(gen, song)
+-- load his song's set, else the town's, else the chosen world set
+local function begin(song, own)
+	setId = choice(song, own)
+	local set = song and Music.boss(gen, song) or own and Music.world(gen, own)
 		or Music.choose(gen, cvSet:GetString(), cvField:GetString(), cvBattle:GetString())
 	if not set then return fail("set %s: a track is missing", cvSet:GetString()) end
-	return start(set, song)
+	return start(set)
 end
 
 local function fadeTick(vol)
@@ -161,8 +194,8 @@ end
 local function update()
 	if before and before ~= 0 and wanted() == 0 and not told then remember() end -- he switched it off himself
 	before = wanted()
-	local only = wanted() < 0
 	if not featureOn() or wanted() == 0 then
+		if next(broken) then broken = {} end
 		if status or #fading > 0 then stop("off") end
 		return
 	end
@@ -170,7 +203,10 @@ local function update()
 	if not IsValid(ply) then return end
 	local sora = KH2Sora.IsSora(ply)
 	if #fading > 0 then fadeTick(Params.musVol.value / (gen and gen.level or 1) * cvVol:GetFloat()) end
+	local only, own = plays()
 	if not director then
+		-- an error at -1: his song came or went (or the setting changed), so the music may try again
+		if status and not loading and wanted() < 0 and choice(hisSong(ply), own) ~= setId then status = nil end
 		if only and not loading and not hisSong(ply) then
 			status = nil -- (an error: the next fight tries again)
 			return
@@ -178,19 +214,21 @@ local function update()
 		if not sora or status then return end -- loading, or an error: the switch tries again
 		readGen()
 		if not gen then return end
-		local song = bossSong(ply)
-		if song or not only then begin(song) end
+		only, own = plays() -- (now it knows the build)
+		local song = bossSong(ply, only)
+		if song or not only then begin(song, own) end
 		return
 	end
 	if only and songOf(setId) == "" then return stop("off") end -- the world's
-	local song = bossSong(ply)
-	if choice(song) ~= setId then
-		if songOf(setId) == (song or "") then return stop("set") end
+	local song = bossSong(ply, only)
+	if choice(song, own) ~= setId then
+		local other = own and not song and towns(setId) -- another area of the town with a pair of its own: with the same fade
+		if songOf(setId) == (song or "") and not other then return stop("set") end
 		-- his song came or went: the music now goes out in BOSS_FADE, the other one loads at once
-		log(song and "boss %s" or "boss end", song)
+		log(other and "area %s" or song and "boss %s" or "boss end", song or own)
 		fading[#fading + 1] = { d = director, last = SysTime(), left = BOSS_FADE }
 		director, status, last = nil, nil, nil
-		if song or not only then begin(song) end
+		if song or not only then begin(song, own) end
 		return
 	end
 	if not director:ok() then return fail("a channel died") end
@@ -204,6 +242,20 @@ local function update()
 		freeze = nil
 		while SysTime() < e do end
 	end
+end
+
+-- the town's music plays without a setting touched, so he is told where it is switched off
+local TOWN_TOLD = "kh2sora/town_music_told.txt"
+local TOWN_LINE = "Twilight Town plays its own music. You can switch it off in the GMODHearts menu, page Music and sound. Videos with it can be claimed."
+local townTold
+local function tellTown()
+	if townTold or not director or not towns(setId) or wanted() >= 0 then return end
+	townTold = true
+	if file.Read(TOWN_TOLD, "DATA") ~= nil then return end
+	file.CreateDir("kh2sora")
+	file.Write(TOWN_TOLD, "1")
+	KH2Sora.OwnLine(TOWN_LINE)
+	log("town told")
 end
 
 local AFTER = 0.5 -- s after the start scene (ours)
@@ -223,8 +275,7 @@ local function tell()
 	if not Music.boss(gen, song) then return end -- (not read yet, or not in this build)
 	remember()
 	local line = "This boss has his own song, but your music is off. To hear it: hold Q, then Utilities, GMODHearts, KH2 music: \"Only in boss fights\". You are told this only once."
-	chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
-	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end
+	KH2Sora.OwnLine(line)
 	log("told")
 end
 
@@ -232,6 +283,7 @@ hook.Add("Think", "kh2sora_music", function()
 	thought = true
 	update()
 	tell() -- (after it: it sees that he has just switched it off)
+	tellTown()
 end)
 -- Think stops in the single player pause menu (measured), this hook does not. KH2's pause menu leaves the music and its fades
 -- alone (no pause code among the callers of EXE), so everything goes on from here
@@ -267,7 +319,8 @@ function KH2Sora.MusicStatus()
 	if gen == false then return "Not in your build" end
 	local w = wanted()
 	if status then return status end
-	if w >= 0 then return w > 0 and "Plays while you are Sora" or "Off" end
+	if w == 0 then return "Off" end
+	if not plays() then return "Plays while you are Sora" end
 	if not gen then return "Plays in boss fights" end -- (not read yet)
 	local ply = LocalPlayer()
 	local song = IsValid(ply) and hisSong(ply)

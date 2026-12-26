@@ -18,7 +18,7 @@ local IN = 2 -- u behind the face for the ray down (GUESS)
 local cvOn, cvDebug = GetConVar("kh2sora_feature_ledge"), nil
 
 local function solidFor(ply)
-	return function(e) return e ~= ply and not Actor.is(e) end
+	return KH2Sora.NotTown(ply, function(e) return e ~= ply and not Actor.is(e) and not e.kh2sora_towntram end) -- (KH2's tram has no edge line, and would drive on without him)
 end
 local function hullTr(s, e, mins, maxs, filter)
 	return util.TraceHull({ start = s, endpos = e, mins = mins, maxs = maxs, mask = MASK, filter = filter, collisiongroup = COLLISION_GROUP_PLAYER_MOVEMENT })

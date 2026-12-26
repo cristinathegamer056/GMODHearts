@@ -7,6 +7,13 @@
 --     switch latch (sw_latch: -1 / 0 / +1 and the lock presses counted last, core/presshold.lua pack); s7 the battle mode (bmode / btimer / bgrace, core/bstance.lua). Pack's `connected` is KS_connected (Bool): the server's hit bit (Task 9).
 --   NetVars.list() -> { {type, slot, name}, ... }   in declaration order
 --   NetVars.count() -> { [type] = n }
+--   NetVars.direct(ply, Entity) : Get<name> / Set<name> of every var go straight to the engine's GetDT<type> / SetDT<type> (Entity = FindMetaTable("Entity")).
+--     GMod's own accessors look the name up twice, read the old value and ask a list of notify functions (NetworkVarNotify: we use none) for every write:
+--     measured 0.20 / 0.79 us against 0.05 / 0.06 (mover speed, 2026-12-24); the Move hook does some 150 for each player and tick. Every value is still
+--     written each time: nothing is remembered here, so a full update, a respawn or a late joiner needs nothing.
+--     NOTE: a function hung on one of OUR vars with ply:NetworkVarNotify (another addon) is no longer called by our Set<name>.
+--   NetVars.accessors(Entity) -> { ["Get<name>"] = function(ply), ["Set<name>"] = function(ply, value) }   the same as functions (tests without GetDT: by the player's own)
+--   NetVars.move_access(Entity) -> read, write | nil      for MOVE_VARS, in one go: read(ply, t) fills t[field]; write(ply, t). nil = the engine has no GetDT (tests)
 --   NetVars.MAX_PER_TYPE = 32
 --   NetVars.reset_values() -> { {name, value}, ... }   (phase 3 task 12) the fresh value of every Int / Float / Bool var
 --     the move glue owns: Mode / ModeGFR / ClockFrac 0, AutoHold 0, every KS_ var 0 / false (KS_land_age -1, as
@@ -90,6 +97,11 @@ function NetVars.list()
 	add("Float", "FormLeft"); add("Float", "FormTotal")
 	-- items task 3 (sh_items.lua): the item slot asked for (0..8 in binary) until a tick runs a Loco step. Bools: Int and Float are full
 	for i = 1, 4 do add("Bool", "ItemL" .. i) end
+	-- sh_engmove.lua: the engine moves him for a ladder or for deep water; .. and he is in water
+	add("Bool", "Engine"); add("Bool", "EngineWet")
+	-- the skateboard (core/board.lua Board.pack, sh_board.lua). BoardQ = the server's request: its number, Board.REQ, the deck's skin ; BoardA = the step's: the request taken last, flags, free ;
+	-- BoardB = the rail, cm along it, +1 / -1 ; BoardC = where he left for it (KH2 cm, the mover's axes). Vectors: Int and Float have one slot left each
+	for _, n in ipairs({ "BoardQ", "BoardA", "BoardB", "BoardC" }) do add("Vector", n) end
 	LIST = out
 	return out
 end
@@ -100,6 +112,49 @@ function NetVars.count()
 	return c
 end
 
+local TYPES = { "Int", "Float", "Bool", "Vector", "Entity" }
+local function whole(E)
+	for _, ty in ipairs(TYPES) do
+		if type(E) ~= "table" or type(E["GetDT" .. ty]) ~= "function" or type(E["SetDT" .. ty]) ~= "function" then return false end
+	end
+	return true
+end
+function NetVars.accessors(E)
+	local out = {}
+	if not whole(E) then
+		return setmetatable(out, { __index = function(t, k)
+			local f = function(p, x) return p[k](p, x) end
+			t[k] = f
+			return f
+		end })
+	end
+	for _, v in ipairs(NetVars.list()) do
+		local get, set, slot, name = E["GetDT" .. v[1]], E["SetDT" .. v[1]], v[2], v[3]
+		out["Get" .. name] = function(p) return get(p, slot) end
+		out["Set" .. name] = function(p, x) set(p, slot, x) end
+	end
+	return out
+end
+function NetVars.direct(ply, E)
+	for k, f in pairs(NetVars.accessors(E)) do ply[k] = f end
+end
+
+function NetVars.move_access(E)
+	if not whole(E) then return nil end
+	local slot = {}
+	for _, v in ipairs(NetVars.list()) do slot[v[3]] = v[2] end
+	local names, slots, gets, sets = {}, {}, {}, {}
+	for i, f in ipairs(MOVE_VARS) do
+		names[i], slots[i], gets[i], sets[i] = f[1], slot["KS_" .. f[1]], E["GetDT" .. f[2]], E["SetDT" .. f[2]]
+	end
+	local n = #names
+	return function(ply, t)
+		for i = 1, n do t[names[i]] = gets[i](ply, slots[i]) end
+	end, function(ply, t)
+		for i = 1, n do sets[i](ply, slots[i], t[names[i]]) end
+	end
+end
+
 -- Loco.new: land_age -1 = no touchdown yet; s7: the battle mode starts as after an area load (BStance.new: grace 30,
 -- EXE; a become / respawn standing in for the area load is GUESS-light)
 local RESET_SPECIAL = { KS_land_age = -1, KS_bgrace = 30 }
@@ -107,7 +162,7 @@ local RESET = nil
 function NetVars.reset_values()
 	if RESET then return RESET end
 	local out = { { "Mode", 0 }, { "ModeGFR", 0 }, { "ClockFrac", 0 }, { "AutoHold", 0 },
-		{ "ItemL1", false }, { "ItemL2", false }, { "ItemL3", false }, { "ItemL4", false } }
+		{ "ItemL1", false }, { "ItemL2", false }, { "ItemL3", false }, { "ItemL4", false }, { "Engine", false }, { "EngineWet", false } }
 	for _, f in ipairs(MOVE_VARS) do
 		local n = "KS_" .. f[1]
 		local v = RESET_SPECIAL[n]

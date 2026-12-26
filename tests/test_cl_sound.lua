@@ -266,3 +266,33 @@ check.run("test_cl_sound_magic", function()
 	cvars.kh2sora_feature_sound = 0; q = { SE.KIND_VOICE, ply, {}, 7 }; recv(); check.eq(#played, 2, "sounds off")
 	check.eq(S.spell_sound("fire_1.2"), nil); cvars.kh2sora_feature_sound = 1
 end)
+-- costumes plan Task 8: in Timeless River's clothes he speaks with that world's clips; which line, its chance and priority stay
+check.run("the voice of Timeless River: his own lines there, else the normal clip; Roxas keeps his", function()
+	local N = "voice/us/battle/hb0_sora.win32.scd#"
+	for k in pairs(package.loaded) do if k:find("core.snd", 1, true) then package.loaded[k] = nil end end
+	DATA.files[N .. 1], DATA.files[N .. 2] = { file = "kh2sora/v1.wav", vol = 0.5 }, { file = "kh2sora/v2.wav", vol = 0.5 }
+	DATA.files["rx#1"] = { file = "kh2sora/rx1.wav" }
+	DATA.vtbl = { [1] = { pri = 1, choices = { { key = N .. 1, w = 100 } } }, [2] = { pri = 2, choices = { { key = N .. 2, w = 100 } } } }
+	DATA.roxas_vtbl = { [1] = { pri = 1, choices = { { key = "rx#1", w = 100 } } } }
+	DATA.costume = { wi = { files = { [N .. 1] = { file = "kh2sora/wi/001.wav", vol = 0.72 }, [N .. 2] = { file = "kh2sora/wi/002.wav", vol = 1 } } } }
+	local was = file.Exists
+	file.Exists = function(p, w) if p == "sound/kh2sora/wi/002.wav" then return false end return was(p, w) end
+	local vols = {}
+	local function speaker(look, who)
+		local p = { sora = true, look = look, who = who, EntIndex = function() return 7 end, IsPlayer = function() return true end, IsDormant = function() return false end }
+		p.EmitSound = function(_, path, _, _, vol) played[#played + 1] = path; vols[#vols + 1] = vol end
+		return p
+	end
+	KH2Sora.CostumeOf = function(p) return p.look or "none" end
+	KH2Sora.CharacterOf = function(p) return p.who or "sora" end
+	dofile("addon/kh2sora/lua/kh2sora/cl_sound.lua")
+	local function say(p, n) played = {}; now = now + 100; local k = KH2Sora.Sound.play_voice(p, n); return played[1], k end
+	check.eq(say(speaker(), 1), "kh2sora/v1.wav")
+	local path, key = say(speaker("wi"), 1)
+	check.eq(path, "kh2sora/wi/001.wav"); check.eq(key, N .. 1, "the same line"); check.eq(vols[#vols], 0.72, "with its own file's volume")
+	check.eq(say(speaker("wi"), 2), "kh2sora/v2.wav", "a clip this PC lacks: the normal one")
+	check.eq(say(speaker("nm"), 1), "kh2sora/v1.wav")
+	check.eq(say(speaker("none", "roxas"), 1), "kh2sora/rx1.wav")
+	DATA.costume = nil; dofile("addon/kh2sora/lua/kh2sora/cl_sound.lua"); check.eq(say(speaker("wi"), 1), "kh2sora/v1.wav", "a build without them")
+	file.Exists = was
+end)

@@ -13,7 +13,7 @@ local have, boxes = {}, {} -- file name -> entry: a file of its own | a box of a
 local todo, nTodo, good, bad, keep, tell = nil, 0, 0, 0, {}, false
 local made = 0
 local words = {} -- what the player should know about their files: { console, chat }
-local SAY = 4 -- of them in the chat at most (ours), the rest is in the console
+local SAY = 4 -- of them as messages at most (ours), the rest is in the console
 
 local function put(name, text)
 	local p = OwnFace.DIR .. "/" .. name
@@ -70,8 +70,7 @@ local function start(say)
 	have, boxes, todo, nTodo, good, bad, keep, tell = {}, {}, OwnFace.NAMES, 0, 0, 0, {}, say
 end
 local function say(line)
-	chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
-	if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end -- (cl_ownlines.lua)
+	KH2Sora.OwnLine(line)
 end
 local function finish()
 	todo = nil

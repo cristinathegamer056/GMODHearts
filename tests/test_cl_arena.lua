@@ -35,16 +35,19 @@ _G.cam = setmetatable({ IgnoreZ = function(v) noZ = v end, PushModelMatrix = fun
 	Start = function(v) if v.type == "3D" then inCam = inCam + 1 end end, End = function() inCam = inCam - 1 end, Start2D = function() if rt then inCam = inCam + 1 end end, End2D = function() if rt then inCam = inCam - 1 end end }, { __index = function() return function() end end })
 _G.surface = { SetDrawColor = function(_, _, _, a) did("black" .. a) end, DrawRect = function() end }
 local even, tone, fog = false, 7, 1
+local tint = "0 0 0 1" -- the last thing's colour
+local MAP_TONE = { x = 7 }
 _G.GetRenderTargetEx = function(n) return { GetName = function() return n end } end
 _G.GetConVar = function() return nil end
 for i, k in ipairs({ "STENCIL_ALWAYS", "STENCIL_EQUAL", "STENCIL_KEEP", "STENCIL_REPLACE", "BLEND_ZERO", "BLEND_ONE_MINUS_SRC_COLOR", "BLENDFUNC_ADD",
 	"RT_SIZE_LITERAL", "MATERIAL_RT_DEPTH_NONE", "IMAGE_FORMAT_BGRA8888" }) do _G[k] = i end
 local function put_back() return over == nil and blend == false and stencil == false and rt == nil and not deep and inCam == 0 and not noZ and pushed == 0 end
 _G.render = setmetatable({ GetRenderTarget = function() return rt end, Clear = function(r, g, b, _, d) assert(not (rt and d), "the page has no depth: nothing would be cleared") did(r + g + b == 0 and "clear" or ("clear%d,%d,%d"):format(r, g, b)) end, ClearDepth = function() did("depth") end,
-	SuppressEngineLighting = function(v) even = v end, GetToneMappingScaleLinear = function() return 7 end, SetToneMappingScaleLinear = function(v) tone = v end,
+	SuppressEngineLighting = function(v) even = v end, GetToneMappingScaleLinear = function() return MAP_TONE end, SetToneMappingScaleLinear = function(v) tone = v == MAP_TONE and 7 or v end,
 	PushRenderTarget = function() rt = {} end, PopRenderTarget = function() rt = nil end, MaterialOverride = function(m) over = m end,
 	OverrideBlend = function(v) blend = v end, OverrideDepthEnable = function(v) deep = v end, SetStencilEnable = function(v) stencil = v end, SetStencilReferenceValue = function(v) ref = v end,
-	GetFogMode = function() return 1 end, FogMode = function(v) fog = v end },
+	SetColorModulation = function(r, g, b) tint = r .. " " .. g .. " " .. b end, SetBlend = function(v) tint = tint .. " " .. v end,
+	GetFogMode = function() return fog end, FogMode = function(v) fog = v end },
 	{ __index = function() return function() end end })
 local hump = 0
 _G.util = { TraceLine = function(a) return { Hit = true, HitPos = Vector(0, 0, a.start.x > 0 and hump or 0) } end }
@@ -65,7 +68,7 @@ local function ent(o)
 end
 local wep = ent({ DrawWorldModel = function() did("weapon") end })
 local me = ent({ player = true, GetActiveWeapon = function() return wep end })
-function me:DrawModel() if failDraw == true or failDraw == "shadow" and rt then error("boom") end assert((even or rt) and fog == 0) did("me") end
+function me:DrawModel() if rt then check.eq(tint, "1 1 1 1", "his silhouette is whole, whatever colour the last thing had") tint = "0 0 0 1" end if failDraw == true or failDraw == "shadow" and rt then error("boom") end assert((even or rt) and fog == 0) did("me") end
 _G.LocalPlayer = function() return me end
 local who = "roxas"
 local boss, scene, down, bosses, reads, tbl = nil, nil, 0, {}, 0, nil
@@ -89,6 +92,7 @@ local function load()
 	KH2Sora.ArenaDraw, KH2Sora.ArenaSkip, KH2Sora.ArenaWake = nil, nil, nil
 	KH2Sora.ArenaShadow, KH2Sora.FormDrawn, me.pz, me.px, whites, laid = nil, nil, nil, nil, {}, {}
 	over, blend, stencil, inCam = nil, false, false, 0
+	assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_arenashadow.lua"))()
 	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_arena.lua"))()
 end
@@ -102,15 +106,18 @@ local function once() if hooks["Think/kh2sora_arena"] then hooks["Think/kh2sora_
 -- the table and the pieces take a frame each
 local function think() for _ = 1, 60 do once() end end
 -- one picture as the engine makes it: the solid pass, the players and entities in it, then our effects
-local function frame(noMe, one)
+local covered -- what KH2Sora.ArenaCovers says while the map is drawn
+local function frame(noMe, one, sky) -- sky = what GMod says of it and of the 3D sky
+	local s2, s3 = false, false if sky then s2, s3 = sky[1], sky[2] end
 	order = {}
 	if one then once() else think() end
 	local pre = hooks["PreDrawOpaqueRenderables/kh2sora_arena"]
-	if pre then pre(false, false, false) end
+	if pre then pre(false, s2, s3) end
 	if not noMe and not (hooks["PrePlayerDraw/kh2sora_arena"] and hooks["PrePlayerDraw/kh2sora_arena"](me)) then did("me on the map") end
 	if IsValid(boss) and not (KH2Sora.ArenaSkip and KH2Sora.ArenaSkip(boss, boss.Draw, boss)) then did("boss on the map") end
-	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(false, false, false) end
-	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(false, false, false) end
+	covered = KH2Sora.ArenaCovers and KH2Sora.ArenaCovers()
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(false, s2, s3) end
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(false, s2, s3) end
 	did("effects")
 	return table.concat(order, " ")
 end
@@ -118,7 +125,7 @@ local MAP, GLASS = "me on the map boss on the map effects", "clear cloud glass g
 local function asMap(why) -- nothing of ours is left
 	for k in pairs(hooks) do check.eq(k == "Think/kh2sora_arena" or k == "ShutDown/kh2sora_arena", true, k) end
 	check.eq(KH2Sora.ArenaBegan, nil)
-	check.eq(KH2Sora.ArenaDraw, nil) check.eq(KH2Sora.ArenaSkip, nil) check.eq(made, dead, "meshes freed") check.eq(beam:GetNoDraw(), false)
+	check.eq(KH2Sora.ArenaDraw, nil) check.eq(KH2Sora.ArenaSkip, nil) check.eq(KH2Sora.ArenaCovers, nil) check.eq(made, dead, "meshes freed") check.eq(beam:GetNoDraw(), false)
 	check.eq(logs[#logs]:find(why, 1, true) ~= nil, true, logs[#logs])
 end
 
@@ -149,7 +156,17 @@ check.run("it is built in pieces: the map stays as it is until all of it is ther
 	check.eq(made, 3) check.eq(n >= 3, true)
 	check.eq(KH2Sora.ArenaBegan, now, "for cl_bosswall.lua: both come out of the black together")
 	now = now + 0.375 check.eq(frame(false, true), "black128 depth me weapon boss effects")
-	now = now + 1.2 check.eq(frame(false, true), GLASS)
+	check.eq(covered, false, "the map is still seen through the black")
+	now = now + 1.2 check.eq(frame(false, true), GLASS) check.eq(covered, true, "the whole picture is wiped: the map need not be drawn")
+	check.eq(KH2Sora.ArenaCovers(), false, "after it, and in the sky's pass before it")
+	hooks["PreDrawOpaqueRenderables/kh2sora_arena"](false, false, false) check.eq(KH2Sora.ArenaCovers(), true)
+	rt = {} check.eq(KH2Sora.ArenaCovers(), false, "a picture into another target") rt = nil
+	-- a map without a 3D sky (gm_twilight_town) has its sky in the main picture: GMod says sky = true, sky3d = false there (live 2026-12-24)
+	local pre = hooks["PreDrawOpaqueRenderables/kh2sora_arena"]
+	KH2Sora.ArenaDraw(false, false, false) pre(false, true, true) check.eq(KH2Sora.ArenaCovers(), false, "the 3D sky's own pass") pre(false, true) check.eq(KH2Sora.ArenaCovers(), false, "an older GMod")
+	pre(false, true, false) check.eq(KH2Sora.ArenaCovers(), true, "the sky in the main picture")
+	check.eq(frame(false, true, { true, false }), GLASS, "the sky in the main picture")
+	check.eq(frame(false, true, { true, true }), MAP, "the 3D sky's own pass") check.eq(frame(false, true, { true }), MAP, "an older GMod")
 end)
 check.run("long frames: more of it in each", function()
 	local function frames(ms)
@@ -206,7 +223,7 @@ check.run("another picture (water, a camera): nothing is wiped or put off", func
 	load() call() frame()
 	hooks["PreDrawOpaqueRenderables/kh2sora_arena"](false, false, false) rt = {} order = {}
 	check.eq(KH2Sora.ArenaSkip(boss, boss.Draw, boss), nil) KH2Sora.ArenaDraw(false, false, false) check.eq(#order, 0)
-	rt = nil KH2Sora.ArenaDraw(true, false, false) KH2Sora.ArenaDraw(false, true, false) KH2Sora.ArenaDraw(false, false, true) check.eq(#order, 0)
+	rt = nil KH2Sora.ArenaDraw(true, false, false) KH2Sora.ArenaDraw(false, true, true) KH2Sora.ArenaDraw(false, false, true) check.eq(#order, 0)
 end)
 check.run("the setting counts at once, both ways", function()
 	load() call() frame()
@@ -220,6 +237,45 @@ check.run("every end gives the map back at once", function()
 	load() call() frame() me.fights, down = false, 90 check.eq(frame(), GLASS, "beaten") down = 0 check.eq(frame(), MAP)
 	load() call() frame() hooks["ShutDown/kh2sora_arena"]() asMap("why=shutdown")
 end)
+check.run("Twilight Town's hidden arena: whoever has been taken there keeps the picture when he is beaten, while the friends fight on, when the boss has gone; his own body lies in it if he does not float; home: the map's again", function()
+	local taken, alive, high = true, true, -1e9
+	local rag = ent({ DrawModel = function() did("his body") end })
+	local function begin() load() KH2Sora.TownArenaUp = function(p) return taken and p == me end KH2Sora.TownArenaIn = function(v) return v.z >= high end taken, alive, high = true, true, -1e9 me.Alive = function() return alive end me.GetRagdollEntity = function() return rag end call() frame() end
+	begin() me.fights, down = false, 90 check.eq(frame(), GLASS) down, alive = 0, false
+	check.eq(frame(true), "clear cloud glass glow boss his body effects", "the others fight on")
+	rag.nodraw = true check.eq(frame(true), "clear cloud glass glow boss effects", "he floats: that is drawn by itself") rag.nodraw = false
+	boss.removed, bosses = true, {} for _ = 1, 3 do check.eq(frame(true), "clear cloud glass glow his body effects", "the fight is over for all") end
+	taken, alive = false, true frame() check.eq(frame(), "me on the map effects") asMap("why=boss gone") check.eq(hooks["Think/kh2sora_arena"], nil)
+	begin() me.fights = false boss.removed, bosses = true, {} check.eq(frame(), "clear cloud glass glow me weapon effects", "alive, on his way home") cvar = false check.eq(frame(), "clear cloud glass glow me weapon effects", "whatever the setting says") cvar = true
+	-- a fight in the Sandlot just before: its arena is not the one up there
+	begin() me.fights = false high = 1e9 check.eq(frame(), MAP, "the old fight's place lies in the town") boss.removed, bosses = true, {} check.eq(frame(), "me on the map effects")
+	KH2Sora.TownArenaUp, KH2Sora.TownArenaIn, me.Alive = nil, nil, nil
+end)
+check.run("the setting on Normal map (user's wish: up there only the boss's own arena): in the hidden arena he has it all the same, from before the boss is there to his way home; down on the map the setting counts, also in the middle", function()
+	local taken, high, goes, alive = true, true, false, true
+	local function begin(up, build) load() tbl = build ~= "none" and full() or nil cvar, taken, high, alive = false, up, up, true
+		KH2Sora.TownArenaUp = function(p) return taken and p == me end KH2Sora.TownArenaIn = function() return high end KH2Sora.TownGoesUp = function() return goes end me.Alive = function() return alive end end
+	begin(true) check.eq(KH2Sora.ArenaLoads(), true, "the dark waits for it") call() check.eq(frame(), GLASS) check.eq(KH2Sora.ArenaLoads(), false)
+	cvar = true check.eq(frame(), GLASS) cvar = false check.eq(frame(), GLASS) check.eq(#logs, 1, "switched up there: nothing is built again")
+	me.fights, down = false, 90 check.eq(frame(), GLASS, "beaten") down, alive = 0, false check.eq(frame(true):find("^clear cloud glass glow") ~= nil, true, "dead, he looks on")
+	boss.removed, bosses = true, {} check.eq(frame(true):find("^clear cloud glass glow") ~= nil, true, "the fight is over for all")
+	taken, alive = false, true check.eq(frame(), "me on the map effects", "home") check.eq(hooks["Think/kh2sora_arena"], nil)
+	-- won: the end scene, and home in its white
+	begin(true) call() frame() me.fights, scene = false, 10 check.eq(frame(), GLASS) taken = false check.eq(frame(), GLASS, "as with the setting on: to the scene's end") scene = nil check.eq(frame(), MAP)
+	-- home by his own word, his friends fight on up there
+	begin(true) call() frame() me.fights, taken = false, false check.eq(frame(), MAP) asMap("why=not fighting")
+	-- down in the Sandlot, while the floor stands up there for others
+	begin(false) call() check.eq(frame(), MAP) check.eq(KH2Sora.ArenaLoads(), false) check.eq(reads, 0) cvar = true check.eq(frame(), GLASS) cvar = false check.eq(frame(), MAP) asMap("why=setting")
+	-- somebody on the floor who does not fight: no arena of a fight he is not in
+	begin(true) call("watch") check.eq(frame(), MAP)
+	-- a build without it, or a damaged one: the plain floor, and the dark does not wait for it
+	begin(true, "none") call() check.eq(frame(), MAP) check.eq(KH2Sora.ArenaLoads(), false)
+	begin(true) badMat = "glass" call() check.eq(frame(), MAP) check.eq(KH2Sora.ArenaLoads(), false)
+	-- read ahead on the way up, not before
+	begin(false) local n = 0 local function add(_, fn) n = n + 1 fn() end
+	KH2Sora.ArenaWarm(add, "roxas") check.eq(n, 0) goes = true KH2Sora.ArenaWarm(add, "roxas") KH2Sora.ArenaWarm(add, "roxas") check.eq(table.concat(mats, " "), "glass glow cloud") goes = false
+	tbl = full() KH2Sora.TownArenaUp, KH2Sora.TownArenaIn, KH2Sora.TownGoesUp, me.Alive = nil, nil, nil, nil
+end)
 check.run("a new boss right after the old one: its own place", function()
 	load() call() frame() boss.removed = true call() check.eq(frame(), GLASS) check.eq(made, 6) check.eq(dead, 3)
 end)
@@ -229,8 +285,19 @@ check.run("a build without the glass, a picture that fails: the map and one line
 end)
 check.run("an error while drawing: everything is put back, this fight stays on the map", function()
 	load() call() frame() failDraw = true frame() check.eq(even, false) check.eq(tone, 7) check.eq(fog, 1) asMap("boom")
+	-- the shadows give back what they found, and that is the arena's own (no haze): the map's comes back after it
+	failDraw = nil load() call() frame() local A = KH2Sora.ArenaShadow local clean, draw_, broke, put = A.clean, me.DrawModel, false, 0
+	A.clean = function() clean() fog = 0 if broke then put = put + 1 end end me.DrawModel = function(...) broke = broke or not rt return draw_(...) end
+	failDraw = true frame() check.eq(fog, 1) check.eq(put, 1, "asked to, after the error") A.clean, me.DrawModel = clean, draw_
 	failDraw = nil check.eq(frame(), MAP)
 	boss.removed = true call() check.eq(frame(), GLASS, "the next fight tries again")
+end)
+check.run("Space Paranoids' lines have this place's exposure while it is drawn, then the map's, also after an error", function()
+	local said = {}
+	KH2Sora.CostumeGlow = function(e) said[#said + 1] = e .. (type(tone) == "table" and "" or " outside") end
+	load() call() frame() said = {} check.eq(frame(), GLASS) check.eq(table.concat(said, ", "), "1, 7 outside")
+	said, failDraw = {}, true frame() check.eq(table.concat(said, ", "), "1, 7 outside") asMap("boom")
+	failDraw, KH2Sora.CostumeGlow = nil, nil
 end)
 check.run("an error between the matrices: none stays pushed", function()
 	for _, m in ipairs({ "cloud", "wall", "glass" }) do
@@ -269,7 +336,7 @@ check.run("GMod's name of whoever he looks at: a fighter's yes, a watcher's no",
 end)
 check.run("another addon stops the see-through pass: nobody stays unseen", function()
 	load() call() think()
-	for _ = 1, 8 do local pre = hooks["PreDrawOpaqueRenderables/kh2sora_arena"] if pre then pre(false, false, false) end end
+	for _ = 1, 8 do local pre = hooks["PreDrawOpaqueRenderables/kh2sora_arena"] if pre then pre(false, s2, s3) end end
 	asMap("see-through pass is stopped")
 end)
 
@@ -515,4 +582,19 @@ check.run("shadows: the cost line counts only from when it is asked for", functi
 end)
 check.run("shadows: with the normal map nothing of them runs", function()
 	load() call() frame() cvar = false whites = {} check.eq(frame(), MAP) check.eq(#whites, 0) cvar = true
+end)
+check.run("a skateboard that lies on the map is gone with it, not drawn on the glass", function()
+	load() tbl = full() call() frame()
+	local env = setmetatable({ ENT = {}, AddCSLuaFile = function() end, SERVER = false, CLIENT = true }, { __index = _G })
+	setfenv(assert(loadfile("addon/kh2sora/lua/entities/kh2sora_board.lua")), env)()
+	local b, seen = ent({ px = 537 }), 0
+	b.Draw = env.ENT.Draw
+	KH2Sora.BoardDrawParked = function() seen = seen + 1 did("board") end
+	order = {}
+	hooks["PreDrawOpaqueRenderables/kh2sora_arena"](false, false, false)
+	b:Draw()
+	hooks["PostDrawTranslucentRenderables/kh2sora_arena"](false, false, false)
+	check.eq(seen, 0, table.concat(order, " "))
+	KH2Sora.ArenaCovers = nil b:Draw() check.eq(seen, 1, "the map is there: so is the board")
+	KH2Sora.BoardDrawParked = nil
 end)

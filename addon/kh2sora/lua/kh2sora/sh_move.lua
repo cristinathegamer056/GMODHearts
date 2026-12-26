@@ -139,9 +139,11 @@
 --   master task 7: a form row's own feature ConVar 0 while he is in it (or driving into it) = input.drive_on false for that
 --   step: Loco's revert "off". The auto target's range = the form's plyr autoRange (Master 500).
 -- Limit Form (limit task 9; core/limit.lua, core/loco.lua header): DriveReq 16 + n = a Limit command, off with the form's feature.
---   KS_rc_latch = the follow-up press (a new edge of IN_GRENADE1 / IN_GRENADE2): input.react_pressed of the next step, only in mode limit / airlimit.
+--   KS_rc_latch = the follow-up press (a new edge of IN_GRENADE1 / IN_GRENADE2): input.react_pressed of the next step, only in mode limit / airlimit; beside the tram of Twilight Town input.leap (D-TOWN-22).
 --   input.form_roll_level = the form's own Dodge Roll (kh2sora_limit_level), 0 with kh2sora_feature_roll 0. The form's root tracks: gen/limit_rootmotion.lua.
 --   Server: KH2Sora.LimitStep(ply, s, pos) (sv_limit.lua). Client: kh2sora: LIMIT pred start cmd=%s seq=%d first=%d
+-- The skateboard (sh_board.lua, core/board.lua; its modes board_*): while he rides IN_ATTACK / IN_BULLRUSH, IN_SPEED and IN_GRENADE1 / 2 are its presses (the latches they have on foot), there is no
+--   attack, lock, spell or item, and KH2Sora.BoardInput / BoardAfter stand round each step. Who neither rides nor has asked for it: two Vectors are read in a step, nothing else.
 -- Aerial Dodge (master tasks 4 / 7; core/loco.lua header): input.adodge_on = true in a form whose growth ability it is
 --   (Master), in base Sora with kh2sora_feature_aerialdodge 1 (with or without the Drive feature); else nil (main). Logs
 --   (kh2sora_debug_move 1; the server "DODGE ..", the predicting client "DODGE pred .."):
@@ -332,11 +334,14 @@ end
 -- load, nobody can move as Sora) and the Move hook had 56. A new one = a CV.<Name> field, never a new file-level local
 -- (tests/test_upvalues.lua fails above 55). Looked up once here; CV.<Name> per command is one table read.
 local CV = {}
+-- NV.GetKS_y(ply) = ply:GetKS_y(), without the search through a player's three tables for each of them (some 60 a tick: core/netvars.lua accessors)
+local NV = need("kh2sora/core/netvars.lua").accessors(FindMetaTable and FindMetaTable("Entity"))
 CV.Fx = GetConVar("kh2sora_feature_fx")
 
 local KeybladesW = need("kh2sora/core/keyblades.lua") -- keyblades task 8
--- The swing's blade line (grip -> tip) at blade frame g, placed at pos (GMod) / yaw, traced against the world only
--- (MASK_SOLID_BRUSHONLY; KH2's BG test, EXE). -> trace result | nil (no blade line at g)
+-- The swing's blade line (grip -> tip) at blade frame g, placed at pos (GMod) / yaw, traced against the map only
+-- (sh_mapask.lua; KH2's BG test, EXE). -> trace result | nil (no blade line at g), kind: in Twilight Town the kind of
+-- KH2's own attack wall it met (nil: a map's wall, or none)
 -- hand = the form hand's data key, nil = base Sora's blade
 local function wallTrace(ply, pos, yaw, name, g, hand, reach)
 	local grip, tip = Blade.seg(name, g, hand)
@@ -349,13 +354,14 @@ local function wallTrace(ply, pos, yaw, name, g, hand, reach)
 	local ax, ay, az = M.to_gmod(a)
 	local bx, by, bz = M.to_gmod(b)
 	local tip3 = Vector(bx, by, bz)
-	local tr = util.TraceLine({ start = Vector(ax, ay, az), endpos = tip3, mask = MASK_SOLID_BRUSHONLY, filter = ply })
-	if tr.StartSolid then
+	local grip3, axis3 = Vector(ax, ay, az), Vector(pos.x, pos.y, az)
+	local tr, kind = KH2Sora.MapLine({ start = grip3, endpos = tip3, filter = ply, town = "attack" }, ply)
+	if tr.StartSolid or KH2Sora.TownHides and KH2Sora.TownHides(axis3, grip3, ply) then
 		-- final review I4: the grip already behind the face (Sora against a wall) or under the floor (a low swing): cast
 		-- again from his body axis at the grip's height (GUESS, as Dusklight's kh2wall); still solid there = no wall
-		tr = util.TraceLine({ start = Vector(pos.x, pos.y, az), endpos = tip3, mask = MASK_SOLID_BRUSHONLY, filter = ply })
+		tr, kind = KH2Sora.MapLine({ start = axis3, endpos = tip3, filter = ply, town = "attack" }, ply)
 	end
-	return tr
+	return tr, kind
 end
 
 CV.Combat = GetConVar("kh2sora_feature_combat")
@@ -402,14 +408,14 @@ local function magicInput(ply, cl, canCast, impulse, abilSet, s, n)
 	local nofinish = MpAbil.berserk(abilSet, charging) > 0 or nil
 	local press, mem = 0, 0
 	if on or (KH2Sora.ItemsOn and KH2Sora.ItemsOn()) then
-		press, mem = PressHold.press(math.floor(((ply.GetKS_cast_latch and ply:GetKS_cast_latch() or 0) + 0.5) / 16), PressHold.from_impulse(impulse))
+		press, mem = PressHold.press(math.floor((NV.GetKS_cast_latch(ply) + 0.5) / 16), PressHold.from_impulse(impulse))
 	end
 	cl.castMem = 16 * mem
 	local item = KH2Sora.ItemInput and KH2Sora.ItemInput(ply, s, press, n) or nil
 	local id = on and Loco.Magic.latch(press, two) or 0
 	if id ~= 0 then cl.cast = id end
 	if not (on and canCast) then cl.cast = 0 end
-	if not on then return nil, nofinish, item end
+	if not on or n <= 0 then return nil, nofinish, item end
 	return { on = true, two = two, forms = CV.FormMagic ~= nil and CV.FormMagic:GetBool() or false, level = CV.MagicLv and CV.MagicLv:GetInt() or 1, spells = cl.cast ~= 0 and shortcutsOf(ply, two) or nil,
 		charging = charging, mp = ply:GetNW2Int("kh2sora_mp", 0) }, nofinish, item
 end
@@ -467,6 +473,13 @@ function CV.cabilLog(ply, s)
 	end
 end
 
+-- KH2Sora.AbilKept, or without sh_abil.lua the same worked out now
+local FORM_LIMITS = { __index = function(t, id) return Forms.DEFS[id] and Forms.limits(id, t.of) or nil end }
+function CV.abil(ply)
+	if KH2Sora.AbilKept then return KH2Sora.AbilKept(ply) end
+	local set = KH2Sora.AbilSet(ply)
+	return { set = set, limits = Abil.limits(set), forms = setmetatable({ of = set }, FORM_LIMITS) }
+end
 function CV.QRunOn()
 	return CV.Drive ~= nil and CV.Drive:GetBool() and formOn(Forms.ID.wisdom)
 end
@@ -602,6 +615,15 @@ local function hullOf(ply)
 	end
 	return h[2], h[3]
 end
+-- a player on Twilight Town's plain floor (sh_mapask.lua TownPlain): its ground does not stop him
+local function skipTown(ent)
+	if ent.kh2sora_townground then return false end
+	if pushOn then return skipActors(ent) end
+	for i = 1, #hullFilter do
+		if hullFilter[i] == ent then return false end
+	end
+	return true
+end
 local function hull(ply, s, e, solidProps, ray) -- ray: a line down his middle instead of the hull
 	local mins, maxs = ZERO, ZERO
 	if not ray then mins, maxs = hullOf(ply) end
@@ -609,10 +631,11 @@ local function hull(ply, s, e, solidProps, ray) -- ray: a line down his middle i
 	for i = #filter, 1, -1 do filter[i] = nil end
 	filter[1] = ply
 	local props = not solidProps and CV.PropOv and CV.PropOv:GetBool() or false
+	local out = ply.kh2sora_townplain and skipTown or pushOn and skipActors or filter
 	local tr
 	for _ = 1, 4 do
 		tr = util.TraceHull({ start = s, endpos = e, mins = mins, maxs = maxs, mask = MASK,
-			filter = pushOn and skipActors or filter, collisiongroup = COLLISION_GROUP_PLAYER_MOVEMENT })
+			filter = out, collisiongroup = COLLISION_GROUP_PLAYER_MOVEMENT })
 		if not (tr.StartSolid and #filter < 4) then break end
 		local ent = tr.Entity
 		local kind = overlapKind(ent)
@@ -756,7 +779,7 @@ local function shove1(ent, dx, dy, by)
 	if KH2Sora.ReactShove and KH2Sora.ReactShove(ent, Vector(dx, dy, 0), by) then return 1 end
 	if ent:GetMoveType() == MOVETYPE_NONE then return 0 end -- held still by something else (a barnacle ...): not moved
 	local p = ent:GetPos()
-	local tr = util.TraceHull({ start = p, endpos = p + Vector(dx, dy, 0), mins = ent:OBBMins(), maxs = ent:OBBMaxs(),
+	local tr = KH2Sora.MapHull({ start = p, endpos = p + Vector(dx, dy, 0), mins = ent:OBBMins(), maxs = ent:OBBMaxs(),
 		mask = MASK_NPCSOLID_BRUSHONLY, filter = ent })
 	if not tr.StartSolid and tr.Fraction > 0 then ent:SetPos(tr.HitPos) end
 	return tr.Fraction
@@ -790,14 +813,49 @@ function CV.onMark(p, pos)
 	if not m or m.text ~= text or m.t0 ~= t0 then m = CV.Intro.read(text, t0); m.text, m.t0 = text, t0; CV.marks[p] = m end
 	return m.at ~= nil and CurTime() < t0 + m.len and (pos.x - m.at[1]) ^ 2 + (pos.y - m.at[2]) ^ 2 < CV.MARK ^ 2
 end
+-- Can anybody reach him at all? A cheap look before the engine is asked who is round him (mover speed: in a crowd each Sora went through everything
+-- within 224 u). Across only (the touch record asks no height): the two bodies' radii, or the two boxes with the slack, at their corner; the places are the
+-- ones pushBody uses. A Sora's body is KH2's; anybody else is as wide as his own size at most, his middle where his box has it. A boss: BOSS_R more
+-- than any of theirs (core/actor.lua ROWS). true = perhaps. With the lag compensation test on: always.
+CV.BOSS_R = Units.khcm_to_u(150)
+function CV.pushNear(ply, pos)
+	if not KH2Sora.Bodies or CV.PushLag:GetBool() then return true end
+	local players, others = KH2Sora.Bodies()
+	local x, y, mine = pos.x, pos.y, nil
+	for k = 1, 2 do
+		local list = k == 1 and players or others
+		for i = 1, #list do
+			local e = list[i]
+			if e ~= ply and IsValid(e) then
+				local p = CLIENT and e:GetNetworkOrigin() or e:GetPos()
+				local dx, dy = p.x - x, p.y - y
+				local d = dx * dx + dy * dy
+				local size = e:BoundingRadius()
+				mine = mine or ply:BoundingRadius()
+				local far = 1.4143 * (mine + math.max(size, CV.BOSS_R) + PUSH_JUMP_SLACK) + (k == 1 and size or e:OBBCenter():Length2D()) + 1
+				if d <= far * far then
+					if k == 2 or not KH2Sora.IsSora(e) then return true end
+					local mn, mx = hullOf(ply)
+					far = 1.4143 * ((mx.x - mn.x) * 0.5 + PUSH_R + PUSH_JUMP_SLACK) + 1
+					if d <= math.max(far, 2 * PUSH_R + 1) ^ 2 then return true end
+				end
+			end
+		end
+	end
+	return false
+end
+CV.NONE = {}
 local function actorPush(ply, pos)
 	if CV.onMark(ply, pos) then return 0, 0 end
+	if not CV.pushNear(ply, pos) then return 0, 0 end
+	local _, is = nil, CV.NONE
+	if KH2Sora.Bodies then _, _, is = KH2Sora.Bodies() end -- is[ent] == false: nobody
 	local c = pos + Vector(0, 0, PUSH_PH)
 	local sx, sy = 0, 0
 	local near = ents.FindInSphere(c, PUSH_FIND + 64) -- (+64 u: an actor that lag compensation moves back into reach)
 	local any = false
 	for _, ent in ipairs(near) do
-		if ent ~= ply and isActor(ent) then any = true break end
+		if ent ~= ply and is[ent] ~= false and isActor(ent) then any = true break end
 	end
 	if not any then return 0, 0 end
 	local lag = SERVER and not ply:IsBot() and CV.PushLag:GetBool()
@@ -806,7 +864,7 @@ local function actorPush(ply, pos)
 	if lag then ply:LagCompensation(true) end
 	local nsh = 0
 	for _, ent in ipairs(near) do
-		if ent ~= ply and isActor(ent) then
+		if ent ~= ply and is[ent] ~= false and isActor(ent) then
 			local ec, er, eh, ew, sora = pushBody(ent)
 			if ec then
 				local d = ec - c
@@ -899,6 +957,7 @@ end
 -- the engine left him): it pushed him. A thing at rest beside his way did not. Debris and dropped weapons do not touch players.
 local PROP_V = 10 -- u/s (GUESS)
 local function noTouch(g) return g == COLLISION_GROUP_DEBRIS or g == COLLISION_GROUP_DEBRIS_TRIGGER or g == COLLISION_GROUP_WEAPON end
+KH2Sora.NoTouch = noTouch -- (what a player passes through is no floor for his skateboard either: sv_board.lua, cl_board.lua)
 local function moverNear(ply, d, o)
 	local mn, mx = ply:GetHull()
 	local s = Vector(SP.SLACK, SP.SLACK, SP.SLACK)
@@ -915,7 +974,29 @@ local function moverNear(ply, d, o)
 	return false
 end
 
--- -> "pull" / "lag" (put him back) or false
+-- the skateboard's rail (the rules on it: CV.OnRail)
+function CV.Rails(ply) -- he grinds, or is on his way onto it
+	local on = KH2Sora.BoardMode and KH2Sora.BoardMode(ply)
+	return on == "board_grind" or on == "board_stand"
+end
+function CV.PlaceSet(ply) -- somebody has set his place since his last command, and it was not putBack below
+	local s = ply.kh2soraSetAt
+	return s ~= nil and s.new ~= nil and not (s.back and (s.new - s.back):LengthSqr() < 0.0025)
+end
+function CV.RailBehind(c, d, o) -- his body can be no farther behind than the places he has just come from, and a little
+	local far = 0
+	for _, p in ipairs(c.pts) do far = math.max(far, (Vector(p.x, p.y, p.z or d.z) - d):Length()) end -- (SP.note: his last five places and more; with late commands ticks go by without one)
+	return (o - d):Length() <= far + SP.SLACK
+end
+local OFF_RAIL = Units.khcm_to_u(need("kh2sora/core/board.lua").RAIL.speed) -- u: farther from the rail's place core/board.lua lets go of him too
+function CV.OffRail(ply, origin) -- somebody else has set his place (both sides, a jump taken by the Move hook): the rail has no hold on him any more, else his way onto it would go on from there
+	if CV.Rails(ply) and (origin - NV.GetDrawPos(ply)):LengthSqr() > OFF_RAIL * OFF_RAIL then
+		local B = NV.GetBoardB(ply)
+		NV.SetBoardB(ply, Vector(0, B.y, B.z))
+	end
+end
+
+-- -> "pull" / "lag" / "rail" (put him back) or false
 local function shadowPull(ply, o, d, mine)
 	local age = nil
 	for ent, tc in pairs(ply.kh2soraPushTouch or {}) do
@@ -930,17 +1011,24 @@ local function shadowPull(ply, o, d, mine)
 	local c = { mine = mine, touch = age, pts = ply.kh2soraWay or {}, tc = engine.TickCount(),
 		pre = pre and pre.tc == engine.TickCount() and pre.pos or nil,
 		pusher = gm == MOVETYPE_PUSH, ground = gm == MOVETYPE_PUSH or gm == MOVETYPE_VPHYSICS and g:GetVelocity():Length() > PROP_V, prop = function() return moverNear(ply, d, o) end }
-	local kind = CV.Pull and CV.Pull:GetBool() and SP.pull(d, o, c) and "pull" or CV.Lag and CV.Lag:GetBool() and SP.lag(d, o, c) and "lag"
+	-- on the skateboard's rail his body scrapes along the bench's edge and is held there: KH2 sets him on the rail whatever stands round it (core/board.lua), so all that the
+	-- engine's step does to him there is undone, however long it lasts. Not a place somebody has given him: that one is his (sv_setpos.lua saw it, near or far: a boss's ring, an admin's
+	-- goto), or it is farther than his body can be behind (CV.RailBehind: the map's own teleports)
+	local on = CV.Rails(ply)
+	if on and CV.PlaceSet(ply) then return false end
+	local rail = on and c.pre and (c.pre - d):LengthSqr() <= 0.0025 and CV.RailBehind(c, d, o)
+	local kind = rail and "rail" or CV.Pull and CV.Pull:GetBool() and SP.pull(d, o, c) and "pull" or CV.Lag and CV.Lag:GetBool() and SP.lag(d, o, c) and "lag"
 	if not kind then return false end
 	-- the two bounds on what SP.pull cannot tell from a pull (a Think's SetPos, see kh2sora_prephys below)
 	local key = kind == "lag" and "kh2soraLagRun" or "kh2soraPullRun"
 	ply[key] = ply[key] or {}
-	local why = not SP.held(ply[key], CurTime(), kind == "lag" and SP.LAG_RUN or nil) and "run" or nil
+	local why = not rail and not SP.held(ply[key], CurTime(), kind == "lag" and SP.LAG_RUN or nil) and "run" or nil
 	if not why then
 		-- a door / train / lift now stands where he would go back to: it moved him, not the shadow. (The map itself does not
-		-- count: DrawPos lies between two steps, so on stairs it can be inside one.)
-		local tr = hull(ply, d, d)
-		if tr.StartSolid and IsValid(tr.Entity) then why = "solid " .. tr.Entity:GetClass() end
+		-- count: DrawPos lies between two steps, so on stairs it can be inside one. Nor does Twilight Town, whose ground is entities ; its tram does.)
+		local tr = hull(ply, d, d, rail) -- (on a rail a prop counts too: CV.OnRail)
+		local e = tr.Entity
+		if tr.StartSolid and IsValid(e) and not (KH2Sora.IsTownGround and KH2Sora.IsTownGround(e) and not e.kh2sora_towntram) then why = "solid " .. e:GetClass() end
 	end
 	if why and CV.Debug:GetBool() then
 		KH2Sora.Log("MOVE shadow pull taken ply=%d tc=%d d=%.3f why=%s", ply:EntIndex(), engine.TickCount(), (o - d):Length(), why)
@@ -960,6 +1048,17 @@ function KH2Sora.PushWay(ply, draw)
 	SP.note(ply.kh2soraWay, draw.x, draw.y, draw.z, engine.TickCount())
 end
 
+-- Another place for a player, `by` from where he is, in the middle of what he does (server): the ground comes up under him (Twilight Town). The mover's own
+-- places go along. A SetPos alone would show as a jump of his origin, and beside an actor shadowPush takes that for the engine's push and puts him back.
+function KH2Sora.MoveBy(ply, by)
+	ply:SetPos(ply:GetPos() + by)
+	if not KH2Sora.IsSora(ply) or ply:GetMode() == 0 then return end
+	ply:SetDrawPos(ply:GetDrawPos() + by)
+	ply:SetStepPos(ply:GetStepPos() + by)
+	ply:SetStepPrev(ply:GetStepPrev() + by)
+	KH2Sora.PushWay(ply)
+end
+
 local SPLIT_U = 12 -- u: the longest part of a split step (GUESS, ours): below one tread and one riser of Source's stairs (8 / 12 u)
 -- one move on the ground with its step-up
 local function groundStep(ply, pos, d, step, g) -- g = the floor's normal (slide)
@@ -975,9 +1074,42 @@ local function groundStep(ply, pos, d, step, g) -- g = the floor's normal (slide
 	return p1
 end
 
+-- The skateboard on a rail (core/board.lua): KH2 sets him on it (EXE), whatever stands round it, and a rail lies on its bench or wall. So he goes where there is
+-- room for him, not by what lies on the way: to the place itself (higher by as much as a face of the ground is in his feet), on his way onto it also at the rail's height beside that place
+-- (over the bench's edge, as up a stair), else as far as he comes: core/board.lua sees that and he falls. Never into something.
+CV.LIFT = { 0, 0.5, 1, 2, 4, 6, 8, 10, 12, 15, 18 } -- u (ours): the ground's own roundness, a bench's end that stands up over its seat ; as high as a stair, no higher than that over the place asked for. (Beside a rail that place may be one that RailRoom has lifted already: then up to twice as high over the rail itself)
+function CV.RailRoom(ply, at) -- -> the place there is for him there | nil
+	for _, up in ipairs(CV.LIFT) do
+		local p = at + Vector(0, 0, up)
+		if not hull(ply, p, p, true).StartSolid then return p end -- (nor in a prop: one he starts inside does not count for him on foot, and he would go through a wall of them)
+	end
+end
+KH2Sora.BoardRoom = CV.RailRoom -- (sh_board.lua: where he gets onto one)
+function KH2Sora.BoardWay(ply, pos, at) -- can he get there: straight, or over an edge as OnRail takes him (up, across, down), as high as CV.LIFT over `at`, which RailRoom may have lifted by as much itself ; else a wall or a prop stands between
+	if not hull(ply, pos, at).Hit then return true end
+	for _, up in ipairs({ 0, CV.LIFT[#CV.LIFT] }) do
+		local z = math.max(pos.z, at.z + up)
+		local a, b = Vector(pos.x, pos.y, z), Vector(at.x, at.y, z)
+		if not hull(ply, pos, a).Hit and not hull(ply, a, b).Hit and not hull(ply, b, at).Hit then return true end
+	end
+	return false
+end
+function CV.OnRail(ply, pos, req)
+	local gx, gy, gz = M.to_gmod(req.move)
+	local function open(at) -- room for him there, and nothing between (a step onto the rail is wide: he would be on the other side of a thin wall that was put there in his glide)
+		local p = CV.RailRoom(ply, at)
+		return p and KH2Sora.BoardWay(ply, pos, p) and p or nil
+	end
+	local rise = Units.khcm_to_u(req.rail)
+	local np = open(pos + Vector(gx, gy, gz)) or rise > gz and open(pos + Vector(gx, gy, rise))
+		or not hull(ply, pos, pos, true).StartSolid and slide(ply, pos, Vector(gx, gy, gz)) or pos -- (something has come down on him: he stays, and falls)
+	return np, { on_ground = false, got_dz = Units.u_to_khcm(np.z - pos.z), req_dz = req.move.y }, nil
+end
+
 -- One Loco request -> new position, world result, the floor trace (or nil). pgx, pgy: the actor push (P2, u), added
 -- to the move before the map, as KH2 sums it (EXE).
 local function apply(ply, pos, req, pgx, pgy)
+	if req.rail then return CV.OnRail(ply, pos, req) end
 	local gx, gy, gz = M.to_gmod(req.move)
 	gx, gy = gx + (pgx or 0), gy + (pgy or 0)
 	if not req.air then
@@ -1030,6 +1162,30 @@ local function apply(ply, pos, req, pgx, pgy)
 	return np, { on_ground = hitFloor or fl ~= nil, got_dz = Units.u_to_khcm(np.z - pos.z), req_dz = req.move.y }, fl
 end
 
+-- where he comes on foot from pos to a place beside him, by this mover's own steps (a stair's height up at a time, down an edge as far as `deep` u, along walls): on the ground there | nil: over
+-- a deeper edge. sv_board.lua: onto a parked skateboard
+local PACE = 8 -- u (ours)
+function KH2Sora.WalkTo(ply, pos, to, deep)
+	local step = ply:GetStepSize()
+	local p = pos
+	for _ = 1, math.ceil((to - pos):Length2D() / PACE) + 4 do -- (and a little for a way along a wall)
+		local dx, dy = to.x - p.x, to.y - p.y
+		local far = math.sqrt(dx * dx + dy * dy)
+		if far < 0.05 then break end
+		local k = math.min(1, PACE / far)
+		dx, dy = dx * k, dy * k
+		local fl = floorTrace(ply, p, GROUND_PROBE)
+		local g, dz = fl and fl.HitNormal or UP, 0
+		if fl then dx, dy, dz = M.on_floor(dx, dy, g.x, g.y, g.z) end
+		local snap = floorTrace(ply, groundStep(ply, p, Vector(dx, dy, dz), step, g), math.max(deep, step + SNAP_EXTRA))
+		if not snap then return nil end
+		local on = (snap.HitPos - p):Length2D() > 0.05
+		p = snap.HitPos
+		if not on then break end
+	end
+	return p
+end
+
 -- A boss's ring is a wall to his fighters (KH2's room has walls there): KH2 solves the map after the bodies' push (EXE), so
 -- the step ends on the edge, in both realms. A move, no jump: a wall or prop inside the ring still stops him. On CV: the Move hook's
 -- upvalue limit.
@@ -1061,13 +1217,16 @@ local function names()
 	return ksNames
 end
 
+-- all of them straight from the engine and back (core/netvars.lua); false = a test without the engine's GetDT / SetDT
+CV.readVars, CV.writeVars = need("kh2sora/core/netvars.lua").move_access(FindMetaTable and FindMetaTable("Entity"))
+CV.flatIn, CV.flatOut = {}, {}
 local function load(ply)
-	local f = { mode = ply:GetMode(), gfr = ply:GetModeGFR(), yaw = M.cam_yaw(ply:GetYaw()) }
-	local v = ply:GetVel()
+	local f = CV.flatIn -- (one table for all: Pack.unpack copies out of it)
+	f.mode, f.gfr, f.yaw = NV.GetMode(ply), NV.GetModeGFR(ply), M.cam_yaw(NV.GetYaw(ply))
+	local v = NV.GetVel(ply)
 	f.vx, f.vy, f.vz = v.x, v.y, v.z
-	for _, n in ipairs(names()) do
-		f[n[1]] = ply[n[2]](ply)
-	end
+	if CV.readVars then CV.readVars(ply, f)
+	else for _, n in ipairs(names()) do f[n[1]] = ply[n[2]](ply) end end
 	return Pack.unpack(f)
 end
 
@@ -1096,7 +1255,7 @@ end
 KH2Sora.ItemMode = Pack.mode_id("item") -- items task 4 (sv_items.lua: is he still in A110?)
 
 local function save(ply, s, world, latch, clockv, rlatch, cl, bst)
-	local f = Pack.pack(s)
+	local f = Pack.pack(s, CV.flatOut)
 	f.bmode, f.btimer, f.bgrace = bst.mode, math.floor(bst.timer), math.floor(bst.grace)
 	f.w_on_ground, f.w_got, f.w_req, f.jump_latch = world.on_ground and true or false, world.got_dz, world.req_dz,
 		latch and true or false
@@ -1106,14 +1265,34 @@ local function save(ply, s, world, latch, clockv, rlatch, cl, bst)
 	f.atk_f = cl.atk and (cl.atk_f or 0) or 0
 	f.cast_latch = (cl.cast or 0) + (cl.castMem or 0)
 	f.rc_latch = cl.rc and true or false
-	ply:SetMode(f.mode)
-	ply:SetModeGFR(f.gfr)
-	ply:SetYaw(M.gmod_yaw(s.yaw))
-	ply:SetVel(Vector(f.vx, f.vy, f.vz))
-	ply:SetClockFrac(clockv)
-	for _, n in ipairs(names()) do
-		ply[n[3]](ply, f[n[1]])
-	end
+	NV.SetMode(ply, f.mode)
+	NV.SetModeGFR(ply, f.gfr)
+	NV.SetYaw(ply, M.gmod_yaw(s.yaw))
+	NV.SetVel(ply, Vector(f.vx, f.vy, f.vz))
+	NV.SetClockFrac(ply, clockv)
+	if CV.writeVars then CV.writeVars(ply, f)
+	else for _, n in ipairs(names()) do ply[n[3]](ply, f[n[1]]) end end
+end
+
+-- A tick without a step changes nothing of the state: only what the rest of the hook asks of it is read, and only what such a tick does change is written:
+-- the clock, the presses, the battle stance and a block that is dropped. (unpack and pack of the rest give the same bits: tests/lib/move_same.lua.) The yaw goes through both of
+-- its conversions as before.
+CV.NOABIL = { set = {}, limits = {}, forms = {} }
+function CV.standStill(ply)
+	local v = NV.GetVel(ply)
+	return { yaw = M.cam_yaw(NV.GetYaw(ply)), vel = { x = v.x, y = v.y, z = v.z }, block_done = NV.GetKS_block_done(ply) }
+end
+function CV.saveStill(ply, s, latch, clockv, rlatch, cl, bst)
+	NV.SetYaw(ply, M.gmod_yaw(s.yaw))
+	NV.SetClockFrac(ply, clockv)
+	NV.SetKS_bmode(ply, bst.mode) NV.SetKS_btimer(ply, math.floor(bst.timer)) NV.SetKS_bgrace(ply, math.floor(bst.grace))
+	NV.SetKS_jump_latch(ply, latch and true or false) NV.SetKS_roll_latch(ply, rlatch and true or false)
+	NV.SetKS_atk_latch(ply, cl.atk and true or false) NV.SetKS_lock_latch(ply, cl.lock and true or false)
+	NV.SetKS_sw_latch(ply, PressHold.pack(cl.sw or 0, cl.mem or 0))
+	NV.SetKS_atk_f(ply, cl.atk and (cl.atk_f or 0) or 0)
+	NV.SetKS_cast_latch(ply, (cl.cast or 0) + (cl.castMem or 0))
+	NV.SetKS_rc_latch(ply, cl.rc and true or false)
+	NV.SetKS_block_done(ply, s.block_done)
 end
 
 -- Weapons task 4: the yaw Sora's body is drawn at (GMod degrees): the gun facing with a gun out, else Loco's facing.
@@ -1158,7 +1337,8 @@ local FAR_PAD = 300 -- KH cm: the sphere is round, the rule is the distance on t
 local function enemyWithin(ply, pos, near, range)
 	if range <= KH2_RANGE or near and near < range then return near end
 	local rows = {}
-	for _, e in ipairs(ents.FindInSphere(pos, Units.khcm_to_u(range + FAR_PAD))) do
+	local far = Units.khcm_to_u(range + FAR_PAD)
+	for _, e in ipairs(KH2Sora.MayTarget and KH2Sora.MayTarget(ply, pos, far) or ents.FindInSphere(pos, far)) do
 		rows[#rows + 1] = KH2Sora.TargetRow(ply, e)
 	end
 	return nearestEnemy(ply, rows, pos)
@@ -1192,12 +1372,12 @@ end
 
 -- KH2's battle mode for `due` GFR -> { mode, timer = KS_btimer's number, grace } (save)
 local function battleStep(ply, pos, cands, due)
-	local mode, grace = ply:GetKS_bmode(), ply:GetKS_bgrace()
+	local mode, grace = NV.GetKS_bmode(ply), NV.GetKS_bgrace(ply)
 	if not (CV.Battle and CV.Battle:GetBool()) then
 		if SERVER then musicStep(ply, pos, nil, 0, 0, 0, nil, due) end
 		return { mode = BStance.FIELD, timer = 0, grace = grace }
 	end
-	local timer, look = BStance.unpack(ply:GetKS_btimer())
+	local timer, look = BStance.unpack(NV.GetKS_btimer(ply))
 	local bst = { mode = mode, timer = timer, grace = grace }
 	local near = nearestEnemy(ply, cands or KH2Sora.TargetCands(ply, pos), pos)
 	if BStance.advance(bst, BStance.want(true, near), due) and SERVER then
@@ -1225,10 +1405,16 @@ end
 function KH2Sora.StanceMode(ply) return BStance.look(ply:GetKS_bmode(), ply:GetKS_btimer()) end
 
 -- The engine moves him (and the Loco state starts fresh when we take over again).
-local function engineMoves(ply)
-	return not ply:Alive() or ply:GetMoveType() ~= MOVETYPE_WALK or ply:InVehicle() or ply:WaterLevel() >= 2
-end
+local EM = need("kh2sora/sh_engmove.lua")
+local EM_FREE = need("kh2sora/core/engmove.lua").FREE
+local engineMoves = EM.moves
 KH2Sora.EngineMoves = engineMoves -- cl_input.lua: leave the engine's own forward / side alone then
+KH2Sora.EngineWay = EM.way
+function EM.now(ply, mv) -- .. for this command: may a ladder take him (his mode; never as a boss's fight ends)
+	return EM.step(ply, mv, (EM_FREE[Pack.mode_name(NV.GetMode(ply)) or "idle"] or false) and KH2Sora.BossScene(ply) == nil)
+end
+
+function CV.Riding(ply) return KH2Sora.BoardRides ~= nil and KH2Sora.BoardRides(NV.GetMode(ply)) end -- the skateboard (sh_board.lua)
 
 local ATK_MODE = { attack = true, airattack = true, cast = true, limit = true, airlimit = true } -- cast: magic task 7; limit task 9
 -- a range 28 turn window (EXE; a cast's range 22 is not one) ran in the last step's GFR (Target.auto's `window`: it refills the auto target's hold)
@@ -1258,7 +1444,7 @@ end
 
 -- this command's lock / switch press -> lock, sw, memory. Read with the lock off too: a press made then must not count when it comes on
 local function lockInput(ply, mv, lockOn)
-	local _, mem = PressHold.unpack(ply:GetKS_sw_latch())
+	local _, mem = PressHold.unpack(NV.GetKS_sw_latch(ply))
 	local lock, sw
 	lock, sw, mem = PressHold.read(mv, mem)
 	if not lockOn then return false, 0, mem end
@@ -1372,23 +1558,24 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	if not KH2Sora.IsSora(ply) or not ply.GetKS_y then return end
 	if KH2Sora.DownT0 and KH2Sora.DownT0(ply) > 0 and ply:Alive() and heldMove(ply, mv) then return true end -- D-BOSS-80: in water, on a ladder, in noclip too
 	if heldSlot(ply) > 0 and ply:Alive() and heldMove(ply, mv) then return true end -- held by a boss: the same (Data Axel plan Task 7b)
-	if engineMoves(ply) then
-		if ply:GetMode() ~= 0 then ply:SetMode(0) end
-		ply:SetHitDone(ply:GetHitSeq()) -- a hit queued while the engine moves him is dropped, not kept for later
-		ply:SetKS_block_done(ply:GetBlockSeq()) -- a block too (guard task 3)
+	if EM.now(ply, mv) then
+		if NV.GetMode(ply) ~= 0 then NV.SetMode(ply, 0) end
+		NV.SetHitDone(ply, NV.GetHitSeq(ply)) -- a hit queued while the engine moves him is dropped, not kept for later
+		NV.SetKS_block_done(ply, NV.GetBlockSeq(ply)) -- a block too (guard task 3)
 		if KH2Sora.ItemDrop then KH2Sora.ItemDrop(ply) end -- an item press too (items task 3)
 		-- guard final fix I1: the Loco does not step here, so the 80 invulnerable frames would freeze; the state he gets
 		-- back is fresh (guard_inv 0) anyway: end them now (never longer than KH2's 80)
-		if ply:GetKS_guard_inv() ~= 0 then ply:SetKS_guard_inv(0) end
-		if ply:GetKS_sw_latch() ~= 0 then ply:SetKS_sw_latch(0) end -- no press is read here: the next one is a new one
-		if ply.GetKS_cast_latch and ply:GetKS_cast_latch() ~= 0 then ply:SetKS_cast_latch(0) end -- a spell / an item too
-		if IsValid(ply:GetLockTarget()) or IsValid(ply:GetAutoTarget()) then -- no lock in noclip / vehicles / water
-			if SERVER and IsValid(ply:GetLockTarget()) then
+		if NV.GetKS_guard_inv(ply) ~= 0 then NV.SetKS_guard_inv(ply, 0) end
+		if NV.GetKS_iframes(ply) ~= 0 then NV.SetKS_iframes(ply, 0) end -- a roll's or a reaction's too: nothing counts them down here (as heldMove)
+		if NV.GetKS_sw_latch(ply) ~= 0 then NV.SetKS_sw_latch(ply, 0) end -- no press is read here: the next one is a new one
+		if ply.GetKS_cast_latch and NV.GetKS_cast_latch(ply) ~= 0 then NV.SetKS_cast_latch(ply, 0) end -- a spell / an item too
+		if IsValid(NV.GetLockTarget(ply)) or IsValid(NV.GetAutoTarget(ply)) then -- no lock in noclip / vehicles / water
+			if SERVER and IsValid(NV.GetLockTarget(ply)) then
 				KH2Sora.Log("LOCK off reason=%s", ply:Alive() and "engine" or "dead") -- phase 3 task 12
 			end
-			ply:SetLockTarget(NULL)
-			ply:SetAutoTarget(NULL)
-			ply:SetAutoHold(0)
+			NV.SetLockTarget(ply, NULL)
+			NV.SetAutoTarget(ply, NULL)
+			NV.SetAutoHold(ply, 0)
 		end
 		return
 	end
@@ -1398,7 +1585,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	pushOn = CV.Push and CV.Push:GetBool() or false
 
 	-- 1. frame clock
-	local rest, frac = M.clock_split(ply:GetClockFrac())
+	local rest, frac = M.clock_split(NV.GetClockFrac(ply))
 	local clock = { frac = frac }
 	local n
 	-- C4 (kh2sora_feature_chaintime): the frame a press on this tick's command is read on, counted from the last step: the
@@ -1415,11 +1602,13 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	local sx, sy = M.decode_stick(mv:GetForwardSpeed(), mv:GetSideSpeed())
 	local down = mv:KeyDown(IN_JUMP)
 	-- Dodge Roll press (cl_input.lua puts the roll key / Square into IN_SPEED); only while kh2sora_feature_roll is 1
+	local steps = n > 0 -- (a tick between two steps, 55 % of them, only counts time, keeps the presses and draws him on his way: what only a step reads is not asked)
 	local rollOn = CV.Roll and CV.Roll:GetBool()
 	-- guard task 3: the same press is the Guard with the stick at rest (Loco decides), while kh2sora_feature_guard is 1
 	local guardOn = CV.Guard and CV.Guard:GetBool() or false
 	-- aerial recovery plan task 2: the jump press in a blow is the Aerial Recovery with the feature AND the ability on
-	local abilSet = KH2Sora.AbilSet(ply) -- aircombo1 task 1: read once per Move call
+	local abil = steps and CV.abil(ply) or CV.NOABIL -- (kept while nothing it is made of changes: sh_abil.lua AbilKept)
+	local abilSet = abil.set -- aircombo1 task 1: read once per Move call
 	local aerialOn = (CV.Aerial and CV.Aerial:GetBool() and Abil.has(abilSet, "aerialrecovery")) and true or false
 	-- aircombo1 task 2: the combo limits from the same set; nil with the feature off (Combo uses the Params rows)
 	local aircOn = (CV.AirCombo and CV.AirCombo:GetBool()) and true or false
@@ -1427,12 +1616,13 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	local abilA = (CV.AbilA and CV.AbilA:GetBool()) and true or false -- abilities_a task 1: kh2sora_feature_abilities_a
 	local abilB = KH2Sora.AbilBOn() -- abilities_b task 2
 	local abilC = KH2Sora.AbilCOn() -- abilities_c task 1
-	local limits = (aircOn or afinOn or abilA or abilB or abilC) and Abil.limits(abilSet) or nil
+	local limits = (aircOn or afinOn or abilA or abilB or abilC) and abil.limits or nil
 	local qrunOn = CV.QRunOn() -- wisdom task 8
 	local glideOn = CV.GlideOn() -- final task 4
-	local qrunBase = qrunOn and KH2Sora.GrowthOn(ply, "quickrun") -- HUD H4: off on his ability screen (base Sora only; Square still rolls / guards)
-	local rollPress = (rollOn or guardOn or qrunOn or glideOn or abilC) and mv:KeyPressed(IN_SPEED)
-	local rollLevel = rollOn and Roll.clamp_level(KH2Sora.RollLevel(ply)) or 0 -- HUD H4: 0 when he switched it off
+	local qrunBase = steps and qrunOn and KH2Sora.GrowthOn(ply, "quickrun") -- HUD H4: off on his ability screen (base Sora only; Square still rolls / guards)
+	local riding = CV.Riding(ply) -- the skateboard: the presses are its own
+	local rollPress = (rollOn or guardOn or qrunOn or glideOn or abilC or riding) and mv:KeyPressed(IN_SPEED)
+	local rollLevel = steps and rollOn and Roll.clamp_level(KH2Sora.RollLevel(ply)) or 0 -- HUD H4: 0 when he switched it off
 	-- Attack / lock (phase 3 task 8): Keyblade out + the feature on (spec 7)
 	local keyblade = KH2Sora.HasKeyblade(ply)
 	-- weapons task 8: a combo melee weapon (crowbar, stunstick, fists, melee SWEP with damage) swings the KH2 combo too;
@@ -1450,11 +1640,12 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	-- release task 1 review (I2): in a form whose tables are not the server's this client predicts no swing (the server's
 	-- one shows, as with no combo data); the base set would predict another swing than the form's
 	if atkOn then
-		local form = ply.GetKS_form and ply:GetKS_form() or 0
+		local form = ply.GetKS_form and NV.GetKS_form(ply) or 0
 		if CLIENT and form ~= 0 and not Forms.can_predict(form, KH2Sora.FormData, GL:main_mode()) then atkOn = false end
 	end
 	-- weapons task 10 (W7): any weapon locks with kh2sora_feature_weapons 1 (KH2Sora.LockWeapon)
-	local lockOn = KH2Sora.LockWeapon(ply) and CV.Lockon and CV.Lockon:GetBool() or false
+	local lockOn = (keyblade or KH2Sora.LockWeapon(ply)) and CV.Lockon and CV.Lockon:GetBool() or false
+	if riding then atkOn, lockOn = false, false end
 	local atkPress = atkOn and mv:KeyPressed(atkKey)
 	if SERVER and CV.Debug:GetBool() and mv:KeyPressed(atkKey) then
 		KH2Sora.Log("ATTACK press on=%d keyblade=%d data=%d%s", atkOn and 1 or 0, keyblade and 1 or 0,
@@ -1467,65 +1658,71 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	end
 
 	-- 3. state (Mode 0 = none: a fresh state, on the floor or about to walk off into a fall)
-	local s, world, latch
+	local s, world, latch, still
 	local rlatch
-	local cl = { atk = false, lock = false, sw = 0, mem = lockMem, cast = 0 } -- the attack / lock / switch / spell latches
+	local cl = { atk = false, lock = false, sw = 0, mem = lockMem, cast = 0, atk_f = nil, castMem = nil, rc = nil, fresh = nil } -- (nil: room for them, so the table need not grow)
+	-- the attack / lock / switch / spell latches
 	local pos, prev
-	local jumped = ply:GetMode() ~= 0 and (origin - ply:GetDrawPos()):LengthSqr() > DRAW_JUMP * DRAW_JUMP
+	local jumped = NV.GetMode(ply) ~= 0 and (origin - NV.GetDrawPos(ply)):LengthSqr() > DRAW_JUMP * DRAW_JUMP
 	if jumped and pushOn and shadowPush(ply, origin) then
 		-- P2: the engine's physics shadow pushed him out of an actor's (Test B: the shadow's place = the new origin):
 		-- the push-out rule (actorPush) owns that while it applies, so the jump is not taken
 		if SERVER and CV.Debug:GetBool() then
-			local dp = ply:GetDrawPos()
+			local dp = NV.GetDrawPos(ply)
 			KH2Sora.Log("MOVE extern ignored d=%.1f draw=%.1f,%.1f,%.1f origin=%.1f,%.1f,%.1f", (origin - dp):Length(), dp.x,
 				dp.y, dp.z, origin.x, origin.y, origin.z)
 		end
 		jumped = false
 	end
-	if ply:GetMode() == 0 or jumped then
-		if SERVER and CV.Debug:GetBool() and ply:GetMode() ~= 0 then
+	if NV.GetMode(ply) == 0 or jumped then
+		if SERVER and CV.Debug:GetBool() and NV.GetMode(ply) ~= 0 then
 			-- P2 (Test B): who moved him outside this mover; the physics shadow's place too
 			local po = ply:GetPhysicsObject()
-			local dp = ply:GetDrawPos()
+			local dp = NV.GetDrawPos(ply)
 			KH2Sora.Log("MOVE extern d=%.1f draw=%.1f,%.1f,%.1f origin=%.1f,%.1f,%.1f phys=%s gnd=%s",
 				(origin - dp):Length(), dp.x, dp.y, dp.z, origin.x, origin.y, origin.z,
 				IsValid(po) and tostring(po:GetPos()) or "-", tostring(ply:GetGroundEntity()))
 		end
+		if jumped then CV.OffRail(ply, origin) end
 		pos, prev = origin, origin
 		KH2Sora.PushWay(ply) -- pushfix: a teleport: his way starts here
 	else
-		pos, prev = ply:GetStepPos(), ply:GetStepPrev()
+		pos, prev = NV.GetStepPos(ply), NV.GetStepPrev(ply)
 	end
-	if ply:GetMode() == 0 then
-		s = Loco.new(M.cam_yaw(ply:GetYaw()))
+	if NV.GetMode(ply) == 0 then
+		s = Loco.new(M.cam_yaw(NV.GetYaw(ply)))
 		world = { on_ground = floorTrace(ply, pos, GROUND_PROBE) ~= nil, got_dz = 0, req_dz = 0 }
 		latch = mv:KeyPressed(IN_JUMP)
 		rlatch = false
 		cl.fresh = true
-		s.block_done = ply:GetBlockSeq() -- a fresh state takes no block queued before it (guard task 3)
+		s.block_done = NV.GetBlockSeq(ply) -- a fresh state takes no block queued before it (guard task 3)
 		local keep = ply.kh2sora_held_form -- plan 4 Task 7 fix I1: let go by a boss's capture, the form goes on
 		ply.kh2sora_held_form = nil
+		if EM.left then keep = NV.GetKS_form(ply) end -- out of deep water, off a ladder: the same (no step has saved since; from the networked value, so a command run again finds it too)
 		-- fix N1: only while the form is still his: the server's gauge (sv_drive.lua) has it, the client's KS_form shows it
 		if keep and keep ~= 0 and (SERVER and not (ply.kh2sora_drive and ply.kh2sora_drive.form == keep)
-			or CLIENT and ply:GetKS_form() ~= keep) then keep = nil end
+			or CLIENT and NV.GetKS_form(ply) ~= keep) then keep = nil end
 		if keep and keep ~= 0 then
 			s.form = keep
 		-- drive task 7: nor a Drive / Revert queued before it (sv_drive.lua ends the old state's form, refunds an untaken one)
 		elseif SERVER and KH2Sora.DriveFresh then KH2Sora.DriveFresh(ply) end
-		s.drive_done = ply:GetDriveSeq()
+		s.drive_done = NV.GetDriveSeq(ply)
+		if KH2Sora.BoardDrop then KH2Sora.BoardDrop(ply) end
 	else
-		s = load(ply)
-		world = { on_ground = ply:GetKS_w_on_ground(), got_dz = ply:GetKS_w_got(), req_dz = ply:GetKS_w_req() }
-		latch = ply:GetKS_jump_latch() or mv:KeyPressed(IN_JUMP)
-		rlatch = ply:GetKS_roll_latch()
-		cl.atk, cl.lock, cl.sw = ply:GetKS_atk_latch(), ply:GetKS_lock_latch(), (PressHold.unpack(ply:GetKS_sw_latch()))
-		cl.atk_f = ply.GetKS_atk_f and ply:GetKS_atk_f() or 0
-		cl.cast = ply.GetKS_cast_latch and math.floor(ply:GetKS_cast_latch() + 0.5) % 16 or 0
-		cl.rc = ply.GetKS_rc_latch and ply:GetKS_rc_latch() or false
+		if steps then
+			s = load(ply)
+			world = { on_ground = NV.GetKS_w_on_ground(ply), got_dz = NV.GetKS_w_got(ply), req_dz = NV.GetKS_w_req(ply) }
+		else s, still = CV.standStill(ply), true end
+		latch = NV.GetKS_jump_latch(ply) or mv:KeyPressed(IN_JUMP)
+		rlatch = NV.GetKS_roll_latch(ply)
+		cl.atk, cl.lock, cl.sw = NV.GetKS_atk_latch(ply), NV.GetKS_lock_latch(ply), (PressHold.unpack(NV.GetKS_sw_latch(ply)))
+		cl.atk_f = NV.GetKS_atk_f(ply)
+		cl.cast = math.floor(NV.GetKS_cast_latch(ply) + 0.5) % 16
+		cl.rc = NV.GetKS_rc_latch(ply)
 	end
 	rlatch = rlatch or rollPress or false
 	if atkOn and atkPress and not cl.atk then cl.atk_f = kq and pressF or 0 end
-	cl.atk = atkOn and (cl.atk or atkPress) or false
+	cl.atk = atkOn and (cl.atk or atkPress) or riding and (cl.atk or mv:KeyPressed(IN_ATTACK) or mv:KeyPressed(IN_BULLRUSH)) or false
 	if not kq then cl.atk_f = 0 -- feature 0: no press frame (the same netvars on the wire as before; review-D4 Minor 10)
 	elseif (cl.atk_f or 0) < 1 then cl.atk_f = 2 end -- a latch from before the feature / an old save: the step's frame
 	cl.lock = lockOn and (cl.lock or lockPress) or false
@@ -1546,18 +1743,18 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	local autoOn = tgtOn and (keyblade or atkOn)
 	local cands, byId = nil, nil
 	local autoId, hold, lockId = nil, 0, nil
-	local lockEnt = ply:GetLockTarget()
+	local lockEnt = NV.GetLockTarget(ply)
 	if tgtOn then
 		cands, byId = KH2Sora.TargetCands(ply, pos, lockOn and lockEnt or nil)
-		local ae = ply:GetAutoTarget()
+		local ae = NV.GetAutoTarget(ply)
 		autoId = IsValid(ae) and ae:EntIndex() or nil
-		hold = ply:GetAutoHold()
+		hold = NV.GetAutoHold(ply)
 		lockId = (lockOn and IsValid(lockEnt)) and lockEnt:EntIndex() or nil
 	end
 	if SERVER and IsValid(lockEnt) and not lockOn then
 		KH2Sora.Log("LOCK off reason=%s", (CV.Lockon and CV.Lockon:GetBool()) and "weapon" or "feature")
 	end
-	local connected = ply:GetKS_connected()
+	local connected = NV.GetKS_connected(ply)
 
 	-- s7: KH2's battle mode (core/bstance.lua), one BStance.step per GFR of this tick; feature off = the field
 	local bst = battleStep(ply, pos, cands, due)
@@ -1567,14 +1764,14 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	-- queued), so the client's prediction and the server agree. Only while kh2sora_feature_hurt is 1; otherwise the
 	-- queued hit is dropped.
 	local hit = nil
-	if ply:GetHitSeq() ~= ply:GetHitDone() and (n > 0 or not (CV.Hurt and CV.Hurt:GetBool())) then
-		ply:SetHitDone(ply:GetHitSeq())
+	if NV.GetHitSeq(ply) ~= NV.GetHitDone(ply) and (n > 0 or not (CV.Hurt and CV.Hurt:GetBool())) then
+		NV.SetHitDone(ply, NV.GetHitSeq(ply))
 		if CV.Hurt and CV.Hurt:GetBool() then
-			local d = ply:GetHitDir()
+			local d = NV.GetHitDir(ply)
 			local kd = M.from_gmod(d.x, d.y, 0) -- the axis swap lives in movemath; scaled to a unit vector below
 			local kl = math.sqrt(kd.x * kd.x + kd.z * kd.z)
 			if kl > 0 then kd.x, kd.z = kd.x / kl, kd.z / kl else kd.x, kd.z = -math.sin(s.yaw), -math.cos(s.yaw) end
-			hit = { react = ply:GetHitReact(), ks1 = ply:GetHitKs1(), ks2 = ply:GetHitKs2(),
+			hit = { react = NV.GetHitReact(ply), ks1 = NV.GetHitKs1(ply), ks2 = NV.GetHitKs2(ply),
 				dir = { x = kd.x, z = kd.z },
 				low = false } -- GMod has no hit height: the low flinches (A201 / A203) never play (D-T5-1)
 		end
@@ -1584,12 +1781,12 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	-- prediction cannot play the Reflect twice. Given to the tick's first step; a tick with no step keeps it queued.
 	-- kh2sora_feature_guard 0: dropped.
 	local block = nil
-	local bseq = ply:GetBlockSeq()
+	local bseq = NV.GetBlockSeq(ply)
 	if bseq ~= s.block_done then
 		if not guardOn then
 			s.block_done = bseq
 		elseif n > 0 then
-			local d = ply:GetBlockDir()
+			local d = NV.GetBlockDir(ply)
 			local kd = M.from_gmod(d.x, d.y, 0) -- KH ground plane (x, KH z); Loco makes it a unit vector
 			block = { seq = bseq, dir = { x = kd.x, y = kd.z } }
 		end
@@ -1598,22 +1795,22 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	-- drive task 7: Drive Forms input (header "Drive Forms"); feature 0 = none of it (Loco's main path)
 	local driveOn = CV.Drive ~= nil and CV.Drive:GetBool() or false
 	local driveIn = nil
-	cl.rc = driveOn and (cl.rc or mv:KeyPressed(IN_GRENADE1) or mv:KeyPressed(IN_GRENADE2)) or false -- limit task 9
-	local hjumpOff = driveOn and not KH2Sora.GrowthOn(ply, "highjump") -- HUD H4
-	if driveOn then
-		driveIn = { lvs = {}, q = { seq = ply:GetDriveSeq(), form = ply:GetDriveReq() }, limits = {} }
+	local tram = KH2Sora.TownTram ~= nil and next(KH2Sora.TownTram.ents) ~= nil -- D-TOWN-22: its reaction commands (sh_towntram.lua)
+	cl.rc = (driveOn or tram or riding) and (cl.rc or mv:KeyPressed(IN_GRENADE1) or mv:KeyPressed(IN_GRENADE2)) or false -- limit task 9
+	local hjumpOff = steps and driveOn and not KH2Sora.GrowthOn(ply, "highjump") -- HUD H4
+	if steps and driveOn then
+		driveIn = { lvs = {}, q = { seq = NV.GetDriveSeq(ply), form = NV.GetDriveReq(ply) }, limits = abil.forms }
 		if scene or not formOn(driveIn.q.form) then driveIn.q.off = true end -- switched off since the request: refused, refunded
 		for id, cv in pairs(CV.FormLv) do
 			driveIn.lvs[id] = cv and cv:GetInt() or 1
-			driveIn.limits[id] = Forms.limits(id, abilSet)
 		end
 	end
 
 	-- master task 7: base Sora's Aerial Dodge reads Master's level with kh2sora_feature_drive 0 too
 	local adodgeBase = CV.ADodge ~= nil and CV.ADodge:GetBool() or false
-	local adodgeOn = adodgeBase and KH2Sora.GrowthOn(ply, "aerialdodge") -- HUD H4: off on his ability screen (base Sora only)
+	local adodgeOn = steps and adodgeBase and KH2Sora.GrowthOn(ply, "aerialdodge") -- HUD H4: off on his ability screen (base Sora only)
 	local adodgeLv = nil
-	if adodgeBase and not driveIn then
+	if steps and adodgeBase and not driveIn then
 		adodgeLv = {}
 		for id, cv in pairs(CV.FormLv) do adodgeLv[id] = cv and cv:GetInt() or 1 end
 	end
@@ -1621,14 +1818,18 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	local magicIn, noFin, itemIn = magicInput(ply, cl, atkOn and keyblade and not cl.fresh, mv:GetImpulseCommand(), abilSet, s, n)
 
 	local camYaw = M.cam_yaw(mv:GetMoveAngles().y)
-	local gunAim = KH2Sora.WeaponKind(ply) == "gun" -- weapons task 4: aim_yaw per step below
+	local gunAim = steps and KH2Sora.WeaponKind(ply) == "gun" -- weapons task 4: aim_yaw per step below
 	local floor
 	local yawPrev = nil -- s7: Loco's yaw before the last step (YawPrev)
 	for i = 1, n do
 		local input = { stick = Stick.read(sx, sy), jump_down = down or latch, jump_pressed = latch, cam_yaw = camYaw,
 			roll_pressed = rlatch, roll_level = rollLevel, hit = hit, guard_on = guardOn, block = block, kh2clock = kq,
 			aerialrec = aerialOn, aircombo = aircOn, limits = limits, airfinish = afinOn, abil_a = abilA,
-			abil_b = abilB, abil_c = abilC }
+			abil_b = abilB, abil_c = abilC,
+			-- (room for what may follow: a table that grows key by key costs more than the step itself)
+			drive_on = nil, form_lv = nil, drive = nil, form_limits = nil, qrun_on = nil, roll_down = nil, glide_on = nil, formroot = nil, hjump_off = nil, nofinish = nil,
+			adodge_on = nil, magic = nil, cast_slot = nil, item = nil, aim_yaw = nil, guard_aim = nil, combo_ctx = nil, connected = nil, attack_pressed = nil, attack_sub = nil,
+			ledge = nil, react_pressed = nil, form_roll_level = nil }
 		if driveIn and formOn(s.form or 0) and formOn(s.drive_to or 0) then -- master task 7: else Loco's revert "off"
 			input.drive_on, input.form_lv, input.drive, input.form_limits = true, driveIn.lvs, driveIn.q, driveIn.limits
 			input.qrun_on, input.roll_down = (s.form or 0) == 0 and qrunBase or (s.form or 0) ~= 0 and qrunOn, mv:KeyDown(IN_SPEED) -- wisdom task 8: Quick Run lasts while Square is held
@@ -1646,7 +1847,9 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 			input.adodge_on = adodgeOn
 			input.form_lv = input.form_lv or adodgeLv
 		end
-		if driveIn then CV.limitInput(input, s, cl, rollOn) end
+		if KH2Sora.BoardInput then KH2Sora.BoardInput(ply, input, s, cl, world, pos, prev) end
+		if tram and cl.rc and not Loco.Limit.MODES[s.mode] then input.leap = KH2Sora.TownTramLeap(ply, pos) end
+		if driveIn then CV.limitInput(input, s, cl, rollOn) else cl.rc = false end
 		if magicIn then
 			input.magic = magicIn
 			input.cast_slot = cl.cast ~= 0 and cl.cast or nil
@@ -1752,6 +1955,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 		input.ledge = CV.Ledge ~= nil and CV.Ledge:GetBool()
 		world.ledge = input.ledge and KH2Sora.LedgeAt(ply, pos, s) or nil -- ledge grab (sh_ledge.lua)
 		local req = Loco.step(s, input, world)
+		if s.board then KH2Sora.BoardAfter(ply, s, pos) end
 		if s.ev.nomotion then logNoMotion(s.ev.nomotion, formWas) end
 		-- drive task 7 (the server's line: sv_drive.lua). Task 11: once per Drive seq, on the FIRST prediction that has the
 		-- start, first=1|0 = IsFirstTimePredicted(). The request reaches the client as a NetworkVar after it already predicted
@@ -1828,7 +2032,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 		if SERVER and abilA and s.ev.lockturn and CV.Debug:GetBool() then -- abilities_a task 3: trigger 21 after GFR 0
 			local lt = s.ev.lockturn
 			KH2Sora.Log("GABIL turn swing=%s gfr=%d from=%.1f to=%.1f lock=%d", tostring(lt.swing), lt.gfr, math.deg(lt.from),
-				math.deg(lt.to), IsValid(ply:GetLockTarget()) and ply:GetLockTarget():EntIndex() or 0)
+				math.deg(lt.to), IsValid(NV.GetLockTarget(ply)) and NV.GetLockTarget(ply):EntIndex() or 0)
 		end
 		if SERVER and afinOn and CV.Debug:GetBool() then -- aircombo2 task 3: AFIN hold / drop / cmdlock
 			local h = afinHold[ply]
@@ -1874,7 +2078,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 			local seg = pos - back
 			local l2 = seg:LengthSqr()
 			if l2 > 1e-6 then
-				local u = math.Clamp((ply:GetDrawPos() - back):Dot(seg) / l2, 0, 1)
+				local u = math.Clamp((NV.GetDrawPos(ply) - back):Dot(seg) / l2, 0, 1)
 				back = back + seg * u
 			end
 			pos = back
@@ -1932,10 +2136,11 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 			end
 			local keys, rows = wallSet(driveOn and (s.form or 0) or 0)
 			WallHit.each(s.atk, math.max(f0, -1), s.gfr, keys, rows, Blade.window, function(g, win, hand)
-				local tr = wallTrace(ply, pos, s.yaw, s.atk, g, hand, KeybladesW.hand_reach(reach, hand))
+				local tr, mark = wallTrace(ply, pos, s.yaw, s.atk, g, hand, KeybladesW.hand_reach(reach, hand))
 				-- final review I4: KH2's line cast takes only BG polygons flagged for attacks (EXE mode 4,
-				-- attribute bit 0x80); a GMod map has no such flag: a wall = not floor / ceiling, above step height
-				local isWall, why = WallHit.is_wall(tr, pos.z, ply:GetStepSize(), s.mode ~= "airattack")
+				-- attribute bit 0x80); a GMod map has no such flag: a wall = not floor / ceiling, above step height.
+				-- Twilight Town has them: whatever is marked counts
+				local isWall, why = WallHit.is_wall(tr, pos.z, ply:GetStepSize(), s.mode ~= "airattack", mark ~= nil)
 				if tr and tr.Hit and not isWall and SERVER and CV.Debug:GetBool() then
 					KH2Sora.Log("WALL skip swing=%s gfr=%d why=%s nz=%.2f dz=%.1f", s.atk, g, why, tr.HitNormal.z,
 						tr.HitPos.z - pos.z)
@@ -1975,9 +2180,9 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 	if t > 1 then t = 1 elseif t < 0 then t = 0 end
 	local draw = prev + (pos - prev) * t
 	mv:SetOrigin(draw)
-	ply:SetStepPos(pos)
-	ply:SetStepPrev(prev)
-	ply:SetDrawPos(draw)
+	NV.SetStepPos(ply, pos)
+	NV.SetStepPrev(ply, prev)
+	NV.SetDrawPos(ply, draw)
 	if SERVER then KH2Sora.PushWay(ply, pushOn and draw) end -- pushfix: his way
 	local gx, gy, gz = M.to_gmod(s.vel)
 	mv:SetVelocity(Vector(gx, gy, gz) * GFR_S) -- units/s, for animation and other code; we do not integrate it
@@ -1989,16 +2194,17 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 		end
 	end
 	-- targets (Entity / Int NetworkVars; NULL when the feature is off)
-	ply:SetAutoTarget(autoOn and entOf(byId, autoId) or NULL)
-	ply:SetLockTarget((lockOn and tgtOn) and entOf(byId, lockId) or NULL)
-	ply:SetAutoHold(autoOn and hold or 0)
+	NV.SetAutoTarget(ply, autoOn and entOf(byId, autoId) or NULL)
+	NV.SetLockTarget(ply, (lockOn and tgtOn) and entOf(byId, lockId) or NULL)
+	NV.SetAutoHold(ply, autoOn and hold or 0)
 	if yawPrev ~= nil then
-		ply:SetYawPrev(M.gmod_yaw(yawPrev))
-	elseif ply:GetMode() == 0 then
-		ply:SetYawPrev(M.gmod_yaw(s.yaw))
+		NV.SetYawPrev(ply, M.gmod_yaw(yawPrev))
+	elseif NV.GetMode(ply) == 0 then
+		NV.SetYawPrev(ply, M.gmod_yaw(s.yaw))
 	end
 	if kq and cl.atk then cl.atk_f = math.max(1, cl.atk_f - 2 * n) end -- C4: the press's frame after the new last step
-	save(ply, s, world, latch, M.clock_join(rest, clock.frac), rlatch, cl, bst)
+	if still then CV.saveStill(ply, s, latch, M.clock_join(rest, clock.frac), rlatch, cl, bst)
+	else save(ply, s, world, latch, M.clock_join(rest, clock.frac), rlatch, cl, bst) end
 	return true
 end)
 
@@ -2024,6 +2230,7 @@ if SERVER then
 		ply:SetPos(d)
 		local pd1 = IsValid(po) and (po:GetPos() - d):Length() or -1
 		if IsValid(po) then po:SetPos(d, true) end
+		if ply.kh2soraSetAt then ply.kh2soraSetAt.back = d end -- (not somebody else's SetPos: CV.PlaceSet)
 		ply.kh2soraPutBacks = (ply.kh2soraPutBacks or 0) + 1
 		if dbg then
 			local h = ply.kh2soraPutLog or {} -- for kh2sora_dbg_rewind

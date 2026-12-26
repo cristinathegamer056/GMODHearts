@@ -70,7 +70,7 @@ local function release()
 end
 
 -- Each draw of the body has a PrePlayerDraw with all of ours before it: so none of ours may have run less often in a picture than the body was drawn.
--- Counted, not paired: what hangs on a player (our own parts too) calls both hooks again from inside his PostPlayerDraw
+-- Counted, not paired: what hangs on a player calls both hooks again from inside his PostPlayerDraw (not counted for our own parts: KH2Sora.PartsOf)
 local players = setmetatable({}, { __mode = "k" })
 local function record(ply)
 	local r = players[ply]
@@ -110,6 +110,7 @@ for _, name in ipairs(OURS) do
 		have[#have + 1] = name
 		local parts = name == "kh2sora_parts"
 		hook.Add("PrePlayerDraw", name, function(ply, flags)
+			if KH2Sora.PartsOf == ply then return end -- (cl_parts.lua: the engine asks again for each part that hangs on him)
 			local r = record(ply)
 			r[name] = r[name] + 1
 			local a = own(name, pcall(f, ply, flags))
@@ -122,6 +123,7 @@ end
 local after = (hook.GetTable().PostPlayerDraw or {}).kh2sora_parts
 if after then
 	hook.Add("PostPlayerDraw", "kh2sora_parts", function(ply, flags)
+		if KH2Sora.PartsOf == ply then return end -- (cl_parts.lua: the engine asks again for each part that hangs on him)
 		local r = record(ply)
 		r.post = r.post + 1
 		after(ply, flags)
@@ -130,6 +132,7 @@ end
 
 local saidLeft = false
 hook.Add("PostPlayerDraw", "kh2sora_drawhook", function(ply)
+	if KH2Sora.PartsOf == ply then return end -- (cl_parts.lua: the engine asks again for each part that hangs on him)
 	if not cv:GetBool() or not KH2Sora.IsSora(ply) then return end
 	local r = record(ply)
 	r.drawn = r.drawn + 1

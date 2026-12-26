@@ -45,8 +45,7 @@ if R.state then
 		if KH2Sora.FastRoomTell and IsValid(LocalPlayer()) then
 			KH2Sora.FastRoomTell = false -- (not again on this map)
 			local line = "The game may run slower this time. If it lags, close Garry's Mod and start it again: that can help."
-			chat.AddText(Color(255, 200, 80), "[GMODHearts] ", color_white, line)
-			if KH2Sora.OwnLine then KH2Sora.OwnLine(line) end
+			KH2Sora.OwnLine(line)
 		end
 	end)
 end

@@ -157,6 +157,18 @@ class Sounds(unittest.TestCase):
         t["se/se000.win32.scd#19"] = snd("se/se000.win32.scd#19")
         self.assertEqual(sounddata.build_sounds(r, t, s, True)["ui"], {"game_over": "se/se000.win32.scd#19"})
 
+    def test_the_drive_orbs(self):
+        """a Drive orb's own sounds (EXE: kinds 7 and 8 have 30 = it lands, 31 = taken) are effects at a place, not the HUD's; without them: no row"""
+        r, t, s = fixture()
+        r["system"] = {"orb_land": {"sound": "se/se000.win32.scd#30"}, "orb_get": {"sound": "se/se000.win32.scd#31"}}
+        for n in (30, 31):
+            t["se/se000.win32.scd#%d" % n] = snd("se/se000.win32.scd#%d" % n)
+        d = sounddata.build_sounds(r, t, s, True)
+        self.assertEqual({k: v for k, v in d["effects"].items() if k.startswith("orb")}, {"orb_land": "se/se000.win32.scd#30", "orb_get": "se/se000.win32.scd#31"})
+        self.assertFalse(any(k.startswith("orb") for k in d["ui"]))
+        r.pop("system")
+        self.assertNotIn("orb_get", sounddata.build_sounds(r, t, s, True)["effects"])
+
     def test_ui_boss_finish(self):
         # plan 3 Task 6: a boss's finish sound (se000 #23, DATA msn re_deadboss) is a system row the client plays by name
         r, t, s = fixture()
@@ -172,6 +184,8 @@ class Sounds(unittest.TestCase):
         mm = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mm)
         self.assertIn(("boss_finish", 23), mm.SYSTEM)
+        self.assertLessEqual({("orb_land", 30), ("orb_get", 31)}, set(mm.SYSTEM))
+        self.assertLessEqual({"orb_land", "orb_get"}, mm.OPTIONAL)
         # fix round 1: a player whose SCD lacks it loses only that sound (one warning), not the whole mine
         import contextlib
         import io

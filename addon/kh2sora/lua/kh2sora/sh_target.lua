@@ -95,6 +95,51 @@ local function bossRow(ent)
 		noauto = not Actor.auto(ent) or nil }
 end
 
+-- Who could be in anybody's way or sight at all: the players, and every NPC, NextBot and boss of the map (bodies). Looked through once a tick and side,
+-- not once a player (mover speed, 2026-12-24: 32 Soras each looked at every entity round them, a quarter to a half of the Move hook). What an entity is it
+-- stays for its life, so known[] asks each only once; who is dead, whose enemy, where: always asked anew.
+--   KH2Sora.Bodies() -> players, others, known      known[ent] = false: never one of these; "player"
+--   KH2Sora.MayTarget(ply, pos, rad) -> list      who of them may be a target of ply within rad (kindOf decides)
+local known = setmetatable({}, { __mode = "k" }) -- ent -> "player" | true | false
+local young = setmetatable({}, { __mode = "k" }) -- ent -> when first seen: a client may learn a scripted entity's class a little after it came
+local YOUNG = 2 -- s: until then a "no" is asked again
+local BODY_CLASS = "kh2sora_boss" -- (the one class with ent.kh2sora_boss)
+local plyList, otherList, listAt, listFrame = {}, {}, nil, nil
+local count, scanAt, unsure = -1, 0, false
+local AGAIN = 0.25 -- s: looked through anew at the latest (another addon can keep our OnEntityCreated from being called, and the count can stay the same by chance)
+local function isBody(ent)
+	local k = known[ent]
+	if k == nil then
+		k = Actor.is(ent) or ent:GetClass() == BODY_CLASS
+		if not k and CLIENT then
+			unsure = true
+			local now, t = CurTime(), young[ent]
+			if not t or now < t then young[ent] = now return false end
+			if now - t < YOUNG then return false end
+			young[ent] = nil
+		end
+		known[ent] = k and ent:IsPlayer() and "player" or k
+	end
+	return k
+end
+function KH2Sora.Bodies()
+	local tick, frame = engine.TickCount(), CLIENT and FrameNumber() or 0
+	if listAt ~= tick or listFrame ~= frame then
+		local fresh, now, n = listAt == nil, CurTime(), ents.GetCount and ents.GetCount() or -2
+		listAt, listFrame = tick, frame
+		if not fresh and not unsure and n == count and now >= scanAt and now - scanAt < AGAIN then return plyList, otherList, known end
+		count, scanAt, unsure = n, now, false
+		plyList, otherList = player.GetAll(), {}
+		local all = ents.GetAll()
+		for i = 1, #all do
+			local ent = all[i]
+			if known[ent] ~= false and isBody(ent) and not ent:IsPlayer() then otherList[#otherList + 1] = ent end
+		end
+	end
+	return plyList, otherList, known
+end
+hook.Add("OnEntityCreated", "kh2sora_bodies", function() listAt = nil end)
+local FAR = 128 -- u on top of his size: the engine's own box of him may be larger than his body (GUESS, more than any seen)
 local function row(ent, kind)
 	if kind == "boss" then return bossRow(ent) end
 	local c = ent:LocalToWorld(ent:OBBCenter())
@@ -168,23 +213,30 @@ end
 
 function KH2Sora.TargetRow(ply, ent)
 	local kind = kindOf(ply, ent)
+	if kind and KH2Sora.TownWorld and KH2Sora.TownApart(ply, ent) then return nil end -- (as below: his battle stance and a Limit's shots do not mean him either)
 	return kind and row(ent, kind) or nil
 end
 
 function KH2Sora.LockRange() return BStance.lock_cm(cvStance and cvStance:GetInt()) end
 
+local NONE, NOID = {}, {} -- (only to be read, as every answer of TargetCands)
 function KH2Sora.TargetCands(ply, pos, keep_ent)
+	-- nobody on the map whom he could take, the usual case with players alone: no distance to work out
+	if KH2Sora.NobodyFor(ply) and not IsValid(keep_ent) then return NONE, NOID end
 	local rad = Units.khcm_to_u(math.max(KH2Sora.LockRange()) + CAND_MARGIN)
+	local may = KH2Sora.MayTarget(ply, pos, rad)
 	local cands, byId = {}, {}
+	if #may == 0 and not IsValid(keep_ent) then return cands, byId end
 	local function add(ent)
 		local kind = kindOf(ply, ent)
+		if kind and KH2Sora.TownWorld and KH2Sora.TownApart(ply, ent) then return end -- (Twilight Town: in another area, not to be seen from here)
 		if kind and not byId[ent:EntIndex()] then
 			local c = row(ent, kind)
 			cands[#cands + 1] = c
 			byId[c.id] = ent
 		end
 	end
-	for _, ent in ipairs(ents.FindInSphere(pos, rad)) do add(ent) end
+	for i = 1, #may do add(may[i]) end
 	if IsValid(keep_ent) then add(keep_ent) end
 	-- FindInSphere's order is not guaranteed to match between client and server: sort by id so ties pick the same
 	table.sort(cands, function(a, b) return a.id < b.id end)
@@ -200,10 +252,49 @@ function KH2Sora.TargetAim(c, sora)
 	}
 end
 
+-- who of the engine's sphere may be a target of his: another player only counts with kh2sora_pvp 1 or as my duel opponent (kindOf). The engine's list is long (172
+-- entities round eight players with their weapons on gm_construct, 8 us and a table of that size), so it is asked only when somebody's body lies across the
+-- edge: a solid body wholly inside is in it, one far outside is not (sizes and middles of the box, wherever it is moved to from his place). (No order: who asks sorts, or takes the nearest.)
+local function foesOf(ply) return cvPvp and cvPvp:GetBool() or KH2Sora.DuelOpp == nil or KH2Sora.DuelOpp(ply) ~= nil end
+function KH2Sora.NobodyFor(ply)
+	local _, others = KH2Sora.Bodies()
+	return #others == 0 and not foesOf(ply)
+end
+local INSIDE = 8 -- u
+function KH2Sora.MayTarget(ply, pos, rad)
+	local players, others = KH2Sora.Bodies()
+	local foes = foesOf(ply)
+	local out, n = {}, 0
+	for k = 1, foes and 2 or 1 do
+		local list = k == 1 and others or players
+		for i = 1, #list do
+			local e = list[i]
+			if e ~= ply and IsValid(e) then
+				local d, size = pos:DistToSqr(e:WorldSpaceCenter()), e:BoundingRadius() -- (his box's middle and half its diagonal: a boss's box may be far off his place)
+				if d <= (rad + size + FAR) ^ 2 then
+					local r = rad - size - INSIDE
+					if not (r > 0 and d <= r * r and e:IsSolid() and (SERVER or not e:IsDormant())) then return KH2Sora.SphereBodies(pos, rad, foes) end
+					n = n + 1
+					out[n] = e
+				end
+			end
+		end
+	end
+	return out
+end
+function KH2Sora.SphereBodies(pos, rad, foes)
+	local out, n, all = {}, 0, ents.FindInSphere(pos, rad)
+	for i = 1, #all do
+		local k = known[all[i]]
+		if k ~= false and (foes or k ~= "player") then n = n + 1 out[n] = all[i] end
+	end
+	return out
+end
+
 local MASK = MASK_PLAYERSOLID
 local function hull(ply, s, e)
 	local mins, maxs = ply:GetHull()
-	return util.TraceHull({ start = s, endpos = e, mins = mins, maxs = maxs, mask = MASK, filter = ply,
+	return util.TraceHull({ start = s, endpos = e, mins = mins, maxs = maxs, mask = MASK, filter = KH2Sora.NotTown(ply, ply),
 		collisiongroup = COLLISION_GROUP_PLAYER_MOVEMENT })
 end
 

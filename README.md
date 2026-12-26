@@ -12,9 +12,14 @@
 <a href="#troubleshooting">Help</a>
 </p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/080535142e77825dbc0ce81257a0f443ad6844b9/frontpage/data-axel.jpg" alt="Sora and Data Axel on the burning floor, in front of the wall of fire" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-station-plaza.jpg" alt="Three Soras, two of them in costumes, and Roxas in front of the station of Twilight Town, with names over their heads" width="100%"></p>
 
-<p align="center"><b>New in 1.3.0: Data Axel.</b> Fight him alone or with up to seven friends, in his own room with the wall of fire. Data Roxas waits on his stained-glass floor.</p>
+<p align="center"><b>New in 1.4.0: Twilight Town.</b> Walk through the whole town at sunset, from the Sandlot to the Old Mansion and the Mysterious Tower, alone or
+with friends. It is a map of its own, built from your own Kingdom Hearts II. <b>You already have GMODHearts? Run Setup again for Twilight Town.</b></p>
+
+<p align="center"><b>Also new:</b> a skateboard for every map, four costumes for Sora, and names over other players.</p>
+
+<p align="center"><b>Data Axel.</b> Fight him alone or with up to seven friends, in his own room with the wall of fire. Data Roxas waits on his stained-glass floor.</p>
 
 GMODHearts aims to play exactly like the original: speeds, timings, combos, reach and reactions are read from the game's own data or
 measured in the game.
@@ -28,6 +33,15 @@ pictures on this page show.
 > still flickers. **If you are sensitive to flashing lights, please leave this fight out.**
 
 ## What it adds
+
+<table>
+<tr>
+<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-skateboard.jpg" alt="Sora on his skateboard, grinding along a bench in the Sandlot"><br><b>Skateboard</b><br>Tricks, eight decks, and benches and rails to grind on.</td>
+<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-struggle-duel.jpg" alt="Roxas and Sora with raised Keyblades on the Struggle stage in the Sandlot"><br><b>Struggle stage</b><br>Duel a friend on the stage in the Sandlot.</td>
+<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-roxas-room.jpg" alt="Roxas in his room, looking out of the window at the sunset"><br><b>Roxas's Room</b><br>Its door is in Station Heights.</td>
+<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-star-chamber.jpg" alt="Sora in the dark Star Chamber, with glowing stars all around him"><br><b>Star Chamber</b><br>One of the rooms in the Mysterious Tower.</td>
+</tr>
+</table>
 
 <table>
 <tr>
@@ -70,6 +84,9 @@ pictures on this page show.
   - **Anti Form**: as in KH2 you cannot choose it. Sometimes it comes instead of the form you picked.
 - **Roxas** as a second look: his own model, face, portrait and voice on Sora's moves. Each player picks Sora or Roxas in the
   settings, and he stays Roxas in every Drive Form.
+- **Four costumes**: Sora as he looks in **Halloween Town**, **Christmas Town**, **Space Paranoids** and **Timeless River**, each with all its Drive Forms, Keyblade
+  colours, portraits and moving faces. In Timeless River he is black and white, his effects too, and his voice sounds like an old film.
+- **Names over other players** in multiplayer, with health and Drive Form, in four looks.
 - **Boss fights**, alone or with up to seven friends in one ring, with KH2's own start scenes and songs:
   - **Data Roxas**: his moves, The End, Reversal, and his two Keyblades that fight for you afterwards.
   - **Data Axel**: the burning floor, the storm of fire, and Burst Frontier, Overtaker and Clear Light to put the fire out.
@@ -77,6 +94,10 @@ pictures on this page show.
   The fighters see the boss's own arena from KH2, on any map with enough flat ground, or the normal map if they choose it (setting
   **Boss arena**). Call a boss on the page **Boss battles** of the GMODHearts settings, or in the spawn menu (Q) > **Utilities > GMODHearts >
   Bosses**. On a dedicated server only admins can, unless the owner allows everyone. How to win: [player guide](docs/PLAYER_GUIDE.md).
+- **Twilight Town**: the whole town as one map, `gm_twilight_town`: the streets, the stations and trains, Sunset Hill, the Old Mansion and the Mysterious Tower, with
+  KH2's sunset light and music, and the stage of the Struggle in the Sandlot if the host wants it.
+  The map in the download is empty: Setup builds the town from your own game. More in the [player guide](docs/PLAYER_GUIDE.md).
+- **The skateboard** of KH2, on any map, with its tricks and eight decks. In Twilight Town also parked boards to hop on and rails to grind on. No fighting while you ride.
 - **A settings screen** in the look of KH2's pause menu, with every option, a search and help, for mouse, keyboard and controller.
 - **Magic**: Fire, Blizzard, Thunder and Cure, Magnet and Reflect, each in three levels, with MP and MP Charge.
 - **All 24 Keyblades** of KH2, each with its own model, reach, strength, ability and sounds. All players pick their own.
@@ -95,7 +116,7 @@ pictures on this page show.
 ## What you need
 - **Windows** (64-bit) and **Garry's Mod** on Steam
 - **Your own Kingdom Hearts II Final Mix**: the PC version (HD 1.5+2.5 ReMIX, Epic or Steam), or an `.iso` of your own Japanese PS2 disc
-- **Free disk space while Setup works**: 13.4 GB with the PC version, 4.9 GB with the PS2 disc
+- **Free disk space while Setup works**: 16.9 GB with the PC version, 6.3 GB with the PS2 disc
 
 <details>
 <summary><b>The exact versions, disk space and sizes</b></summary>
@@ -109,11 +130,11 @@ pictures on this page show.
   - the PC release, **KINGDOM HEARTS -HD 1.5+2.5 ReMIX-** from the Epic Games Store or Steam (Setup checks the game
     exe and refuses other or modified versions), or
   - the Japanese PS2 disc **KINGDOM HEARTS II FINAL MIX (Japan), SLPM-66675 v1.01**, as an `.iso` image.
-- **Free disk space while Setup runs: 13.4 GB with the PC release, 4.9 GB with the PS2 disc.** Setup checks this first. (If Garry's Mod is on another
-  drive: 0.6 GB there, the rest where GMODHearts is.) An older `build` folder that is still there counts: Setup uses its room again.
-  Afterwards Setup's `build` folder keeps about 9 GB (PC) or 4 GB (disc); you may delete it (it never holds files of yours: those are in
-  `your-files-kept`, see below; the next Setup then starts from the beginning). The finished addon takes about 540 MB from the PC release
-  (185 MB of it music) and about 420 MB from the PS2 disc (126 MB of it music). `Setup.cmd -NoMusic` leaves the music out; adding or
+- **Free disk space while Setup runs: 16.9 GB with the PC release, 6.3 GB with the PS2 disc.** Setup checks this first. (If Garry's Mod is on another
+  drive: 1.3 GB there, the rest where GMODHearts is.) An older `build` folder that is still there counts: Setup uses its room again.
+  Afterwards Setup's `build` folder keeps about 12 GB (PC) or 5 GB (disc); you may delete it (it never holds files of yours: those are in
+  `your-files-kept`, see below; the next Setup then starts from the beginning). The finished addon takes about 1.1 GB from the PC release
+  (185 MB of it music) and about 0.8 GB from the PS2 disc (126 MB of it music). `Setup.cmd -NoMusic` leaves the music out; adding or
   removing it later builds Sora's data again, which takes 10 to 20 minutes.
 - Nothing else to install: the kit brings its own Python and .NET.
 
@@ -135,13 +156,13 @@ Then start Garry's Mod, hold **Q**, open **Utilities > GMODHearts** and press **
    folder of your own with a short path, best `C:\Games\GMODHearts`, so that `Setup.cmd` and the folder `kit` are side by side. Use
    "Extract All...": Setup does not work from inside a zip. GMODHearts already has a small `kit` folder with the licence
    texts: let Windows merge the two. If the kit ends up one folder too deep, Setup finds it there. Do not use `Documents` or the desktop when they belong to
-   OneDrive: it would upload up to 12 GB of build files and can lock them (Setup asks first if you do).
+   OneDrive: it would upload up to 14 GB of build files and can lock them (Setup asks first if you do).
 2. Close Garry's Mod and double-click **`Setup.cmd`**. (Windows may warn about a file from the internet: "More info" >
    "Run anyway".) It
    - finds Kingdom Hearts II Final Mix in your Epic or Steam libraries or the usual game folders,
    - finds Garry's Mod in your Steam libraries (if it cannot find a game, it asks you to drag the folder into its window),
    - builds Sora's data from your game,
-   - makes Garry's Mod's models, textures, sounds and effects from it (both steps together took 32 to 37 minutes on our PC, with other programs running),
+   - makes Garry's Mod's models, textures, sounds and effects from it (both steps together took 28 to 35 minutes on our PC),
    - copies the finished addon into `GarrysMod\garrysmod\addons\kh2sora`, and
    - ends with `Setup done: GMODHearts built into <folder>`. Every path it wrote is listed in `build\setup.log`.
 3. Options, if Setup cannot find something or you want another source:
@@ -170,7 +191,7 @@ Setup, the `kh2sora` folder in your Garry's Mod `addons` and the controller modu
 - With `-Work "<folder>"` the build files go somewhere else. Setup stops if that folder already holds a `kh2` folder (an
   OpenKH extract, for example) that it did not make.
 
-**Update**: unpack the new release over the old one and run `Setup.cmd` again (for 1.3.0 it builds everything again: about 30 to 40 minutes on our PC).
+**Update**: unpack the new release over the old one and run `Setup.cmd` again (for this version it builds everything again: 30 to 40 minutes on our PC).
 **Uninstall**: delete `GarrysMod\garrysmod\addons\kh2sora` and
 `GarrysMod\garrysmod\lua\bin\gmcl_kh2pad_win64.dll` (other files in `lua\bin` belong to other mods), then the
 folder you unpacked (look into `your-files-kept` first). If there is a `garrysmod\models\kh2sora` with a file
@@ -219,6 +240,8 @@ in the console: it swaps Circle and Cross everywhere in these tables. The keyboa
 | Keyblade away / out | L3 | a key for `kh2sora_sheath` |
 | Ask for a duel or accept / decline | Triangle / D-pad Down | E / R |
 | Limit follow-up attacks | Triangle | E |
+| Skateboard (get on in the settings, page **Sora**): tricks, jump, get off | Circle, Cross, Square | Left mouse button, Space, Shift |
+| Skateboard: onto a parked board, onto a rail | Triangle | E |
 | Ability screen | OPTIONS | `kh2sora_abilities`, or the button in the GMODHearts menu |
 | Choose your items and your Keyblade | Create (L1 / R1 changes the page) | `kh2sora_items_menu`, or the button in the GMODHearts menu |
 
@@ -257,6 +280,7 @@ How it works in short:
 ## Multiplayer
 Play in a game you host or on a dedicated server. **Everyone runs Setup with their own Kingdom Hearts II**, and everyone should have the
 same GMODHearts version. Please don't share built files: they are made from the game's data.
+For **Twilight Town** everyone needs this version of GMODHearts: the map comes with it.
 
 <details>
 <summary><b>Hosting, duels and dedicated servers</b></summary>
@@ -265,12 +289,14 @@ same GMODHearts version. Please don't share built files: they are made from the 
   network: each player's game reads the models, sounds and tables of its own build. Use the same GMODHearts version.
 - A player whose build differs from the server's can play. Builds from
   the PC release and from the PS2 disc were tested together, both ways round. If a build does not match (another GMODHearts version, for example), that
-  player's own swings show a little late, and a line in the chat says so (once per map).
+  player's own swings show a little late, and a message says so (once per map).
 - Hosts: set `sv_allowdownload 0` (`cfg\listenserver.cfg` for your own game, `server.cfg` on a dedicated server). The addon never
   sends built files, but a modified client may be able to ask the engine for files (not tested). It also stops direct downloads
   of custom maps and other content, and may stop FastDL (`sv_downloadurl`): Valve's instructions pair that with 1 (not tested).
 - A player **without** a build can join too, but sees Sora players as a normal Garry's Mod character (Kleiner;
   `kh2sora_standin_model` picks another).
+- **Names and costumes**: each player chooses the look of the names, or none, and what Sora wears. A player whose build has no costumes sees normal Sora.
+  For hide and seek the host switches **Names over players** off (settings, page **Features on / off**).
 - **Duels**: two Soras with the Keyblade out stand close together; one asks, the other accepts (see Controls; in chat `!accept`,
   `!decline` and `!surrender`). `kh2sora_pvp 1` lets Soras always hit other players (default 0).
 - **Please do not share built files or upload them anywhere** (Workshop, FastDL, file hosts). They are made from the
@@ -278,11 +304,13 @@ same GMODHearts version. Please don't share built files: they are made from the 
 
 **Dedicated server**
 1. The server needs a complete build too. Without one, Sora works there for nobody, also not for players who have a build;
-   the server's console and the chat say so.
+   the server's console says so, and each player who picks Sora gets a message.
 2. Run Setup on your own PC with your own Kingdom Hearts II. Then copy your finished `garrysmod\addons\kh2sora` folder into the
    server's `garrysmod\addons` folder and restart the server. This is for your own server only: do not put the folder on
    FastDL or the Workshop.
 3. Put the [server settings](docs/SETTINGS.md) you want into `server.cfg`, for example `kh2sora_pvp 1`.
+
+For Twilight Town, copy the folder of this version and start the server with `+map gm_twilight_town`.
 
 The server does not need the controller module. Tested with a Windows server and three players; Linux servers are not tested.
 
@@ -307,6 +335,8 @@ their causes and fixes is in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
   `Setup.cmd` again.
 - It lags: switch your other addons off to test, use the 64-bit Garry's Mod (`x86-64` branch), keep **More room for fast code** on, switch
   **Shadows in the boss arena** off, and start the game again. More in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+- **Costume** is grey in the settings, or the console says `COSTUME no ... in this PC's build`: your build is older than the costumes. Get the newest GMODHearts and run
+  `Setup.cmd` again.
 - `Your GMODHearts build has no Data Axel`: your build is older than this boss. Get the newest GMODHearts and run `Setup.cmd` again.
 - Setup stops with `KH2 not found:`: pass your install folder with `-KH2`. `unsupported KH2 exe` / `unsupported PS2
   disc:`: that game version is not supported (modded exe, another region or disc version).
@@ -324,6 +354,7 @@ their causes and fixes is in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 - Not in this release: summons, the story fights against Roxas and Axel, KH2's other bosses and its enemies.
 - The fight against Data Axel is heavier for the PC than the one against Data Roxas, most of all with eight players.
 - On the normal map (setting **Boss arena**) the boss has no shadow.
+- Twilight Town is without its people, shops, treasure chests and jobs. You do not see the train rides.
 - Xbox pads and Linux servers are not tested. Neither is the Steam Deck: one player told us that it runs there, sometimes well and sometimes
   slowly. Setup itself needs Windows.
 

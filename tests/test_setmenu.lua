@@ -3,8 +3,8 @@ local check = require("lib.check")
 local M, HostSet, Forms, MenuStyle = require("kh2sora.core.setmenu"), require("kh2sora.core.hostset"), require("kh2sora.core.forms"), require("kh2sora.core.menustyle")
 local START = { kh2sora_layout = "jp", kh2sora_magic_shortcuts = "fire,blizzard,thunder,cure", kh2sora_keyblade = "00", kh2sora_my_keyblade = "", kh2sora_cmd_style = MenuStyle.DEFAULT,
 	kh2sora_roll_level = "4", kh2sora_stance_range = "12", kh2sora_hp_max = "100", kh2sora_mp_max = "300", kh2sora_ap_max = "68", kh2sora_item_uses = "1", kh2sora_magic_level = "3",
-	kh2sora_drive_max = "9", kh2sora_music_range = "12", kh2sora_music_volume = "1", kh2sora_snd_gain = "1", kh2sora_fx_bright = "100", kh2sora_standin_model = "a.mdl", kh2sora_valor_keyblade = "30", kh2sora_boss_arena = "1", kh2sora_boss_hints = "1", kh2sora_boss_shadows = "1",
-	kh2sora_master_keyblade = "10", kh2sora_final_keyblade = "30", kh2sora_music = "-1", kh2sora_music_set = "", kh2sora_music_field = "", kh2sora_music_battle = "" }
+	kh2sora_drive_max = "9", kh2sora_music_range = "12", kh2sora_music_volume = "1", kh2sora_snd_gain = "1", kh2sora_fx_bright = "100", kh2sora_standin_model = "a.mdl", kh2sora_valor_keyblade = "30", kh2sora_boss_arena = "1", kh2sora_boss_hints = "1", kh2sora_boss_dark = "1", kh2sora_boss_shadows = "1",
+	kh2sora_master_keyblade = "10", kh2sora_final_keyblade = "30", kh2sora_music = "-1", kh2sora_town_music = "1", kh2sora_town_glow = "1", kh2sora_town_effects = "1", kh2sora_town_names = "1", kh2sora_town_shadows = "1", kh2sora_music_set = "", kh2sora_music_field = "", kh2sora_music_battle = "" }
 for _, r in ipairs(HostSet.ROWS) do START[r.switch] = "1" end
 for _, d in pairs(Forms.DEFS) do if d.lvCvar then START[d.lvCvar] = "7" end end
 local cv, env, rows, st
@@ -69,16 +69,83 @@ check.run("every option of the old page and the six console ones has one place",
 		check.eq(#r.label > 0 and #M.say(r.help, env) > 0, true, r.id .. " has words")
 		check.eq(#M.say(r.help, env) <= 235, true, r.id .. ": its help fits the box (cl_setmenu.lua: three lines of about 84 letters; Power Boosts' last word was cut off)")
 		check.eq((r.label .. M.say(r.help, env)):find("kh2sora_", 1, true), nil, r.id .. ": plain words")
-		check.eq((r.label .. M.say(r.hint, env) .. (r.button or "") .. M.say(r.help, env)):find("[;=_*@]"), nil, r.id .. ": signs KH2's letters lack (PC or PS2 disc)")
+		check.eq((r.label .. M.say(r.hint, env) .. M.say(r.button, env) .. M.say(r.help, env)):find("[;=_*@]"), nil, r.id .. ": signs KH2's letters lack (PC or PS2 disc)")
 	end
 	for _, r in ipairs(HostSet.ROWS) do check.eq(seen[r.switch], true, r.switch) end
 	for _, r in ipairs(HostSet.SETTINGS) do check.eq(seen[r.cvar], true, r.cvar) end
-	for _, c in ipairs({ "my_keyblade", "crown", "float", "face", "gmod_effects", "cmd_style", "magic_shortcuts", "music", "music_volume", "music_range", "music_set", "music_field", "music_battle",
-		"layout", "camera_auto", "boss_intro", "boss_arena", "boss_shadows", "boss_hints", "snd_voice", "snd_gain", "fx_smooth", "fx_bright", "fast_code", "draw_guard", "standin_model" }) do check.eq(seen["kh2sora_" .. c], true, c) end
+	for _, c in ipairs({ "my_keyblade", "crown", "float", "face", "gmod_effects", "cmd_style", "magic_shortcuts", "music", "town_music", "music_volume", "music_range", "music_set", "music_field", "music_battle",
+		"layout", "camera_auto", "boss_intro", "boss_arena", "boss_shadows", "town_shadows", "town_glow", "town_effects", "town_names", "boss_hints", "snd_voice", "snd_gain", "fx_smooth", "fx_bright", "fast_code", "draw_guard", "standin_model" }) do check.eq(seen["kh2sora_" .. c], true, c) end
 	for _, id in ipairs({ "become", "abilities", "items", "fill" }) do check.eq(ids[id], true, id) end
 	local n = 0
 	for _, g in ipairs(M.GROUPS) do for i = 2, #g do n = n + 1; check.eq(HostSet.get(g[i]) ~= nil, true, g[i]) end end
 	check.eq(n, #HostSet.ROWS, "each switch in one group")
+end)
+
+check.run("Names of places: the saved 2 and 3 are shown as such, each choice sends its number, anything odd counts as KH2's own", function()
+	for v, want in pairs({ ["1"] = "KH2's own picture", ["2"] = "Our Japanese picture", ["3"] = "Plain English text", ["0"] = "Off", ["3.0"] = "Plain English text", ["9"] = "KH2's own picture", x = "KH2's own picture" }) do
+		fresh({ kh2sora_town_names = v }); local r = row("townnames"); check.eq(M.entry(r, r.get(env), env), want, v)
+	end
+	for _, o in ipairs(row("townnames").options(env)) do check.eq(line(row("townnames").args(env, o[1])), "kh2sora_town_names " .. o[1]) end
+end)
+
+check.run("Name tags: grey with the host's switch off; between the command menu and the own portraits, with a picture of their own; reset; grey beside an older Spike", function()
+	local ON = { kh2sora_feature_nametags = "1", kh2sora_feature_hud = "1", kh2sora_nametags = "0", kh2sora_nametag_look = "GLASS" }
+	local function open(t)
+		fresh(ON); for k, v in pairs(t or {}) do cv[k] = v end
+		local d = env.def; env.def = function(n) return n == "kh2sora_nametags" and "1" or n == "kh2sora_nametag_look" and "plate" or d(n) end
+	end
+	local function sent() local o = {}; for _, c in ipairs(M.reset(rows, "screen", env)) do o[line(c)] = true end; return o end
+	open()
+	local at = {}
+	for i, r in ipairs(rows) do at[r.id] = i end
+	check.eq(at.nametags > at.chatup and at.nametag_look == at.nametags + 1 and at.ownface == at.nametag_look + 1, true); check.eq(row("nametags").head, "Name tags")
+	check.eq(M.why(row("nametags"), env), nil); check.eq(M.say(row("nametags").hint, env), "in multiplayer")
+	check.eq(line(row("nametags").args(env, 1)), "kh2sora_nametags 1"); check.eq(M.entry(row("nametag_look"), row("nametag_look").get(env), env), "Stained glass")
+	check.eq(sent()["kh2sora_nametags 1"], true, "reset"); check.eq(sent()["kh2sora_nametag_look plate"], true, "reset")
+	open({ kh2sora_nametags = "1", kh2sora_nametag_look = "plate" }); check.eq(sent()["kh2sora_nametags 1"], nil, "nothing to reset"); check.eq(sent()["kh2sora_nametag_look plate"], nil)
+	open(); go("nametag_look"); ev({ confirm = true }); check.eq(#st.drop.options, 4); ev({ cancel = true })
+	local pics = {}
+	for _, it in ipairs(M.items(st, M.list(st, rows, env))) do if it.pic then pics[#pics + 1] = it.pic end end
+	check.eq(table.concat(pics, " "), "cmenu nametag")
+	open(); env.spike_tags = true
+	for _, id in ipairs({ "nametags", "nametag_look" }) do check.eq(M.why(row(id), env), "Spike shows names already: type spike_nametags 0") end
+	open(); env.other_mode = true
+	for _, id in ipairs({ "nametags", "nametag_look" }) do check.eq(M.why(row(id), env), "Only in Sandbox and in modes made from it.") end
+	open({ kh2sora_feature_nametags = "0" })
+	st = M.new(); for i, c in ipairs(M.CATS) do if c.key == "screen" then st.cat = i end end
+	for _, id in ipairs({ "nametags", "nametag_look" }) do
+		check.eq(M.why(row(id), env):find("Names over players", 1, true) ~= nil, true, M.why(row(id), env)); local seen = false
+		for _, x in ipairs(M.list(st, rows, env)) do seen = seen or x.id == id end; check.eq(seen, true, "still there: he reads why")
+	end
+	check.eq(sent()["kh2sora_nametags 1"], nil, "grey: his choice stays")
+	local h = HostSet.by_switch("kh2sora_feature_nametags"); check.eq(h.label, "Names over players"); check.eq(HostSet.get("nametags"), h)
+end)
+check.run("Costume: below Character, five entries, grey what the build lacks, not for Roxas, away with its switch off", function()
+	local ON = { kh2sora_feature_costumes = "1", kh2sora_costume = "none", kh2sora_character = "sora" }
+	local function open(t, built)
+		fresh(ON); for k, v in pairs(t or {}) do cv[k] = v end
+		local d = env.def; env.def = function(n) return n == "kh2sora_costume" and "none" or n == "kh2sora_character" and "sora" or d(n) end
+		env.roxas, env.costumes = true, built or { nm = true, xm = true, tr = true, wi = true }
+	end
+	open(); local r = go("costume")
+	local list, at = M.list(st, rows, env), nil
+	for i, x in ipairs(list) do if x == r then at = i end end
+	check.eq(list[at - 1].id, "character"); check.eq(r.label, "Costume"); check.eq(M.why(r, env), nil); check.eq(M.entry(r, r.get(env), env), "Normal")
+	ev({ confirm = true }); check.eq(#st.drop.options, 5); ev({ down = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_costume nm")
+	open({ kh2sora_costume = "WI" }); check.eq(M.entry(row("costume"), row("costume").get(env), env), "Timeless River")
+	open(nil, { nm = true, xm = false, tr = true, wi = true }); go("costume"); ev({ confirm = true }); ev({ down = true }); ev({ down = true })
+	check.eq(st.drop.options[st.drop.cur][2], "Christmas Town"); check.eq(st.drop.options[st.drop.cur].grey, true); local out = ev({ confirm = true }); check.eq(out.sound, "error"); check.eq(out.run, nil)
+	open(nil, { nm = false, xm = false, tr = false, wi = false }); check.eq(M.why(row("costume"), env), "Not in your build. Run Setup again to add them.")
+	open({ kh2sora_character = "roxas" }); check.eq(M.why(row("costume"), env), "Only for Sora.")
+	open({ kh2sora_character = "roxas" }); env.roxas = false; check.eq(M.why(row("costume"), env), "Only for Sora.", "others see him as Roxas")
+	local function sent() local o = {}; for _, c in ipairs(M.reset(rows, "sora", env)) do o[line(c)] = true end; return o end
+	open({ kh2sora_costume = "tr" }); check.eq(sent()["kh2sora_costume none"], true, "reset")
+	open({ kh2sora_costume = "tr", kh2sora_character = "roxas" }); local o = sent(); check.eq(o["kh2sora_costume none"], true, "reset while it is grey for Roxas"); check.eq(o["kh2sora_character sora"], true)
+	open(); check.eq(sent()["kh2sora_costume none"], nil, "nothing to reset")
+	open({ kh2sora_feature_costumes = "0", kh2sora_costume = "tr" })
+	for _, x in ipairs(M.list(M.new(), rows, env)) do check.eq(x.id ~= "costume", true) end
+	for _, x in ipairs(M.find(rows, "costume", env)) do check.eq(x.id ~= "costume", true) end
+	check.eq(sent()["kh2sora_costume none"], nil, "the switch off: his choice stays")
 end)
 
 check.run("what is sent: the menu's own commands", function()
@@ -166,7 +233,7 @@ check.run("Sora or Roxas: grey with the reason without him in the build", functi
 end)
 
 check.run("cursor, pages and scrolling: the cursor's row is always on the screen", function()
-	fresh(); env.bosses = "roxas=Roxas;axel=Axel"; ev({ up = true }); check.eq(st.cur, 6, "round"); ev({ down = true }); check.eq(st.cur, 1)
+	fresh(); env.bosses = "roxas=Roxas;axel=Axel"; ev({ up = true }); check.eq(st.cur, 9, "round"); ev({ down = true }); check.eq(st.cur, 1)
 	ev({ prev = true }); check.eq(st.cat, 8); ev({ next = true }); check.eq(st.cat, 1); ev({ cat = 5 }); check.eq(st.cat, 5)
 	for c = 1, #M.CATS do
 		st = M.new(); st.cat = c
@@ -253,7 +320,7 @@ check.run("shadows in the boss arena: the player's own, beside the arena; grey o
 	fresh()
 	local r = row("bossshadows")
 	check.eq(r.label, "Shadows in the boss arena"); check.eq(r.host, nil); check.eq(r.cat .. r.head, row("bossarena").cat .. row("bossarena").head)
-	local at = {}; for i, x in ipairs(rows) do at[x.id] = i end; check.eq(at.bossshadows, at.bossarena + 1, "right under it")
+	local at = {}; for i, x in ipairs(rows) do at[x.id] = i end; check.eq(at.bossshadows, at.bossarena + 2, "under it and the dark round the fire")
 	env.may_set, env.may_switch = false, false; check.eq(M.why(r, env), nil, "a guest may")
 	go("bossshadows"); check.eq(cmd(ev({ confirm = true })), "kh2sora_boss_shadows 0")
 	check.eq(#M.reset(rows, "screen", env), 0, "the start value")
@@ -265,11 +332,33 @@ check.run("shadows in the boss arena: the player's own, beside the arena; grey o
 		check.eq(hit, true, w)
 	end
 	cv.kh2sora_boss_arena = "0"; check.eq(type(M.why(r, env)), "string")
+	env.town_here = true; check.eq(M.why(r, env), nil, "the hidden arena there is always the boss's own"); env.town_here = nil
 	local sent = {}; for _, c in ipairs(M.reset(rows, "screen", env)) do sent[line(c)] = true end
 	check.eq(sent["kh2sora_boss_shadows 1"] and sent["kh2sora_boss_arena 1"], true, "a reset takes them back also while the row is grey")
 	cv.kh2sora_boss_arena = "1"
 	local def = env.def
 	env.def = function(n) if n == "kh2sora_boss_shadows" then return nil end return def(n) end
+	check.eq(type(M.why(r, env)), "string"); check.eq(#M.reset(rows, "screen", env), 0, "no such setting: nothing to send")
+end)
+
+check.run("the dark round Data Axel's fire: the player's own, right under the arena; grey while the boss's own arena is chosen (D-BOSS-218)", function()
+	fresh()
+	local r = row("bossdark")
+	check.eq(r.label, "Dark around Data Axel's fire"); check.eq(r.host, nil); check.eq(r.cat .. r.head, row("bossarena").cat .. row("bossarena").head)
+	local at = {}; for i, x in ipairs(rows) do at[x.id] = i end; check.eq(at.bossdark, at.bossarena + 1, "right under it")
+	env.may_set, env.may_switch = false, false
+	check.eq(M.why(r, env):find("Normal map", 1, true) ~= nil, true, "the reason names the way out"); go("bossdark"); check.eq(cmd(ev({ confirm = true })), nil)
+	cv.kh2sora_boss_arena = "0"; check.eq(M.why(r, env), nil, "a guest may")
+	go("bossdark"); check.eq(cmd(ev({ confirm = true })), "kh2sora_boss_dark 0"); cv.kh2sora_boss_dark = "0"; go("bossdark"); check.eq(cmd(ev({ confirm = true })), "kh2sora_boss_dark 1")
+	cv.kh2sora_boss_arena = "1"
+	local back = M.reset(rows, "screen", env); check.eq(#back, 1); check.eq(line(back[1]), "kh2sora_boss_dark 1", "a reset takes it back also while the row is grey")
+	for _, w in ipairs({ "axel", "fire", "dark", "flags" }) do
+		st = M.new(); st.query = w
+		local hit = false; for _, x in ipairs(M.list(st, rows, env)) do hit = hit or x.id == "bossdark" end
+		check.eq(hit, true, w)
+	end
+	local def = env.def
+	env.def = function(n) if n == "kh2sora_boss_dark" then return nil end return def(n) end
 	check.eq(type(M.why(r, env)), "string"); check.eq(#M.reset(rows, "screen", env), 0, "no such setting: nothing to send")
 end)
 
@@ -279,6 +368,7 @@ check.run("the boss arena: the player's own choice, two words; where nothing mak
 	check.eq(r.label, "Boss arena"); check.eq(r.host, nil); check.eq(r.cat, "screen"); check.eq(r.head, row("bossintro").head, "beside the boss's other one of his own")
 	env.may_set, env.may_switch = false, false; check.eq(M.why(r, env), nil, "a guest may")
 	check.eq(r.help:find("a boss fight", 1, true) ~= nil, true, "not Roxas' alone: every boss has his own arena")
+	check.eq(r.help:find("In the hidden arena you always see the boss's own arena.", 1, true) ~= nil, true)
 	check.eq(M.entry(r, r.get(env), env), "Boss's own arena"); check.eq(line(r.args(env, "0")), "kh2sora_boss_arena 0")
 	check.eq(#M.reset(rows, "screen", env), 0, "the start value")
 	cv.kh2sora_boss_arena = "0"; check.eq(M.entry(r, r.get(env), env), "Normal map")
@@ -294,6 +384,45 @@ check.run("the boss arena: the player's own choice, two words; where nothing mak
 	env.def = function(n) if n == "kh2sora_boss_arena" then return nil end return def(n) end
 	check.eq(M.entry(r, r.get(env), env), "Boss's own arena"); check.eq(type(M.why(r, env)), "string"); check.eq(#M.reset(rows, "screen", env), 0)
 	go("bossarena"); check.eq(cmd(ev({ confirm = true })), nil); check.eq(st.drop, nil)
+end)
+
+check.run("Twilight Town plays its music: right under KH2 music, his own; grey with the reason while KH2 music is off or plays everywhere", function()
+	fresh()
+	local r = row("townmusic")
+	check.eq(r.label, "Twilight Town plays its music"); check.eq(r.kind, "check"); check.eq(r.host, nil); check.eq(r.get(env), 1, "how it starts")
+	local at = {}; for i, x in ipairs(rows) do at[x.id] = i end; check.eq(at.townmusic, at.music + 1)
+	check.eq(M.say(r.help, env), "Only on the Twilight Town map and while you are Sora, also when KH2 music plays only in boss fights. Videos and streams with it can be claimed or muted.")
+	env.may_set, env.may_switch = false, false; check.eq(M.why(r, env), nil, "a guest may")
+	go("townmusic"); check.eq(cmd(ev({ confirm = true })), "kh2sora_town_music 0")
+	for v, why in pairs({ ["0"] = "KH2 music is off.", ["0.0"] = "KH2 music is off.", ["1"] = "KH2 music plays everywhere.", ["1.000000"] = "KH2 music plays everywhere." }) do
+		cv.kh2sora_music = v; check.eq(M.why(r, env), why, v); go("townmusic"); check.eq(ev({ confirm = true }).run, nil, v)
+	end
+	cv.kh2sora_music, cv.kh2sora_town_music = "0", "0"
+	local sent = {}; for _, c in ipairs(M.reset(rows, "music", env)) do sent[line(c)] = true end
+	check.eq(sent["kh2sora_music -1"] and sent["kh2sora_town_music 1"], true, "a reset takes both back, also while the row is grey")
+	fresh({ kh2sora_feature_music = "0" }); check.eq(M.why(r, env) ~= nil, true, "the host's switch")
+	fresh(); st.query = "twilight"; local hit; for _, x in ipairs(M.list(st, rows, env)) do hit = hit or x.id == "townmusic" end; check.eq(hit, true)
+end)
+
+check.run("the soft glow in Twilight Town: his own, beside its shadows, a guest may", function()
+	fresh()
+	local r = row("townglow")
+	check.eq(r.label, "Soft glow in Twilight Town"); check.eq(r.host, nil); check.eq(r.cat, row("townshadows").cat); check.eq(r.get(env), 1)
+	env.may_set, env.may_switch = false, false; check.eq(M.why(r, env), nil)
+	go("townglow"); check.eq(cmd(ev({ confirm = true })), "kh2sora_town_glow 0")
+	go("townfx"); check.eq(cmd(ev({ confirm = true })), "kh2sora_town_effects 0")
+	cv.kh2sora_town_glow = "0"; go("townglow"); check.eq(cmd(ev({ confirm = true })), "kh2sora_town_glow 1")
+end)
+
+check.run("shadows in Twilight Town: his own, on the page Screen and controls, also away from the town", function()
+	fresh()
+	local r = row("townshadows")
+	check.eq(r.label, "Shadows in Twilight Town"); check.eq(r.kind, "check"); check.eq(r.host, nil); check.eq(r.cat, row("bossshadows").cat); check.eq(r.get(env), 1)
+	env.may_set, env.may_switch = false, false; check.eq(M.why(r, env), nil, "a guest may")
+	go("townshadows"); check.eq(cmd(ev({ confirm = true })), "kh2sora_town_shadows 0")
+	cv.kh2sora_town_shadows = "0"; go("townshadows"); check.eq(cmd(ev({ confirm = true })), "kh2sora_town_shadows 1")
+	local back = M.reset(rows, "screen", env); check.eq(#back, 1); check.eq(line(back[1]), "kh2sora_town_shadows 1")
+	fresh(); st.query = "twilight"; local hit; for _, x in ipairs(M.list(st, rows, env)) do hit = hit or x.id == "townshadows" end; check.eq(hit, true)
 end)
 
 check.run("docs/SETTINGS.md names every setting the menu has", function()
@@ -318,4 +447,33 @@ check.run("docs/SETTINGS.md names every setting the menu has", function()
 	for _, r in ipairs(HostSet.SETTINGS) do if not dev[r.cvar] and not has(r.cvar) then miss[#miss + 1] = r.cvar end end
 	check.eq(#names > 60, true); check.eq(has("kh2sora_feature_nothing"), nil)
 	check.eq(table.concat(miss, " "), "", "not in docs/SETTINGS.md")
+end)
+
+check.run("the Twilight Town map: a switch of the host's under Screen and music; the Sandlot's day comes and goes with it", function()
+	fresh({ kh2sora_feature_town = "0" })
+	local r = row("feature_town")
+	check.eq(r.label, "Twilight Town map"); check.eq(r.head, "Screen and music"); check.eq(r.cat, "features"); check.eq(r.host, "switch"); check.eq(r.get(env), 0)
+	check.eq(M.say(r.help, env), "Kingdom Hearts II's Twilight Town on its own map, built from each player's own game. Off: only a plain floor there. Other maps never change.")
+	go("feature_town"); check.eq(cmd(ev({ confirm = true })), "kh2sora_menu_feature town 1")
+	local function day() for _, x in ipairs(M.list({ cat = 6, query = "", cur = 1, first = 1 }, rows, env)) do if x.id == "town_day" then return true end end return false end
+	check.eq(day(), false); cv.kh2sora_feature_town = "1"; check.eq(day(), true)
+	env.may_switch = false; check.eq(M.why(r, env), M.WHY_SWITCH); env.may_switch = true
+end)
+
+check.run("the Sandlot's day: a host's list on the page Gameplay; grey where it cannot be changed, with the reason; not there while the town is switched off", function()
+	fresh({ kh2sora_town_day = "0", kh2sora_feature_town = "1" })
+	env.town_here, env.town_days = true, "0 1"
+	local r = row("town_day")
+	check.eq(r.label, "The Sandlot"); check.eq(r.cat, "play"); check.eq(r.host, true); check.eq(r.kind, "list")
+	check.eq(M.say(r.help, env), "The day of the Struggle has the stage in the middle. For everyone on the server.")
+	local o = {}; for i, c in ipairs(r.options(env)) do o[i] = c[1] .. "=" .. c[2] end
+	check.eq(table.concat(o, " | "), "0=Normal day | 1=Day of the Struggle"); check.eq(r.get(env), "0"); check.eq(M.why(r, env), nil)
+	go("town_day"); ev({ confirm = true }); ev({ down = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_menu_town_day 1")
+	cv.kh2sora_town_day = "1"; check.eq(r.get(env), "1"); local sent = {}; for _, c in ipairs(M.reset(rows, "play", env)) do sent[line(c)] = true end; check.eq(sent["kh2sora_menu_town_day 0"], true, "a reset")
+	local function grey(why) check.eq(M.why(r, env), why); go("town_day"); check.eq(ev({ confirm = true }).run, nil, why); for _, c in ipairs(M.reset(rows, "play", env)) do check.eq(line(c):find("town_day", 1, true), nil) end end
+	env.boss_fight = true; grey("Not during a fight."); env.boss_fight = nil; env.duel = true; grey("Not during a fight."); env.duel = false; env.others_fight = true; grey("Not during a fight."); env.others_fight = false
+	env.town_days = "0"; grey("Not in the server's build. Run Setup again."); env.town_days = "1"; grey("Not in the server's build. Run Setup again.")
+	env.town_here = false; grey("Only on the Twilight Town map."); env.town_here, env.town_days = nil, nil; grey("Only on the Twilight Town map.")
+	env.town_here, env.town_days, env.may_set = true, "0 1", false; grey(M.WHY_SET); env.may_set = true
+	cv.kh2sora_feature_town = "0"; for _, x in ipairs(M.list({ cat = 6, query = "", cur = 1, first = 1 }, rows, env)) do check.eq(x.id == "town_day", false) end
 end)

@@ -268,7 +268,8 @@ end
 
 local lastSet = {} -- the decoded strings (a few players' loadouts; read every Move)
 local lastN = 0
-function AbilMenu.effective(on, s, convar_set)
+-- the same set, not a copy: only to be read (every tick: sh_abil.lua)
+function AbilMenu.look(on, s, convar_set)
 	if not on or not s or s == "" then return convar_set end
 	local set = lastSet[s]
 	if set == nil then
@@ -276,7 +277,12 @@ function AbilMenu.effective(on, s, convar_set)
 		set = AbilMenu.decode(s) or false
 		lastSet[s], lastN = set, lastN + 1
 	end
-	if not set then return convar_set end
+	return set or convar_set
+end
+
+function AbilMenu.effective(on, s, convar_set)
+	local set = AbilMenu.look(on, s, convar_set)
+	if set == nil or set == convar_set then return convar_set end
 	local out = {}
 	for k, v in pairs(set) do out[k] = v end
 	return out

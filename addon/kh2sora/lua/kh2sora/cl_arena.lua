@@ -12,16 +12,18 @@
 --   KH2Sora.ArenaDraw(depth, sky, sky3d) | nil    every effect hook of PostDrawTranslucentRenderables calls it first; the first one draws. nil = no glass
 --   KH2Sora.ArenaSkip(key, fn, a, b) -> true | nil   "not now": fn(a, b) is called on the glass, once for a key (an entity, a name). The field is nil = no glass
 --   KH2Sora.ArenaHides(ply) -> bool | nil   he is not seen on this screen now (outside the ring): his name must not show either. nil = no glass
+--   KH2Sora.ArenaCovers() -> bool | nil     what is drawn of the map now will be wiped as a whole, so it need not be drawn (cl_town.lua). nil = no glass
 --   KH2Sora.ArenaLoads() -> bool            it is wanted and not there yet (KH2's start scene stays black until then: cl_boss.lua)
 --   KH2Sora.ArenaBegan -> s | nil           when this glass began to come out of the black (core/arena.lua fade), 0 = it was there at once (cl_bosswall.lua)
--- Setting: kh2sora_boss_arena 1 = the glass platform, 0 = the normal map; read every frame. Log: "ARENA on ..", "ARENA off why=..", "ARENA <what is missing>"
+-- Setting: kh2sora_boss_arena 1 = the glass platform, 0 = the normal map; read every frame. In Twilight Town's hidden arena it does not count: there is no map up there that one
+-- could want to see (user's wish, D-TOWN-24); its plain floor (cl_townarena.lua) is for a build without the picture. Log: "ARENA on ..", "ARENA off why=..", "ARENA <what is missing>"
 local Arena = include("kh2sora/core/arena.lua")
 local ArenaData = include("kh2sora/core/arenadata.lua")
 assert(Arena and ArenaData, "kh2sora: a core file of cl_arena.lua did not load")
 if not KH2Sora.ArenaShadow then include("kh2sora/cl_arenashadow.lua") end
 local Shadow = KH2Sora.ArenaShadow
 
-local cv = CreateClientConVar("kh2sora_boss_arena", "1", true, false, "Boss fights: 1 = in KH2's own arena, 0 = on the normal map (this client only)", 0, 1)
+local cv = CreateClientConVar("kh2sora_boss_arena", "1", true, false, "Boss fights: 1 = in KH2's own arena, 0 = on the normal map, but in Twilight Town's hidden arena always in KH2's own (this client only)", 0, 1)
 local HOOK = "kh2sora_arena"
 -- building: ms a frame, or half of a long frame up to MOST (a slow PC, a game that still loads), MOST in any case after LATE s and behind the black of KH2's start scene; corners between two looks at the clock
 local SLICE, MOST, LATE, PIECE = 4, 50, 1, 400
@@ -40,15 +42,16 @@ local queue, n, queued = {}, 0, {}
 local hidden, near, lookAt = {}, {}, 0 -- the map's things hidden; NPCs near the ring; when to look for both again
 
 local function log(...) KH2Sora.Log(...) end
-local function mainPass(depth, sky, sky3d) return not (depth or sky or sky3d) and not render.GetRenderTarget() end
+-- (sky alone says nothing: a map without a 3D sky (gm_twilight_town) has its sky in the main picture: GMod says sky = true, sky3d = false there (live 2026-12-24))
+local function mainPass(depth, sky, sky3d) return not (depth or sky3d or sky3d == nil and sky) and not render.GetRenderTarget() end
 
 -- ------------------------------------------------------------------ build and drop
 local function ground(p)
 	local s, e = Vector(0, 0, p.z + 40), Vector(0, 0, p.z - 60)
-	local ask = { start = s, endpos = e, mask = MASK_SOLID_BRUSHONLY }
+	local ask = { start = s, endpos = e }
 	return function(x, y) -- in the world
 		s.x, s.y, e.x, e.y = x, y, x, y
-		local t = util.TraceLine(ask)
+		local t = KH2Sora.MapLine(ask)
 		return t.Hit and not t.StartSolid and t.HitPos.z - p.z or nil
 	end
 end
@@ -75,7 +78,7 @@ end
 local function drop(why)
 	local o = on
 	on, pending, missed, n, queue, queued = nil, false, 0, 0, {}, {}
-	KH2Sora.ArenaDraw, KH2Sora.ArenaSkip, KH2Sora.ArenaHides = nil, nil, nil
+	KH2Sora.ArenaDraw, KH2Sora.ArenaSkip, KH2Sora.ArenaHides, KH2Sora.ArenaCovers = nil, nil, nil, nil
 	KH2Sora.ArenaBegan = nil
 	hook.Remove("PreDrawOpaqueRenderables", HOOK)
 	hook.Remove("PrePlayerDraw", HOOK)
@@ -328,19 +331,9 @@ local function floor(o, light)
 	shaded(o, "lay", o, push, pop)
 end
 
-local function weapon(p) -- what a fighter holds: an entity of its own, drawn in the solid pass and wiped with it
-	local w = p:GetActiveWeapon()
-	if not IsValid(w) or w:GetNoDraw() then return end
-	if w.RenderOverride then w:RenderOverride()
-	elseif w.DrawWorldModel then w:DrawWorldModel()
-	else w:DrawModel() end
-end
+local weapon, other = Shadow.weapon, Shadow.other -- (what he holds is an entity of its own, drawn in the solid pass and wiped with it)
 
 -- NPCs and NextBots that walked into the ring: they can hit, so they are seen (the engine's own draw of them was wiped)
-local function other(e)
-	if e.RenderOverride then e:RenderOverride() elseif e.Draw then e:Draw() else e:DrawModel() end
-	if e.GetActiveWeapon then weapon(e) end
-end
 local function others(o, fn)
 	local p = o.place
 	for _, e in ipairs(near) do
@@ -359,12 +352,9 @@ local function casters(o)
 		local e = q.key
 		if e == "limit" then
 			for _, b in ipairs(KH2Sora.LimitThrown and KH2Sora.LimitThrown() or {}) do list[#list + 1] = { at = b.at, kind = "weapon", draw = b.draw } end
-		elseif type(e) ~= "string" and IsValid(e) and (e:IsPlayer() or e.kh2sora_boss or e.kh2sora_ally and not (e.GetMHide and e:GetMHide() == 1)) then
-			local a = e.kh2sora_boss and KH2Sora.BossAlpha and KH2Sora.BossAlpha(e) or 1
-			if a > 0 then list[#list + 1] = { ent = e, alpha = a, kind = e.kh2sora_ally and "weapon" or e.kh2sora_boss and e.GetBossName and e:GetBossName() or "fighter", draw = function()
-				if a < 1 then KH2Sora.BossDraw(e, true) else q.fn(q.a, q.b) end
-				if e:IsPlayer() then weapon(e) end
-			end } end
+		elseif type(e) ~= "string" and IsValid(e) and (e:IsPlayer() or e.kh2sora_boss or e.kh2sora_ally) then
+			local f = Shadow.of(e, function() q.fn(q.a, q.b) end)
+			if f.alpha > 0 then list[#list + 1] = f end
 		end
 	end
 	others(o, function(e)
@@ -373,6 +363,9 @@ local function casters(o)
 	return list
 end
 
+-- Twilight Town's hidden arena (cl_townarena.lua): there is no map to go back to up there. Whoever has been taken there keeps this picture until he is on his way home: beaten, with
+-- the boss gone, out of the fight
+local function up(p) return KH2Sora.TownArenaUp ~= nil and KH2Sora.TownArenaUp(p) end
 local NOBODY = {}
 local function all(o)
 	local black, light = Arena.fade(CurTime(), o.t0)
@@ -392,6 +385,7 @@ local function all(o)
 		render.ClearDepth()
 	end
 	render.SetToneMappingScaleLinear(Vector(1, 1, 1)) -- the map's exposure is not this place's
+	if KH2Sora.CostumeGlow then KH2Sora.CostumeGlow(1) end -- (Space Paranoids' lines even it out: cl_costumeglow.lua)
 	if black >= 1 then
 		if not o.noShade then shaded(o, "take", o, Shadow.wanted() and casters(o) or NOBODY) end
 		floor(o, light)
@@ -406,6 +400,11 @@ local function all(o)
 		end
 	end
 	others(o, other)
+	local me = LocalPlayer()
+	if me.Alive and not me:Alive() and up(me) then -- (as on the map after his death: his own body lies there, when he does not float)
+		local rag = me:GetRagdollEntity()
+		if IsValid(rag) and not rag:GetNoDraw() then other(rag) end
+	end
 end
 
 local function draw(depth, sky, sky3d)
@@ -414,8 +413,10 @@ local function draw(depth, sky, sky3d)
 	local tone, fog = render.GetToneMappingScaleLinear(), render.GetFogMode()
 	render.FogMode(MATERIAL_FOG_NONE)
 	local ok, err = pcall(all, on)
+	if not ok then Shadow.clean() end -- (first: the haze it gives back is this place's, none)
 	render.SuppressEngineLighting(false)
 	render.SetToneMappingScaleLinear(tone)
+	if KH2Sora.CostumeGlow then KH2Sora.CostumeGlow(tone.x) end
 	render.FogMode(fog)
 	for i = 1, n do queued[queue[i].key] = nil end
 	n = 0
@@ -423,13 +424,12 @@ local function draw(depth, sky, sky3d)
 	while pushed > 0 do pop() end
 	render.OverrideDepthEnable(false)
 	cam.IgnoreZ(false)
-	Shadow.clean()
 	fail("error: " .. tostring(err))
 end
 
 -- who stands outside the ring is on the map, and that is gone
 local function inFight(p)
-	return KH2Sora.BossOf(p) == on.place.ent or KH2Sora.BossScene ~= nil and KH2Sora.BossScene(p) ~= nil or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(p) > 0
+	return up(p) or KH2Sora.BossOf(p) == on.place.ent or KH2Sora.BossScene ~= nil and KH2Sora.BossScene(p) ~= nil or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(p) > 0
 end
 
 local function hides(p) return p:IsPlayer() and not inFight(p) end
@@ -449,15 +449,26 @@ local function skip(key, fn, a, b)
 	return true
 end
 
+-- (pending: only between the start of this screen's own picture and our wipe)
+local function covers() return pending and not render.GetRenderTarget() and Arena.fade(CurTime(), on.t0) >= 1 end
+
+-- does he want KH2's arena: the setting, or a fight in the hidden arena: he is up there, on his way, or its picture is still on (his end scene)
+local function asked()
+	if cv:GetBool() then return true end
+	local me = LocalPlayer()
+	return IsValid(me) and up(me) or KH2Sora.TownGoesUp ~= nil and KH2Sora.TownGoesUp() or place ~= nil and KH2Sora.TownArenaIn ~= nil and KH2Sora.TownArenaIn(place) or false
+end
+
 local function scened() return KH2Sora.BossIntroHolds ~= nil and KH2Sora.BossIntroHolds() end -- KH2's start scene has this screen
 
 local function show(o) -- it is all there: from here on this screen is the glass's
 	local begun = LocalPlayer():GetNW2Float("kh2sora_introt", 0)
 	-- it fades in at the fight's start only; not under KH2's start scene: that has its own way out of black, as KH2's room
 	o.t0 = not o.place.seen and begun > 0 and o.born - begun < OPENING and not scened() and CurTime() or 0
+	if o.t0 > 0 and KH2Sora.TownVeil and KH2Sora.TownVeil() >= 1 then o.t0 = o.t0 - Arena.BLACK end -- (out of the town's dark: it is black already)
 	o.place.seen = true
 	KH2Sora.ArenaBegan = o.t0
-	KH2Sora.ArenaDraw, KH2Sora.ArenaSkip, KH2Sora.ArenaHides = draw, skip, hides
+	KH2Sora.ArenaDraw, KH2Sora.ArenaSkip, KH2Sora.ArenaHides, KH2Sora.ArenaCovers = draw, skip, hides, covers
 	hook.Add("PreDrawOpaqueRenderables", HOOK, function(depth, sky, sky3d)
 		if not mainPass(depth, sky, sky3d) then return end
 		if pending then -- the last picture's see-through pass never came (another addon stops it): nobody would be seen
@@ -522,7 +533,7 @@ end
 -- once a boss's pictures are in the list there is nothing more to do
 local warmed = nil
 function KH2Sora.ArenaWarm(add, boss)
-	if warmed == boss or not cv:GetBool() then return end
+	if warmed == boss or not asked() then return end
 	if data == nil then return add("arena table", readData) end
 	warmed = boss
 	local E = data and ArenaData.entry(data, boss)
@@ -538,10 +549,11 @@ local function think()
 	if ring and boss:GetBossName() ~= "" and not (place and place.ent == boss) then
 		place = { ent = boss, name = boss:GetBossName(), x = ring.x, y = ring.y, z = ring.z, r = ring.r, yaw = boss:GetRingYaw() }
 	end
-	local here = place ~= nil and IsValid(place.ent)
-	local want = here and bad ~= place.ent and Arena.want({ setting = cv:GetBool(), ring = true, fighter = ring ~= nil and boss == place.ent,
+	local there = place ~= nil and up(me) and KH2Sora.TownArenaIn(place) -- (not the arena of a fight in the town just before)
+	local here = place ~= nil and (IsValid(place.ent) or there)
+	local want = here and bad ~= place.ent and Arena.want({ setting = asked(), ring = true, fighter = ring ~= nil and boss == place.ent or there,
 		scene = KH2Sora.BossScene ~= nil and KH2Sora.BossScene(me) ~= nil, down = KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0 })
-	if on and (not want or on.place ~= place) then drop(not here and "boss gone" or not cv:GetBool() and "setting" or "not fighting") end
+	if on and (not want or on.place ~= place) then drop(not here and "boss gone" or not asked() and "setting" or "not fighting") end
 	if want and not on then
 		if data == nil then
 			readData()
@@ -560,7 +572,7 @@ end
 
 function KH2Sora.ArenaLoads()
 	if on then return not on.ready end
-	return cv:GetBool() and data ~= false and not (place and bad == place.ent)
+	return asked() and data ~= false and not (place and bad == place.ent)
 end
 
 function KH2Sora.ArenaWake() hook.Add("Think", HOOK, think) end

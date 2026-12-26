@@ -379,6 +379,32 @@ check.run("test_cl_input_react_live_and_duel", function()
 	end)
 end)
 
+check.run("the tram's reaction command: the press goes in the command, once a press, with E or Triangle; E stays his where nothing is offered", function()
+	withLimit(function()
+		local sent, used = 0, 0
+		_G.net = { Start = function() sent = sent + 1 end, WriteUInt = function() end, WriteEntity = function() end, SendToServer = function() end }
+		lmode = "idle"
+		local offered = { id = "tram_rc", action = "tram", keys = { use = true } }
+		S.ReactionSlot, S.CMenuRcUsed = { top = function() return offered end }, function() used = used + 1 end
+		for _, way in ipairs({ { TRI }, { nil, IN_USE } }) do
+			fresh() seenRc = {} ptick(0)
+			local n = 0
+			for i = 1, 30 do
+				local c = ptick(i <= 5 and way[1] or 0, i <= 5 and way[2] or nil)
+				if rc(c) then n = n + 1 end
+				check.eq(c:KeyDown(IN_USE), false, "GMod does not see it")
+				if i == 3 then offered = nil end -- (it is offered no more: the press still arrives)
+				if i == 5 then offered = { id = "tram_rc", action = "tram", keys = { use = true } } end
+			end
+			check.eq(n >= 1, true) offered = { id = "tram_rc", action = "tram", keys = { use = true } }
+		end
+		check.eq(used, 2) check.eq(sent, 0)
+		offered = { id = "tram_rc", keys = { use = true }, dim = true } fresh() seenRc = {} ptick(0) check.eq(rc(ptick(TRI)), false, "dark: nothing") ptick(0)
+		offered = nil fresh() seenRc = {} ptick(0) check.eq(rc(ptick(TRI)), false) ptick(0) check.eq(ptick(nil, IN_USE):KeyDown(IN_USE), true)
+		S.ReactionSlot, S.CMenuRcUsed = nil, nil
+	end)
+end)
+
 check.run("test_cl_input_react_not_in_the_form", function() -- limit review 10: no pad read while he is not in Limit Form
 	withLimit(function()
 		local reads, read = 0, S.Pad.Read
@@ -486,4 +512,75 @@ check.run("KH2's start scene (Data Axel plan Task 20): the held player's command
 	end
 	KH2Sora.BossIntroOn, KH2Sora.BossIntroPress, KH2Sora.BossIntroHolds = nil, nil, nil
 	padButtons = nil; tick(0)
+end)
+
+-- Garry's Mod's movement has him on a ladder or in water (sh_engmove.lua): it knows no pad
+check.run("a ladder and water: the pad's stick and jump go into the command as keys would; down in the water is Square or Ctrl", function()
+	local read, way, lx, ly, cam = KH2Sora.Pad.Read, "water", 0, 0, true
+	KH2Sora.Pad.Read = function() return padButtons and { buttons = padButtons, lx = lx, ly = ly, rx = 0, ry = 0, l2 = 0, r2 = 0 } end
+	KH2Sora.EngineWay, KH2Sora.CameraActive = function() return way end, function() return cam end
+	local function go(keys, pad)
+		padButtons = pad
+		local c = cmd(keys)
+		c.f, c.s, c.u = "own", "own", "own"
+		c.SetForwardMove, c.SetSideMove, c.SetUpMove = function(s, v) s.f = v end, function(s, v) s.s = v end, function(s, v) s.u = v end
+		move(c)
+		return c
+	end
+	fresh(); me.engine = true
+	local c = go(IN_FORWARD + IN_JUMP + IN_SPEED); check.eq(c.f, "own"); check.eq(c.s, "own"); check.eq(c.u, "own"); check.eq(c.b, IN_FORWARD + IN_JUMP + IN_SPEED, "the keys are the engine's own")
+	ly = 1; c = go(0, CROSS); check.eq(c.f, 10000); check.eq(c.s, 0); check.eq(c:KeyDown(IN_JUMP), true); check.eq(c:KeyDown(IN_FORWARD), true); check.eq(c:KeyDown(IN_BACK), false)
+	lx, ly = -1, -1; c = go(0, 0); check.eq(c.f, -10000); check.eq(c.s, -10000); check.eq(c:KeyDown(IN_BACK), true); check.eq(c:KeyDown(IN_MOVELEFT), true); check.eq(c:KeyDown(IN_JUMP), false)
+	lx, ly = 0.1, 0.1; c = go(IN_FORWARD, 0); check.eq(c.f, "own", "inside the dead zone: the keys")
+	lx, ly = 0, 0; c = go(0, 0x4); check.eq(c.u, -10000, "Square"); check.eq(c:KeyDown(IN_SPEED), false)
+	c = go(IN_DUCK); check.eq(c.u, -10000); check.eq(c:KeyDown(IN_DUCK), false)
+	cam = false; c = go(IN_DUCK); check.eq(c.u, "own", "without the KH2 camera he dives where he looks"); check.eq(c:KeyDown(IN_DUCK), true)
+	cam, way = true, "ladder"; c = go(IN_DUCK, 0x4); check.eq(c.u, "own")
+	way, ly = nil, 1; c = go(0, CROSS); check.eq(c.f, "own", "noclip, a seat: as before"); check.eq(c.b, 0)
+	KH2Sora.Pad.Read, KH2Sora.EngineWay, KH2Sora.CameraActive, me.engine = read, nil, nil, false
+end)
+
+check.run("on the skateboard: his buttons go to the game as the board's, whatever he holds; no lock-on, spell, item, Drive picker, second fire, reload or use", function()
+	fresh(); padButtons = nil
+	local ride, sent, ran, toggled = "board_roll", 0, {}, 0
+	S.BoardMode = function() return ride end
+	S.DriveMenuToggle, S.DriveMenuOpen = function() toggled = toggled + 1 end, function() return false end
+	_G.net = { Start = function() sent = sent + 1 end, WriteUInt = function() end, WriteEntity = function() end, SendToServer = function() end }
+	local menuOn = S.CMenuTakes
+	S.CMenuTakes = function() return false end -- (cl_cmenu.lua while he rides)
+	withMagic(function()
+		for _, kb in ipairs({ true, false }) do
+			on, me.kb = kb, kb
+			local function t(pad, keys) ptick(0); ptick(0); return (ptick(pad, keys)) end
+			for _, way in ipairs({ { CIRCLE }, { nil, IN_ATTACK } }) do
+				local c = t(way[1] or 0, way[2]); check.eq(c:KeyDown(IN_BULLRUSH), true, "attack"); check.eq(c:KeyDown(IN_ATTACK), false, "never the weapon's own")
+			end
+			check.eq(t(CROSS):KeyDown(IN_JUMP), true); check.eq(t(SQUARE):KeyDown(IN_SPEED), true); check.eq(t(nil, IN_JUMP):KeyDown(IN_JUMP), true)
+			local c = t(0, IN_ATTACK2 + IN_RELOAD + IN_USE); check.eq(c.b, 0)
+			c = t(0x20, 0); check.eq(band(c.b, bor(IN_ALT1, IN_WEAPON1, IN_WEAPON2)), 0, "R1 locks nothing"); c = t(0x10, 0); check.eq(c.b, 0, "L1 reloads nothing")
+			casts = {}; c = t(L1 + CROSS); check.eq(#casts, 0); check.eq(c:KeyDown(IN_JUMP), true, "L1 held: still the jump"); check.eq(l1on, false)
+			taken = 3; c = t(0); check.eq(c.raw, 0, "a spell picked before goes")
+			t(0x1000); check.eq(toggled, 0, "D-pad Up")
+		end
+	end)
+	S.CMenuTakes = menuOn
+	ride = nil; on, me.kb = true, true; ptick(0); check.eq(ptick(CIRCLE):KeyDown(IN_ATTACK), true, "off again: an attack"); ptick(0)
+	-- the two reaction commands
+	_G.RunConsoleCommand = function(...) ran[#ran + 1] = table.concat({ ... }, " ") end
+	S.AnimPick = { mode_name = function(v) return v end }
+	local e = { id = "board_rc", action = "board", ent = { EntIndex = function() return 77 end }, keys = { use = true } }
+	S.ReactionSlot = { top = function() return e end }
+	for _, way in ipairs({ { TRI }, { 0, IN_USE } }) do
+		ptick(0); ptick(0); local c = ptick(way[1], way[2]); check.eq(c:KeyDown(IN_USE), false); ptick(way[1], way[2])
+	end
+	check.eq(table.concat(ran, "|"), "kh2sora_board_hop 77|kh2sora_board_hop 77", "one a press"); check.eq(sent, 0)
+	ran, e = {}, { id = "town_door", action = "town", keys = { use = true } } -- (cl_towndoor.lua)
+	for _, way in ipairs({ { TRI }, { 0, IN_USE } }) do
+		ptick(0); ptick(0); local c = ptick(way[1], way[2]); check.eq(c:KeyDown(IN_USE), false, "Use is the door's"); ptick(way[1], way[2])
+	end
+	check.eq(table.concat(ran, "|"), "kh2sora_town_door|kh2sora_town_door", "one a press"); check.eq(sent, 0)
+	ptick(0); ptick(0); ptick(CROSS); check.eq(#ran, 2, "no other button")
+	ride, e = "board_roll", { id = "board_rc", action = "tram", keys = { use = true } }
+	seenRc = {}; ptick(0); ptick(0); check.eq(rc((ptick(TRI))), true, "Grind: in the command")
+	S.ReactionSlot, S.BoardMode, S.AnimPick, S.DriveMenuToggle, S.DriveMenuOpen = nil, nil, nil, nil, nil
 end)

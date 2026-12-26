@@ -22,7 +22,9 @@ _G.ErrorNoHalt = function(m) error(m, 0) end
 string.GetFileFromFilename = function(p) return p end
 table.Count = function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
 _G.include = function(p) return dofile("addon/kh2sora/lua/" .. p) end
+local refuse -- a piece of a path the engine makes no model of
 _G.ClientsideModel = function(path)
+	if refuse and path:find(refuse, 1, true) then return NULL end
 	local c = { path = path, fx = 0, drawn = 0, sets = 0 }
 	c.GetModel = function() return path end
 	c.SetParent = function(_, p) c.sets = c.sets + 1 c.parent = IsValid(p) and p or nil end
@@ -51,7 +53,9 @@ _G.ClientsideModel = function(path)
 end
 _G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end, GenLoad = { when = nop, get = nop },
 	AnimActive = function(p) return p.sora end, Anim = nop, KbOn = function() return keyblade ~= nil end, HeldKeyblade = function() return keyblade end, KbFallback = nop,
-	CharacterOf = function(p) return p.char or "sora" end, HasFile = function() return true end, HideBody = function(e, on) e.hiddenBody = on end }
+	LookOf = function(p) return p.char or "sora" end, HasFile = function() return true end, HideBody = function(e, on) e.hiddenBody = on end }
+local Character, Costume = include("kh2sora/core/character.lua"), include("kh2sora/core/costume.lua")
+KH2Sora.LookModels = function(l, b) return Character.models(l, b, KH2Sora.HasFile) or Costume.models(l, b, KH2Sora.HasFile) end -- (as sh_costume.lua)
 dofile("addon/kh2sora/lua/kh2sora/cl_parts.lua")
 local function ply(i)
 	local p = { sora = true }
@@ -73,6 +77,30 @@ check.run("Roxas: his parts in the places of the hair and coat, Sora's body not 
 	think()
 	check.eq(#made, 9, "made anew"); check.eq(made[1].gone, true); check.eq(made[5].gone, true); check.eq(made[6].path, "models/kh2sora/sora_fingers.mdl")
 	check.eq(p.hiddenBody, false); check.eq(KH2Sora.PartEnt(p, "skin"), nil)
+	p.gone = true; think()
+	players, made, logs = {}, {}, {}
+end)
+check.run("a costume: four parts and the Keyblade, his own body hidden; dead: the four on his ragdoll; changed while he lies there; and back to Sora", function()
+	for i = #made, 1, -1 do made[i] = nil end
+	local p, W = ply(5), "models/kh2sora/costume/wi/sora_"
+	p.char, players = "wi", { p }
+	think(); draw(p)
+	check.eq(#made, 5)
+	for i, part in ipairs({ "body", "fingers", "hair", "coat" }) do check.eq(made[i].path, W .. part .. ".mdl"); check.eq(made[i].parent, p); check.eq(made[i].drawn, 1) end
+	check.eq(made[5].path, "models/kh2sora/keyblade_kingdomkey.mdl"); check.eq(made[5].drawn, 1); check.eq(p.hiddenBody, true)
+	check.eq(KH2Sora.PartEnt(p, "skin"), made[1]); check.eq(KH2Sora.PartEnt(p, "fingers"), made[2]); check.eq(KH2Sora.PartEnt(p, "keyblade_kk"), made[5])
+	local rag = ply(50)
+	rag.IsDormant, rag.GetPhysicsObjectCount = function() return false end, function() return 0 end
+	p.Alive, p.GetRagdollEntity = function() return false end, function() return rag end
+	think()
+	check.eq(#made, 9, "without the Keyblade"); check.eq(made[6].path, W .. "body.mdl"); check.eq(made[9].path, W .. "coat.mdl"); check.eq(made[9].parent, rag); check.eq(rag.hiddenBody, true)
+	p.char = "nm" -- (the ragdoll keeps what he died in)
+	think(); think()
+	check.eq(#made, 14, "his own parts made anew once"); check.eq(made[1].gone, true); check.eq(made[6].gone, nil); check.eq(made[10].path, "models/kh2sora/costume/nm/sora_body.mdl")
+	p.Alive, p.GetRagdollEntity, p.char = function() return true end, function() return NULL end, "sora"
+	think(); think()
+	for i = 1, 14 do check.eq(made[i].gone, true, "left over: " .. i .. " " .. made[i].path) end
+	check.eq(#made, 18); check.eq(p.hiddenBody, false); check.eq(KH2Sora.PartEnt(p, "skin"), nil)
 	p.gone = true; think()
 	players, made, logs = {}, {}, {}
 end)
@@ -236,15 +264,18 @@ check.run("D-BOSS-89: he floats: no parts on the hidden ragdoll, also when it ha
 	for _, c in ipairs(made) do check.eq(c.gone == true, true) end
 	KH2Sora.FloatOf = nil
 	local new = KH2Sora.DeathLook(ply(12)) check.eq(#new.mdls, 3, "one never drawn here: Sora's own parts") check.eq(new.char, "sora")
-	local char, has = KH2Sora.CharacterOf, KH2Sora.HasFile
-	KH2Sora.CharacterOf, KH2Sora.HasFile = function() return "roxas" end, function() return true end
+	local char, has = KH2Sora.LookOf, KH2Sora.HasFile
+	KH2Sora.LookOf, KH2Sora.HasFile = function() return "wi" end, function() return true end
+	new = KH2Sora.DeathLook(ply(14))
+	check.eq(#new.mdls, 4) check.eq(new.skin, "models/kh2sora/costume/wi/sora_body.mdl") check.eq(new.moves, nil, "a costume has no motion of its own")
+	KH2Sora.LookOf, KH2Sora.HasFile = function() return "roxas" end, function() return true end
 	new = KH2Sora.DeathLook(ply(13))
 	check.eq(new.char, "roxas") check.eq(new.mdls[1], "models/kh2sora/roxas/sora_body.mdl") check.eq(new.skin, new.mdls[1]) check.eq(#new.mdls, 3) check.eq(new.mdls[3]:find("_own", 1, true) ~= nil, true) check.eq(new.moves, "models/kh2sora/roxas/sora_moves.mdl")
-	KH2Sora.CharacterOf, KH2Sora.HasFile = char, has
+	KH2Sora.LookOf, KH2Sora.HasFile = char, has
 end)
 
 -- D-FX-26: the first Drive reads its models from the disk in one frame: what is made ready before is what the Drive then makes, all of it
-for _, who in ipairs({ { "sora", 4 }, { "sora", 5 }, { "roxas", 5 } }) do
+for _, who in ipairs({ { "sora", 4 }, { "sora", 5 }, { "roxas", 5 }, { "wi", 4 }, { "wi", 5 } }) do
 	check.run("ready before a fight: the same models as the Drive makes, " .. who[1] .. " " .. who[2], function()
 		local real = _G.GetConVar
 		_G.GetConVar = function(n) return { GetBool = function() return true end, GetFloat = function() return 0 end, GetString = function() return n:find("keyblade") and "r0" or "" end } end
@@ -269,6 +300,83 @@ for _, who in ipairs({ { "sora", 4 }, { "sora", 5 }, { "roxas", 5 } }) do
 		check.eq(KH2Sora.FormNeeds(ply(8), who[2]), nil, "nobody with parts here")
 		p.form, players, keyblade = 0, {}, nil
 		p.gone = true; think()
+		_G.GetConVar = real
+	end)
+end
+check.run("a costume in a form, changed in the middle of it: that form's four parts, made anew once, none left over", function()
+	local real = _G.GetConVar
+	_G.GetConVar = function(n) return { GetBool = function() return true end, GetFloat = function() return 0 end, GetString = function() return n:find("keyblade") and "r0" or "" end } end
+	for _, h in pairs(hooks) do h.kh2sora_parts = nil end
+	dofile("addon/kh2sora/lua/kh2sora/cl_parts.lua")
+	for i = #made, 1, -1 do made[i] = nil end
+	local p = ply(9)
+	p.char, p.form, players, keyblade = "wi", 4, { p }, "m0"
+	p.GetKS_form = function(s) return s.form end
+	local function now() -- what is there of the form, in order
+		local o = {}
+		for _, c in ipairs(made) do if not c.gone and c.path:find("master") and not c.path:find("/kb/") then o[#o + 1] = c.path:gsub("models/kh2sora/", "") end end
+		return table.concat(o, " ")
+	end
+	local function want(k) k = "costume/" .. k .. "/master_" return "master_body.mdl " .. k .. "body.mdl " .. k .. "fingers.mdl " .. k .. "hair.mdl " .. k .. "coat.mdl" end
+	think(); check.eq(now(), want("wi"))
+	p.char = "xm"; think(); check.eq(now(), want("xm"))
+	local n = #made
+	think(); check.eq(#made, n, "once")
+	p.char = "sora"; think(); check.eq(now(), "master_body.mdl master_fingers.mdl master_hair.mdl master_coat.mdl")
+	players = {}; p.gone = true; think()
+	for _, c in ipairs(made) do check.eq(c.gone, true, c.path) end
+	keyblade = nil
+	_G.GetConVar = real
+end)
+check.run("every Keyblade is dressed when it is made: his own, another one, both hands of a form; a new costume makes them anew", function()
+	local real = _G.GetConVar
+	_G.GetConVar = function(n) return { GetBool = function() return true end, GetFloat = function() return 0 end, GetString = function() return n:find("keyblade") and "r0" or "" end } end
+	for _, h in pairs(hooks) do h.kh2sora_parts = nil end
+	local got = {}
+	KH2Sora.KbDress = function(e, p) got[#got + 1] = e.path:gsub("models/kh2sora/", "") .. " " .. p.char end
+	dofile("addon/kh2sora/lua/kh2sora/cl_parts.lua")
+	local p = ply(11)
+	p.char, p.form, players, keyblade = "wi", 0, { p }, "m0"
+	p.GetKS_form = function(s) return s.form end
+	think(); check.eq(table.concat(got, ", "), "keyblade_kingdomkey.mdl wi, kb/m0_sora_r.mdl wi")
+	got = {}; p.form = 5; think(); check.eq(table.concat(got, ", "), "kb/m0_final_r.mdl wi, kb/r0_final_l.mdl wi")
+	got = {}; p.char = "nm"; think(); check.eq(table.concat(got, ", "), "keyblade_kingdomkey.mdl nm, kb/m0_final_r.mdl nm, kb/r0_final_l.mdl nm, kb/m0_sora_r.mdl nm")
+	got = {}; think(); check.eq(#got, 0)
+	players = {}; p.gone = true; think()
+	keyblade, KH2Sora.KbDress = nil, nil
+	_G.GetConVar = real
+end)
+for _, who in ipairs({ { "wi", "costume/wi/sora_coat", "costume/wi/master_hair" }, { "roxas", "roxas/sora_own", "roxas/master_fingers" } }) do
+	check.run("the engine refuses one of his models: never half of him, all of normal Sora instead: " .. who[1], function()
+		local real = _G.GetConVar
+		_G.GetConVar = function(n) return { GetBool = function() return true end, GetFloat = function() return 0 end, GetString = function() return n:find("keyblade") and "r0" or "" end } end
+		for _, h in pairs(hooks) do h.kh2sora_parts = nil end
+		dofile("addon/kh2sora/lua/kh2sora/cl_parts.lua")
+		local function there() local o = {}; for _, c in ipairs(made) do if not c.gone then o[#o + 1] = c.path:gsub("models/kh2sora/", "") end end return table.concat(o, " ") end
+		for i = #made, 1, -1 do made[i] = nil end
+		keyblade = nil
+		local p = ply(21)
+		p.char, p.form, players = who[1], 0, { p }
+		p.GetKS_form = function(s) return s.form end
+		refuse = who[2]; think(); draw(p)
+		check.eq(there(), "sora_fingers.mdl sora_hair.mdl sora_coat.mdl keyblade_kingdomkey.mdl"); check.eq(KH2Sora.PartEnt(p, "skin"), nil); check.eq(p.hiddenBody ~= true, true, "his own body is drawn")
+		local n = #made; for _ = 1, 5 do think() end; check.eq(#made, n, "not tried again in every picture")
+		check.eq(#KH2Sora.DeathLook(p).mdls, 3); check.eq(KH2Sora.DeathLook(p).skin, nil); check.eq(KH2Sora.DeathLook(p).moves, nil, "not Roxas' moving hair and clothes on Sora"); check.eq(KH2Sora.DeathLook(p).char, who[1])
+		p.form = 4; think(); check.eq(there():find(who[1], 1, true), nil, "nor in a form: " .. there()); p.form = 0; think()
+		-- only the form's own one is refused
+		refuse = who[3]; p.gone = true; players = {}; think(); p = ply(22); p.char, p.form, players = who[1], 0, { p }; p.GetKS_form = function(s) return s.form end
+		think(); check.eq(KH2Sora.PartEnt(p, "skin") ~= nil, true); for i = #made, 1, -1 do if made[i].gone then table.remove(made, i) end end
+		p.form = 4; think()
+		local f = {}; for _, c in ipairs(made) do if not c.gone and c.path:find("master_") and not c.path:find("/kb/") then f[#f + 1] = c.path:gsub("models/kh2sora/", "") end end
+		check.eq(table.concat(f, " "), "master_body.mdl master_fingers.mdl master_hair.mdl master_coat.mdl")
+		-- his ragdoll
+		p.form = 0; think(); refuse = who[2]
+		local rag = ply(50); rag.IsDormant, rag.GetPhysicsObjectCount = function() return false end, function() return 0 end
+		local from = #made
+		p.Alive, p.GetRagdollEntity = function() return false end, function() return rag end; think()
+		local r = {}; for i = from + 1, #made do if not made[i].gone and made[i].parent == rag then r[#r + 1] = made[i].path:gsub("models/kh2sora/", "") end end
+		check.eq(table.concat(r, " "), "sora_fingers.mdl sora_hair.mdl sora_coat.mdl"); check.eq(rag.hiddenBody ~= true, true)
+		refuse, players = nil, {}; p.gone, rag.gone = true, true; think()
 		_G.GetConVar = real
 	end)
 end
@@ -347,6 +455,51 @@ check.run("Roxas hovers (the white of his jacket through his back): his battle r
 	end
 	p.form, players, p.gone = 0, {}, true; think()
 	_G.GetConVar, _G.CurTime, KH2Sora.Anim, HAIR = real, was, nil, nil
+end)
+check.run("nothing of Roxas' jacket rules touches a costume: hover, glides, Aerial Dodge, fall, roll and his own moves, base and form", function()
+	local real, was, now, name = _G.GetConVar, CurTime, 10, "idle"
+	_G.GetConVar = function(n) return { GetBool = function() return true end, GetFloat = function() return 0 end, GetString = function() return n:find("keyblade") and "r0" or "" end } end
+	KH2Sora.GenLoad.read = function() return nil end
+	for _, h in pairs(hooks) do h.kh2sora_parts = nil end
+	dofile("addon/kh2sora/lua/kh2sora/cl_parts.lua")
+	_G.CurTime = function() return now end
+	local pick = { form = 5, seq = "idle", base = "idle", cycle = 0.4, frame = 0 }
+	KH2Sora.Anim = function() return pick end
+	for n, key in ipairs({ "wi", "nm", "xm", "tr" }) do
+		for i = #made, 1, -1 do made[i] = nil end
+		local p = ply(60 + n); p.char, p.form = key, 0
+		p.GetKS_form, p.GetSequenceName = function(s) return s.form end, function() return name end
+		p.GetRenderAngles = p.GetRenderAngles or function() return Angle(0, 0, 0) end
+		players = { p }; name = "idle"; pick.seq, pick.base = "idle", "idle"; think(); draw(p)
+		local function his(body) local o = {}; for _, c in ipairs(made) do if not c.gone and c.path:find("costume/" .. key .. "/" .. body .. "_", 1, true) then o[#o + 1] = c end end return o end
+		for _, form in ipairs({ 0, 5 }) do
+			p.form = form; think()
+			local mine = his(form == 0 and "sora" or "final"); check.eq(#mine, 4, key)
+			local from = #made
+			for _, s in ipairs({ "hover_b16", "glide", "glide_l_b8", "a160", "fall_b8", "roll_b8", "brun", "bidle", "run", "idle" }) do
+				now = now + 0.05; name = s; pick.seq, pick.base = s, s:gsub("_b%d+$", "")
+				local had = {}; for i, c in ipairs(mine) do had[i] = c.drawn end
+				if form == 0 then draw(p) else check.eq(hooks.PrePlayerDraw.kh2sora_parts(p, 1), true) end
+				for i, c in ipairs(mine) do
+					check.eq(c.drawn, had[i] + 1, key .. " " .. s .. ": every part drawn once"); check.eq(c.played, s, key .. " " .. form .. ": the body's own move")
+					check.eq(c.cyc, form == 0 and 0 or 0.4, "and its moment"); check.eq(c.puts == nil and c.cb == nil, true, "no bone of his is moved")
+				end
+			end
+			check.eq(#made, from, "no model more")
+		end
+		check.eq(table.concat(KH2Sora.FormNeeds(p, 5), " "):find("roxas"), nil, "nor read before a fight")
+		for _, c in ipairs(made) do check.eq(c.path:find("roxas"), nil, c.path) end
+		p.form, players, p.gone = 0, {}, true; think()
+	end
+	-- Roxas of whom one model is refused is normal Sora: no jacket of his alone in the air
+	refuse = "roxas/sora_own"; for i = #made, 1, -1 do made[i] = nil end
+	local p = ply(70); p.char, p.form = "roxas", 5; p.GetKS_form, p.GetSequenceName = function(s) return s.form end, function() return name end
+	p.GetRenderAngles = p.GetRenderAngles or function() return Angle(0, 0, 0) end
+	players = { p }; name = "hover_b16"; pick.seq, pick.base = name, "hover"; think(); check.eq(hooks.PrePlayerDraw.kh2sora_parts(p, 1), true); draw(p)
+	for _, c in ipairs(made) do check.eq(c.gone or c.path:find("roxas") == nil, true, c.path) end
+	check.eq(table.concat(KH2Sora.FormNeeds(p, 5), " "):find("roxas"), nil)
+	refuse = nil; p.form, players, p.gone = 0, {}, true; think()
+	_G.GetConVar, _G.CurTime, KH2Sora.Anim = real, was, nil
 end)
 check.run("the hem of Roxas' jacket (it stands out as he stands, goes through him in Final's idle and the roll)", function()
 	local Hem = require("kh2sora.core.hem")
@@ -449,6 +602,11 @@ check.run("the hem of Roxas' jacket (it stands out as he stands, goes through hi
 	local pick = { form = 5, seq = "idle", base = "idle", cycle = 0, frame = 0 }
 	KH2Sora.Anim = function() return pick end
 	hooks.PrePlayerDraw.kh2sora_parts(p, 1); v = rested(swing); check.eq(v ~= nil and math.sqrt(v[1] ^ 2 + v[3] ^ 2) > 0.2, true, "Final's idle too")
+	local lit, n, dark = false, 0, 0 -- Twilight Town: a form is drawn in his ground's colour too (cl_townsky.lua)
+	for _, c in ipairs(made) do local f = c.DrawModel; c.DrawModel = function(...) if not lit then dark = dark + 1 end n = n + 1 return f(...) end end
+	KH2Sora.TownLight, KH2Sora.TownUnlight = function(e) check.eq(e, p) lit = true return true end, function() lit = false end
+	hooks.PrePlayerDraw.kh2sora_parts(p, 1); KH2Sora.TownLight, KH2Sora.TownUnlight = nil, nil
+	check.eq(n > 0, true); check.eq(dark, 0); check.eq(lit, false)
 	-- a build without the bones: as before
 	p.form, players, p.gone = 0, {}, true; think()
 	_G.ClientsideModel = make
@@ -473,4 +631,32 @@ check.run("a form without its body: told as missing only when the file is missin
 		p.form, players, p.gone = 0, {}, true; think()
 	end
 	_G.GetConVar, KH2Sora.TellOnce = real, nil
+end)
+-- Twilight Town, with the real cl_townsky.lua. A part hangs on the player (bonemerge): its DrawModel first has the engine draw him with flags 0, which runs both
+-- hooks of the players' draw, ours too, and only then draws the part itself (Source SDK 2013, C_BaseAnimating::DrawModel; both hooks: seen on g3)
+check.run("in the town every part has his colour when the engine draws it, and the light goes off again", function()
+	local p, lit, colour, dark, n, boom = fresh(), false, nil, 0, 0, nil
+	draw(p) p.GetPos = function() return { x = 0, y = 0, z = 0 } end
+	local remove, light = hook.Remove, {}
+	for i = 1, 16 do light[i] = { 128, 64, 128, 60 } end
+	hook.Remove = function(ev, id) if hooks[ev] then hooks[ev][id] = nil end end
+	render.SuppressEngineLighting, render.ResetModelLighting = function(v) lit = v end, function(_, g) colour = g end
+	dofile("addon/kh2sora/lua/kh2sora/cl_townsky.lua")
+	KH2Sora.TownSkyTake({ light = light }, { light = {} }, { 0, 0, 0 }, nop) KH2Sora.TownSkyOn()
+	local function run(ev, f) for _, h in pairs(hooks[ev]) do h(p, f) end end
+	for _, c in ipairs(made) do c.DrawModel = function()
+		run("PrePlayerDraw", 0) run("PostPlayerDraw", 0)
+		n = n + 1
+		if not lit then dark = dark + 1 end
+		if boom then error("boom", 0) end
+	end end
+	run("PrePlayerDraw", 1) check.eq(lit, true, "his body") run("PostPlayerDraw", 1)
+	check.eq(n, #made) check.eq(dark, 0, "parts in the map's light") check.near(colour, 0.5 ^ 2.2, 1e-9) check.eq(lit, false)
+	run("PrePlayerDraw", 1) check.eq(lit, true, "the next one too") hooks.PostPlayerDraw.kh2sora_townsky(p, 1) check.eq(lit, false)
+	local say = ErrorNoHalt
+	boom, _G.ErrorNoHalt = true, nop draw(p) _G.ErrorNoHalt = say
+	check.eq(lit, false, "after an error too")
+	hooks.PrePlayerDraw.kh2sora_townsky(p, 1) hooks.PostPlayerDraw.kh2sora_townsky(p, 1) check.eq(lit, false, "and nothing holds it on")
+	KH2Sora.TownSkyOff() check.eq(KH2Sora.TownLight, nil)
+	hook.Remove, render.SuppressEngineLighting, render.ResetModelLighting = remove, nil, nil
 end)

@@ -8,8 +8,8 @@
 # the PC exe). The PS2 build renders its sound effects from the disc's SEB banks by default (decision 0005: the proof
 # against PCSX2 recordings and the user's ear OK, s6); -NoPS2Sfx leaves them out (sounds\se is not written). -PS2Sfx is
 # still accepted (the default now). A PC build is unchanged (its sound effects come from the PC SCDs).
-# -FacesFrom (user 2026-12-22): Sora's HP-gauge portraits (his, the forms', Roxas') in HD from the player's OWN KH2 for the PC, when this
-# computer has one: not given = looked for as Setup does (Common.ps1 Find-Kh2), none = the disc's. Only those 8 pictures are read (builder\hud\
+# -FacesFrom (user 2026-12-22): Sora's HP-gauge portraits (his, the forms', Roxas', the world costumes') in HD from the player's OWN KH2 for the PC, when this
+# computer has one: not given = looked for as Setup does (Common.ps1 Find-Kh2), none = the disc's. Only those 36 pictures are read (builder\hud\
 # picklooks.py --faces -> <Work>\pcfaces). Not there, unreadable or another version: the disc's pictures, one plain `portraits:` line, no failure.
 # Both: builder\ps2\worksrc.py refuses a <Work> made from the other source (exit 2); build-info.txt starts with
 # `source: PC <store> <exe sha1>` / `source: PS2 SLPM-66675 VER 1.01 <KH2.IDX sha1>`.
@@ -27,16 +27,20 @@
 #                                                                              builder\boss\roster.py; built after the forms: a failure = one
 #                                                                              `WARNING boss <b>: ...` line, costs only him)
 #   <Out>\out\floating_pose.bin                                                (step floating: KH2's Game Over motion, D-BOSS-89; a failure = one WARNING)
+#   <Out>\out\board\*                                                           (step board: KH2's skateboard, builder\deck; a failure = one WARNING)
+#   <Out>\out\leap_pose.bin                                                    (step leap: Sora's two motions onto the tram; only with Tram Common open; a failure = one WARNING)
 #   <Out>\sounds\se\..\*.wav, <Out>\sounds\voice\..\*.wav                    (the sound recipe's SE + battle voice wavs)
 #   <Out>\params\*.json                                                       (builder\kh2params: KH2 tables + body_<form>; magi.json: builder\magibake.py)
 #   <Out>\skel.txt                                                            (sorabake skel P_EX100)
 #   <Out>\hud\hud.json, hud\sheets\*.png                                        (builder\hud\hudbake.py: KH2's HUD art; a PS2 build: the disc's own)
 #   <Out>\arena\arena.json, arena\*.png                                       (builder\arena\glassbake.py: the glass platform under Roxas, Axel's room; optional)
 #   <Out>\wall\wall.json, tt20wall.dat, wall\*.png                            (builder\arena\wallfx.py: the wall of fire round Data Axel's ring; optional)
+#   <Out>\town\<area>\{ground,picture}.json, town\pics\*                   (builder\town\bake.py: Twilight Town's areas; each optional)
 #   <Out>\hud\looks.json, hud\looks\*.png                                      (the same: the other command menu looks; each optional)
 #   <Out>\music\music.json, music\<nnn>_{i,l}.ogg                             (builder\music\musicbake.py: KH2 field / battle music; a disc's songs are played by builder\music\ps2music.py)
+#   <Out>\out\outfits\{nm,xm,tr,wi}_<body>_model.bin, kb_{nm,tr,wi}_model.bin   (Sora's world costumes, builder\costume; each optional)
 #   <Out>\build-info.txt                                                      (KH2 store, exe sha1, builder commit, date)
-# Music (music plan task 1): -Music all (default: 13 worlds, ~53 MB) | tt | tt,hb,.. | none; names in
+# Music (music plan task 1): -Music all (default: 13 worlds and the Mysterious Tower, and every other song, ~194 MB; a disc ~132) | tt | tt,hb,.. | none; names in
 # builder\music\kh2_music.json. Optional: a missing track = one `music:` line, the build stands.
 # Order: check every input first (nothing is written when one is wrong), take tools\HeavyLock.ps1, build into <Out>.tmp,
 # check the outputs, then swap <Out>.tmp in for <Out>. On any failure <Out> stays as it was and <Out>.tmp is removed.
@@ -74,6 +78,13 @@ function Get-OptFile($f, $k) { if ($k -like '*.*') { "${f}_$k" } else { "${f}_$k
 $Bosses    = @('roxas', 'axel')
 # D-BOSS-89: small extras, a step each (its file: out\<step>_pose.bin): a failure is one WARNING line and costs only itself
 $OptSteps  = @('floating')
+# Sora's world costumes (costumes plan; builder\costume\roster.py KEYS / WORLDS): a step each, costume_<key> and costume_kb_<world>, files
+# out\outfits\<key>_<body>_model.bin, kb_<world>_model.bin; costume_voice_<key>, out\outfits\voice_<key>.json + _<n>.wav. A failure = one WARNING line, that costume (those Keyblades' colours) missing, the rest built
+$Costumes  = @('nm', 'xm', 'tr', 'wi')
+$CostumeKb = @('nm', 'tr', 'wi')
+$CostumeVoice = @('wi')
+$CostumeName = @{ 'nm' = 'Halloween Town'; 'xm' = 'Christmas Town'; 'tr' = 'Space Paranoids'; 'wi' = 'Timeless River' }
+$CostumeKbName = @{ 'nm' = 'the Keyblades of Halloween Town and Christmas Town'; 'tr' = 'the Keyblades of Space Paranoids'; 'wi' = 'the Keyblades of Timeless River' }
 $SkelBones = 228   # Sora's body skeleton, bones in P_EX100.mdlx (DATA kh2_sixth/original/obj/P_EX100.mdlx, measured Task 6)
 
 # ---------------------------------------------------------------- 1. inputs (nothing written before these pass)
@@ -298,6 +309,23 @@ try {
         if ($why) { Write-Output "Build-KH2: WARNING boss ${b}: $why; this build has no $b boss, see $log" } else { $bossHave += $b }
     }
 
+    # Sora's world costumes: first their files (on the PC all of them; the disc's bodies are in its main list: builder\costume\pickcostumes.py, own lists, never a failure), then a step each
+    $null = Invoke-Logged $log (@('-I', '-B', (Join-Path $Repo 'builder\costume\pickcostumes.py'), '--work', $Work) + $(if ($IsPs2) { @('--iso', $PS2Iso) } else { @('--kit', $Kit, '--image', $img) }))
+    $cosHave = @()
+    foreach ($c in $Costumes) {
+        $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, "costume_$c")
+        if ($rc -eq 0) { $cosHave += "${c}_*_model.bin" } else { Write-Output "Build-KH2: WARNING costume ${c}: its bake failed (exit $rc); this build has no $($CostumeName[$c]) costume, see $log" }
+    }
+    foreach ($c in $CostumeKb) {
+        $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, "costume_kb_$c")
+        if ($rc -eq 0) { $cosHave += "kb_${c}_model.bin" } else { Write-Output "Build-KH2: WARNING costume kb_${c}: its bake failed (exit $rc); $($CostumeKbName[$c]) keep their normal colours, see $log" }
+    }
+
+    foreach ($c in $CostumeVoice) {
+        $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, "costume_voice_$c")
+        if ($rc -eq 0) { $cosHave += "voice_${c}*" } else { Write-Output "Build-KH2: WARNING costume voice_${c}: its clips failed (exit $rc); in $($CostumeName[$c])'s costume Sora has his normal voice, see $log" }
+    }
+
     foreach ($s in $OptSteps) {   # D-BOSS-89
         $sf = Join-Path $sbOut "${s}_pose.bin"
         $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, $s)
@@ -359,6 +387,51 @@ try {
         Remove-Tree (Join-Path $Tmp 'wall')
     }
 
+    # KH2's skateboard (builder\deck): first what the main list lacks of it (own lists, never a failure), then step board; all it makes goes to <Out>\out\board.
+    # Optional: without it there is no skateboard in this build
+    $null = Invoke-Logged $log (@('-I', '-B', (Join-Path $Repo 'builder\deck\pickdecks.py'), '--work', $Work) + $(if ($IsPs2) { @('--iso', $PS2Iso) } else { @('--kit', $Kit, '--image', $img) }))
+    $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, 'board')
+    if ($rc -eq 0 -and (Test-Path -LiteralPath (Join-Path $sbOut 'board\board_pose.bin'))) {
+        New-Item -ItemType Directory -Force (Join-Path $Tmp 'out') | Out-Null
+        Copy-Item -LiteralPath (Join-Path $sbOut 'board') -Destination (Join-Path $Tmp 'out\board') -Recurse
+        Write-Output ("Build-KH2: out\board {0} files, {1} decks" -f @(Get-ChildItem -LiteralPath (Join-Path $Tmp 'out\board') -File).Count, @(Get-ChildItem -LiteralPath (Join-Path $Tmp 'out\board') -File -Filter '*_model.bin').Count)
+    } else { Write-Output "Build-KH2: WARNING board: its bake failed (exit $rc): no skateboard in this build, see $log" }
+
+    # Twilight Town (builder\town): the map's areas -> <Out>\town. Its own file lists; each area optional, one line for each that cannot be made. Baked in <Work>
+    # and moved here when it is whole: a file of it that another program holds for long would keep the whole build from its place (4. swap in)
+    $town = Join-Path $Repo 'builder\town'; $townMade = Join-Path $Work 'town'
+    if ($IsPs2) { $null = Invoke-Logged $log @('-I', '-B', "$town\picktown.py", '--iso', $PS2Iso, '--work', $Work) }
+    else { $null = Invoke-Logged $log @('-I', '-B', "$town\picktown.py", '--kit', $Kit, '--image', $img, '--work', $Work) }
+    $rc = Invoke-Logged $log (@('-I', '-B', "$town\bake.py", '--kh2', (Join-Path $Work 'kh2'), '--out', $townMade) + $(if ($IsPs2) { @('--ps2') } else { @() }))
+    if ($rc -ne 0) {
+        Write-Output "Twilight Town: its part of the build failed (exit $rc): not in this build, see $log"
+        try { Remove-Tree $townMade } catch { Write-Output "Build-KH2: $townMade could not be removed: $(Get-ErrorText $_)" }   # (the next bake empties it)
+    } elseif (Test-Path -LiteralPath "$townMade\made.json") {
+        try {
+            if ([IO.Path]::GetPathRoot($Work) -ieq [IO.Path]::GetPathRoot($Tmp)) { Invoke-Patient { [IO.Directory]::Move($townMade, (Join-Path $Tmp 'town')) } }
+            else { Copy-Item -LiteralPath $townMade -Destination (Join-Path $Tmp 'town') -Recurse }   # (a -Work on another drive)
+        } catch {
+            Write-Output "Build-KH2: $townMade could not be moved: $(Get-ErrorText $_)"
+            $full = (39, 112) -contains ($_.Exception.GetBaseException().HResult -band 0xFFFF)   # (the words: builder\town\safe.py)
+            Write-Output "Twilight Town: not in this build: $(if ($full) { 'the drive is full' } else { 'another program holds one of its files, often an antivirus' })"
+            try { Remove-Tree (Join-Path $Tmp 'town') } catch { Write-Output "Build-KH2: $(Get-ErrorText $_)" }   # (half a copy)
+        }
+    }
+
+    # onto the tram of Tram Common (D-TOWN-22): his two motions lie in the tram's own file, which is only there when picktown.py has fetched it (that area is open).
+    # Optional: without them he does it in the motion of his jump
+    $leap = Join-Path $sbOut 'leap_pose.bin'
+    if (Test-Path -LiteralPath (Join-Path $Work 'kh2\kh2_first\original\obj\F_TT000.mset')) {
+        $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, 'leap')
+        if ($rc -eq 0 -and (Test-Path -LiteralPath $leap)) {
+            New-Item -ItemType Directory -Force (Join-Path $Tmp 'out') | Out-Null
+            Copy-Item -LiteralPath $leap -Destination (Join-Path $Tmp 'out\leap_pose.bin')
+            Write-Output ("Build-KH2: out\leap_pose.bin {0} bytes" -f (Get-Item -LiteralPath $leap).Length)
+            $leapRx = Join-Path $sbOut 'leap_roxas_pose.bin'   # (an extra: missing = the step's WARNING)
+            if (Test-Path -LiteralPath $leapRx) { Copy-Item -LiteralPath $leapRx -Destination (Join-Path $Tmp 'out\leap_roxas_pose.bin') }
+        } else { Write-Output "Build-KH2: WARNING leap: its bake failed (exit $rc): Sora gets onto the tram in the motion of his jump, see $log" }
+    }
+
     # ps2build: the poses of the motions that switch a constraint (Guard's left arm, ..), from the disc's own motion code; on a PC
     # Convert-Sora takes them from the KH2 exe. Optional: without the file those motions keep the plain bake's arms
     if ($IsPs2) {
@@ -400,6 +473,13 @@ try {
             }
             Copy-Item -LiteralPath $bf -Destination (Join-Path $Tmp "out\boss\$b\$k")
             Write-Output ("Build-KH2: out\boss\{0}\{1} {2} bytes" -f $b, $k, (Get-Item -LiteralPath (Join-Path $Tmp "out\boss\$b\$k")).Length)
+        }
+    }
+    if ($cosHave) { New-Item -ItemType Directory -Force (Join-Path $Tmp 'out\outfits') | Out-Null }
+    foreach ($c in $cosHave) {
+        foreach ($cf in @(Get-ChildItem -LiteralPath (Join-Path $sbOut 'outfits') -File -Filter $c)) {
+            Copy-Item -LiteralPath $cf.FullName -Destination (Join-Path $Tmp "out\outfits\$($cf.Name)")
+            Write-Output ("Build-KH2: out\outfits\{0} {1} bytes" -f $cf.Name, $cf.Length)
         }
     }
     foreach ($s in $OptSteps) {
@@ -474,8 +554,8 @@ try {
     # ---------------------------------------------------------------- 4. swap in
     $old = "$Out.old"
     Remove-Tree $old
-    if (Test-Path -LiteralPath $Out) { [IO.Directory]::Move($Out, $old) }
-    [IO.Directory]::Move($Tmp, $Out)
+    if (Test-Path -LiteralPath $Out) { Invoke-Patient { [IO.Directory]::Move($Out, $old) } }
+    Invoke-Patient { [IO.Directory]::Move($Tmp, $Out) }   # (hundreds of pictures were written just before: a virus scanner may still read one)
     Remove-Tree $old
     $ok = $true
 } catch {

@@ -20,7 +20,7 @@ local MAY = {
 	["kh2sora/sh_debug.lua"] = { 9, "test tools" },
 }
 -- a target's middle: only these ask the entity itself
-local MIDDLE = {
+local MIDDLE = { ["kh2sora/sh_target.lua"] = 1, --[[ MayTarget: the box itself is meant, against the engine's sphere ]]
 	["kh2sora/core/actor.lua"] = 2, -- Actor.point_now, point_drawn
 	["kh2sora/sv_react.lua"] = 99, ["kh2sora/sv_magnet.lua"] = 99, -- the bodies they move: never a boss
 	["kh2sora/sv_combat.lua"] = 1, -- the way of a push over the ground: the same for both
@@ -66,7 +66,7 @@ check.run("nor by the other names: a line that asks IsNPC and IsPlayer together,
 		["kh2sora/sv_magnet.lua"] = 1, -- MagnetSpares: a thrown prop's damage to people; a boss takes no GMod damage
 		["kh2sora/sh_debug.lua"] = 99,
 	}
-	local OBB = { ["kh2sora/sh_target.lua"] = 1, ["kh2sora/cl_lockmark.lua"] = 1, ["kh2sora/cl_camera.lua"] = 1, ["kh2sora/sh_debug.lua"] = 99 } -- (after the boss was asked)
+	local OBB = { ["kh2sora/sh_target.lua"] = 1, ["kh2sora/sh_move.lua"] = 1, --[[ pushNear: how far the box is off the place ]] ["kh2sora/cl_lockmark.lua"] = 1, ["kh2sora/cl_camera.lua"] = 1, ["kh2sora/sh_debug.lua"] = 99 } -- (after the boss was asked)
 	for _, f in ipairs(files) do
 		local n = 0
 		for l in io.lines(ROOT .. f) do

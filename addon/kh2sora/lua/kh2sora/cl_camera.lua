@@ -15,6 +15,7 @@
 --           hull (Params.camHull) pulls the TARGET in and KH2's follow spring eases the eye there at KH2's rate;
 --           pass 2 (EXE case 0, on the followed eye) is KH2's line check and only acts when the shown eye
 --           itself is behind geometry. In both, a hole in a wall narrower than Params.camGap is closed (holeBefore).
+--   Twilight Town has KH2's own camera walls (sh_town.lua): there they are asked as KH2 asks (townWall below), and the traces only meet things.
 --   Substeps: the input (moved, sticks) is sampled once per rendered frame and shared by its n KH2 frames.
 -- Units: core in KH cm / rad; GMod units only through core/units.lua. Axes: core/movemath.lua's mapping, the same as
 -- the move glue (project decision): GMod (x, y, z) = KH (z, -x, y), KH yaw = -rad(GMod yaw) (KH2 yaw turns clockwise seen
@@ -109,7 +110,7 @@ end
 local Actor = include("kh2sora/core/actor.lua")
 local function traceFilter(ent)
 	-- the camera ignores characters (players, NPCs, NextBots, a boss); the world and props block it
-	return not Actor.is(ent)
+	return not Actor.is(ent) and not (S and (S.town or S.plain) and KH2Sora.IsTownGround(ent))
 end
 
 local HULL_MINS, HULL_MAXS = Vector(-HULL, -HULL, -HULL), Vector(HULL, HULL, HULL)
@@ -205,6 +206,22 @@ local function room(ply, n)
 	R.ring, R.r = ring, ring.cam + math.max(0, R.from - ring.cam) * (1 - k * k * (3 - 2 * k))
 end
 
+-- KH2's own walls for the camera where the map has them (S.town: Twilight Town). EXE, for all of its cameras: a LINE from the look point to
+-- the eye (EXE, no ball) through every face of the camera's mesh, met from the open side only (EXE); the eye goes to the
+-- nearest hit, 5 cm along the face's normal. A face of kind 5 (flags & 15, EXE; the lid over the square) holds only its height: the eye stays
+-- over its own place, and a second line to there may still meet another face. -> the eye's place | nil
+local function townWall(gf, gt, margin)
+	local t, flag, nx, ny, nz = KH2Sora.TownRay("camera", gf, gt)
+	if not t then return nil end
+	local at = gf + (gt - gf) * t
+	if flag % 16 == 5 then
+		at = Vector(gt.x, gt.y, at.z)
+		t = KH2Sora.TownRay("camera", gf, at)
+		if t then at = gf + (at - gf) * t end
+	end
+	return at + Vector(nx, ny, nz) * margin
+end
+
 local function mapWalls(margin)
 	-- pass 1 (EXE, look target -> eye target): the hull. pass 2 (EXE case 0, look -> followed eye):
 	-- KH2's line check.
@@ -226,7 +243,17 @@ local function mapWalls(margin)
 	end
 end
 local function makeCollide(margin)
-	local walls = mapWalls(margin)
+	local things = mapWalls(margin)
+	local function walls(from, to, pass)
+		S.plain = KH2Sora.TownPlain ~= nil and KH2Sora.TownPlain(LocalPlayer()) -- (he has not the server's ground: nothing of the town holds his camera)
+		S.town = not S.plain and KH2Sora.TownWalls and KH2Sora.TownWalls("camera") or nil
+		local hit, at = things(from, to, pass)
+		if not S.town then return hit, at end
+		local gf = toG(from)
+		local w = townWall(gf, toG(to), margin)
+		if w and not (hit and gf:Distance(toG(at)) <= gf:Distance(w)) then return true, toKH(w) end
+		return hit, at
+	end
 	return function(from, to, pass)
 		local hit, at = walls(from, to, pass)
 		local R = S.room
@@ -249,12 +276,22 @@ local function wlog(fmt, ...)
 	if KH2Sora.WeaponDebug and KH2Sora.WeaponDebug() then KH2Sora.Log(fmt, ...) end
 end
 
+-- Somebody else has given him a view: the Camera tool, a map's or an addon's camera, a prop's "Drive" (a view entity), an admin's spectating. Then
+-- the picture, the mouse and the angles are theirs, not this file's. A boss's scenes go before it: a hold, the look at him, the fight's start
+-- (his own cameras are cl_boss.lua's and never ask here)
+local function otherView(ply)
+	local e = ply:GetViewEntity()
+	if ply:GetObserverMode() == OBS_MODE_NONE and (not IsValid(e) or e == ply) then return false end
+	return not (KH2Sora.BossHold and KH2Sora.BossHold(ply) or KH2Sora.BossWatch and KH2Sora.BossWatch() or KH2Sora.BossIntroWants and KH2Sora.BossIntroWants(ply))
+end
+
 -- once per frame (Think, so it also runs while the debug view has the CalcView)
 local function shoulderStep(ply)
 	local f = FrameNumber()
 	if f == SH.frame then return end
 	SH.frame = f
-	local on = KH2Sora.ShoulderCamOn ~= nil and KH2Sora.ShoulderCamOn(ply) and not (KH2Sora.BossWatch and KH2Sora.BossWatch()) or false
+	local other = otherView(ply)
+	local on = not other and KH2Sora.ShoulderCamOn ~= nil and KH2Sora.ShoulderCamOn(ply) and not (KH2Sora.BossWatch and KH2Sora.BossWatch()) or false
 	local changed = on ~= SH.on
 	if changed then
 		SH.on = on
@@ -264,9 +301,9 @@ local function shoulderStep(ply)
 			S.resetPending = true -- G11: leaving resets the field camera behind Sora (KH2's R3 reset)
 		end
 	end
-	-- fix round 1: dead / in a vehicle = 0 at once (the gamemode's death / vehicle view takes over without a blend tail)
-	local cut = not ply:Alive() or ply:InVehicle()
-	if cut and SH.w > 0 then wlog("WPN cam shoulder cut w=%.2f why=%s", SH.w, ply:Alive() and "vehicle" or "dead") end
+	-- fix round 1: dead / in a vehicle = 0 at once (the gamemode's death / vehicle view takes over without a blend tail); another view the same
+	local cut = not ply:Alive() or ply:InVehicle() or other
+	if cut and SH.w > 0 then wlog("WPN cam shoulder cut w=%.2f why=%s", SH.w, not ply:Alive() and "dead" or other and "view" or "vehicle") end
 	SH.w = SC.step(SH.w, on, FrameTime() / math.max(cvBlendSlow:GetFloat(), 1), cut)
 	if changed then wlog("WPN cam shoulder %s w=%.2f", on and "on" or "off", SH.w) end -- w after this frame's step
 	if on and SH.w > 0 then -- wish "right stick aims": the stick turns GMod's view angles, as the mouse does
@@ -366,7 +403,7 @@ local function sampleInput(ply, pad, mdx, mdy)
 		r2held = r2held, feet = feet,
 		target = feet, face_yaw = S.face, moved = moved, lx = lx, ly = ly, yaw_in = yawIn, pitch_in = pitchIn,
 		mouse_dx = mdx, mouse_dy = mdy, reset = reset, auto_on = autoOn,
-		stick_ok = ply:Alive() and not ply:InVehicle(), run = Params.runSpeed.value, collide = S.collide, p = S.p,
+		stick_ok = ply:Alive() and not ply:InVehicle(), run = KH2Sora.BoardRun and KH2Sora.BoardRun(ply) or Params.runSpeed.value, collide = S.collide, p = S.p, -- (BoardRun: the skateboard, cl_board.lua)
 	}
 end
 
@@ -401,6 +438,13 @@ local function update(ply)
 		S.cam, S.prev, S.cur, S.lastFeet = FieldCam.new(), nil, nil, nil
 		S.lock, S.lockEnt = nil, nil
 		log("CAM spot %d yaw %.0f: camera restarted behind", spot, ply:GetNW2Float("kh2sora_camspot_yaw", 0))
+	end
+	if S.anew then
+		S.anew, S.cam, S.prev, S.cur, S.lastFeet, S.lock, S.lockEnt = nil, FieldCam.new(), nil, nil, nil, nil, nil
+		S.lastEyeKH, S.room = nil, nil
+		S.face = MM.cam_yaw(KH2Sora.DrawYaw and KH2Sora.DrawYaw(ply) or ply:EyeAngles().y)
+		mouseX, mouseY = 0, 0
+		log("CAM anew behind him")
 	end
 	if S.afterHold then
 		-- a boss held him and showed his own camera; this one stood still meanwhile, far from where he is now. KH2: at the end of an event's
@@ -513,10 +557,16 @@ local function update(ply)
 	end
 end
 
-local function active(ply)
+local function his(ply)
 	return IsValid(ply) and ply:Alive() and not ply:InVehicle() and isSora(ply)
 end
-function KH2Sora.CameraOn(ply) return active(ply) end -- the KH2 camera is his view (cl_boss.lua)
+local function active(ply) return his(ply) and not otherView(ply) end
+local function aimPitch() -- in deep water: level, or he swims down, where this camera looks (sh_engmove.lua; up and down are keys there: cl_input.lua)
+	return KH2Sora.EngineWay and KH2Sora.EngineWay(LocalPlayer()) == "water" and 0 or S.viewAng.p
+end
+-- he has been put somewhere far away in the dark (cl_townload.lua): it stands behind him at once, as at the beginning of an area in KH2 (EXE), and does not fly there
+function KH2Sora.CameraAnew() if S then S.anew = true end end
+function KH2Sora.CameraOn(ply) return his(ply) end -- the KH2 camera is his view, unless somebody else gives him one (cl_boss.lua: a boss's scenes go before that)
 
 hook.Add("Think", "kh2sora_shouldercam", function()
 	local ply = LocalPlayer()
@@ -630,11 +680,11 @@ end)
 hook.Add("InputMouseApply", "kh2sora_camera", function(cmd, x, y, ang)
 	if SH.w > 0 or not (S and active(LocalPlayer())) then return end
 	mouseX, mouseY = mouseX + x, mouseY + y
-	if S.viewAng then cmd:SetViewAngles(Angle(S.viewAng.p, S.viewAng.y, 0)) end
+	if S.viewAng then cmd:SetViewAngles(Angle(aimPitch(), S.viewAng.y, 0)) end
 	return true
 end)
 
 hook.Add("CreateMove", "kh2sora_camera", function(cmd)
 	if SH.w > 0 or not (S and S.viewAng and active(LocalPlayer())) then return end
-	cmd:SetViewAngles(Angle(S.viewAng.p, S.viewAng.y, 0))
+	cmd:SetViewAngles(Angle(aimPitch(), S.viewAng.y, 0))
 end)

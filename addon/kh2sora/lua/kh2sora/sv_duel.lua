@@ -13,8 +13,9 @@
 -- Validation on req: both valid players, not self, DuelOn, both Sora (KH2Sora.IsSora), alive, Keyblade active
 --   (KH2Sora.HasKeyblade), neither in a boss fight (KH2Sora.InBossFight, reason boss_fight; the 0.25 s tick drops an open
 --   invite of a fighter, a running duel goes on: D-BOSS-92), horizontal distance <= RANGE + SLACK and |dz| < DY + SLACK (KH cm via core/units.lua), then
---   Duel.request (self / busy / pending / cooldown). On accept: both still Sora / alive / Keyblade, then Duel.accept.
--- Cooldown mirror (task 5, spec 6.2): after a decline / timeout, net "kh2sora_duel_cool" (server -> client) goes to BOTH
+--   Duel.request (self / busy / pending / cooldown). On accept: both still Sora / alive / Keyblade, and
+--   not parted by a door of Twilight Town (reason apart), then Duel.accept.
+-- Cooldown mirror (task 5, spec 6.2): after a decline / timeout, or when the sender is gone by his own doing (no longer Sora, dead, respawned), net "kh2sora_duel_cool" (server -> client) goes to BOTH
 --   players of the pair: Entity other, Float end (CurTime) of the pair's re-invite cooldown (Duel.cooldown_until). The
 --   client's prompt skips that player until then (cl_reaction.lua); the server still refuses "cooldown" by itself.
 --   Log: "kh2sora: duel: cooldown A <-> B until +10.0s".
@@ -62,7 +63,7 @@ local REASON_TEXT = {
 	pending = "an invite is already pending", cooldown = "wait a moment before inviting them again",
 	feature_off = "duels are off", not_sora = "both players must be Sora", dead = "both players must be alive",
 	no_keyblade = "both players need the Keyblade out", range = "too far away", not_player = "no such player",
-	boss_fight = "not during a boss fight", none = "no invite", expired = "the invite ran out",
+	boss_fight = "not during a boss fight", apart = "they are in another part of town", none = "no invite", expired = "the invite ran out",
 }
 
 local function st() return KH2Sora.DuelTable() end
@@ -81,8 +82,11 @@ local function nick(p)
 	return p:Nick()
 end
 
-local function chat(p, msg)
-	if IsValid(p) and p:IsPlayer() and not (KH2Sora.Say and KH2Sora.Say(p, msg)) then p:ChatPrint(msg) end -- (sv_ownlines.lua)
+-- other = whom that duel or invite is with; mark (core/ownlines.lua): PASSES = pointless once the next line about it comes, NOW = he must act within seconds
+local PASSES, NOW = 1, 2
+local function about(other) return IsValid(other) and other:IsPlayer() and "duel " .. other:UserID() or nil end
+local function chat(p, msg, other, mark)
+	if IsValid(p) and p:IsPlayer() then KH2Sora.Say(p, msg, about(other), mark) end -- (sv_ownlines.lua)
 end
 
 -- ------------------------------------------------------------------ NW2 mirror
@@ -138,6 +142,13 @@ local function inRange(a, b)
 	return h <= Units.khcm_to_u(RANGE + SLACK) and math.abs(d.z) < Units.khcm_to_u(DY + SLACK), h
 end
 
+-- Twilight Town: one of them is on his way through a door, or each is in an area the other is not to be seen from. A duel would bar both from every door
+local function parted(a, b)
+	local on = KH2Sora.TownPassing
+	if on and (on(a) or on(b)) then return true end
+	return KH2Sora.TownApart ~= nil and KH2Sora.TownApart(a, b) and KH2Sora.TownApart(b, a)
+end
+
 -- rate limit: true = drop this request
 local function limited(p)
 	local now = RealTime()
@@ -181,7 +192,7 @@ local END_TEXT = {
 function KH2Sora.DuelLeave(ply, why, killer)
 	local s = st()
 	if not s or ply == nil then return end
-	local opp = Duel.opponent(s, ply)
+	local opp, asked = Duel.opponent(s, ply), Duel.invite_from(s, ply)
 	local b, others = Duel.finish(s, ply, why)
 	if opp ~= nil then
 		local winner = nil
@@ -195,8 +206,8 @@ function KH2Sora.DuelLeave(ply, why, killer)
 		else
 			msg = "The duel ended"
 		end
-		chat(ply, msg)
-		chat(opp, msg)
+		chat(ply, msg, opp)
+		chat(opp, msg, ply)
 		clearLock(ply, opp)
 		clearLock(opp, ply)
 		if IsValid(ply) then ply.kh2sora_duel_lastatk = nil end
@@ -204,8 +215,12 @@ function KH2Sora.DuelLeave(ply, why, killer)
 	else
 		for _, o in ipairs(others or {}) do
 			KH2Sora.Log("duel: cancel %s <-> %s %s", name(ply), name(o), why)
-			chat(o, "The duel invite with " .. nick(ply) .. " was cancelled")
-			chat(ply, "The duel invite with " .. nick(o) .. " was cancelled")
+			chat(o, "The duel invite with " .. nick(ply) .. " was cancelled", ply)
+			chat(ply, "The duel invite with " .. nick(o) .. " was cancelled", o)
+		end
+		if asked ~= nil and (why == "unsora" or why == "death" or why == "respawn") then -- (or he could ask the same one again and again)
+			Duel.cool(s, ply, asked, CurTime())
+			sendCool(ply, asked)
 		end
 	end
 	syncAll()
@@ -251,10 +266,11 @@ local function doReq(a, b)
 	KH2Sora.Log("duel: req %s -> %s ok dist=%.0fcm", name(a), name(b), Units.u_to_khcm(h))
 	if not b:IsBot() then
 		net.Start("kh2sora_duel_invchat")
-		net.WriteString(nick(a) .. " challenges you to a duel: E / Triangle accept, R / D-pad Down decline (or !accept / !decline)")
+		net.WriteString(nick(a) .. " challenges you to a duel: E / Triangle (Xbox: Y) accept, R / D-pad Down decline (or !accept / !decline)")
+		net.WriteString(about(a) or "")
 		NetEnd.to(b)
 	end
-	chat(a, "Duel invite sent to " .. nick(b))
+	chat(a, "Duel invite sent to " .. nick(b), b, PASSES)
 	syncAll()
 	return true
 end
@@ -264,10 +280,10 @@ local function doAccept(b)
 	local a = Duel.invite_to(s, b)
 	local why = fitness(b)
 	if not why and a == nil then why = "none" end
-	if not why then why = fitness(a) end
+	if not why then why = fitness(a) or parted(a, b) and "apart" or nil end
 	if why then
 		KH2Sora.Log("duel: accept by %s refused %s", name(b), why)
-		chat(b, "Duel: can't accept (" .. (REASON_TEXT[why] or why) .. ")")
+		chat(b, "Duel: can't accept (" .. (REASON_TEXT[why] or why) .. ")", nil, NOW)
 		-- the challenger is no longer fit: drop the invite (his slot and mine clear)
 		if a ~= nil and why ~= "feature_off" and fitness(b) == nil then KH2Sora.DuelLeave(b, "cancelled") end
 		return false, why
@@ -276,15 +292,15 @@ local function doAccept(b)
 	got, why = Duel.accept(s, b, CurTime())
 	if got == nil then
 		KH2Sora.Log("duel: accept by %s refused %s", name(b), why or "?")
-		chat(b, "Duel: can't accept (" .. (REASON_TEXT[why] or why or "?") .. ")")
+		chat(b, "Duel: can't accept (" .. (REASON_TEXT[why] or why or "?") .. ")", nil, NOW)
 		syncAll()
 		return false, why
 	end
 	b.kh2sora_duel_lastatk, got.kh2sora_duel_lastatk = nil, nil
 	KH2Sora.Log("duel: accept %s vs %s", name(got), name(b))
 	KH2Sora.Log("duel: start %s vs %s", name(got), name(b))
-	chat(got, "Duel! " .. nick(got) .. " vs " .. nick(b))
-	chat(b, "Duel! " .. nick(got) .. " vs " .. nick(b))
+	chat(got, "Duel! " .. nick(got) .. " vs " .. nick(b), b, PASSES + NOW)
+	chat(b, "Duel! " .. nick(got) .. " vs " .. nick(b), got, PASSES + NOW)
 	syncAll()
 	return true
 end
@@ -297,8 +313,8 @@ local function doDecline(b)
 	end
 	KH2Sora.Log("duel: decline %s -> %s", name(a), name(b))
 	sendCool(a, b)
-	chat(a, nick(b) .. " declined the duel")
-	chat(b, "You declined " .. nick(a) .. "'s duel")
+	chat(a, nick(b) .. " declined the duel", b)
+	chat(b, "You declined " .. nick(a) .. "'s duel", a)
 	syncAll()
 	return true
 end
@@ -397,8 +413,8 @@ timer.Create("kh2sora_duel_tick", TICK, 0, function()
 	for _, e in ipairs(exp) do
 		KH2Sora.Log("duel: timeout %s -> %s", name(e.a), name(e.b))
 		sendCool(e.a, e.b)
-		chat(e.a, "Your duel invite to " .. nick(e.b) .. " ran out")
-		chat(e.b, "The duel invite from " .. nick(e.a) .. " ran out")
+		chat(e.a, "Your duel invite to " .. nick(e.b) .. " ran out", e.b)
+		chat(e.b, "The duel invite from " .. nick(e.a) .. " ran out", e.a)
 	end
 	local ends = {}
 	local on = KH2Sora.DuelOn()

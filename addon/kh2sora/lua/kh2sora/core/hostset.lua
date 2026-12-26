@@ -49,6 +49,8 @@ HostSet.ROWS = {
 		help = "Falling past an edge, Sora catches it. Forward climbs up, jump lets go." },
 	{ key = "guardface", switch = "kh2sora_feature_guardface", label = "Guard turns to the target",
 		help = "Sora faces the locked enemy when he blocks, or the one right by him, as in Kingdom Hearts II." },
+	{ key = "board", switch = "kh2sora_feature_board", label = "Skateboard",
+		help = "Players can ride Kingdom Hearts II's skateboard on any map, from their settings (page Sora). No fighting on it, only tricks." },
 	{ key = "keyblades", switch = "kh2sora_feature_keyblades", label = "Choose a Keyblade",
 		help = "Every player picks one of Kingdom Hearts II's 24 Keyblades." },
 	{ key = "abilities_a", switch = "kh2sora_feature_abilities_a", label = "Ground abilities",
@@ -73,10 +75,16 @@ HostSet.ROWS = {
 		help = "Potions, Ethers and more, from the command menu. Used slots fill up again when you respawn." },
 	{ key = "music", switch = "kh2sora_feature_music", label = "Kingdom Hearts II's music",
 		help = "Players can hear its songs: in a boss fight the boss's own, and field and battle music for whoever sets KH2 music to Always under Music and sound." },
+	{ key = "town", switch = "kh2sora_feature_town", label = "Twilight Town map",
+		help = "Kingdom Hearts II's Twilight Town on its own map, built from each player's own game. Off: only a plain floor there. Other maps never change." },
 	{ key = "duel", switch = "kh2sora_feature_duel", label = "Duels",
 		help = "Two Soras can agree to fight each other." },
 	{ key = "pvp", switch = "kh2sora_pvp", label = "Soras can always hit other players",
 		help = "Also without a duel. Never while they fight a boss together." },
+	{ key = "costumes", switch = "kh2sora_feature_costumes", label = "Costumes",
+		help = "Players can choose one of Sora's costumes. Off: everybody sees his normal clothes." },
+	{ key = "nametags", switch = "kh2sora_feature_nametags", label = "Names over players",
+		help = "Players see each other's name and health. Off: nobody does, for example for hide and seek." },
 	{ key = "weapons", switch = "kh2sora_feature_weapons", label = "Garry's Mod weapons",
 		help = "Sora can hold and use them. Still being tested." },
 	-- plan 2 Task 7 (Organization XIII bosses, shared base; spec 2026-12-20-org13-bosses-design.md)
@@ -125,6 +133,7 @@ HostSet.SETTINGS = {
 	{ cvar = "kh2sora_power_boosts", lo = 0, hi = 100 },
 	{ cvar = "kh2sora_boss_ring", lo = 200, hi = 3000 },
 	{ cvar = "kh2sora_boss_max", lo = 1, hi = 8 },
+	{ cvar = "kh2sora_town_day", lo = 0, hi = 1 }, -- Twilight Town: which day of the Sandlot stands (sv_town.lua)
 }
 for _, key in ipairs(Forms.ORDER) do
 	local id = Forms.id_of(key)

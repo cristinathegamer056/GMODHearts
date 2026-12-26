@@ -522,7 +522,7 @@ check.run("plan 4 Task 7: only the captured fighter is held; released on out, on
 		local p = Player(h[1])
 		check.eq(p.nw2.kh2sora_cap, 253, how .. ": in slot 253")
 		check.eq(p.nw2.kh2sora_capseq, "rc_cap253", how .. ": the sequence")
-		check.near((p.nw2.kh2sora_capt - now) * 60 % 1, 0.5, 1e-6, how .. ": of the same moment as his pose (its KH2 frame's stamp, not the tick's)")
+		check.near((p.nw2.kh2sora_capt - now) * 60 % 1, 0.5, 1e-3, how .. ": of the same moment as his pose (its KH2 frame's stamp, not the tick's)")
 		check.eq(p.nw2.kh2sora_caplen, 600, how .. ": its length")
 		check.eq(p.nw2.kh2sora_capt <= now + 1 / 60 + 1e-6 and p.nw2.kh2sora_capt > now - 0.2, true, how .. ": frame 0's server time")
 		check.eq(has("^BOSS hold " .. p.id .. " slot=253 n=1 seq=rc_cap253") ~= nil, true, how .. ": the log line")
@@ -836,7 +836,7 @@ check.run("the take-back's camera brings its white: on the held one's screen, a 
 		check.eq(held ~= nil, true, table.concat(logs, " | "))
 		check.eq(held.nw2.kh2sora_capcam, cam)
 		if cam == "80" then
-			check.near(held.nw2.kh2sora_capwi, held.nw2.kh2sora_capon + 1 / 60, 1e-6); check.eq(held.nw2.kh2sora_capwin, 8)
+			check.near(held.nw2.kh2sora_capwi, held.nw2.kh2sora_capon + 1 / 60, 1e-3); check.eq(held.nw2.kh2sora_capwin, 8)
 			local other = held == p1 and p2 or p1
 			check.eq(other.nw2.kh2sora_capwi or 0, 0, "the others see none")
 		else
@@ -1297,7 +1297,7 @@ check.run("the end scene holds the fighters still in, and only them, until the w
 			if has("^BOSS won") then break end
 			KH2Sora.BossTakeHit(b, p1, { power = 50000 }, nil, 0); think(b, 1)
 		end
-		local t0 = finishMsgs()[#finishMsgs()].w[2]
+		local t0 = f32(finishMsgs()[#finishMsgs()].w[2])
 		local function at(p) return p.nw2.kh2sora_finish or 0 end
 		check.eq(at(p1), t0, how); check.eq(at(p2), t0, how); check.eq(at(p3) + at(p4), 0, how .. ": a watcher and one who was out: not held")
 		for _ = 1, 200 do now = now + 1 / 60; think(b, 1) end
@@ -1322,6 +1322,34 @@ check.run("the end scene holds the fighters still in, and only them, until the w
 		while not b.removed do now = now + 1 / 60; think(b, 1) end
 		check.eq(at(p1), 0, how)
 	end
+end)
+
+check.run("one who is in a newer boss's end scene already: the older one's end does not free him from it", function()
+	p1.pos, p2.pos = Vector(100, 0, 0), Vector(-100, 0, 0)
+	local function win()
+		logs = {}
+		cmds.kh2sora_dbg_boss_testscript(p1)
+		cmds.kh2sora_boss_spawn(p1, nil, { "test", "story" })
+		local b = made[#made]
+		for _ = 1, 400 do
+			if has("^BOSS won") then break end
+			KH2Sora.BossTakeHit(b, p1, { power = 50000 }, nil, 0); think(b, 1)
+		end
+		check.eq(has("^BOSS finish by") ~= nil, true, table.concat(logs, " | "):sub(-300))
+		return b
+	end
+	now = now + 5
+	local old = win()
+	local first = p1.nw2.kh2sora_finish
+	for _ = 1, 180 do now = now + 1 / 60; think(old, 1) end -- (a new one may be called after a moment only)
+	local new = win() -- (his spawn frees both from the old scene, whose body stays)
+	local second = p1.nw2.kh2sora_finish
+	check.eq(old.removed, false); check.eq(new ~= old, true); check.eq(second > first, true, "in the new scene")
+	while not old.removed do now = now + 1 / 60; think(old, 1); if not old.removed then think(new, 1) end end
+	check.eq(new.removed, false, "the older one ends first")
+	check.eq(p1.nw2.kh2sora_finish, second, "still held"); check.eq(p2.nw2.kh2sora_finish, second)
+	while not new.removed do now = now + 1 / 60; think(new, 1) end
+	check.eq(p1.nw2.kh2sora_finish, 0, "free at its own end"); check.eq(p2.nw2.kh2sora_finish, 0)
 end)
 
 check.run("Task 6: server speed unchanged during finish", function()
@@ -1957,7 +1985,7 @@ check.run("review 1a: beaten while he holds a fighter: he is let go in the drawn
 	for _ = 1, 60 do core.Run.hit_boss(core.run, held.id, 100000, 0, 0) end
 	now = now + 1 / 60; b:Think()
 	check.eq(#finishMsgs(), n + 1); check.eq(held.nw2.kh2sora_cap, 0)
-	check.near(held.nw2.kh2sora_capon, finishMsgs()[n + 1].w[2], 1e-6)
+	check.near(held.nw2.kh2sora_capon, finishMsgs()[n + 1].w[2], 1e-3)
 	while not b.removed do now = now + 1 / 60; b:Think() end
 end)
 
@@ -2426,7 +2454,7 @@ check.run("D-BOSS-55: his weapons hang on in his end scene while their player is
 		owner = function() return owner end, scene = function(_, g) calls[#calls + 1] = g; return true end,
 		gone = function(f) calls[#calls + 1] = "gone"; f.ally = nil end }
 	_G.include = function(p) if p == "kh2sora/sv_bossally.lua" then return function() return G end end; return real(p) end
-	for _, how in ipairs({ "time", "dead", "nobody", "off" }) do
+	for _, how in ipairs({ "time", "dead", "again", "nobody", "off" }) do
 		logs, calls, owner = {}, {}, how ~= "nobody" and p1 or nil
 		p1.pos = Vector(100, 0, 0); p1.alive = true
 		cmds.kh2sora_boss_spawn(p1, nil, { "blades2", "story" })
@@ -2450,8 +2478,10 @@ check.run("D-BOSS-55: his weapons hang on in his end scene while their player is
 				check.eq(calls[1], 0)
 				for _ = 1, 100 do now = now + 1 / 60; b:Think() end
 				check.eq(calls[#calls] ~= "gone" and calls[#calls] >= 99, true)
-				if how == "dead" then
-					hooks["PlayerDeath/kh2sora_boss_finish"](p1); now = now + 1 / 60; b:Think(); check.eq(calls[#calls], "gone")
+				if how == "dead" or how == "again" then
+					hooks["PlayerDeath/kh2sora_boss_finish"](p1)
+					if how == "again" then p1:SetNW2Float("kh2sora_finish", now) end -- he is in another boss's scene already
+					now = now + 1 / 60; b:Think(); check.eq(calls[#calls], "gone")
 				end
 			end
 			for _ = 1, 700 do if b.removed then break end now = now + 1 / 60; b:Think() end

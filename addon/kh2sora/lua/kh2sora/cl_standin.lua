@@ -77,6 +77,7 @@ local function airCast(ply)
 end
 
 hook.Add("PrePlayerDraw", "kh2sora_standin", function(ply)
+	if KH2Sora.PartsOf == ply then return end -- (cl_parts.lua: the engine asks again for each part that hangs on him)
 	if not KH2Sora.StandIn(ply) then return end
 	if KH2Sora.ArenaSkip and KH2Sora.ArenaSkip(ply, ply.DrawModel, ply) then return true end
 	local name, rate = StandIn.seq({
@@ -86,6 +87,7 @@ hook.Add("PrePlayerDraw", "kh2sora_standin", function(ply)
 		air_cast = airCast(ply),
 		dead = not ply:Alive(),
 	})
+	if KH2Sora.TownUnlight then KH2Sora.TownUnlight() end -- (cl_townsky.lua's hook may have come first, and nothing of his may be drawn below)
 	if not name then return true end -- dead: nothing (his ragdoll is hidden below)
 	local e = entFor(ply)
 	if not e then return true end
@@ -102,7 +104,9 @@ hook.Add("PrePlayerDraw", "kh2sora_standin", function(ply)
 	c:SetPos(ply:GetPos())
 	c:SetAngles(Angle(0, yaw, 0))
 	c:SetupBones()
+	if KH2Sora.TownLight then KH2Sora.TownLight(ply) end -- Twilight Town: his ground's colour (cl_townsky.lua)
 	c:DrawModel()
+	if KH2Sora.TownUnlight then KH2Sora.TownUnlight() end
 	return true
 end)
 

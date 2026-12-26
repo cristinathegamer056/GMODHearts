@@ -47,17 +47,20 @@ def _size(p):
         return -1
 
 
-def pick(kit, image, work, run=_run):
-    """"done" (nothing to do) | "ok" | "partly" (some missing / different) | "crash" | "no tool" """
-    dst, log = os.path.join(work, "kh2"), os.path.join(work, "logs", "_kh2looks.log")
-    mark, one = os.path.join(work, "done", "_kh2looks"), os.path.join(work, "logs", "_kh2looks_one.json")
-    with open(LIST, "rb") as f:
+def pick_list(kit, image, work, lst, name, parts, words, run=_run):
+    """fetch an optional list's files from the PC version into <work>/kh2 (costume/pickcostumes.py too). name: log, marker and temporary list;
+    parts(rows) -> {label: [rows]}, asked for alone when kh2pick breaks off; words = its line for "partly", "crash" and "no tool" ({log}, {rc}, {bad}, {e})
+    -> "done" (nothing to do) | "ok" | "partly" (some missing / different) | "crash" | "no tool" """
+    dst, log = os.path.join(work, "kh2"), os.path.join(work, "logs", name + ".log")
+    mark, one = os.path.join(work, "done", name), os.path.join(work, "logs", name + "_one.json")
+    with open(lst, "rb") as f:
         data = f.read()
+    rows = json.loads(data)["files"]
     tag = hashlib.sha256(data).hexdigest() + " " + os.path.normcase(os.path.abspath(image))
     if os.path.isfile(mark):
         with open(mark, encoding="utf-8") as f:
             same = f.read().strip() == tag
-        if same and all(_size(os.path.join(dst, rel)) == size for rel, size, _sha in json.loads(data)["files"]):
+        if same and all(_size(os.path.join(dst, rel)) == size for rel, size, _sha in rows):
             return "done"
     for p in (log, mark):
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -65,25 +68,39 @@ def pick(kit, image, work, run=_run):
     exe = os.path.join(kit, "tools", "kh2pick", "kh2pick.exe")
     env = dict(os.environ, DOTNET_ROOT=os.path.join(kit, "dotnet"))
     try:
-        rc = run([exe, image, LIST, dst], env, log)
+        rc = run([exe, image, lst, dst], env, log)
         if rc == 0:
             with open(mark, "w", encoding="utf-8") as f:
                 f.write(tag + "\n")
             return "ok"
         if rc == 1:                           # a listed file is missing or its sha256 differs
-            print(f"looks: some command menu look files are missing or not the original ones (modded KH2?), see {log}")
+            print(words["partly"].format(log=log))
             return "partly"
-        rows, bad = {r[0]: r for r in json.loads(data)["files"]}, []
-        for key, (f2d, _ent, png) in pieces.LOOKS.items():
+        bad = []
+        for label, some in parts(rows).items():
             with open(one, "w", encoding="utf-8") as f:
-                json.dump({"files": [rows[f2d], rows[png]]}, f)
+                json.dump({"files": some}, f)
             if run([exe, image, one, dst], env, log) not in (0, 1):
-                bad.append(key)
-        print(f"looks: kh2pick broke off ({rc}), command menu looks it could not read: {' '.join(bad) or 'none'}, see {log}")
+                bad.append(label)
+        print(words["crash"].format(rc=rc, bad=", ".join(bad) or "none", log=log))
         return "crash"
     except OSError as e:
-        print(f"looks: kh2pick did not run ({e}): no extra command menu looks")
+        print(words["no tool"].format(e=e))
         return "no tool"
+
+
+def _parts(rows):
+    by = {r[0]: r for r in rows}
+    return {key: [by[f2d], by[png]] for key, (f2d, _ent, png) in pieces.LOOKS.items()}
+
+
+WORDS = {"partly": "looks: some command menu look files are missing or not the original ones (modded KH2?), see {log}",
+         "crash": "looks: kh2pick broke off ({rc}), command menu looks it could not read: {bad}, see {log}",
+         "no tool": "looks: kh2pick did not run ({e}): no extra command menu looks"}
+
+
+def pick(kit, image, work, run=_run):
+    return pick_list(kit, image, work, LIST, "_kh2looks", _parts, WORDS, run)
 
 
 def _original(path, size, sha):
@@ -129,9 +146,10 @@ def _open_iso(path):
     return disc, idximg.Kh2Img(disc).read
 
 
-def pick_iso(path, work, open_iso=_open_iso):
-    """"done" | "ok" | "partly" (a listed file is missing or not the original one: that one is left out)"""
-    with open(ISO_LIST, encoding="utf-8") as f:
+def pick_iso(path, work, open_iso=_open_iso, lst=None, what="looks"):
+    """"done" | "ok" | "partly" (a listed file is missing or not the original one: that one is left out). lst, what: another list and the word its line
+    starts with (costume/pickcostumes.py)"""
+    with open(lst or ISO_LIST, encoding="utf-8") as f:
         rows = json.load(f)["files"]
     dst = os.path.join(work, "kh2")
     want = [r for r in rows if _size(os.path.join(dst, r[0])) != r[2]]
@@ -154,7 +172,7 @@ def pick_iso(path, work, open_iso=_open_iso):
                 f.write(data)
             os.replace(p + ".tmp", p)
     if bad:
-        print(f"looks: not on this disc or not the original files: {' '.join(bad)}")
+        print(f"{what}: not on this disc or not the original files: {' '.join(bad)}")
     return "partly" if bad else "ok"
 
 

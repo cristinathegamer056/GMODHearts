@@ -45,17 +45,22 @@ def model(rows):
     return bytes(0x90) + struct.pack("<5I2H2I", 2, 0, 0, 0, len(rows), 0, 0, 0, 0) + table + data
 
 
-def tim(images, scrolls=(), clamps=None, junk=b""):
-    """[(128, 128, 3 or 4) uint8 with at most 256 colours] -> a texture part, 8 bit. clamps: {picture: its CLAMP_1 register}; junk: more bytes at the end"""
+def tim(images, scrolls=(), clamps=None, junk=b"", frames=(), sent=None, own=None, films=None):
+    """[(128, 128, 3 or 4) uint8 with at most 256 colours] -> a texture part, 8 bit. clamps: {picture: its CLAMP_1 register}; junk: more bytes at the end;
+    frames: the pictures that have frames, one after the other; sent: {picture: how many of its SIZE rows}; own: {pictuEXE | 0x14}: sent
+    in its own format, not as 32 bit, so its rows lie plainly one after the other (0x14: 16 colours at most, two pixels a byte, the low half first)
+    films: {picture: (x, y, [its frames, each as large as the others, in colours of that picture], [the script: (what, least, most, frame or how far to jump)])}"""
     from hud import disc
     n = len(images)
     order = np.asarray(disc._swizzle8(SIZE, SIZE))
     csm = [i & 0xE7 | (i & 8) << 1 | (i & 16) >> 1 for i in range(256)]
     block = (0, 1, 4, 5, 16, 17, 20, 21, 2, 3, 6, 7, 18, 19, 22, 23, 8, 9, 12, 13, 24, 25, 28, 29, 10, 11, 14, 15, 26, 27, 30, 31)
-    rows = (n + 7) // 8 * 32
-    clut, bodies, base = np.zeros((rows, 64, 4), np.uint8), b"", 0x2C00
+    high = (n + 7) // 8 * 32
+    own, starts = own or {}, []
+    clut, bodies, base, inks = np.zeros((high, 64, 4), np.uint8), b"", 0x2C00, []
     for k, im in enumerate(images):
         cols, px = np.unique(im.reshape(-1, im.shape[2]), axis=0, return_inverse=True)
+        inks.append({tuple(c): i for i, c in enumerate(cols.tolist())})
         pal = np.zeros((256, 4), np.uint8)
         pal[:, 3] = 128
         pal[:len(cols), :3] = cols[:, :3]
@@ -69,8 +74,15 @@ def tim(images, scrolls=(), clamps=None, junk=b""):
             i = block.index(b)
             y, x = page * 32 + i // 8 * 8, i % 8 * 8
             clut[y:y + 8, x:x + 8] = grid[j // 2 * 8:j // 2 * 8 + 8, j % 2 * 8:j % 2 * 8 + 8]
-        raw = np.zeros(SIZE * SIZE, np.uint8)
-        raw[order] = px.reshape(-1).astype(np.uint8)
+        raw, px = np.zeros(SIZE * SIZE, np.uint8), px.reshape(-1).astype(np.uint8)
+        if k not in own:
+            raw[order] = px
+        elif own[k] == 0x14:
+            assert len(cols) <= 16
+            raw = px[0::2] | px[1::2] << 4
+        else:
+            raw = px
+        starts.append(len(bodies))
         bodies += raw.tobytes()
     o_index = 0x24
     o_send = (o_index + n + 15) // 16 * 16
@@ -78,24 +90,34 @@ def tim(images, scrolls=(), clamps=None, junk=b""):
     o_pix = o_reg + 0xA0 * n
     o_col = o_pix + len(bodies)
 
-    def send(dbp, w, h, data):
+    def send(dbp, w, h, data, kind=0):
         b = struct.pack("<4Q", 0x1000000000000006, 0x5000000613000000, 0x1000000000000004, 0x0E)
-        for a, v in ((0x50, dbp << 32), (0x51, 0), (0x52, w | h << 32), (0x53, 0)):
+        for a, v in ((0x50, dbp << 32 | kind << 56), (0x51, 0), (0x52, w | h << 32), (0x53, 0)):
             b += struct.pack("<2Q", v, a)
         b += struct.pack("<2Q", 0, 0)
         return (b + struct.pack("<II", 0x30000000, data)).ljust(0x90, b"\0")
 
     def reg(k):
         side = SIZE.bit_length() - 1
-        return (struct.pack("<2Q", 0, 0) * 2 + struct.pack("<2Q", 0x13 << 20 | side << 26 | side << 30 | (base + 4 * k) << 37, 6)
+        return (struct.pack("<2Q", 0, 0) * 2 + struct.pack("<2Q", (0x14 if own.get(k) == 0x14 else 0x13) << 20 | side << 26 | side << 30 | (base + 4 * k) << 37, 6)
                 + (struct.pack("<2Q", clamps[k], 8) if clamps and k in clamps else b"")).ljust(0xA0, b"\0")
 
     out = struct.pack("<9I", 0, clut.size // 4, n, n, o_index, o_send, o_reg, o_pix, o_col) + bytes(range(n))
-    out = out.ljust(o_send, b"\0") + send(base, 64, rows, o_col)
-    out += b"".join(send(0x2000, SIZE // 2, SIZE // 2, o_pix + SIZE * SIZE * k) for k in range(n))
+    out = out.ljust(o_send, b"\0") + send(base, 64, high, o_col)
+    out += b"".join(send(0x2000, SIZE // (1 if k in own else 2), (sent or {}).get(k, SIZE) // (1 if k in own else 2), o_pix + starts[k], own.get(k, 0)) for k in range(n))
     out += b"".join(reg(k) for k in range(n)) + bodies + clut.tobytes()[:-64]   # KH2's last page is short too
     if scrolls:
         out += b"_DMY\0\0\0\0" + b"".join(struct.pack("<4sIIff", b"UVSC", 12, i, u * 2 ** 28, v * 2 ** 28) for i, (u, v) in enumerate(scrolls))
+    for k in frames:
+        out += b"_DMY\0\0\0\0" + b"TEXA" + struct.pack("<I12H4I", 104, n, k, 0, 8, 0, 255, 1, 1, 0, 0, 8, 8, 40, 0, 0, 0).ljust(104, b"\0")
+    for k, (x, y, pictures, script) in (films or {}).items():
+        (h, w), four = pictures[0].shape[:2], own.get(k) == 0x14
+        px = np.array([inks[k][tuple(c)] for a in pictures for c in a.reshape(-1, a.shape[2]).tolist()], np.uint8)
+        px = (px[0::2] | px[1::2] << 4 if four else px).tobytes()
+        rows = b"".join(struct.pack("<h3H", what | (v << 4 if what == 2 else 0), a, b, 0 if what == 2 else v) for what, a, b, v in script)
+        slots, at = bytes(16), 40 + 16 + 4
+        head = struct.pack("<12H4I", n, k, 0, 4 if four else 8, 0, 7, 1, len(pictures), x, y, w, h, 40, 56, at + len(rows), 0) + slots + struct.pack("<I", at)
+        out += b"_DMY\0\0\0\0" + b"TEXA" + struct.pack("<I", len(head + rows + px)) + head + rows + px
     return out + b"_KN5" + junk
 
 

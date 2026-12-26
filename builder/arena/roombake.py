@@ -22,13 +22,12 @@ The fans over the ceiling's three grids are an object of its own in the file (pa
 to 163.8 s, camera fitted on the grid): 72 degrees in 48 GFR, as the file says, and clockwise seen from below: that is `turn`'s way round.
 """
 import os
-import struct
 from collections import OrderedDict
 
 import numpy as np
 from PIL import Image, ImageFilter
 
-from arena import kh2map
+from arena import bgobj, kh2map
 
 MAP = "kh2_fifth/original/map/tt20.map"
 HD = "kh2_fifth/remastered/map/tt20.map/-%d.dds"
@@ -112,55 +111,37 @@ def layers(data):
     return out
 
 
-# ---- the fans over the ceiling's grids: an object of its own in the room file, one model at three places
-def _turning(b):
-    """a motion file -> rad a GFR (1/60 s): KH2's simple kind (0), one bone that turns evenly about its y axis. Layout: PUBLIC (OpenKH, interpolated
-    motion): head at 0x90, offsets from there; a curve = u16 bone, u8 channel (4 = turn about y), u8 keys, u16 first key; a key = u16 kind | time * 4,
-    value, two slopes, all numbers of the tables behind. A key's time is in GFR (120 for the file's 60 frames at 30 a second)"""
-    if struct.unpack_from("<I", b, 0x90)[0] != 0:
-        raise ValueError("a fan's motion of another kind")
-    u32 = lambda o: struct.unpack_from("<I", b, 0x90 + o)[0]   # noqa: E731
-    curves, n, keys, times, values = u32(0x30), u32(0x34), u32(0x40), u32(0x44), u32(0x48)
-    bone, channel, count, first = struct.unpack_from("<HBBH", b, 0x90 + curves)
-    if (n, bone, channel & 15, count) != (1, 0, 4, 2):
-        raise ValueError("a fan's motion with other curves")
-    k = [struct.unpack_from("<2H", b, 0x90 + keys + 8 * (first + i)) for i in (0, 1)]
-    t = [struct.unpack_from("<f", b, 0x90 + times + 4 * (x >> 2))[0] for x, _ in k]
-    v = [struct.unpack_from("<f", b, 0x90 + values + 4 * x)[0] for _, x in k]
-    if not t[1] - t[0] > 0:
-        raise ValueError("a fan's motion without a length")
-    return (v[1] - v[0]) / (t[1] - t[0])
-
-
+# ---- the fans over the ceiling's grids: an object of its own in the room file, one model at three places (bgobj.py reads it)
 OBJECT = np.array([-1.0, -1.0, 1.0])   # KH2's objects have x right and y down (EXE), the room x left and y up
+
+
+def _turning(m):
+    """a motion -> rad a GFR (1/60 s): one bone that turns evenly about its y axis"""
+    if m.pose or list(m.curves) != [(0, 4)] or len(m.curves[0, 4]) != 2:
+        raise ValueError("a fan's motion with other curves")
+    (_, t0, v0, _, _), (_, t1, v1, _, _) = m.curves[0, 4]
+    return (v1 - v0) / (t1 - t0)
 
 
 def fans(data):
     """-> {pic: its number among the PC's files, area, tris: one fan about its own middle, as a layer's, at: [[x, up, z]], turn: rad a GFR}"""
-    m, tim, place = _part(data, 4, "BOB"), _part(data, 7, "BOB"), _part(data, 21, None)
-    head = struct.unpack_from("<I12x2HI4xI", m, kh2map.HEAD)
-    if head[:3] != (3, 1, 1) or head[4] != 1:
+    found, place = bgobj.objects(data), _part(data, 21, None)
+    m = bgobj.model(found[0].model if found else _part(data, 4, "BOB"))
+    if len(found) != 1 or len(m.pieces) != 1 or len(m.bones) != 1 or found[0].tim is None:
         raise ValueError("the fan's model is of another kind")
-    tex, chain = struct.unpack_from("<I", m, kh2map.HEAD + 0x24)[0], struct.unpack_from("<I", m, kh2map.HEAD + 0x30)[0]
-    tag, at = struct.unpack_from("<2I", m, kh2map.HEAD + chain)
-    if tag >> 28 & 7 != 3:
-        raise ValueError("the fan's model packet is of another kind")
-    packet = m[kh2map.HEAD + at:kh2map.HEAD + at + 16 * (tag & 0xFFFF)]
-    got = [kh2map._triangles(x) for x in kh2map._memory(packet + struct.pack("<I", 0x14 << 24))]
-    pos, uv, rgba = (np.concatenate(x).astype(np.float64) for x in zip(*got))
-    size, turns, places = struct.unpack_from("<I", place, 4)[0], set(), []
-    motions = [b for _, _, b in kh2map.parts(_part(data, 30, "BOB"))]
-    for o in range(8, 8 + size, 104):
-        row, motion = struct.unpack_from("<9f", place, o), struct.unpack_from("<i", place, o + 44)[0]
-        if any(row[3:6]) or row[6:9] != (1, 1, 1) or not 0 <= motion < len(motions):
+    p, turns, places = m.pieces[0], set(), []
+    if p.clear or p.scroll:
+        raise ValueError("a see-through fan")
+    for q in bgobj.places(place):
+        if any(q.turn) or q.size != (1, 1, 1) or not 0 <= q.motion < len(found[0].motions):
             raise ValueError("a fan that is turned or has another size")
-        places.append([round(float(x), 2) for x in np.array(row[:3]) * OBJECT])
-        turns.add(round(_turning(motions[motion]), 7))
+        places.append([round(float(x), 2) for x in np.array(q.at) * OBJECT])
+        turns.add(round(_turning(bgobj.motion(found[0].motions[q.motion], 1)), 7))
     if not places or len(turns) != 1:
         raise ValueError("%d fans of %d speeds" % (len(places), len(turns)))
-    a = kh2map.areas(tim)[tex]
+    a, rgba = kh2map.areas(found[0].tim)[p.tex], p.rgba.astype(np.float64)
     rgba[..., 3] = 255
-    return {"pic": tex, "area": a, "tris": _rows(pos * OBJECT, (uv - a.at) / a.size, rgba), "at": places, "turn": turns.pop()}
+    return {"pic": p.tex, "area": a, "tris": _rows(p.pos * OBJECT, (p.uv - a.at) / a.size, rgba), "at": places, "turn": turns.pop()}
 
 
 def _cut(im, a):

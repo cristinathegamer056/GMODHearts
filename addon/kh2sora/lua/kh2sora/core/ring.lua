@@ -16,7 +16,8 @@
 --       round it (LOOK x radius away; the first in direction dir, rad: toward the spawner). try(c) -> ring | nil, why (Ring.find there);
 --       fits(c) -> bool: may the ring lie there (the spawner in it, ..): asked first, not for the place itself. why = the place's own reason
 --   Ring.reach(pos, me, far, at) -> pos            the place asked for, when it is no farther than far from me (seen from above); else at from me on the way to it
---   Ring.refuse_line(why) -> the one chat line for a refusal
+--   Ring.refuse_line(why[, r]) -> the one chat line for a refusal; r = a smaller circle that would fit (Ring.smaller)
+--   Ring.smaller(radius, fits) -> r | nil   the biggest circle under radius, in the slider's steps, that fits(r) says yes to
 --   Ring.inside(ring, pos) -> bool                 within the radius seen from above AND within BAND of the ring's floor
 --       height (pos.z; a pos without z: the radius only)
 --   Ring.clamp(ring, from, to) -> pos              the wall for fighters and the boss: a step out ends on the edge
@@ -56,8 +57,23 @@ local WHY = { -- chat lines for the player who spawned (plain words, as core/nob
 	no_ground = "The boss needs ground to stand on. Spawn him on a flat, open floor.",
 	uneven = "Not enough flat ground here. Try a more open place.",
 	blocked = "Walls or props are in the way here. Try a more open place.",
+	props = "This floor is not the map's own (props, for example): the boss would fall through it. Spawn him on the map's ground.", -- (sv_ring.lua onMap)
 }
-function Ring.refuse_line(why) return WHY[why] or ("The boss cannot be spawned here (" .. tostring(why) .. ").") end
+local STEP, LEAST = 50, 200 -- u: the slider "Size of the boss ring" (core/setmenu.lua) and the ConVar's least
+function Ring.smaller(radius, fits)
+	local hi = math.ceil(radius / STEP) - 1
+	local lo = LEAST / STEP
+	if hi < lo or not fits(LEAST) then return nil end
+	while lo < hi do -- (what is big enough for one is so for each smaller one)
+		local mid = math.ceil((lo + hi) / 2)
+		if fits(mid * STEP) then lo = mid else hi = mid - 1 end
+	end
+	return lo * STEP
+end
+function Ring.refuse_line(why, r)
+	if r and WHY[why] then return WHY[why]:gsub("Try a more open place%.", ('A smaller circle (%d) would fit: page Gameplay, "Size of the boss ring" (the host\'s).'):format(r)), nil end
+	return WHY[why] or ("The boss cannot be spawned here (" .. tostring(why) .. ").")
+end
 
 function Ring.find(center, probe, radius, clear)
 	radius = radius or Ring.RADIUS

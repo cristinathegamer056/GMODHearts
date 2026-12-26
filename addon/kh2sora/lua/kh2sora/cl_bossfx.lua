@@ -821,7 +821,7 @@ end
 local eye, ahead -- this pass's view: its place, where it looks
 local OVER_UP = 16 -- u: his place at his feet lies on the floor (ours)
 local function inSight(at)
-	return not util.TraceLine({ start = eye, endpos = Vector(at.x, at.y, at.z + OVER_UP), mask = MASK_SOLID_BRUSHONLY }).Hit
+	return not KH2Sora.MapLine({ start = eye, endpos = Vector(at.x, at.y, at.z + OVER_UP) }).Hit
 end
 
 -- t = the drawn time
@@ -885,6 +885,7 @@ local function before(a, b) -- KH2's order; the same key: as they started
 	return a.ord < b.ord
 end
 
+local function away(e) return KH2Sora.TownArenaHides ~= nil and KH2Sora.TownArenaHides(e) end -- (he fights in Twilight Town's hidden arena, and I am not there; or the other way round)
 local function picture()
 	if not was or not on() or notInWater("boss", hisPlaces) then return end
 	local t = KH2Sora.BossDrawnTime()
@@ -893,7 +894,7 @@ local function picture()
 	for ent, S in pairs(per) do
 		if S and IsValid(ent) then
 			advance(ent, S, t)
-			if #S.q.live > 0 then
+			if #S.q.live > 0 and not away(ent) then
 				local seen, ring = not ent:IsDormant(), ringOf(ent)
 				S.cut = math.max(S.cut, KH2Sora.BossCut(ent))
 				for _, inst in ipairs(S.q.live) do show(ent, S, inst, t, seen, ring) end
@@ -906,7 +907,7 @@ local function picture()
 	end
 	capAll() -- (the hold's NW2 vars may have changed since the Think)
 	for ply, C in pairs(caps) do
-		for _, inst in ipairs(C.q.live) do show(ply, C, inst, t, not ply:IsDormant(), nil) end
+		for _, inst in ipairs(away(ply) and {} or C.q.live) do show(ply, C, inst, t, not ply:IsDormant(), nil) end
 	end
 	if #fxp.live > 1 then table.sort(fxp.live, before) end
 	if #fxp.live > 0 then KH2Sora.FX.draw(FX.frames(fxp, t)) end
@@ -918,7 +919,8 @@ local function picture()
 	end
 end
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_bossfx", function(depth, sky, sky3d)
-	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
+	if KH2Sora.TownOrder then KH2Sora.TownOrder.first(depth, sky, sky3d) end -- what Twilight Town still owes (cl_townorder.lua)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
 	if depth or sky or sky3d then return end
 	picture()
 	if KH2Sora.BossWallNear then KH2Sora.BossWallNear() end -- who looks from outside: the wall's near side is before all of this (cl_bosswall.lua)

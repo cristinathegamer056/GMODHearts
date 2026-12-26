@@ -43,9 +43,9 @@ local function debug() return cvDebug ~= nil and cvDebug:GetBool() end
 local function kh(v) return M.from_gmod(v.x, v.y, v.z) end
 local function gm(p) return Vector(M.to_gmod(p)) end
 -- the map or a solid prop / door on the way a -> b -> where, what (a prop he may hit is hit there: strike)
-local function wall(a, b)
+local function wall(a, b, ply)
 	cost.traces = cost.traces + 1
-	local tr = util.TraceLine({ start = gm(a), endpos = gm(b), mask = MASK_SOLID, filter = Shots.stops })
+	local tr = KH2Sora.MapLine({ start = gm(a), endpos = gm(b), mask = MASK_SOLID, filter = Shots.stops, town = "attack" }, ply)
 	if tr.StartSolid then return a, tr.Entity end
 	if tr.Hit then return kh(tr.HitPos), tr.Entity end
 	return nil
@@ -134,7 +134,7 @@ function KH2Sora.ShotStep(ply, s, g1, pos, target)
 			KH2Sora.Log("SHOT spawn ply=%d motion=%s gfr=%d el=%d sub=%d tgt=%s", ply:EntIndex(), s.atk, sh.gfr, sh.el,
 				Shots.sub(sh.el) / 256, tostring(b.tgt or "-"))
 		end
-		local stop, what = wall({ x = feet.x, y = from.y, z = feet.z }, from)
+		local stop, what = wall({ x = feet.x, y = from.y, z = feet.z }, from, ply)
 		if stop then -- the tip is inside / behind something solid: nothing is shot through it (ours)
 			b.pos = stop
 			local t = body(ply, what)
@@ -173,7 +173,7 @@ local function fly(b, list)
 	local tgt = b.tgt
 	if tgt and not (IsValid(tgt) and KH2Sora.HitKind(b.ply, tgt)) then b.tgt, tgt = nil, nil end
 	local alive = Shots.step(b, tgt and kh(Actor.point_now(tgt)) or nil)
-	local stop, what = wall(b.prev, b.pos)
+	local stop, what = wall(b.prev, b.pos, b.ply)
 	if stop then b.pos = stop end
 	local i, ball = Shots.hits(b, list)
 	while i and not (IsValid(list[i].ent) and KH2Sora.HitKind(b.ply, list[i].ent)) do -- an earlier bullet of this tick killed it

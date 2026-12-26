@@ -593,7 +593,8 @@ local function plainDraw(ply, sp, now)
 end
 
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_magic", function(depth, sky, sky3d)
-	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
+	if KH2Sora.TownOrder then KH2Sora.TownOrder.first(depth, sky, sky3d) end -- what Twilight Town still owes (cl_townorder.lua)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
 	if depth or sky or sky3d or not was then return end
 	local now = UnPredictedCurTime()
 	if KH2Sora.BossDry and KH2Sora.BossDry("magic", fxp.live) then return end -- (the water's pictures in a boss fight: cl_bossfx.lua)

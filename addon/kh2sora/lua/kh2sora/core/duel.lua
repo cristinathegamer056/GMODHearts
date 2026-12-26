@@ -13,6 +13,7 @@
 --                                                   KH2 combo hit (cur.combo, set by sv_combat.lua's applyHit: Keyblade
 --                                                   or a combo melee weapon, weapons task 8 fix 1) of attacker on victim,
 --                                                   and can_hit (the duel table says they are opponents)
+--   Duel.cool(st, a, b, now)                       sets that cooldown by itself (who takes his invite back by dying or changing: sv_duel.lua)
 --   Duel.cooldown_until(st, a, b, now) -> end time | nil   the pair's re-invite cooldown (either order); nil = none
 --                                                   (task 5: sv_duel.lua mirrors it to both players, spec 6.2)
 local Duel = {}
@@ -41,6 +42,8 @@ local function cooldown(st, a, b, now)
 	st.cool[a][b] = t
 	st.cool[b][a] = t
 end
+
+Duel.cool = cooldown
 
 function Duel.opponent(st, a)
 	return st.pair[a]

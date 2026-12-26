@@ -158,7 +158,7 @@ end
 local SWING_MODES = { attack = true, airattack = true, limit = true, airlimit = true } -- limit task 9
 local LIMIT = 3 -- Forms.ID.limit
 local GUARD_MODES = { guard = true, reflect = true }
-local AIR_MODES = { jump = true, fall = true, airflinch = true, blow = true, airattack = true, airrecover = true, adodge = true, airlimit = true, glide = true, hover = true }
+local AIR_MODES = { jump = true, fall = true, airflinch = true, blow = true, airattack = true, airrecover = true, adodge = true, airlimit = true, glide = true, hover = true, leap = true, leapon = true }
 local function debug() return cvDebug and cvDebug:GetBool() end
 
 -- the light KH2 push a blocked melee hit gives its attacker (Params guardRepelReact, GUESS)
@@ -479,6 +479,7 @@ end
 function KH2Sora.HurtTake(ent, dmg)
 	if not KH2Sora.IsSora(ent) then return end
 	if KH2Sora.BossOpening and KH2Sora.BossOpening(ent) then return true end -- KH2's start scene of his boss fight (sv_boss.lua)
+	if KH2Sora.TownPassing and KH2Sora.TownPassing(ent) then return true end -- on his way through a door of Twilight Town (sv_townload.lua)
 	if KH2Sora.MagnetSpares and KH2Sora.MagnetSpares(ent, dmg) then return true end -- magic 2: a prop Magnet pulls (sv_magnet.lua)
 	local att, inf = dmg:GetAttacker(), dmg:GetInflictor()
 	-- a trigger_hurt (as attacker or inflictor, any damage type) and the world are not real attackers

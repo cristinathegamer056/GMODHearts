@@ -53,3 +53,15 @@ check.run("cl_drive_limit_picker", function()
 	KH2Sora.DriveMenuMove(1); KH2Sora.DriveMenuConfirm(); check.eq(sent[#sent], "kh2sora_drive 3/2 2/4"); check.eq(KH2Sora.DriveMenuOpen(), false)
 	me.mode = "airlimit"; KH2Sora.DriveMenuToggle("pad"); check.eq(KH2Sora.DriveMenuOpen(), false); check.eq(logs[#logs], "DMENU open refused src=pad why=limit")
 end)
+
+check.run("a dark entry of the reaction slot (a parked board beside him in a Form) takes no button: the picker opens and stays open; one that works shuts it out, as before", function()
+	me.mode = "idle"
+	local slot = { id = "board_rc", dim = true, keys = {} }
+	KH2Sora.ReactionSlot = { top = function() return slot end }
+	KH2Sora.DriveMenuToggle("pad") check.eq(KH2Sora.DriveMenuOpen(), true) for _, f in pairs(hooks) do f() end check.eq(KH2Sora.DriveMenuOpen(), true)
+	KH2Sora.DriveMenuClose("test") slot = { id = "boss_rc", dim = true, action = "boss" } KH2Sora.DriveMenuToggle("pad") check.eq(KH2Sora.DriveMenuOpen(), false, "a boss's dark command takes the press all the same")
+	slot = { id = "board_rc", dim = true, keys = {} } KH2Sora.DriveMenuToggle("pad") check.eq(KH2Sora.DriveMenuOpen(), true)
+	slot = { id = "duel_prompt", action = "req", keys = { use = true } } for _, f in pairs(hooks) do f() end check.eq(KH2Sora.DriveMenuOpen(), false, "closed by one that works")
+	KH2Sora.DriveMenuToggle("pad") check.eq(KH2Sora.DriveMenuOpen(), false) check.eq(logs[#logs], "DMENU open refused src=pad why=duel")
+	KH2Sora.ReactionSlot = nil
+end)

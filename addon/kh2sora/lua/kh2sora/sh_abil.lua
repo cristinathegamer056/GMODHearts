@@ -80,7 +80,7 @@ local function loadoutOf(ply)
 end
 local NO_SET = {}
 function KH2Sora.GrowthOn(ply, name)
-	return AbilMenu.growth_on(AbilMenu.effective(true, loadoutOf(ply), NO_SET), name)
+	return AbilMenu.growth_on(AbilMenu.look(true, loadoutOf(ply), NO_SET), name)
 end
 function KH2Sora.RollLevel(ply)
 	return KH2Sora.GrowthOn(ply, "dodgeroll") and KH2Sora.AbilLevel("dodgeroll") or 0
@@ -99,6 +99,48 @@ function KH2Sora.AbilSet(ply)
 	cvMp = cvMp or GetConVar("kh2sora_feature_mpabil")
 	Abil.gate_mp(set, cvMp and cvMp:GetBool() or false)
 	return Abil.gate_a(set, cvAbilA and cvAbilA:GetBool() or false)
+end
+
+-- What the Move hook wants of them, in every tick (sh_move.lua): kept for as long as everything it is made of is the same, and that is asked every time:
+-- his saved loadout (or each kh2sora_ability_* ConVar, without one), his Keyblades' own abilities (the form's too), and the five switches of the gates.
+--   KH2Sora.AbilKept(ply) -> { set = KH2Sora.AbilSet(ply), limits = Abil.limits(set), forms = { [form] = Forms.limits(form, set) } }   only to be read
+local kept = setmetatable({}, { __mode = "k" }) -- ply -> such a table with what it was made of
+local FORMS = { __index = function(t, form) -- worked out when asked for the first time: a step reads the one form he is in
+	if not Forms.DEFS[form] then return nil end
+	local v = Forms.limits(form, t.of)
+	rawset(t, form, v)
+	return v
+end }
+local function sameConvars(list)
+	for i = 1, #NAMES do
+		local cv = cvGet("kh2sora_ability_" .. NAMES[i])
+		if list[i] ~= (cv and cv:GetInt() or 0) then return false end
+	end
+	return true
+end
+function KH2Sora.AbilKept(ply)
+	local s = loadoutOf(ply)
+	local own = s ~= "" and AbilMenu.look(true, s, nil) ~= nil
+	cvAbilA = cvAbilA or GetConVar("kh2sora_feature_abilities_a")
+	cvSupport = cvSupport or GetConVar("kh2sora_feature_support")
+	cvMp = cvMp or GetConVar("kh2sora_feature_mpabil")
+	local a, b, c = cvAbilA and cvAbilA:GetBool() or false, KH2Sora.AbilBOn(), KH2Sora.AbilCOn()
+	local sup, mp = cvSupport and cvSupport:GetBool() or false, cvMp and cvMp:GetBool() or false
+	local kb1, kb2
+	if KH2Sora.KbOn and KH2Sora.KbOn() then kb1, kb2 = KH2Sora.KbAbilNames(ply) end
+	local k = kept[ply]
+	if k and k.s == s and k.own == own and k.a == a and k.b == b and k.c == c and k.sup == sup and k.mp == mp and k.kb1 == kb1 and k.kb2 == kb2
+		and (own or sameConvars(k.cvs)) then return k end
+	k = { s = s, own = own, a = a, b = b, c = c, sup = sup, mp = mp, kb1 = kb1, kb2 = kb2 }
+	if not own then
+		k.cvs = {}
+		for i, name in ipairs(NAMES) do local cv = cvGet("kh2sora_ability_" .. name); k.cvs[i] = cv and cv:GetInt() or 0 end
+	end
+	k.set = KH2Sora.AbilSet(ply)
+	k.limits = Abil.limits(k.set)
+	k.forms = setmetatable({ of = k.set }, FORMS)
+	kept[ply] = k
+	return k
 end
 
 function KH2Sora.AbilConvars()

@@ -223,6 +223,23 @@ end
 -- the voice row on ply (KH2 rule: pick, priority); key or nil. at = a Vector to play at instead of on the entity
 -- (Task 6 KO on a Sora dormant here); there no CHAN_VOICE cut applies
 local roxas -- his rows with this PC's clips, as a table of sounds.lua's shape (the Roxas skin)
+local muffled = {} -- costume -> sounds table -> the same one with that costume's own clips over it (gen/sounds.lua costume)
+local function spoken(ply, tbl)
+	local look = data.costume and KH2Sora.CostumeOf and KH2Sora.CostumeOf(ply) or "none"
+	local c = look ~= "none" and data.costume[look]
+	if type(c) ~= "table" then return tbl end
+	local by = muffled[look]
+	if not by then
+		by = { files = SndCheck.filter({ files = c.files or {} }, function(p) return file.Exists("sound/" .. p, "GAME") end) }
+		muffled[look] = by
+	end
+	if not by[tbl] then
+		local files = {}
+		for k, f in pairs(by.files) do files[k] = f end
+		by[tbl] = { vtbl = tbl.vtbl, files = setmetatable(files, { __index = tbl.files }) }
+	end
+	return by[tbl]
+end
 local function voice(ply, n, at, tbl)
 	if not cvVoice:GetBool() then return nil, "off" end
 	tbl = tbl or data
@@ -231,6 +248,8 @@ local function voice(ply, n, at, tbl)
 		n = Character.voice_row(n, tbl.vtbl and tbl.vtbl[n], data.roxas_vtbl)
 		if not n then return nil, "silent" end
 		tbl = roxas
+	else
+		tbl = spoken(ply, tbl)
 	end
 	local row = voiceRow(n, tbl)
 	if not row then return nil, "silent" end
@@ -367,7 +386,7 @@ function KH2Sora.Sound.form_ready(form) if cvFeature:GetBool() then formTable(fo
 local function tickPly(ply, now)
 	local s = stOf(ply)
 	local pick = KH2Sora.Anim(ply)
-	if not pick then
+	if not pick or pick.engine then
 		-- pause, not reset (final review M4): back mid-motion (respawn, anim toggle) is a resume, not a burst of every
 		-- trigger so far; a motion that has just started still fires its start (core/sndtrig.lua RESUME_START)
 		SndTrig.pause(s.trig)

@@ -31,7 +31,7 @@ local any
 any = setmetatable({}, { __index = function() return any end, __call = function() return any end })
 
 local BITS = { COLLISION_GROUP_DEBRIS = 1, COLLISION_GROUP_DEBRIS_TRIGGER = 2, COLLISION_GROUP_WEAPON = 11, IN_ATTACK = 1, IN_JUMP = 2, IN_ATTACK2 = 2048, IN_SPEED = 131072, IN_WEAPON1 = 1048576, IN_WEAPON2 = 2097152,
-	IN_BULLRUSH = 4194304, IN_ALT1 = 16384, MOVETYPE_WALK = 2, MOVETYPE_VPHYSICS = 6, MOVETYPE_PUSH = 7, MOVETYPE_NONE = 0, MOVETYPE_STEP = 3,
+	IN_BULLRUSH = 4194304, IN_ALT1 = 16384, MOVETYPE_WALK = 2, MOVETYPE_LADDER = 9, MOVETYPE_VPHYSICS = 6, MOVETYPE_PUSH = 7, MOVETYPE_NONE = 0, MOVETYPE_STEP = 3,
 	FCVAR_REPLICATED = 0, FCVAR_NONE = 0, DMG_CLUB = 128, DMG_GENERIC = 0, SOLID_BSP = 1, SOLID_VPHYSICS = 6, MASK_SOLID = 12, MASK_SOLID_BRUSHONLY = 11, MASK_PLAYERSOLID = 33,
 	COLLISION_GROUP_PLAYER_MOVEMENT = 8 }
 local DEFAULT = { kh2sora_feature_combat = 1, kh2sora_feature_lockon = 1, kh2sora_feature_roll = 1, kh2sora_feature_hurt = 1,
@@ -141,7 +141,8 @@ function S.new(o)
 		_G.SysTime = os.clock
 		_G.math.Clamp = function(v, a, b) return math.max(a, math.min(b, v)) end
 		_G.util = { TraceHull = function(t) return trace(W, t.start, t.endpos, t.mins, t.maxs) end,
-			TraceLine = function(t) return lineEnts(W, t, trace(W, t.start, t.endpos, V(), V())) end, IsValidModel = function() return false end }
+			PointContents = function() return 0 end,
+			TraceLine = function(t) if t.mask == 0x20000000 then return { Hit = false } end return lineEnts(W, t, trace(W, t.start, t.endpos, V(), V())) end, IsValidModel = function() return false end }
 		_G.ents = { FindInSphere = function(c, r)
 			local out = {}
 			W.finds = (W.finds or 0) + 1
@@ -218,7 +219,8 @@ function S.new(o)
 			t["Get" .. k] = function(s) return s.nv[k] end
 			t["Set" .. k] = function(s, v) if type(v) == "table" and getmetatable(v) == VM then v = V(v.x, v.y, v.z) end s.nv[k] = v end
 		end
-		t.InVehicle, t.WaterLevel = function() return false end, function() return 0 end
+		t.OnGround = function() return true end
+		t.InVehicle, t.IsDrivingEntity, t.WaterLevel = function() return false end, function() return false end, function() return 0 end
 		t.GetHull = function() return V(-16, -16, 0), V(16, 16, 72) end
 		t.GetStepSize = function() return 18 end
 		t.SetGroundEntity, t.GetGroundEntity = function() end, function() return any end
@@ -280,6 +282,7 @@ function S.new(o)
 
 	W.use()
 	KH.GenLoad = genload({ realm = o.server and "server" or "client" })
+	assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 	dofile("addon/kh2sora/lua/kh2sora/sh_move.lua")
 	if o.server then
 		dofile("addon/kh2sora/lua/kh2sora/sv_combat.lua")

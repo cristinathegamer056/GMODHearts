@@ -16,6 +16,7 @@
 --   NoBuild.mine(needs, known, has_model)   a player's own build against the server's: nil = fine (or the server lacks a
 --                                           table and says so itself) | "missing" | "nomodel" | "half" | "differ"; known = GenLoad:known()
 --   NoBuild.mine_chat(mine) -> line
+--   NoBuild.TOWN, NoBuild.town_chat(why) -> line     his own build has no Twilight Town, or another one than the server ("differ"): on the sign, in the chat (cl_town.lua)
 --   NoBuild.boss_label(list, name)          the boss's name for players, from the server's list ("roxas=Roxas;axel=Axel"); not in it: name
 --   NoBuild.boss_chat(label) -> line        a fighter whose own build lacks this boss (cl_buildtell.lua)
 local NoBuild = {}
@@ -157,6 +158,15 @@ local MINE = {
 		.. "To fix it, ask the server's owner which version he uses, then run Setup again with that one.",
 }
 function NoBuild.mine_chat(mine) return MINE[mine] end
+
+NoBuild.TOWN = "Run Setup to see Twilight Town"
+function NoBuild.town_chat(why)
+	if why == "differ" then
+		return NoBuild.TOWN .. ". Yours is not the same as this server's, so you stand on a plain floor here. Ask the server's owner which version he uses, run Setup "
+			.. "again with that one and restart Garry's Mod."
+	end
+	return NoBuild.TOWN .. ". Your GMODHearts build does not have it, so you stand on a plain floor here. Run Setup on your PC, then restart Garry's Mod."
+end
 
 function NoBuild.boss_label(list, name)
 	for n, label in tostring(list or ""):gmatch("([^;=]+)=([^;]*)") do

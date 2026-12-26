@@ -1,6 +1,7 @@
 """builder/gmod/face.py: Sora's eye and mouth pictures. Made-up data, plus pins on the user's own extract when there is one."""
 import json
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -14,12 +15,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..")))
 import devpaths  # noqa: E402
 from boss import roster  # noqa: E402
+from costume import roster as wardrobe  # noqa: E402
 from gmod import face, msetraw  # noqa: E402
 
 BAKE = devpaths.BAKE
 
 
-def texa(first, slots, scripts, n, w, h, px, u=0, v=0, dfl=0):
+def texa(first, slots, scripts, n, w, h, px, u=0, v=0, dfl=0, tex=1):
     """one made-up TEXA block"""
     st = struct.pack(f"<{len(slots)}H", *slots)
     st += b"\0" * (-len(st) % 4)
@@ -32,7 +34,7 @@ def texa(first, slots, scripts, n, w, h, px, u=0, v=0, dfl=0):
     # script offsets count from the block
     tab = struct.pack(f"<{len(offs)}I", *[o2 + o for o in offs])
     opx = o2 + len(tab) + len(body)
-    head = struct.pack("<12H4I", 3, 1, 0, 8, first, first + len(slots) - 1, len(scripts), n, u, v, w, h, 40, o2, opx, dfl)
+    head = struct.pack("<12H4I", 3, tex, 0, 8, first, first + len(slots) - 1, len(scripts), n, u, v, w, h, 40, o2, opx, dfl)
     blk = head + st + tab + body + bytes(px)
     return b"_DMY\0\0\0\0TEXA" + struct.pack("<I", len(blk)) + blk
 
@@ -176,6 +178,88 @@ class Bosses(unittest.TestCase):
         (text, mats, _), (text2, mats2, log) = self.both({"axel": True}, broken=("axel",))
         self.assertEqual((text, mats), (text2, mats2))
         self.assertTrue(any("boss_axel" in x and "a broken model" in x for x in log), log)
+
+
+class Costumes(unittest.TestCase):
+    """the world costumes' faces: each at its own texture, equal ones once; without costumes nothing changes"""
+    def make(self, d, skins=None, one_block=()):
+        """skins = {key: {body: material}} as gmod/costumes.py gives them"""
+        files = {"obj/P_EX100.mdlx": mdlx([texa(px=[9] * 32 + [40] * 32, v=8, **EYES), texa(px=[7] * 16 + [50] * 16, v=20, **MOUTH)]), "obj/P_EX100.mset": b""}
+        seen = []
+        for key in skins or {}:
+            t = wardrobe.FACE[key]
+            for body, s in wardrobe.BODIES.items():
+                mouth = 60 if body == "valor" else 50     # (Valor's pictures are others)
+                blk = [texa(px=[20] * 32 + [44] * 32, v=4, tex=t, **EYES), texa(px=[21] * 16 + [mouth] * 16, v=40, tex=t, **MOUTH)]
+                files[f"obj/P_EX100_{key.upper()}{s}.mdlx"] = mdlx([] if body == "anti" else blk[:1] if body in one_block else blk)
+        kh2 = types.SimpleNamespace(find=lambda n: n if n in files else None, read=files.__getitem__)
+        kb = types.SimpleNamespace(Kh2=lambda root: kh2, mset=lambda data: [])
+        os.makedirs(os.path.join(d, "bake.work", "kh2"), exist_ok=True)
+
+        def model(path):
+            seen.append(os.path.basename(path))
+            skin = np.full((64, 128, 4), 200, np.uint8)
+            skin[8:12, :8], skin[20:24, :4] = 9, 7
+            if "outfits" in path:
+                skin[4:8, :8], skin[40:44, :4] = 20, 21
+            tx = types.SimpleNamespace(w=128, h=64, bgra=skin.tobytes())
+            return types.SimpleNamespace(textures=[tx] * 4)
+        out, log = os.path.join(d, "addon"), []
+        with mock.patch.object(face.msetraw, "_kh2bin", lambda: kb), mock.patch.object(face.skrg, "read", model), \
+                mock.patch.object(face.forms, "available", lambda bake: []), mock.patch.object(face.floating, "faces", lambda bake: {}):
+            face.build(os.path.join(d, "bake"), out, {}, log=log.append, skins=skins)
+        with open(os.path.join(out, *face.GEN), encoding="ascii") as f:
+            return f.read(), sorted(os.listdir(os.path.join(out, *face.MAT))), log
+
+    def skins(self, *keys):
+        return {k: {b: f"cos_{k}_t{i // 2}" for i, b in enumerate(wardrobe.BODIES)} for k in keys}
+
+    def both(self, *a, **k):
+        with tempfile.TemporaryDirectory() as c, tempfile.TemporaryDirectory() as d:
+            return self.make(c), self.make(d, *a, **k)
+
+    def test_without_costumes(self):
+        a, b = self.both({})
+        self.assertEqual(a, b)
+        self.assertNotIn("skin", a[0])
+
+    def test_each_at_its_own_texture(self):
+        (text, mats, _), (text2, mats2, log) = self.both(self.skins("wi", "xm"))
+        self.assertTrue(text2.startswith(text[:-len("}\n")]), "Sora's part is as before")
+        new = text2[len(text) - 2:]
+        self.assertEqual(re.findall(r"^(cos_\w+) = \{", new, re.M), [f"cos_{k}_{b}" for k in ("xm", "wi") for b in wardrobe.BODIES if b != "anti"])
+        self.assertIn('cos_wi_sora = { skin = "cos_wi_t0", pic = "cos_wi_sora", sw = 128, sh = 64,', new)
+        self.assertIn("eyes = { u = 0, v = 4, w = 8, h = 4,", new)
+        self.assertIn('cos_wi_valor = { as = "cos_wi_sora", skin = "cos_wi_t0", pic = "cos_wi_valor", sw = 128, sh = 64 },', new, "the same scripts, other pictures")
+        self.assertIn('cos_wi_final = { as = "cos_wi_sora", skin = "cos_wi_t2", pic = "cos_wi_sora", sw = 128, sh = 64 },', new, "the same of both")
+        self.assertEqual(sorted(set(mats2) - set(mats)), [f"cos_{k}_{b}.{x}" for k in ("wi", "xm") for b in ("sora", "valor") for x in ("vmt", "vtf")])
+        self.assertFalse([x for x in log if "WARNING" in x], log)
+
+    def test_one_block_is_no_face_and_no_stop(self):
+        text, _, log = self.make(tempfile.mkdtemp(dir=self.tmp()), self.skins("nm"), one_block=("limit",))
+        self.assertNotIn("cos_nm_limit", text)
+        self.assertIn("cos_nm_final", text)
+        self.assertTrue(any("cos_nm_limit" in x for x in log), log)
+
+    def tmp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        return t.name
+
+    def test_real(self):
+        """GMODSORA_BAKE = a bake with costumes, .work beside it: 24 faces, their colours found"""
+        bake = os.environ.get("GMODSORA_BAKE", "")
+        if not os.path.isfile(os.path.join(bake, "out", "outfits", "wi_sora_model.bin")):
+            self.skipTest("no bake with costumes")
+        k = msetraw._kh2bin().Kh2(os.path.normpath(bake) + ".work/kh2")
+        log, mats = [], self.tmp()
+        out = face.costumes(bake, k, mats, self.skins(*wardrobe.KEYS), log.append)
+        self.assertEqual(len(out), 24, log)
+        self.assertEqual({key: (out[f"cos_{key}_sora"]["sw"], out[f"cos_{key}_sora"]["sh"]) for key in wardrobe.KEYS}, {"nm": (128, 128), "xm": (256, 128), "tr": (256, 256), "wi": (512, 256)})
+        w = out["cos_wi_sora"]
+        self.assertEqual([w["eyes"][x] for x in ("u", "v", "w", "h")] + [w["mouth"][x] for x in ("u", "v", "w", "h")], [6, 20, 96, 64, 22, 90, 64, 32])
+        self.assertNotIn(73, {**w["eyes"]["slot"], **w["mouth"]["slot"]}, "an expression he lacks: the block's default script")
+        self.assertEqual(len([f for f in os.listdir(mats) if f.endswith(".vtf")]), 12, "equal pictures once")
 
 
 class Real(unittest.TestCase):

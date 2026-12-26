@@ -8,31 +8,38 @@
 --     row.get(env) -> value           row.args(env, value) -> { command, arg .. }        row.hint / help = a text or fn(env)
 --   env = { str(cvar), def(cvar), may_switch, may_set, sora, held (his Keyblade now | nil), kb_on, blades, looks = { { key, label, here } },
 --           sets, field, battle = { { id, name } } (music), models = { { value, label } }, form_blades(key) | nil, look_note | nil,
---           bosses, boss_who, boss_fight, down, duel (the page "Boss battles": core/bosspage.lua) }
---   The page "Boss battles" has no fixed rows: one per fight in the server's list (env.bosses), found by the search too. A row with call = true
---     (it calls a boss) needs a press of its own: not the one that opened the menu, turned the page or left the search box (ev.hold = a confirm
+--           town_here = on the Twilight Town map, town_days = the days its server has (sv_town.lua: "0 1"), others_fight = anybody duels or is in a boss's scene,
+--           costumes = { [key] = bool } (this build's; nil = none), spike_tags (another addon's names are up), other_mode (not Sandbox nor made from it),
+--           boards = { [deck] = bool } (this build's; nil = no skateboard), board_on = he rides, board_no = why he cannot get on (core/board.lua WHY),
+--           bosses, boss_who, boss_fight, boss_in (I am in it), boss_others (somebody else is), down, duel (the page "Boss battles": core/bosspage.lua) }
+--   The page "Boss battles" has no fixed rows: one per fight in the server's list (env.bosses), found by the search too; over them, while a fight is on, the ways out of it. A row with call = true
+--     (it calls a boss, or ends a fight) needs a press of its own: not the one that opened the menu, turned the page or left the search box (ev.hold = a confirm
 --     button is down), and not one meant for a boss who has just gone from under the cursor
 --   row.on = a switch without which the row is not there at all; row.anyway = the reset of its page takes it back also while it is grey
 --   SetMenu.why(row, env) -> nil | why it cannot be changed now
 --   SetMenu.reset(rows, cat key, env) -> { { command, arg .. } .. }   what differs from the mod's start values and may be changed
 --   SetMenu.find(rows, query, env) -> { row .. }      every word in the label, the hint, the help or the page's name
---   SetMenu.new() -> st;  SetMenu.list(st, rows, env) -> the rows shown;  SetMenu.items(st, list) -> { { head | row | pic, i, h } .. }
+--   SetMenu.new() -> st;  SetMenu.list(st, rows, env) -> the rows shown;  SetMenu.items(st, list) -> { { head | row | pic (whose picture: "cmenu", "nametag", "board"), i, h } .. }
 --   SetMenu.window(st, items) -> first, last          whole items only, the cursor's always among them
 --   SetMenu.route(st, rows, env, ev) -> out           ev: up down left right prev next confirm cancel reset shut, wheel, hover (a row),
 --     cat (a page's number), drop (an entry of the open list), n = steps at once, to = a slider's new value
 --     out = { run = { command .. } | nil, sound, close, set = { row, value }, later = send it when it stands still }
 --   SetMenu.hold(st, new, held, now) -> "tap" | "hold" | nil      one button with two meanings
-local HostSet, Forms, MenuStyle, Magic, Character, BossPage
+local HostSet, Forms, MenuStyle, Magic, Character, Costume, BossPage, NameTag, Town, Board
 if include then
-	Character = include("kh2sora/core/character.lua")
+	NameTag = include("kh2sora/core/nametag.lua")
+	Character, Costume = include("kh2sora/core/character.lua"), include("kh2sora/core/costume.lua")
 	HostSet, Forms = include("kh2sora/core/hostset.lua"), include("kh2sora/core/forms.lua")
 	MenuStyle, Magic = include("kh2sora/core/menustyle.lua"), include("kh2sora/core/magic.lua")
 	BossPage = include("kh2sora/core/bosspage.lua")
+	Town, Board = include("kh2sora/core/town.lua"), include("kh2sora/core/board.lua")
 else
-	Character = require("kh2sora.core.character")
+	NameTag = require("kh2sora.core.nametag")
+	Character, Costume = require("kh2sora.core.character"), require("kh2sora.core.costume")
 	HostSet, Forms = require("kh2sora.core.hostset"), require("kh2sora.core.forms")
 	MenuStyle, Magic = require("kh2sora.core.menustyle"), require("kh2sora.core.magic")
 	BossPage = require("kh2sora.core.bosspage")
+	Town, Board = require("kh2sora.core.town"), require("kh2sora.core.board")
 end
 
 local SetMenu = {}
@@ -54,12 +61,12 @@ SetMenu.DROP = 10 -- entries of an open list on the screen at once
 
 -- the host's switches under small headings; tests/test_setmenu.lua: every HostSet.ROWS key in exactly one group
 SetMenu.GROUPS = {
-	{ "Screen and music", "hud", "music" },
+	{ "Screen and music", "hud", "music", "town" },
 	{ "Drive Forms", "drive", "master", "wisdom", "limit", "final", "anti", "formroot" },
-	{ "Moving and guarding", "aerialdodge", "ledge", "guardface" },
+	{ "Moving and guarding", "aerialdodge", "ledge", "guardface", "board" },
 	{ "Keyblades and abilities", "keyblades", "abilities_a", "abilities_b", "abilities_c", "support" },
 	{ "Magic and items", "magic", "magic2", "reflectrepel", "mpabil", "formmagic", "items" },
-	{ "Players and weapons", "duel", "pvp", "weapons" },
+	{ "Players and weapons", "duel", "pvp", "costumes", "nametags", "weapons" },
 	{ "Bosses", "bosses", "axel" }, -- plan 2 Task 7
 	{ "Speed", "fastcode" },
 }
@@ -107,6 +114,20 @@ function SetMenu.rows()
 		end,
 		args = function(_, v) return { "kh2sora_character", v } end,
 		why = function(env) return not env.roxas and "Roxas is not in your build. Run Setup again to add him." or nil end })
+	add("list", "costume", "Costume", { cvar = "kh2sora_costume", on = "kh2sora_feature_costumes", anyway = true,
+		help = "What Sora wears. It also changes his Drive Forms, his Keyblade's colours and his portrait. Only for you, and everyone sees it.",
+		get = function(env) return Costume.clean(env.str("kh2sora_costume")) end,
+		options = function(env)
+			local o = {}
+			for i, c in ipairs(Costume.LIST) do o[i] = { c[1], c[2], grey = i > 1 and not (env.costumes and env.costumes[c[1]]) } end
+			return o
+		end,
+		args = function(_, v) return { "kh2sora_costume", v } end,
+		why = function(env)
+			if Character.clean(env.str("kh2sora_character")) ~= "sora" then return "Only for Sora." end
+			for _, there in pairs(env.costumes or {}) do if there then return nil end end
+			return "Not in your build. Run Setup again to add them."
+		end })
 	add("list", "keyblade", "Keyblade", { need = "keyblades", cvar = "kh2sora_my_keyblade", options = blades,
 		help = "Your Keyblade, one of 24. Each has its own strength, reach, sounds and ability. Only for you.",
 		get = function(env)
@@ -120,6 +141,26 @@ function SetMenu.rows()
 	own("check", "crown", "Wear the crown", "kh2sora_crown", { help = "The little crown on Sora's head." })
 	own("check", "float", "Sora floats when beaten", "kh2sora_float", { help = "As on Kingdom Hearts II's Game Over screen. Off: he falls as a ragdoll. Only for you, and everyone sees it." })
 	own("check", "face", "Faces move", "kh2sora_face", { hint = "they blink and speak", help = "Sora, Roxas and Axel blink, and their mouths move when they speak." })
+	head = "Skateboard" -- cl_board.lua, sv_board.lua
+	local NO_BOARD = "Not in your build. Run Setup again."
+	add("button", "board", "Skateboard", { need = "board", leaves = true, words = "skate board ride get on off tricks",
+		button = function(env) return env.board_on and "Put it away" or "Get on" end,
+		help = "Kingdom Hearts II's skateboard, on any map: roll, jump, do tricks. On it Sora cannot fight, use magic or change into a form. The Guard and roll button gets him off, too.",
+		args = function(env) return { "kh2sora_menu_board", env.board_on and "0" or "1" } end,
+		why = function(env) return not env.board_on and (not env.boards and NO_BOARD or env.board_no) or nil end })
+	add("list", "board_deck", "Deck", { need = "board", cvar = "kh2sora_board_deck", pic = "board", words = "skateboard skin colour",
+		help = "The board's look, one of eight from Kingdom Hearts II's worlds. By your clothes: the one of your costume's world, else Twilight Town's. Only for you, and everyone sees it.",
+		get = function(env)
+			local k = string.lower(env.str("kh2sora_board_deck"))
+			return Board.SKIN[k] and k or "auto"
+		end,
+		options = function(env)
+			local o = { { "auto", "By your clothes" } }
+			for i, d in ipairs(Board.DECKS) do o[i + 1] = { d[1], d[2], grey = not (env.boards and env.boards[d[1]]) } end
+			return o
+		end,
+		args = function(_, v) return { "kh2sora_board_deck", v } end,
+		why = function(env) return not env.boards and NO_BOARD or nil end })
 
 	page("abil")
 	add("button", "abilities", "Abilities", { need = "hud", button = "Open the ability screen", leaves = true,
@@ -148,7 +189,7 @@ function SetMenu.rows()
 	end
 
 	page("screen", "Command menu")
-	add("list", "look", "Look", { need = "hud", cvar = "kh2sora_cmd_style", pic = true,
+	add("list", "look", "Look", { need = "hud", cvar = "kh2sora_cmd_style", pic = "cmenu",
 		hint = function(env) return #(env.looks or {}) .. " looks" end,
 		help = function(env)
 			local k = string.lower(env.str("kh2sora_cmd_style"))
@@ -167,15 +208,27 @@ function SetMenu.rows()
 			return o
 		end,
 		args = function(_, v) return { "kh2sora_menu_cmd_style", v } end })
-	own("check", "chatup", "Our messages above the menu", "kh2sora_chat_up",
-		{ help = "Garry's Mod's chat lies on the Kingdom Hearts II command menu and cannot be moved. So GMODHearts' own messages are shown above the menu as well. Off: only in the chat." })
+	own("check", "chatup", "Our messages in a box", "kh2sora_chat_up", { hint = "above the command menu", words = "chat messages",
+		help = "GMODHearts' own messages stand in a box above the command menu for a few seconds, not in the chat, which lies on the menu. Off: they come in the chat. They are always in the console too." })
+	head = "Name tags"
+	local function spikes(env)
+		if env.other_mode then return "Only in Sandbox and in modes made from it." end
+		return env.spike_tags and "Spike shows names already: type spike_nametags 0" or nil
+	end
+	own("check", "nametags", "Names over other players", "kh2sora_nametags", { need = "nametags", why = spikes, hint = "in multiplayer",
+		help = "Everybody else's name and health over his head. In a boss fight only those who fight with you, small. Only on your own screen." })
+	add("list", "nametag_look", "Look of the names", { need = "nametags", why = spikes, cvar = "kh2sora_nametag_look", pic = "nametag",
+		help = "How the names over other players look. Only on your own screen.",
+		get = function(env) return NameTag.look(env.str("kh2sora_nametag_look")) end,
+		options = function() return NameTag.LOOKS end,
+		args = function(_, v) return { "kh2sora_nametag_look", v } end })
 	head = "Own portraits"
 	own("check", "ownface", "Use own portraits", "kh2sora_own_portraits", { need = "hud", hint = "if there are any in the folder",
 		help = "Shows your own pictures of Sora and Roxas at the health bar. They go into a folder, and the readme there says how. Only on your own screen." })
 	add("button", "ownreload", "Own portraits changed?", { need = "hud", button = "Reload own portraits", words = "Reload own portraits",
 		help = "Reads the folder again after you have put in or changed a picture.", args = function() return { "kh2sora_portraits_reload" } end })
 	add("button", "ownfolder", "The folder for them", { need = "hud", button = "Show where it is", words = "Show the portrait folder",
-		help = "In Steam, right-click Garry's Mod, then Manage, then Browse local files. There open garrysmod, data, kh2sora, portrait. The button writes this into the chat.", args = function() return { "kh2sora_portraits_folder" } end })
+		help = "In Steam, right-click Garry's Mod, then Manage, then Browse local files. There open garrysmod, data, kh2sora, portrait. The button tells you the same in a message.", args = function() return { "kh2sora_portraits_folder" } end })
 	head = "Effects"
 	own("check", "gmodfx", "Garry's Mod screen effects as Sora", "kh2sora_gmod_effects",
 		{ help = "The red flash when hurt, colour fades, and everything from Garry's Mod's own effects menu. Kingdom Hearts II has none of them." })
@@ -206,15 +259,34 @@ function SetMenu.rows()
 	head = "Boss fights" -- each player's own (the host's are on the page Gameplay)
 	-- cl_arena.lua makes and reads the setting
 	add("list", "bossarena", "Boss arena", { cvar = "kh2sora_boss_arena", words = "bosses floor stage",
-		help = "Where you see a boss fight: in the boss's own arena from Kingdom Hearts II (Roxas: stained glass in the dark, Axel: a room of fire), or on your map. It works at once, also during a fight. Only on your own screen.",
+		help = "Where you see a boss fight: in the boss's own arena (Roxas: stained glass in the dark, Axel: a room of fire), or on your map. In the hidden arena you always see the boss's own arena. It works at once. Only on your own screen.",
 		why = function(env) return env.def("kh2sora_boss_arena") == nil and "This version has no boss arenas." or nil end,
 		get = function(env) return tonumber(env.str("kh2sora_boss_arena")) == 0 and "0" or "1" end,
 		options = function() return { { "1", "Boss's own arena" }, { "0", "Normal map" } } end,
 		args = function(_, v) return { "kh2sora_boss_arena", v } end })
+	-- cl_bossdark.lua makes and reads the setting
+	own("check", "bossdark", "Dark around Data Axel's fire", "kh2sora_boss_dark", { words = "wall flames black room flags roofs map behind", anyway = true,
+		help = "When you fight Data Axel on your map, all behind his wall of fire gets dark, much like the black room in Kingdom Hearts II. It works at once, also during a fight. Only on your own screen.",
+		why = function(env) return env.def("kh2sora_boss_dark") == nil and "This version has no boss arenas." or tonumber(env.str("kh2sora_boss_arena")) ~= 0 and "Only when Boss arena is set to Normal map." or nil end })
 	-- cl_arenashadow.lua makes and reads the setting
 	own("check", "bossshadows", "Shadows in the boss arena", "kh2sora_boss_shadows", { words = "slow lag performance speed fps", anyway = true,
 		help = "The shadows of Sora, his friends and the boss on the floor of the boss's own arena. Off: boss fights run faster on a slow PC, most with many players. It works at once, also during a fight. Only on your own screen.",
-		why = function(env) return env.def("kh2sora_boss_shadows") == nil and "This version has no boss arenas." or tonumber(env.str("kh2sora_boss_arena")) == 0 and "Only in the boss's own arena (Boss arena)." or nil end })
+		why = function(env) return env.def("kh2sora_boss_shadows") == nil and "This version has no boss arenas." or tonumber(env.str("kh2sora_boss_arena")) == 0 and not env.town_here and "Only in the boss's own arena (Boss arena)." or nil end })
+	-- cl_townshadow.lua makes and reads the setting
+	own("check", "townshadows", "Shadows in Twilight Town", "kh2sora_town_shadows", { words = "slow lag performance speed fps",
+		help = "Only on the Twilight Town map: the shadows of players, characters, bosses and things on its streets. Off: the map runs faster on a slow PC, most with many players. It works at once. Only on your own screen." })
+	-- cl_townglow.lua makes and reads the setting
+	own("check", "townglow", "Soft glow in Twilight Town", "kh2sora_town_glow", { words = "bloom blur sky lamps slow lag performance speed fps",
+		help = "Only on the Twilight Town map: the sky and the lamps shine softly over the roofs, as in Kingdom Hearts II. Off: the sky is only made brighter, which is faster on a slow PC. It works at once. Only on your own screen." })
+	-- cl_townfx.lua makes and reads the setting
+	own("check", "townfx", "Sun and smoke in Twilight Town", "kh2sora_town_effects", { words = "effects water chimney splash light slow lag performance speed fps",
+		help = "Only on the Twilight Town map: the bright sun over the hills, the smoke from the chimneys and the splashing water, as in Kingdom Hearts II. It works at once. Only on your own screen." })
+	-- cl_townname.lua makes and reads the setting
+	add("list", "townnames", "Names of places in Twilight Town", { cvar = "kh2sora_town_names", words = "area room location title text sunset hill sandlot japanese english",
+		help = "Only on the Twilight Town map: when you come into a place, its name shows for about 2 seconds. KH2's own picture is English from the PC game, Japanese from the PS2 disc. Ours is Japanese with English below. Only on your own screen.",
+		get = function(env) local n = tonumber(env.str("kh2sora_town_names")) return n and n >= 0 and n <= 3 and tostring(math.floor(n)) or "1" end,
+		options = function() return { { "1", "KH2's own picture" }, { "2", "Our Japanese picture" }, { "3", "Plain English text" }, { "0", "Off" } } end,
+		args = function(_, v) return { "kh2sora_town_names", v } end })
 	own("check", "bossintro", "Camera shot when a boss fight starts", "kh2sora_boss_intro",
 		{ help = "KH2's own camera shots before the boss attacks. Any action button skips them. Only for you. Off: you are still put in front of him, and he takes no damage for the first 5 seconds." })
 	own("check", "bosshints", "Hints in a boss fight", "kh2sora_boss_hints", { words = "tips help axel fire floor beat",
@@ -229,6 +301,12 @@ function SetMenu.rows()
 		end,
 		options = function() return SetMenu.MUSIC end,
 		args = function(_, v) return { "kh2sora_music", v } end })
+	own("check", "townmusic", "Twilight Town plays its music", "kh2sora_town_music", { need = "music", anyway = true, -- (Music.mode)
+		help = "Only on the Twilight Town map and while you are Sora, also when KH2 music plays only in boss fights. Videos and streams with it can be claimed or muted.",
+		why = function(env)
+			local v = num(env, "kh2sora_music")
+			return v == 0 and "KH2 music is off." or v > 0 and "KH2 music plays everywhere." or nil
+		end })
 	own("slider", "volume", "Music volume", "kh2sora_music_volume", { need = "music", lo = 0, hi = 1, step = 0.05, percent = true,
 		help = "100 is Kingdom Hearts II's own level." })
 	own("slider", "musicrange", "Battle music from", "kh2sora_music_range", { need = "music", lo = 3, hi = 50, unit = " m",
@@ -291,6 +369,16 @@ function SetMenu.rows()
 		help = "The ring's radius. Fighters cannot leave it, and other players cannot come in. Data Axel's ring always has KH2's size." })
 	own("slider", "boss_max", "Most fighters in one ring", "kh2sora_boss_max", { host = true, need = "bosses", cmd = "kh2sora_menu_boss_max", lo = 1, hi = 8,
 		help = "The player who calls the boss, and the Sora and Roxas players nearest the boss when the ring forms. The others watch from outside." })
+	head = "Twilight Town" -- town plan Task 12 (sv_town.lua). Not there while the town is switched off
+	add("list", "town_day", "The Sandlot", { host = true, on = "kh2sora_feature_town", cvar = "kh2sora_town_day", words = "twilight town struggle stage",
+		get = function(env) return num(env, "kh2sora_town_day") ~= 0 and "1" or "0" end,
+		options = function() return { { "0", "Normal day" }, { "1", "Day of the Struggle" } } end,
+		args = function(_, v) return { "kh2sora_menu_town_day", v } end,
+		why = function(env)
+			local o = { here = env.town_here, on = true, days = env.town_days or "", fight = env.boss_fight or env.duel or env.others_fight }
+			return Town.no_day(0, o) or Town.no_day(1, o)
+		end,
+		help = "The day of the Struggle has the stage in the middle. For everyone on the server." })
 
 	page("drive", "Drive gauge")
 	own("slider", "bars", "Bars of the Drive gauge", "kh2sora_drive_max", { host = true, need = "drive", cmd = "kh2sora_menu_drive_max", lo = 3, hi = 9, help = "How much Drive a player can save up." })
@@ -343,11 +431,16 @@ end
 local calls, callsFor = {}, nil
 local function bossRows(env)
 	local list = env.bosses or ""
+	local ways = BossPage.ways({ fight = env.boss_fight, fights = env.boss_in, others = env.boss_others, admin = env.may_set })
 	local k = list .. (env.dev and "|dev" or "")
+	for _, w in ipairs(ways) do k = k .. "|" .. w.id end
 	if k == callsFor then return calls end
 	calls, callsFor = {}, k
-	for i, f in ipairs(BossPage.fights(list, env.dev)) do
-		calls[i] = { kind = "button", id = "boss_" .. f.name .. "_" .. f.mode, label = f.label, cat = "bosses", need = "bosses", button = "Start the fight", leaves = true, call = true,
+	for i, w in ipairs(ways) do -- (first: out of the fight that is on. call: never with a press that was meant for something else)
+		calls[i] = { kind = "button", id = w.id, label = w.label, cat = "bosses", button = w.button, words = w.words, help = w.help, leaves = true, call = true, args = function() return w.command end }
+	end
+	for _, f in ipairs(BossPage.fights(list, env.dev)) do
+		calls[#calls + 1] = { kind = "button", id = "boss_" .. f.name .. "_" .. f.mode, label = f.label, cat = "bosses", need = "bosses", button = "Start the fight", leaves = true, call = true,
 			help = BossPage.HELP, args = function() return BossPage.command(f.name, f.mode) end,
 			why = function(e) return BossPage.why({ who = e.boss_who, admin = e.may_set, fight = e.boss_fight, sora = e.sora, down = e.down, duel = e.duel }) end }
 	end
@@ -459,7 +552,7 @@ function SetMenu.items(st, list)
 			if head then out[#out + 1] = { head = head, h = SetMenu.H_HEAD, i = i } end
 		end
 		out[#out + 1] = { row = r, i = i, h = SetMenu.H_ROW }
-		if r.pic and not search then out[#out + 1] = { pic = true, i = i, h = SetMenu.H_PIC } end
+		if r.pic and not search then out[#out + 1] = { pic = r.pic, i = i, h = SetMenu.H_PIC } end
 	end
 	return out
 end

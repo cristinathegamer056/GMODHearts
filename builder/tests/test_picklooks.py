@@ -130,7 +130,7 @@ class PickLooksTests(unittest.TestCase):
     def test_faces_list_fits_pieces(self):
         with open(picklooks.FACES, encoding="utf-8") as f:
             rows = json.load(f)["files"]
-        self.assertEqual([r[0] for r in rows], [v[1] for v in pieces.ACTOR_FACE.values()])
+        self.assertEqual([r[0] for r in rows], [v[1] for v in pieces.ACTOR_FACE.values()] + [r[0] for r in rows[8:]])   # (the others: test_costumefaces.py)
         for rel, size, sha in rows:
             self.assertEqual(size, 128 + 1024 * 512 * 4, rel)
             self.assertRegex(sha, r"^[0-9a-f]{64}$", rel)

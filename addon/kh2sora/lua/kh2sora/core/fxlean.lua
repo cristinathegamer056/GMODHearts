@@ -5,7 +5,8 @@
 -- the view, and his sky (bex390.37), half of all, is mostly the same in every frame.
 --   Lean.view(eye, forward, right, up, screen, w) -> V | nil   the sides of the view, as the engine itself has it now: screen(x, y, z) -> where a point
 --       is on it, in pixels, w = its width (cl_fx.lua: Vector:ToScreen). Rather too wide than too narrow; nil = not a view from that eye straight
---       ahead (nothing is left out then). V is used again by the next call
+--       ahead (nothing is left out then). V is used again by the next call. V.h, V.v = the view itself,
+--       tan of half its angle across and up
 --   Lean.pick(buf, n, V, idx) -> prims, per   buf = n vertices of core/fxplay.lua's build_* (9 numbers each), three a triangle. idx gets the offset of
 --       every corner to hand over, per = 4 (quads; a lone triangle has its last corner twice) or 3 (triangles, where that is less), the
 --       order of the triangles kept. A quad is cut along the edge its two triangles share (Source cuts 0 1 2, 0 2 3), so every number in the
@@ -44,6 +45,7 @@ function Lean.view(eye, f, r, u, screen, w)
 	if not (sx > w * 0.05 and sx < w * 20 and abs(sx - sy) < sx * 0.02 and abs(cx - w / 2) < w * 0.01 and abs(ay - cy) < sx * 0.01 and abs(bx - cx) < sx * 0.01) then return nil end
 	local h, v = cx / sx * Lean.WIDER, cy / sy * Lean.WIDER
 	if not (v > 0) then return nil end
+	V.h, V.v = cx / sx, cy / sy
 	plane(1, eye, f.x, f.y, f.z)
 	plane(5, eye, f.x * h + r.x, f.y * h + r.y, f.z * h + r.z)
 	plane(9, eye, f.x * h - r.x, f.y * h - r.y, f.z * h - r.z)

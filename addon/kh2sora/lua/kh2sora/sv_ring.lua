@@ -2,9 +2,9 @@
 -- traces. Everything that can be tested lives in core/ring.lua; this file only asks the map. Loaded by sv_boss.lua
 -- (plan 2 Task 7) on the first boss spawn, behind kh2sora_feature_bosses.
 --   KH2Sora.RingRadius() -> u                     the host's kh2sora_boss_ring (default Ring.RADIUS, GUESS)
---   KH2Sora.RingFind(pos, ply[, r]) -> ring | nil      on spawn: a flat open area around pos (a Vector), else the nearest one that still has the
+--   KH2Sora.RingFind(pos, ply[, r[, quiet]]) -> ring | nil, why      (quiet: the caller of this says it to him) on spawn: a flat open area around pos (a Vector), else the nearest one that still has the
 --       spawner in it (log: moved=<u>; gm_flatgrass: its spawn platform ends 448 u from the spawn points), else nil and ONE
---       chat line to ply (the spawner) + a log line "kh2sora: BOSS ring refused <why> pos=x,y,z r=<u>".
+--       chat line to ply (the spawner) + a log line "kh2sora: BOSS ring refused <why> pos=x,y,z r=<u>". A floor of props is refused ("props").
 --       r = the boss's own radius (u; none: the setting). A spawner who will fight gets the ring nearer, on his own floor: a boss's own never
 --       farther than NEAR from him (it is small, and those who stand round him are to be in it), the setting's when he would stand outside
 --   KH2Sora.RingWorld(ring) -> world              the boss's world adapter (boss space, core/ring.lua Ring.world) with
@@ -48,52 +48,70 @@ local function hull(a, b) -- a clear way for a body between two spots on the flo
 	local h = util.TraceHull({ start = Vector(a.x, a.y, a.z + BODY), endpos = Vector(b.x, b.y, b.z + BODY), mins = -HULL, maxs = HULL, mask = MASK_PLAYERSOLID, filter = solid })
 	return not (h.Hit or h.StartSolid)
 end
+-- Is the floor found there the map's own (Twilight Town's ground is, sh_mapask.lua)? The boss's lines ask the map alone (map_line): on a floor of props he would drop through. Refused, and not
+-- held up by them: a prop may be moved, unfrozen or removed in the middle of a fight, and everything of his (feet, jumps, the arena on each
+-- screen) goes by the map. Plates lying on the ground (no more than FLAT over it) are good
+local function onMap(pos, spots)
+	for _, s in ipairs(spots) do
+		if not KH2Sora.MapLine({ start = Vector(s.x, s.y, pos.z + LOOK_UP), endpos = Vector(s.x, s.y, s.z - Ring.FLAT) }).Hit then return false end
+	end
+	return true
+end
 local function tryAt(pos, r)
 	local base -- the centre's floor, set by the first probe (the centre itself)
+	local spots = {}
 	local function probe(x, y)
 		local tr = util.TraceLine({ start = Vector(x, y, pos.z + LOOK_UP), endpos = Vector(x, y, pos.z - LOOK_DOWN),
 			mask = MASK_PLAYERSOLID, filter = solid })
 		if tr.StartSolid then return nil, true end
 		if not tr.Hit then return nil, false end
 		local gz = tr.HitPos.z
+		spots[#spots + 1] = { x = x, y = y, z = gz }
 		if not base then base = gz; return gz, false end
 		return gz, not hull({ x = pos.x, y = pos.y, z = base }, { x = x, y = y, z = gz })
 	end
-	return Ring.find(pos, probe, r, function(a, b) return not hull(a, b) end) -- (the chords between two probe spots too)
+	local ring, why = Ring.find(pos, probe, r, function(a, b) return not hull(a, b) end) -- (the chords between two probe spots too)
+	if ring and not onMap(pos, spots) then return nil, "props" end
+	return ring, why
 end
 
-function KH2Sora.RingFind(pos, ply, r)
+function KH2Sora.RingFind(pos, ply, r, quiet)
 	local own = r ~= nil
 	r = r or KH2Sora.RingRadius()
 	-- a Sora who spawns him will fight him: a ring that is moved has him in it, with a clear way to its centre. Anybody else (a host): a clear way
 	-- from the place he chose
 	local me = IsValid(ply) and ply:IsPlayer() and ply:Alive() and KH2Sora.IsSora(ply) and ply:GetPos() or nil
-	if me then pos = Ring.reach(pos, me, own and NEAR or r, own and NEAR or r - IN) end
-	local from = me or pos
-	local ring, why, moved = Ring.search(pos, function(c)
-		local got, no = tryAt(c, r)
-		if got and c ~= pos and not (hull(got, { x = from.x, y = from.y, z = me and from.z or got.z }) and (not me or Ring.inside(got, me))) then return nil, "blocked" end
-		return got, no
-	end, r, function(c)
-		return (c.x - from.x) ^ 2 + (c.y - from.y) ^ 2 <= math.max(0, r - IN) ^ 2
-	end, me and math.atan2(me.y - pos.y, me.x - pos.x) or 0)
+	local asked = pos
+	local function seek(r)
+		local pos = me and Ring.reach(asked, me, own and NEAR or r, own and NEAR or r - IN) or asked
+		local from = me or pos
+		local ring, why, moved = Ring.search(pos, function(c)
+			local got, no = tryAt(c, r)
+			if got and c ~= pos and not (hull(got, { x = from.x, y = from.y, z = me and from.z or got.z }) and (not me or Ring.inside(got, me))) then return nil, "blocked" end
+			return got, no
+		end, r, function(c)
+			return (c.x - from.x) ^ 2 + (c.y - from.y) ^ 2 <= math.max(0, r - IN) ^ 2
+		end, me and math.atan2(me.y - pos.y, me.x - pos.x) or 0)
+		return ring, why, moved, pos
+	end
+	local ring, why, moved, pos = seek(r)
 	if ring then
 		KH2Sora.Log("BOSS ring at %.0f,%.0f,%.0f r=%.0f%s", ring.x, ring.y, ring.z, ring.r, moved > 0 and string.format(" moved=%.0f", moved) or "")
 		return ring
 	end
-	KH2Sora.Log("BOSS ring refused %s pos=%.0f,%.0f,%.0f r=%.0f", why, pos.x, pos.y, pos.z, r)
-	if IsValid(ply) and ply:IsPlayer() then
-		local line = Ring.refuse_line(why)
-		if not (KH2Sora.Say and KH2Sora.Say(ply, line)) then ply:ChatPrint(line) end -- (sv_ownlines.lua)
+	local less = not own and not quiet and Ring.smaller(r, function(n) return seek(n) ~= nil end) or nil -- (the way out: the host's setting)
+	KH2Sora.Log("BOSS ring refused %s pos=%.0f,%.0f,%.0f r=%.0f%s", why, pos.x, pos.y, pos.z, r, less and " fits=" .. less or "")
+	if not quiet and IsValid(ply) and ply:IsPlayer() then
+		KH2Sora.Say(ply, Ring.refuse_line(why, less)) -- (sv_ownlines.lua)
 	end
-	return nil
+	return nil, why
 end
 
 local function no_entity() return false end
 -- One request and one answer for all of them, read at once; and what was asked in this tick already is not traced again: half of his lines are the
 -- same twice in one frame (his floor before and after a step that went nowhere). Nothing of the map moves within a tick. Every trace makes
 -- four Vectors, and the dead ones make the collector's stop longer (our notes)
-local ASK, OUT = { start = Vector(0, 0, 0), endpos = Vector(0, 0, 0), mask = MASK_SOLID_BRUSHONLY }, {}
+local ASK, OUT = { start = Vector(0, 0, 0), endpos = Vector(0, 0, 0) }, {}
 ASK.output = OUT
 local KNOWN = 16
 local known, nKnown, knownAt = {}, 0, nil
@@ -111,7 +129,7 @@ local function map_line(ax, ay, az, bx, by, bz, world)
 	local s, e = ASK.start, ASK.endpos
 	s.x, s.y, s.z, e.x, e.y, e.z = ax, ay, az, bx, by, bz
 	ASK.filter = world and no_entity or nil
-	local tr = util.TraceLine(ASK) or OUT
+	local tr = KH2Sora.MapLine(ASK) or OUT
 	local hit, solid, hx, hy, hz, nx, ny, nz = tr.Hit and true or false, tr.StartSolid, nil, nil, nil, nil, nil, nil
 	if hit then
 		local p, n = tr.HitPos, tr.HitNormal

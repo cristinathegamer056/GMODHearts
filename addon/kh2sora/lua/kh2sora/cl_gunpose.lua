@@ -200,6 +200,7 @@ KH2SoraWpEnts = KH2SoraWpEnts or {}
 KH2SoraWpPose = KH2SoraWpPose or {}
 local ents_ = KH2SoraWpEnts
 local st = KH2SoraWpPose
+local boneMoved = KH2Sora.BoneMoved or function() end -- cl_bonemover.lua
 
 local function clearManip(ply, s)
 	if IsValid(ply) then
@@ -349,6 +350,7 @@ end
 
 local function setManip(ply, s, id, R)
 	s.manip[id], s.applied[id] = R, true
+	boneMoved(ply)
 	ply:ManipulateBoneAngles(id, toMatrix(R):GetAngles())
 end
 -- cost meter (review 3): pose time and bone set-ups, logged every 2 s by Think ("WPN cost ...")
@@ -1174,6 +1176,7 @@ local function pose(ply, wep, ht, s)
 			ofs[1], ofs[2], ofs[3], fistS.R[1], fistS.R[2], fistS.R[3], fistG[1], fistG[2], fistG[3])
 	end
 	if w < 1 then
+		KH2Sora.BoneMoved(ply) -- (no upvalue: this function has as many as LuaJIT allows)
 		for id, Rm in pairs(s.manip) do
 			ply:ManipulateBoneAngles(id, toMatrix(M3.scale(Rm, w)):GetAngles())
 		end
@@ -1372,6 +1375,7 @@ end
 
 -- fade-outs after a change to another kind (applied in PrePlayerDraw: the bones are set up for the draw after it)
 hook.Add("PrePlayerDraw", "kh2sora_gunpose_out", function(ply)
+	if KH2Sora.PartsOf == ply then return end -- (cl_parts.lua: the engine asks again for each part that hangs on him)
 	local o = outs[ply]
 	if not o then return end
 	local w = GP.weight(CurTime() - o.t0, false)
@@ -1380,6 +1384,7 @@ hook.Add("PrePlayerDraw", "kh2sora_gunpose_out", function(ply)
 		clearManip(ply, o)
 		return
 	end
+	boneMoved(ply)
 	for id, Rm in pairs(o.manip) do
 		ply:ManipulateBoneAngles(id, toMatrix(M3.scale(Rm, w)):GetAngles())
 	end

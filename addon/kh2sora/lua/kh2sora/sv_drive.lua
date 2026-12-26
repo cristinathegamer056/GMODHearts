@@ -47,12 +47,12 @@
 -- Drive orbs (drive task 8; core/orbs.lua, entities/kh2sora_driveorb.lua), feature on only:
 --   Kill hooks OnNPCKilled / PlayerDeath: the attacker a Sora (not the victim himself), the victim a living kind
 --     (Drive.fills: npc / nextbot / player / sora, as the hit gain) -> Orbs.drop(victim:GetMaxHealth(), is_player) orbs at
---     the victim's centre (KH2Sora.OrbDrop; past orbMax live orbs the oldest go first).
+--     the victim's centre (KH2Sora.OrbDrop; with orbMax live ones no more come, as in KH2: Orbs.room). Each is thrown up its own way (core/orbs.lua).
 --   KH2Sora.OrbTake(ply, big): the one gain path (gainPts, as KH2Sora.DriveHit) with Orbs.points(big): in a form
 --     the orb gives form time (Drive.gain_form, EXE); a full gauge takes it for 0 (EXE). Each orb entity calls it once (server only; Orbs.taker gives one taker).
 --   kh2sora: ORB drop victim=%s small=%d big=%d by=%d     (by = the attacker's EntIndex)
 --   kh2sora: ORB take ply=%d big=%d +%d pts=%d            in a form: %+.0f GFR left=%.0f (Anti: minus)
---   kh2sora: ORB expire n=%d                               orbs gone this tick by orbLife or past orbMax
+--   kh2sora: ORB expire n=%d                               orbs gone this tick by orbLife
 -- ply = EntIndex. Tags: every KH2 number lives in core/params.lua / core/forms.lua with its src.
 if not SERVER then return end
 KH2Sora = KH2Sora or {}
@@ -165,6 +165,10 @@ function KH2Sora.DriveRequest(ply, op, form, src)
 		KH2Sora.Log("DRIVE req ply=%d form=- ok=0 why=notsora pts=0", idx(ply))
 		return false, "notsora"
 	end
+	if KH2Sora.BossLeaving and KH2Sora.BossLeaving(ply) then
+		KH2Sora.Log("DRIVE req ply=%d ok=0 why=leaving", idx(ply))
+		return false, "leaving"
+	end
 	if op == OP_LIMIT then return KH2Sora.LimitRequest(ply, form) end -- limit task 9 (sv_limit.lua: its own checks, MP, log)
 	local g = gauge(ply)
 	local st = KH2Sora.DriveState and KH2Sora.DriveState(ply) or nil
@@ -242,6 +246,17 @@ function KH2Sora.DriveFresh(ply)
 	if g and (g.form ~= 0 or g.pending) then dropForm(ply, "reset") end
 end
 
+-- somebody puts him elsewhere in the middle of the change (sv_town.lua bring): it is cut off, so what he paid comes back
+function KH2Sora.DriveCut(ply)
+	local g = ply.kh2sora_drive
+	if not g or not g.pending then return end
+	local back = Drive.refund(g)
+	if KH2Sora.AntiRefund then KH2Sora.AntiRefund(ply) end
+	if ply.GetDriveSeq then ply:SetKS_drive_done(ply:GetDriveSeq()) end
+	KH2Sora.Log("DRIVE cut ply=%d back=%d", idx(ply), back)
+	publish(ply, g)
+end
+
 -- sh_player_class.lua: before the Sora vars are zeroed (reason on / off / spawn / death / class / tp ...)
 function KH2Sora.DriveReset(ply, reason)
 	ply.kh2sora_held_form = nil -- plan 4 Task 7 fix N1: a form a boss hold saved (sh_move.lua) never outlives a reset
@@ -284,7 +299,7 @@ end
 -- ---------------------------------------------------------------- Drive orbs (drive task 8)
 local ORB = "kh2sora_driveorb"
 local orbs = {} -- live orbs, oldest first
-local expired = 0 -- orbs gone this tick (orbLife / orbMax), logged once per tick
+local expired = 0 -- orbs gone this tick (orbLife), logged once per tick
 
 function KH2Sora.OrbExpired(n)
 	expired = expired + (n or 1)
@@ -308,21 +323,9 @@ end
 -- small + big orbs at pos (a Vector); victim = a class name for the log, by = the attacker's EntIndex. -> orbs made
 function KH2Sora.OrbDrop(pos, small, big, victim, by)
 	if not on() then return 0 end
-	local max = Params.orbMax.value
 	small, big = math.max(0, math.floor(small or 0)), math.max(0, math.floor(big or 0))
-	big = math.min(big, max)
-	small = math.min(small, max - big)
-	local n = small + big
+	local n = Orbs.room(#liveOrbs(), small + big) -- KH2 fills its list small ones first
 	if n == 0 then return 0 end
-	local live = liveOrbs()
-	local cut = math.min(Orbs.over(#live, n), #live)
-	for i = 1, cut do
-		live[i].taken = true
-		live[i]:Remove()
-	end
-	if cut > 0 then KH2Sora.OrbExpired(cut) end
-	liveOrbs()
-	local spread = Params.orbSpread.value
 	local made = 0
 	for i = 1, n do
 		local e = ents.Create(ORB)
@@ -330,9 +333,7 @@ function KH2Sora.OrbDrop(pos, small, big, victim, by)
 			KH2Sora.Log("ORB ERROR could not create %s", ORB)
 			break
 		end
-		local a = (i - 1) * 2 * math.pi / n
 		e.kh2sora_drop = true
-		e.vx, e.vy = math.cos(a) * spread, math.sin(a) * spread
 		e:SetPos(pos)
 		e:SetBig(i > small)
 		e:Spawn()
@@ -439,6 +440,7 @@ hook.Add("Tick", "kh2sora_drive", function()
 				local battle = ply:GetKS_bmode() == 1
 				-- (the end scene of a beaten boss: KH2's whole world stands or crawls, the form gauge too; D-BOSS-71)
 				local n = KH2Sora.BossSceneTick and KH2Sora.BossSceneTick(ply, CurTime()) or gfr
+				if KH2Sora.TownPassing and KH2Sora.TownPassing(ply) then n = 0 end -- (in the dark between two areas of Twilight Town: KH2 loads there, its clock stands)
 				if n > 0 then Drive.tick(g, n, battle) end
 				g.tick_acc = (g.tick_acc or 0) + n
 				if g.tick_acc >= TICK_LOG then

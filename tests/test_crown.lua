@@ -45,3 +45,14 @@ check.run("dead and floating (D-BOSS-89): off on that body too", function()
 	p.off = false; think(); check.eq(fl.subs[1], nil)
 	KH2Sora.FloatOf = nil
 end)
+check.run("a costume's pictures are nobody's crown (builder/gmod/costumes.py names them)", function()
+	local p, was = ent("sora2"), body
+	body = ent("costume"); body.GetMaterials = function() return { "models/kh2sora/cos_wi_t0", "models/kh2sora/cos_wi_t1", "models/kh2sora/cos_wi_t2_a" } end
+	p.sora, p.off, players = true, true, { p }
+	function p:EntIndex() return 1 end
+	function p:GetNW2Bool() return self.off end
+	function p:Alive() return true end
+	think(); check.eq(p.subs[1], "!kh2sora_nocrown", "his own, hidden body"); check.eq(next(body.subs), nil)
+	p.off = false; think(); check.eq(next(body.subs), nil)
+	body, players = was, {}
+end)

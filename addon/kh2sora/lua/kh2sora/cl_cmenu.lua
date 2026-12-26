@@ -25,7 +25,10 @@
 --     held KH2's shortcut page shows instead of the top page, with the buttons of the pad in use.
 --   Limit Form (limit task 11): the Magic row is "Limit", its page the four commands (KH2Sora.DriveMenuPick as the picker's rows);
 --     Revert is the Drive row as in every form.
--- The page closes by itself (cursor on Attack) on: off (feature / Sora), dead, abil (the ability screen opened), weapon, hit (Loco's hurt modes), form, engine.
+--   The skateboard (st.board, cl_board.lua): KH2's three commands of the ground, the air or a rail, each with its button (by what it does on foot, so the chosen layout counts);
+--     no cursor. The menu takes no press: they go to the game as they are, only the wheel is kept (it would change his weapon). GUESS: the look is the one he chose; KH2's own
+--     picture behind this menu was not read.
+-- The page closes by itself (cursor on Attack) on: board, off (feature / Sora), dead, abil (the ability screen opened), weapon, hit (Loco's hurt modes), form, engine.
 --
 -- Draw (HUDPaint; KH2's 512 x 416 frame, side "left" of core/hudlayout.lua): every place / group id from the bake's
 --   pieces.cmenu / rcslot (EXE COMMAND_DRAW, DATA comw; builder/hud/pieces.py), the Drive page's groups and the text
@@ -59,8 +62,9 @@ local HudClip = include("kh2sora/core/hudclip.lua")
 local HudLayout = include("kh2sora/core/hudlayout.lua")
 local Params = include("kh2sora/core/params.lua")
 local Pack = include("kh2sora/core/loco_pack.lua")
+local Board = include("kh2sora/core/board.lua")
 local Limit = include("kh2sora/core/limit.lua")
-assert(HudData and MenuStyle and Limit and CMenu and CMenuIn and KH2Text and Glyph and Btn and HudSeq and HudClip and HudLayout and Params and Pack,
+assert(Board and HudData and MenuStyle and Limit and CMenu and CMenuIn and KH2Text and Glyph and Btn and HudSeq and HudClip and HudLayout and Params and Pack,
 	"kh2sora: a command menu core file did not load")
 
 local cvHud = GetConVar("kh2sora_feature_hud")
@@ -90,8 +94,13 @@ function KH2Sora.CMenuActive()
 	return KH2Sora.HasKeyblade(LocalPlayer())
 end
 
+local function riding(ply) -- "ground" | "air" | "rail" on the skateboard, else nil
+	local mode = KH2Sora.BoardMode and IsValid(ply) and KH2Sora.BoardMode(ply) or nil
+	return mode and Board.MOTION[mode].at or nil
+end
+
 function KH2Sora.CMenuTakes()
-	return KH2Sora.CMenuActive() and not KH2Sora.EngineMoves(LocalPlayer())
+	return KH2Sora.CMenuActive() and not KH2Sora.EngineMoves(LocalPlayer()) and not riding(LocalPlayer())
 end
 
 local function formOf(ply) return ply.GetKS_form and ply:GetKS_form() or 0 end
@@ -116,6 +125,7 @@ local function state(ply, fresh)
 	st.mp_charge = st.limit and ply:GetNW2Float("kh2sora_mpcharge", 0) > 0
 	st.magic_rows, st.magic_charge, st.magic_form = nil, nil, nil
 	if KH2Sora.MagicRows then st.magic_rows, st.magic_charge, st.magic_form = KH2Sora.MagicRows() end
+	st.board = riding(ply)
 	st.shortcut = KH2Sora.ShortcutHeld ~= nil and KH2Sora.ShortcutHeld()
 	st.items_rows, st.items_why, st.items_dim = nil, nil, nil
 	if KH2Sora.ItemRows then st.items_rows, st.items_why, st.items_dim = KH2Sora.ItemRows() end
@@ -161,6 +171,7 @@ end
 
 -- why the engine moves him (sh_move.lua engineMoves' rules)
 local function engineWhy(ply)
+	if riding(ply) then return "board" end
 	if ply:InVehicle() then return "vehicle" end
 	if ply:GetMoveType() == MOVETYPE_NOCLIP then return "noclip" end
 	if ply:GetMoveType() == MOVETYPE_WALK and ply:WaterLevel() >= 2 then return "water" end
@@ -192,6 +203,7 @@ command("back", { key_back = true }, "KH2 command menu: close the open page")
 local WHEEL = { invprev = { wheel = 1 }, invnext = { wheel = -1 } }
 hook.Add("PlayerBindPress", "kh2sora_cmenu", function(_, bind, pressed)
 	local ev = WHEEL[bind]
+	if ev and pressed and KH2Sora.CMenuActive() and riding(LocalPlayer()) then return true end
 	if not ev or not pressed or not KH2Sora.CMenuTakes() then return end
 	KH2Sora.CMenuPress(ev, "wheel")
 	return true
@@ -216,6 +228,7 @@ local function closeWhy(ply)
 	if KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then return "abil" end
 	if not KH2Sora.CMenuActive() then return "weapon" end
 	if KH2Sora.EngineMoves(ply) then return "engine" end
+	if riding(ply) then return "board" end
 	if hitNow(ply) then return "hit" end
 	if formOf(ply) ~= lastForm then return "form" end
 	return nil
@@ -314,7 +327,7 @@ local function buildText(text, h, max_w)
 	else
 		l, sx = KH2Text.layout(font, text), 1
 	end
-	local t = { h = h }
+	local t = { h = h, w = l.w * k * sx }
 	for _, g in ipairs(l.glyphs) do
 		if not g.missing then
 			t[#t + 1] = cellPoly(font, g.cell, g.x * k * sx, -BASE_UP * h, k * sx, k)
@@ -337,6 +350,28 @@ local function fallbackFont(h, unit)
 	return name
 end
 
+-- a line of KH2's letters anywhere on the screen, white: x = its middle, y = the top of its letters, px; h = their height in units, unit = px to one, shade = how far lower
+-- right its shadow stands, units. false: this build has not KH2's letters
+local lineTexts, WHITE_TEXT, SHADE_TEXT = {}, tcol(0xff, 0xff, 0xff), { { 0, 0, 0, 0.5 }, full = { 0, 0, 0 } }
+local drawText
+function KH2Sora.HudLine(text, h, x, y, unit, shade)
+	local Hud = KH2Sora.Hud
+	if not (Hud.ok2 and Hud.data and Hud.data.font and Hud.mats.font) then return false end
+	local t = lineTexts[text]
+	if not t or t.h ~= h or t.of ~= Hud.data then
+		t = buildText(text, h)
+		t.of, lineTexts[text] = Hud.data, t
+	end
+	local HD = KH2Sora.HudDraw
+	local was = HD.ux
+	HD.ux = unit
+	x, y = x - t.w * unit / 2, y + BASE_UP * h * unit
+	if shade then drawText(t, x + shade * unit, y + shade * unit, unit, SHADE_TEXT) end
+	drawText(t, x, y, unit, WHITE_TEXT)
+	HD.ux = was
+	return true
+end
+
 local letterMat -- narrows a fallback letter to its advance (made once, at the first one)
 local function glyphs(ox, oy, unit, t, c)
 	local Hud, poly = KH2Sora.Hud, KH2Sora.HudDraw.poly
@@ -347,7 +382,7 @@ local function glyphs(ox, oy, unit, t, c)
 	end
 	if own then KH2Sora.HudDraw.batch(false) end
 end
-local function drawText(t, ox, oy, unit, c)
+function drawText(t, ox, oy, unit, c)
 	KH2Sora.HudDraw.keep(t, c, 1, ox, oy, unit, glyphs) -- kept as meshes per text and colour: both tables stay
 	if t.missing then
 		local ux = KH2Sora.HudDraw.ux or unit
@@ -537,6 +572,51 @@ local function shortPage(P, rows, dt)
 	end
 end
 
+-- the skateboard's three commands, on the shortcut page's rows (they carry a button), under the menu's own title
+local B_ROW = { 2, 3, 5 } -- of style.short: the first, a middle one, the last
+local B_BIND = { attack = "+attack", jump = "+jump", square = "+speed" }
+local B_CAP = { SPACE = 145, SHIFT = 137 } -- KH2's key caps (DATA fontimage.bar 'icon': core/glyph.lua TEXT)
+local B_NAME = { MOUSE1 = "LMB", MOUSE2 = "RMB", MOUSE3 = "MMB" }
+local bKeys, bKeysAt, bPolys, bTexts = {}, -1, {}, {}
+local cvLayout -- cl_input.lua makes it, after this file
+local function boardGlyph(button, x, y)
+	local icons, dev = KH2Sora.Hud.data.icons, device()
+	local cell
+	if dev == "kb" then
+		if RealTime() - bKeysAt > 1 or RealTime() < bKeysAt then
+			bKeysAt = RealTime()
+			for b, bind in pairs(B_BIND) do bKeys[b] = string.upper(input.LookupBinding(bind) or "-") end
+		end
+		local k = bKeys[button]
+		cell = B_CAP[k] or Glyph.key_cell(k)
+		if not cell then
+			bTexts[k] = bTexts[k] or buildText(B_NAME[k] or k, 13, 21)
+			return drawText(bTexts[k], x - 11 * ux, y, unit, SEL[0])
+		end
+	else
+		cvLayout = cvLayout or GetConVar("kh2sora_layout")
+		local R = Btn.roles(cvLayout and cvLayout:GetString() or "")
+		cell = Glyph.slot_cell(icons.buttons, dev, button == "square" and 2 or (button == "attack") == (R.confirm == 0x1) and 3 or 4)
+	end
+	if not bPolys[cell] then
+		local k = SC_ICON / icons.cell[2]
+		bPolys[cell] = cellPoly(icons, cell, -icons.cell[1] * k / 2, -SC_ICON / 2, k, k)
+	end
+	KH2Sora.HudDraw.poly(KH2Sora.Hud.mats.icon, KH2Sora.Hud.data.sheets.icon, bPolys[cell], x, y, unit, WHITE, 0)
+end
+local function boardPage(P, rows, dt)
+	local n, S = #rows, style.short
+	if shownPage ~= "board" then start("back", P.ag_back); start("title", P.ag_title) end
+	group("back", P.x, P.y, dt)
+	group("title", P.x, P.title_y0 - P.row_step * n, dt)
+	for i = 1, n do
+		local y = P.row_y0 - P.row_step * (n - i + 1)
+		local an = plain(S[B_ROW[i]], P.x, y)
+		boardGlyph(rows[i].button, ox + (P.x + (an and an.x or 0)) * ux, oy + (y + (an and an.y or 0)) * unit)
+		anchored(textOf(rows[i].label), an, P.x, y, P.label_dx, COL[rows[i].state])
+	end
+end
+
 -- ---------------------------------------------------------------- the Reaction slot
 local rcKey, rcText, rcSub, mText, mSub, rcW = nil, nil, nil, nil, nil, nil
 local useKey, useAt = nil, -1
@@ -630,11 +710,13 @@ local function pv(ag, x, y)
 	return KH2Sora.HudDraw.seq(style.seq, ag, f, ox + x * ux, oy + y * unit, unit, 1)
 end
 
--- what the menu may cover (any look, the Reaction slot too): its top, left and right edge, px; nil = this build has no menu (cl_ownlines.lua)
+-- what the menu may cover (any look, the Reaction slot too): its top, left and right edge, px; nil = this build has no menu (cl_ownlines.lua). A page of more
+-- rows than the top one's (Drive 5, Magic 6, Items 8) stands higher by them: the titles of some looks reach as far over their place as the top page's (measured)
+local pageRows = 0 -- of the page that is open (paint)
 function KH2Sora.CMenuTop()
 	if not KH2Sora.Hud.ok2 then return nil end
 	local L = HudLayout.frame(ScrW(), ScrH())
-	local x, y = HudLayout.px(L, PV_X, PV_Y, "left")
+	local x, y = HudLayout.px(L, PV_X, PV_Y - KH2Sora.Hud.data.pieces[style.menu].row_step * math.max(0, pageRows - #PV_ROWS), "left")
 	return y, x, (HudLayout.px(L, PV_X + PV_W, PV_Y, "left"))
 end
 
@@ -687,16 +769,23 @@ local function paint()
 	end
 	KH2Sora.HudDraw.ux = ux
 	local dt = FrameTime()
+	pageRows = 0
 	HudSeq.advance(rowClock, dt)
 	local s = state(LocalPlayer(), false)
 	local rows = CMenu.rows(m, s)
+	if s.board then
+		boardPage(P, rows, dt)
+		shownPage, shownCur = "board", nil
+		return rcSlot(#rows, dt)
+	end
 	if KH2Sora.ShortcutHeld and KH2Sora.ShortcutHeld() then -- magic task 9
 		shortPage(P, KH2Sora.ShortcutRows(), dt)
 		shownPage, shownCur = "short", nil
 		return rcSlot(#rows, dt)
 	end
 	local page = m.page ~= "top" and CMenu.page_rows(m, s) or nil
-	topPage(P, rows, dt, page and #page or 0)
+	pageRows = page and #page or 0
+	topPage(P, rows, dt, pageRows)
 	if page then
 		subPage(P, style[m.page == "drive" and "forms" or m.page], page, dt, m.page == "magic" and KH2Sora.SpellName or m.page == "limit" and limitName or nil)
 	elseif shownPage == "drive" or shownPage == "items" or shownPage == "magic" or shownPage == "limit" then
@@ -708,7 +797,7 @@ end
 hook.Add("HUDPaint", "kh2sora_cmenu", function()
 	if KH2Sora.HudDraw then KH2Sora.HudDraw.shade = nil end -- (left over if the slot's drawing broke)
 	if not KH2Sora.CMenuActive() then
-		was = false
+		was, pageRows = false, 0
 		return
 	end
 	paint()

@@ -19,6 +19,8 @@
 --     feature is off
 --   CMenu.page_rows(m, st) -> the open page's rows { id, state = 0 | 2 | 5 | 6, why, label = the text | nil } (the Drive page's on the top page)
 --     (both lists are m's own, refilled on each call: drawn every frame without new tables)
+--     st.board = "ground" | "air" | "rail": he rides the skateboard: KH2's three commands of there instead (core/board.lua MENU): { id, label, button = "attack" | "jump" | "square" },
+--     no cursor, no page, and nothing here takes a press (core/cmenuinput.lua)
 --   CMenu.move(m, d, st): the cursor of the open page, wrapping both ways (GUESS: KH2 wraps)
 --   CMenu.confirm(m, st) -> action { kind, id = the row, .. }:
 --     "attack" | "open" (id = the page) | "drive" + form | "item" + slot | "magic" + spell (state 2 too: KH2 casts it) | "revert" | "error" + why ("grey", "norow" or DriveMenu's
@@ -32,11 +34,11 @@
 --   CMenu.back(m) -> bool: closes the page, the cursor goes to Attack (EXE); false on the top page
 --   CMenu.reset(m) -> bool: the page closed by the game (hit, death, weapon, form ...): KH2's close is that one function, so
 --     the same: the next confirm attacks. With only the top page open the cursor stays
-local Params
+local Params, Board
 if include then
-	Params = include("kh2sora/core/params.lua")
+	Params, Board = include("kh2sora/core/params.lua"), include("kh2sora/core/board.lua")
 else
-	Params = require("kh2sora.core.params")
+	Params, Board = require("kh2sora.core.params"), require("kh2sora.core.board")
 end
 
 local CMenu = {}
@@ -86,8 +88,18 @@ local function bossRows(m, st)
 	return b
 end
 
+local BOARD = {} -- made once, only read
+for at, l in pairs(Board.MENU) do
+	BOARD[at] = {}
+	for i, r in ipairs(l) do BOARD[at][i] = { id = "board_" .. r[1], label = r[2], button = r[1], state = 0 } end
+end
+
 local NONE_LEFT = { limit = true, air = true, nodata = true }
 function CMenu.rows(m, st)
+	if st.board then
+		m.page = "top"
+		return BOARD[st.board]
+	end
 	if st.boss_top then return bossRows(m, st) end
 	local r = m.top
 	r[1].state = 0

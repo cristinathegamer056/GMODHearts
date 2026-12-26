@@ -1,6 +1,6 @@
 # GMODHearts console settings
 
-Most players never need these: every option is in the game, in the GMODHearts settings.
+Most players never need these: nearly every option is in the game, in the GMODHearts settings.
 
 Server (host / admin; replicated):
 
@@ -50,6 +50,8 @@ Server (host / admin; replicated):
 | `kh2sora_feature_items` | 1 | Items |
 | `kh2sora_item_uses` | 1 | How often a slot can be used per life, 1-9 |
 | `kh2sora_feature_duel` | 1 | Soras can duel each other (both have to agree) |
+| `kh2sora_feature_costumes` | 1 | Each player can choose one of Sora's four world costumes. 0 = everybody sees his normal clothes |
+| `kh2sora_feature_nametags` | 1 | Players see each other's names and health over their heads. 0 = nobody does |
 | `kh2sora_feature_bosses` | 1 | Players can call a boss (settings page **Boss battles**, or the spawn menu) and fight him, one fight per server |
 | `kh2sora_feature_axel` | 1 | Data Axel can be called too. 0 = only Data Roxas |
 | `kh2sora_boss_admins` | -1 | Who can call a boss: -1 = everyone, but only admins on a dedicated server; 0 = everyone; 1 = only admins |
@@ -57,6 +59,10 @@ Server (host / admin; replicated):
 | `kh2sora_power_boosts` | 0 | Power Boosts every Sora has used, 0-100: +1 Strength each, only in boss fights |
 | `kh2sora_fast_code_server` | 1 | More room for fast code on the server: boss fights cost it less. It counts for all the server's addons; 0 if another addon has trouble |
 | `kh2sora_boss_ring`, `kh2sora_boss_max` | 500, 8 | Radius of the ring in units, 200-3000 (Data Axel's ring always has KH2's size); most fighters in it, 1-8 |
+| `kh2sora_feature_town` | 1 | 1 = on the map gm_twilight_town KH2's Twilight Town stands, made on each PC from the player's own KH2. 0 = only a plain floor there. Other maps do not change |
+| `kh2sora_feature_townareas` | 1 | 1 = the whole town stands on the map gm_twilight_town, all 32 places as far as the server's build has them: the streets, the stations, the mansion, the Tower and Roxas's Room. 0 = only the Sandlot, with its ways out closed |
+| `kh2sora_town_day` | 0 | On the map gm_twilight_town: 0 = the Sandlot on a normal day, 1 = on the day of the Struggle, with the stage in the middle; the rest of the town does not change. The screens go dark for a moment while it changes. Not during a boss fight or a duel. The console command `kh2sora_set_town_day 0` or `1` (host / admin) does the same and is remembered |
+| `kh2sora_feature_board` | 1 | 1 = players can ride Kingdom Hearts II's skateboard: from their settings on any map, and from the parked boards on the map gm_twilight_town. 0 = nobody can, and whoever rides gets off |
 | `kh2sora_feature_weapons` | 0 | Sora holds Garry's Mod weapons (in testing) |
 | `kh2sora_pvp` | 0 | Soras can target and hit other players |
 | `kh2sora_hp_max` | 100 | Health of every Sora, 10-999 |
@@ -70,11 +76,16 @@ Server (host / admin; replicated):
 | `kh2sora_ability_upperslash`, `_horizontalslash`, `_finishingleap`, `_retaliatingslash`, `_counterguard`, `_magnetburst`, `_explosion`, `_vicinitybreak` | 1 | More attack abilities equipped |
 | `kh2sora_feature_standin` | 1 | Stock model for Soras on clients without a build |
 
-Your own (client; saved):
+Your own (client; saved, where nothing else is said):
 
 | ConVar | Default | What it does |
 |---|---|---|
 | `kh2sora_character` | sora | `sora` or `roxas` (needs a build with Roxas) |
+| `kh2sora_costume` | none | What Sora wears: `none` = his normal clothes, `nm` = Halloween Town, `xm` = Christmas Town, `tr` = Space Paranoids, `wi` = Timeless River (needs a build with them) |
+| `kh2sora_board_deck` | auto | Your skateboard's look, everybody sees it: `auto` = by your clothes, `sora` or `roxas` = Twilight Town's two, `he` = Olympus Coliseum, `al` = Agrabah, `ca` = Port Royal, `nm` = Halloween Town, `wi` = Timeless River, `tr` = Space Paranoids |
+| `kh2sora_board_tilt` | 1 | 1 = on a hill you see riders and their skateboards lie along the ground, 0 = always level, as in Kingdom Hearts II |
+| `kh2sora_nametags` | 1 | The names over other players on your screen |
+| `kh2sora_nametag_look` | plate | Their look: `letters`, `plate`, `ring` or `glass` |
 | `kh2sora_fx_bright` | 100 | Brightness of KH2's light effects on your screen, 40-100: lower it if flashes and fire are too bright |
 | `kh2sora_fx_smooth` | 0 | 1 = KH2's effects are drawn smoother than KH2's own 30 steps a second |
 | `kh2sora_screen_smear` | 1 | The picture smears for a moment as in KH2, for example at a Drive. 0 if it makes you dizzy |
@@ -83,19 +94,26 @@ Your own (client; saved):
 | `kh2sora_fast_code` | 1 | More room for fast code in your own game (64-bit only): KH2's effects run much faster. It counts for all your addons; 0 if another addon has trouble |
 | `kh2sora_layout` | jp | `jp` = Circle attacks, Cross jumps; `west` = the other way round |
 | `kh2sora_camera_auto` | 1 | The KH2 camera swings behind Sora by itself |
-| `kh2sora_boss_arena` | 1 | 1 = you see a boss fight in the boss's own arena (Roxas: the glass platform, Axel: his room), 0 = on the normal map |
+| `kh2sora_boss_arena` | 1 | 1 = you see a boss fight in the boss's own arena (Roxas: the glass platform, Axel: his room), 0 = on the normal map (in Twilight Town's hidden arena always the boss's own) |
+| `kh2sora_boss_dark` | 1 | 1 = when you fight Data Axel on the normal map (`kh2sora_boss_arena 0`), what lies behind his wall of fire is dark, 0 = the map stays as bright as it is |
 | `kh2sora_boss_shadows` | 1 | 1 = the fighters have shadows in the boss's own arena, 0 = none: boss fights run faster on a slow PC, most with many players |
 | `kh2sora_boss_intro` | 1 | KH2's camera shots when a boss fight starts |
 | `kh2sora_boss_hints` | 1 | A message in a boss fight says what to do when your hits no longer beat him |
 | `kh2sora_snd_gain` | 1 | Volume of Sora's sounds, 0-1 |
 | `kh2sora_snd_voice` | 1 | Sora's voice lines |
 | `kh2sora_music` | -1 | KH2's music for you: -1 = only the boss's song in a boss fight, 1 = always, 0 = off. Whoever played version 1.2.0 or older keeps the 0 or 1 saved there (the host's `kh2sora_feature_music` must be 1 too) |
+| `kh2sora_town_shadows` | 1 | 1 = players, characters, bosses, ragdolls and props have shadows on the streets of the map gm_twilight_town, 0 = none: the map runs faster on a slow PC, most with many players |
+| `kh2sora_town_glow` | 1 | 1 = on the map gm_twilight_town the sky and the street lamps shine softly over their edges, as in Kingdom Hearts II, 0 = the sky is only made brighter: faster on a slow PC |
+| `kh2sora_town_effects` | 1 | 1 = on the map gm_twilight_town one sees its sun, the smoke of its chimneys, its splashing water and the sparks in the mansion's cellar, as in Kingdom Hearts II, 0 = without them: faster on a slow PC |
+| `kh2sora_town_names` | 1 | On the map gm_twilight_town the name of a place shows for about 2 seconds when you come into it: 1 = Kingdom Hearts II's own picture (English from the PC game, Japanese with English below from the PS2 disc), 2 = our own picture, Japanese with English below, 3 = plain English text, 0 = no names |
+| `kh2sora_town_music` | 1 | 1 = the map gm_twilight_town plays Twilight Town's own music (in the Mysterious Tower that one's) while you are Sora and `kh2sora_music` is -1. 0 = only the boss's song there too |
+| `kh2sora_town_has` | - | Not for you to set, and not saved: GMODHearts tells the server here which of Twilight Town's grounds your build has |
 | `kh2sora_music_volume` | 1 | Volume of KH2's music, 0-1 |
 | `kh2sora_music_set` | - | The world whose music you hear (pick it in the GMODHearts menu; empty = the first one in your build) |
 | `kh2sora_music_field`, `kh2sora_music_battle` | - | Your own song for walking around and for fights (pick them in the GMODHearts menu; empty = the world's own) |
 | `kh2sora_music_range` | 12 | How near an enemy must be for the battle music, 3-50 metres (12 = KH2) |
 | `kh2sora_gmod_effects` | 0 | 1 = Garry's Mod's own screen effects (red damage flash, bloom and so on) stay on while you are Sora |
-| `kh2sora_chat_up` | 1 | GMODHearts' own chat messages are also shown above the command menu, where the chat does not cover them |
+| `kh2sora_chat_up` | 1 | GMODHearts' own messages are shown in a box above the command menu, not in the chat; 0 = in the chat. Where the box cannot be shown they come in the chat. Always also in the console (`kh2sora: MESSAGE ...`) |
 | `kh2sora_own_portraits` | 1 | Your own pictures of Sora and Roxas at the health bar, if there are any in the folder `data/kh2sora/portrait` |
 | `kh2sora_crown` | 0 | 1 = Sora wears the crown |
 | `kh2sora_float` | 1 | You float in the air when you are beaten as Sora, as on KH2's Game Over screen, and everyone sees it. 0 = you fall as a ragdoll |
@@ -104,6 +122,14 @@ Your own (client; saved):
 | `kh2sora_cmd_style` | tt0 | Look of the command menu (pick it in the GMODHearts menu) |
 | `kh2sora_my_keyblade` | - | Your Keyblade (pick it in the GMODHearts menu) |
 | `kh2sora_magic_shortcuts` | fire,blizzard,thunder,cure | The spells on L1 + Triangle, Square, Cross, Circle |
+
+Console commands for a boss fight (also in the GMODHearts settings, page **Boss battles**):
+
+| Command | Who | What it does |
+|---|---|---|
+| `kh2sora_boss_spawn roxas` or `axel` | everyone, or only admins (`kh2sora_boss_admins`) | Calls the boss where you are looking |
+| `kh2sora_boss_leave` | a fighter | You leave the fight, without winning or losing. Your friends fight on; if you were the last one, the fight is over |
+| `kh2sora_boss_leave all` | the host, admins | Ends the fight for everyone |
 
 The other `kh2sora_feature_*` switches (drawing and timing details) are for testing; leave them at their defaults.
 `kh2sora_debug_*` / `kh2sora_test_*` are developer tools.

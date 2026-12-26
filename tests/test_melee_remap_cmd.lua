@@ -158,3 +158,21 @@ check.run("feature weapons 0: the crowbar keeps its own attack (mouse 1 stays IN
 	cvars.kh2sora_feature_weapons = 1
 	ply.kh2sora_wk = nil
 end)
+
+check.run("on the skateboard no weapon in his hand hears a button: StartCommand on both sides; he has no weapon kind, and no gun camera", function()
+	local ride = nil
+	KH2Sora.BoardMode = function(p) return p == ply and ride or nil end
+	local kind = KH2Sora.WeaponKind(ply); check.eq(kind, "melee")
+	ride = "board_roll"
+	check.eq(KH2Sora.WeaponKind(ply), nil); check.eq(KH2Sora.ShoulderCamOn(ply), false); check.eq(KH2Sora.ComboWeapon(ply), false); check.eq(KH2Sora.LockWeapon(ply), false)
+	local start = hooks["StartCommand/kh2sora_board"]
+	for _, on in ipairs({ 1, 0 }) do -- (also with Garry's Mod's weapons switched off)
+		cvars.kh2sora_feature_weapons = on
+		local c = newCmd(bit.bor(IN_ATTACK, IN_ATTACK2, IN_RELOAD, IN_USE, IN_JUMP, IN_SPEED)); _G.SERVER = true; start(ply, c)
+		check.eq(c.b, bit.bor(IN_BULLRUSH, IN_JUMP, IN_SPEED)); _G.SERVER = false
+	end
+	cvars.kh2sora_feature_weapons = 1
+	local c = newCmd(bit.bor(IN_ATTACK2, IN_USE)); start(ply, c); check.eq(c.b, IN_USE, "his own PC's E is still read for the prompt (cl_input.lua takes it after that)")
+	ride = nil; c = newCmd(IN_ATTACK2); start(ply, c); check.eq(c.b, IN_ATTACK2); check.eq(KH2Sora.WeaponKind(ply), "melee"); KH2Sora.BoardMode = nil
+	start(ply, c); check.eq(c.b, IN_ATTACK2, "without the rules' part: as ever")
+end)

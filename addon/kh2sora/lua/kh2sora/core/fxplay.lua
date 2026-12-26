@@ -9,7 +9,7 @@
 --       extra (fxhook, optional) = { e = E (an element given directly: a Drive form pack element, core/fxpack.lua; no data
 --       lookup), owner = any, tag = any (FX.cut's keys), bone = any (the glue's bone to place it at), cap = n (review I1:
 --       the instance goes in its OWNER's own pool of n: a full pool recycles that owner's oldest; owner-pool instances are
---       never recycled by the shared spark slots and never take one), pool = any (that owner's another pool: his hit sparks) }
+--       never recycled by the shared spark slots and never take one), pool = any (that owner's another pool: his hit sparks), by = any (whose it is, when it has no owner: nothing here asks for it) }
 --       pos {x,y,z} in GMod units, yaw in GMod degrees (the glue's own world frame). False with no data, an unknown
 --       element, or "kiseki" (the blade trail's look, drawn by the trail code, not a spark). With every slot busy the
 --       OLDEST instance is recycled.
@@ -101,7 +101,7 @@ function FX.spawn(p, name, pos, yaw, now, follow, extra)
 		end
 	end
 	live[#live + 1] = { elem = name, e = e, pos = pos, yaw = yaw, t0 = now, follow = follow,
-		owner = owner, tag = extra and extra.tag, bone = extra and extra.bone, up = extra and extra.up, noturn = extra and extra.noturn, cap = cap, pool = pool, turn = extra and extra.turn, mix = extra and extra.mix, last = extra and extra.last }
+		owner = owner, tag = extra and extra.tag, bone = extra and extra.bone, up = extra and extra.up, noturn = extra and extra.noturn, cap = cap, pool = pool, turn = extra and extra.turn, mix = extra and extra.mix, last = extra and extra.last, by = extra and extra.by }
 	return true
 end
 

@@ -53,6 +53,7 @@ local function load(server, gone)
 	end
 	KH2Sora.GenLoad = gl
 	hooks = {}
+	assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 	dofile("addon/kh2sora/lua/kh2sora/sh_move.lua")
 	local fn = assert(hooks["Move/kh2sora_move"], "no Move hook")
 	for i = 1, 200 do

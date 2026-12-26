@@ -16,7 +16,7 @@ end)
 -- stubs for sh_target.lua (the file reads GMod globals only inside functions, plus these at load)
 local function load_target(pvp, duel)
 	local saved = {}
-	local G = { "KH2Sora", "include", "GetConVar", "ents", "SERVER", "CLIENT", "IsValid", "Vector" }
+	local G = { "KH2Sora", "include", "GetConVar", "ents", "SERVER", "CLIENT", "IsValid", "Vector", "hook" }
 	for _, k in ipairs(G) do saved[k] = _G[k] end
 	_G.KH2Sora = { DuelCanHit = function(a, b) return duel[b] == true end }
 	_G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
@@ -25,9 +25,13 @@ local function load_target(pvp, duel)
 	_G.IsValid = function(e) return e ~= nil and e.valid ~= false end
 	_G.Vector = function(x, y, z) return { x = x, y = y, z = z } end
 	_G.ents = { list = {}, FindInSphere = function(self_or_pos) return _G.ents.list end }
+	_G.hook = { Add = function() end }
 	local f = assert(loadfile("addon/kh2sora/lua/kh2sora/sh_target.lua"))
 	f()
 	local T = _G.KH2Sora
+	-- (whom the engine is asked for at all: tests/test_target_bodies.lua; here always everybody)
+	T.MayTarget = function(_, pos, r) return ents.FindInSphere(pos, r) end
+	T.NobodyFor = function() return false end
 	return T, function() for _, k in ipairs(G) do _G[k] = saved[k] end end
 end
 

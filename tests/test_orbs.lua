@@ -55,20 +55,164 @@ check.run("test_orbs_points", function()
 	check.eq(Drive.gain(v, Orbs.points(false), false), 0, "in a form: taken, no gain")
 end)
 
-check.run("test_orbs_over_max", function()
-	check.eq(Orbs.over(0, 4), 0, "room")
-	check.eq(Orbs.over(60, 4), 0, "exactly 64")
-	check.eq(Orbs.over(63, 4), 3, "3 oldest go")
-	check.eq(Orbs.over(64, 100), 100, "more than max at once: every old one, and the extra new ones")
+check.run("test_orbs_room", function() -- KH2's list is full at 256: what is too much never comes, the old ones stay (EXE)
+	check.eq(Orbs.room(0, 4), 4); check.eq(Orbs.room(252, 4), 4); check.eq(Orbs.room(254, 4), 2); check.eq(Orbs.room(256, 4), 0); check.eq(Orbs.room(300, 1), 0)
 end)
 
-check.run("test_orbs_fall", function()
-	local dy, vz = Orbs.fall(12, 1)
-	check.eq(vz < 12 and vz > 11, true, "gravity slows the rise")
-	check.eq(dy > 11 and dy < 12, true, "rise this GFR")
-	local _, v2 = Orbs.fall(-16, 1)
-	check.eq(v2, -16, "capped at fallMax")
+-- KH2's flight (EXE). y = up here, lengths cm, one step = 1/60 s
+local function near(a, b, eps, what) check.eq(math.abs(a - b) <= eps, true, (what or "") .. " " .. a .. " ~ " .. b) end
+local function floorAt(h, wall) -- an endless floor, and a wall at x = wall
+	return function(x, y, z, dx, dy, dz)
+		local nx, ny, nz, floor = x + dx, y + dy, z + dz, false
+		if ny <= h then ny, floor = h, true end
+		if wall and nx > wall then nx = wall end
+		return nx, ny, nz, floor
+	end
+end
+local function mid() return 0.5 end
+
+check.run("test_orbs_thrown_up", function()
+	local lo, hi = Orbs.new(0, 0, 0, function() return 0 end), Orbs.new(0, 0, 0, function() return 1 end)
+	check.eq(lo.vx, -20); check.eq(lo.vz, -20); check.eq(hi.vx, 20); check.eq(hi.vz, 20) -- cm in 1/30 s
+	check.eq(hi.vy, 20); check.eq(lo.vy, 40)
+	check.eq(lo.left, 900, "15 s")
 end)
+
+check.run("test_orbs_falls_bounces_rests", function()
+	local o, sweep = Orbs.new(0, 100, 0, mid), floorAt(0)
+	o.vx = 10
+	local top, open, sounds, n = 0, nil, 0, 0
+	while o.state == "fall" and n < 900 do
+		if Orbs.step(o, sweep) == "land" then sounds = sounds + 1 end
+		n = n + 1
+		top = math.max(top, o.y)
+		if Orbs.open(o) and not open then open = o.y end
+	end
+	-- 30 up, 1.5 slower every step, each step half of it: 30 / 2 + 28.5 / 2 .. = 157.5 cm
+	near(top, 257.5, 0.01, "highest point"); near(open, top, 0.01, "it can be taken from there on, not on the way up")
+	check.eq(sounds, 2, "only the first two landings are heard")
+	check.eq(o.state, "rest"); check.eq(o.y, 0); check.eq(n > 60 and n < 300, true, "at rest after " .. n)
+	check.eq(o.x > 60 and o.x < 175.7, true, "slowed on its way out, x " .. o.x)
+	local x = o.x
+	for _ = 1, 100 do check.eq(Orbs.step(o, sweep), nil) end
+	check.eq(o.x, x); check.eq(o.y, 0)
+end)
+
+check.run("test_orbs_bounce_height_and_cap", function()
+	local o = Orbs.new(0, 0, 0, mid)
+	o.vy = -20
+	Orbs.step(o, floorAt(-1))
+	near(o.vy, 16 - 1.5, 1e-9, "x 0.8 the other way, then it falls on")
+	o = Orbs.new(0, 0, 0, mid)
+	o.vy = -5
+	Orbs.step(o, floorAt(-1))
+	check.eq(o.state, "rest", "5 and less: it stays")
+	o = Orbs.new(0, 0, 0, mid)
+	for _ = 1, 200 do Orbs.step(o, floorAt(-1e9)) end
+	check.eq(o.vy, -50, "no faster than 50")
+end)
+
+check.run("test_orbs_wall", function()
+	local o = Orbs.new(0, 1000, 0, mid)
+	o.vx, o.vz = 20, 6
+	Orbs.step(o, floorAt(0, 4))
+	check.eq(o.x, 4); check.eq(o.vx < -19, true, "back from the wall"); check.eq(o.vz > 5.7, true, "along it as before")
+end)
+
+check.run("test_orbs_free_way", function() -- between two touches its way follows from place and speed alone: that is what goes over the net
+	local o, g = Orbs.new(3, 900, -2, mid), nil
+	o.vx, o.vz = 17, -9
+	for _ = 1, 7 do Orbs.step(o, floorAt(0)) end
+	check.eq(o.turns, 0)
+	g = Orbs.glide(o.x, o.y, o.z, o.vx, o.vy, o.vz)
+	local ax, ay, az = Orbs.ahead(o, 6)
+	local x0, y0, z0 = o.x, o.y, o.z
+	for i = 1, 20 do
+		Orbs.step(o, floorAt(0))
+		if i == 6 then near(ax, o.x - x0, 1e-9); near(ay, o.y - y0, 1e-9); near(az, o.z - z0, 1e-9) end
+		local x, y, z = Orbs.glided(g, i)
+		near(x, o.x, 1e-9); near(y, o.y, 1e-9); near(z, o.z, 1e-9)
+	end
+	local a, b, c = select(2, Orbs.glided(g, 21)), select(2, Orbs.glided(g, 21.5)), select(2, Orbs.glided(g, 22))
+	near(b, (a + c) / 2, 1e-9, "between two steps")
+	near(select(2, Orbs.glided(g, 7)), select(2, Orbs.glided(Orbs.glide(x0, y0, z0, 17 * 0.97153 ^ 7, 30 - 7 * 1.5, 0), 7)), 1e-6, "also back in time")
+	near(select(1, Orbs.glided(g, 0)), x0, 1e-9); near(select(1, Orbs.glided(g, -5)), x0, 1e-9)
+end)
+
+check.run("test_orbs_turns", function() -- whatever it touches counts, heard or not
+	local o = Orbs.new(0, 50, 0, mid)
+	o.vx = 0
+	local n, was = 0, 0
+	while o.state == "fall" do
+		local vy = o.vy
+		Orbs.step(o, floorAt(0))
+		if o.turns ~= was then n, was = n + 1, o.turns; check.eq(vy < 0, true) end
+	end
+	check.eq(n > 4 and n < 15, true, n .. " touches till it rests")
+	o = Orbs.new(0, 1000, 0, mid); o.vx = 20
+	Orbs.step(o, floorAt(0, 4)); check.eq(o.turns, 1, "a wall")
+end)
+
+check.run("test_orbs_floor_taken_away", function()
+	local o = Orbs.new(0, 0, 0, mid)
+	o.vy = -1
+	Orbs.step(o, floorAt(-0.1))
+	check.eq(o.state, "rest")
+	local n = 0
+	while o.state == "rest" and n < 100 do Orbs.step(o, floorAt(-500)); n = n + 1 end
+	check.eq(n, 30, "it looks twice a second"); check.eq(o.state, "fall")
+end)
+
+check.run("test_orbs_end", function()
+	local o = Orbs.new(0, 0, 0, mid)
+	o.vy = -1
+	for _ = 1, 888 do Orbs.step(o, floorAt(0)) end
+	check.eq(Orbs.open(o), true, "12 left"); check.eq(Orbs.alpha(o.left), 1)
+	Orbs.step(o, floorAt(0))
+	check.eq(Orbs.open(o), false, "it fades: too late"); near(Orbs.alpha(o.left), 11 / 12, 1e-9)
+	for _ = 1, 10 do check.eq(Orbs.step(o, floorAt(0)), nil) end
+	check.eq(Orbs.step(o, floorAt(0)), "gone")
+	check.eq(Orbs.alpha(0), 0); check.eq(Orbs.alpha(-3), 0)
+end)
+
+check.run("test_orbs_flies_in", function()
+	local f = Orbs.fly(100, 0, 0) -- 1 m to the side of him
+	local x, y, z, a = Orbs.flown(f, 0)
+	near(x, 100, 1e-9); near(y, 0, 1e-9); near(z, 0, 1e-9); near(a, 1, 1e-9)
+	x, y, z, a = Orbs.flown(f, 1)
+	near(math.sqrt(x * x + z * z), 97.5, 1e-9, "a 40th nearer"); near(a, 0.975, 1e-9)
+	near(math.atan2(math.abs(z), x), 30 / 97.5, 1e-9, "30 cm round him")
+	check.eq(z < 0, true, "clockwise, seen from above (z = to the left when x is ahead)")
+	x, y, z = Orbs.flown(f, 20)
+	near(math.sqrt(x * x + z * z), 50, 1e-9, "half way")
+	near(select(1, Orbs.flown(f, 20.5)) + select(1, Orbs.flown(f, 19.5)), 2 * select(1, Orbs.flown(f, 20)), 8, "between two steps")
+	check.eq(Orbs.flown(f, 40), nil, "there"); check.eq(Orbs.flown(f, 500), nil)
+	near(select(2, Orbs.flown(Orbs.fly(3, -80, 4), 10)), -60, 1e-9, "its height goes down in a line")
+	x, y, z = Orbs.flown(Orbs.fly(0, 0, 0), 3)
+	check.eq(x == x and y == y and z == z, true, "in his very middle: no nan")
+end)
+
+check.run("test_orbs_picture", function() -- 24 pictures, 30 a second = 48 frames of the element
+	check.eq(Orbs.frame(0, 0, 48), 0); check.eq(Orbs.frame(1 / 30 + 1e-6, 0, 48), 2); check.eq(Orbs.frame(0.8 + 1e-6, 0, 48), 0)
+	local seen = {}
+	for i = 1, 40 do local f = Orbs.frame(0, i, 48); check.eq(f % 2, 0); seen[f] = true end
+	local n = 0
+	for _ in pairs(seen) do n = n + 1 end
+	check.eq(n > 15, true, "not all alike")
+end)
+
+check.run("test_orbs_glow", function() -- on him: 30 for a small one, 60 for a big one, the longer one counts (EXE)
+	local g = {}
+	check.eq(Orbs.glow(g, 100, false), "orbglow"); check.eq(Orbs.glow(g, 100.1, false), nil, "it goes on")
+	check.eq(Orbs.glow_next(g, 100.4), nil)
+	check.eq(Orbs.glow_next(g, 100.51), "orbglow", "the second one ends later: once more")
+	check.eq(Orbs.glow_next(g, 100.7), nil); check.eq(Orbs.glow_next(g, 101.1), nil, "over")
+	check.eq(Orbs.glow(g, 200, true), "orbglow_big"); check.eq(Orbs.glow(g, 200, false), nil); check.eq(Orbs.glow_next(g, 200.9), nil)
+	check.eq(Orbs.glow_next(g, 201.01), nil)
+	check.eq(Orbs.glow(g, 50, false), "orbglow", "the clock went back (another map)")
+end)
+
+check.run("test_orbs_target", function() check.eq(Orbs.up(0), 85); check.eq(Orbs.up(6), 65, "Anti Form crouches") end)
 
 -- drive task 8 fix 1: the g3 kill (orbs landed at the death spot; Sora's 2nd / 3rd swings carried his feet 240 cm past it):
 -- out of reach on the floor = no taker that tick, and the same orb is taken once he walks back within 120 cm

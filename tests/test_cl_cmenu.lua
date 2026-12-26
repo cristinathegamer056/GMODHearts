@@ -204,6 +204,16 @@ check.run("test_cl_cmenu_draw", function()
 	me.kb = false; polys = 0; paint(); check.eq(polys, 0, "another weapon: nothing")
 end)
 
+check.run("what the menu covers: a page of more rows than the top one's reaches as much higher, and only while it is open (cl_ownlines.lua)", function()
+	local paint, unit = hooks["HUDPaint/kh2sora_cmenu"], require("kh2sora.core.hudlayout").frame(ScrW(), ScrH()).unit
+	fresh(); paint(); local low = S.CMenuTop(); check.near(low, 212 * unit, 1)
+	local was = S.MagicRows
+	S.MagicRows = function() local r = {}; for i = 1, 6 do r[i] = { id = "fire", label = "Fire", state = 0 } end return r end
+	m.cur, m.page = 2, "magic"; paint(); check.near(low - S.CMenuTop(), 2 * S.Hud.data.pieces.cmenu.row_step * unit, 0.01, "six rows")
+	me.kb = false; paint(); check.near(S.CMenuTop(), low, 0.01, "put away"); me.kb = true
+	paint(); m.cur, m.page = 1, "top"; paint(); check.near(S.CMenuTop(), low, 0.01, "closed"); S.MagicRows = was
+end)
+
 -- EXE: a command with Flags bit 3 (Clear Light) runs group 3 in the slot, the one with "COMBO!" over it; a bake without it: as the others
 check.run("the Reaction slot: a combo command has its own group, from its first frame, again when the next one comes", function()
 	local HS, R = require("kh2sora.core.hudseq"), S.Hud.data.pieces.rcslot
@@ -849,4 +859,29 @@ check.run("test_cl_cmenu_drive_rows_fresh", function() -- the rows as cl_drive.l
 	CM.rows, S.FightOver, S.DownT0, S.BossScene, S.BossFinishWaits, me.GetDrivePts, me.form = rows0, nil, nil, nil, nil, pts0, 0
 	S.DriveRows = function() return _G.ROWS end
 	check.eq(table.concat(out, " "), "0 0 1 1 0 0 0 1 0 5 0")
+end)
+
+check.run("on the skateboard: KH2's three commands with the buttons, no input to the menu, the wheel changes no weapon; an open page closes; off: his four", function()
+	fresh()
+	local ride, real = "board_roll", S.BoardMode
+	local CM, rows0, got = require("kh2sora.core.cmenu"), nil, nil
+	m.cur, m.page = 4, "drive"
+	S.BoardMode = function() return ride end
+	hooks["Think/kh2sora_cmenu"](); check.eq(m.page, "top"); check.eq(seen("CMENU reset why=board"), true)
+	check.eq(S.CMenuActive(), true, "drawn"); check.eq(S.CMenuTakes(), false)
+	rows0 = CM.rows
+	CM.rows = function(...) got = rows0(...) return got end
+	for _, dev in ipairs({ "pad", "keyboard" }) do
+		S.InputDevice = dev
+		for mode, first in pairs({ board_roll = "Heelflip", board_jump = "360° Spin", board_grind = "360° Spin", board_flip = "Heelflip" }) do
+			ride, polys = mode, 0; now = now + 0.02; hooks["HUDPaint/kh2sora_cmenu"](); check.eq(#got, 3, mode); check.eq(got[1].label, first); check.eq(polys > 0, true)
+		end
+	end
+	S.ShortcutHeld, S.ShortcutRows = function() return true end, function() error("no shortcuts on the board") end
+	hooks["HUDPaint/kh2sora_cmenu"](); S.ShortcutHeld, S.ShortcutRows = nil, nil
+	check.eq(hooks["PlayerBindPress/kh2sora_cmenu"](me, "invnext", true), true, "swallowed"); check.eq(m.cur, 1)
+	cmds.kh2sora_cmenu_confirm(); check.eq(S.CMenuTakeAttack(), false)
+	check.eq(S.CMenuDrive("cmd"), true); check.eq(m.page, "top"); check.eq(seen("refused src=cmd why=board"), true)
+	ride = nil; now = now + 0.02; hooks["HUDPaint/kh2sora_cmenu"](); check.eq(#got, 4); check.eq(S.CMenuTakes(), true)
+	CM.rows, S.BoardMode, S.InputDevice = rows0, real, nil
 end)

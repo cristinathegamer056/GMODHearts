@@ -17,7 +17,7 @@ _G.CreateClientConVar = _G.GetConVar
 me.admin = true
 function me:IsAdmin() return self.admin end
 function me:IsSuperAdmin() return self.admin end
-_G.game = { SinglePlayer = function() return false end }
+_G.game = { SinglePlayer = function() return false end, GetMap = function() return "gm_construct" end }
 _G.Color = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
 _G.TEXT_ALIGN_CENTER = 1
 for i, k in ipairs({ "KEY_LEFT", "KEY_RIGHT", "KEY_A", "KEY_D", "KEY_F", "KEY_TAB" }) do _G[k] = 50 + i end
@@ -71,7 +71,7 @@ local function go(id) -- its page, the cursor on it
 			for c, cat in ipairs(require("kh2sora.core.setmenu").CATS) do if cat.key == r.cat then ui.st.cat = c end end
 			local n = 0
 			for _, o in ipairs(ui.rows) do
-				if o.cat == r.cat then n = n + 1 end
+				if o.cat == r.cat and require("kh2sora.core.setmenu").there(o, K.SetMenuEnv) then n = n + 1 end
 				if o == r then ui.st.cur = n; return S.frame() end
 			end
 		end
@@ -104,8 +104,8 @@ end)
 
 check.run("pad: pages, rows, switches; the press that closes is not the game's", function()
 	fresh(); open(); check.eq(ui.st.cat, 1); press(PAD.r1); check.eq(ui.st.cat, 2); press(PAD.l1); press(PAD.l1); check.eq(ui.st.cat, 8); press(PAD.r1)
-	press(PAD.down); press(PAD.down); press(PAD.down); check.eq(ui.st.cur, 4); S.clear(); press(PAD.circle); check.eq(ran[1], "kh2sora_crown 1")
-	S.pad.ly = -1; S.frame(); check.eq(ui.st.cur, 5, "the stick"); S.pad.ly = 0; S.frame()
+	for _ = 1, 4 do press(PAD.down) end; check.eq(ui.st.cur, 5); S.clear(); press(PAD.circle); check.eq(ran[1], "kh2sora_crown 1")
+	S.pad.ly = -1; S.frame(); check.eq(ui.st.cur, 6, "the stick"); S.pad.ly = 0; S.frame()
 	S.pad.buttons = PAD.cross; S.frame(); check.eq(K.SetMenuOpen(), false, "Cross goes back"); check.eq(K.Pad.Read().buttons, 0, "held: no jump"); S.pad.buttons = 0; S.frame()
 	cvars.kh2sora_layout = "west"; open(); go("crown"); S.clear(); press(PAD.cross); check.eq(#ran, 1, "Western: Cross chooses"); press(PAD.circle); check.eq(K.SetMenuOpen(), false)
 end)
@@ -132,6 +132,18 @@ check.run("every page is drawn with Roxas in the build (the user's error, 2026-1
 		end
 	end
 	K.HasFile = had
+end)
+
+check.run("Costume: this build is asked only while the switch is on; the row is drawn and sends the player's own setting", function()
+	local had, asked = K.HasFile, 0
+	K.HasFile = function() return true end
+	K.CostumesBuilt = function() asked = asked + 1; return { nm = true, xm = false, tr = true, wi = true } end
+	cvars.kh2sora_feature_costumes = 0; fresh(); cvars.kh2sora_feature_costumes = 0; open(); S.frame(); S.paint(); check.eq(asked, 0); check.eq(K.SetMenuEnv.costumes, nil)
+	fresh(); cvars.kh2sora_feature_costumes, cvars.kh2sora_costume, cvars.kh2sora_character = 1, "none", "sora"; open(); S.frame(); S.paint(); S.frame(); check.eq(asked, 1)
+	K.SetMenuEnv.costumes, cvars.kh2sora_feature_costumes = nil, "1.0"; S.frame(); check.eq(asked, 2, "1.0 is on too"); cvars.kh2sora_feature_costumes = 1
+	go("costume"); S.paint(); press(PAD.circle); check.eq(#ui.st.drop.options, 5); check.eq(ui.st.drop.options[3].grey, true); S.paint(); press(PAD.down); S.clear(); press(PAD.circle); S.paint()
+	check.eq(ran[1], "kh2sora_costume nm")
+	cvars.kh2sora_feature_costumes, K.CostumesBuilt, K.SetMenuEnv.costumes, K.HasFile = 0, nil, nil, had
 end)
 
 check.run("a list opens, shows KH2's 24 Keyblades and sends the chosen one", function()
@@ -173,7 +185,7 @@ end)
 
 check.run("the live tests' way to a guest's screen: only with the debug tools", function()
 	fresh(); cvars.kh2sora_debug_tools = 0; testSet(nil, "0", "play 3"); check.eq(K.SetMenuOpen(), false); cvars.kh2sora_debug_tools = 1
-	testSet(nil, "0", "1 4 confirm"); check.eq(K.SetMenuOpen(), true); S.clear(); S.frame(); check.eq(ran[1], "kh2sora_crown 1"); testSet(nil, "", "0"); check.eq(K.SetMenuOpen(), false); cvars.kh2sora_debug_tools = 0
+	testSet(nil, "0", "1 5 confirm"); check.eq(K.SetMenuOpen(), true); S.clear(); S.frame(); check.eq(ran[1], "kh2sora_crown 1"); testSet(nil, "", "0"); check.eq(K.SetMenuOpen(), false); cvars.kh2sora_debug_tools = 0
 end)
 
 check.run("a drag moves only the slider it began on, whatever else is pressed", function()
@@ -219,12 +231,20 @@ check.run("draws every page in both looks; in KH2's look no letter is missing", 
 			if plain == 0 then S.shot("_" .. c) end
 		end
 		local at; local pv = K.CMenuPreview; K.CMenuPreview = function(w, h, x, y) at = { w, h, x, y }; return true end; go("look"); S.paint(); check.eq(at[3] > 900 and at[4] > 200, true, "the look's picture, under its row"); K.CMenuPreview = pv; S.paint(); press(PAD.circle); S.paint(); S.shot("_drop"); press(PAD.cross)
+		-- the name tags' picture: its own function, also with KH2's screen switched off
+		local nt, had = nil, cvars.kh2sora_feature_nametags
+		cvars.kh2sora_feature_nametags, cvars.kh2sora_nametag_look, cvars.kh2sora_feature_hud, at = 1, "plate", 0, nil
+		K.CMenuPreview = function() at = 1; return true end; K.NameTagPreview = function(w, h, x, y) nt = { w, h, x, y }; return true end
+		go("nametag_look"); S.paint(); check.eq(nt[3] > 900 and nt[4] > 200 and nt[1] > 100 and nt[2] > 60, true, "the tags' picture"); check.eq(at, nil, "KH2's is off")
+		K.NameTagsSpike = function() return true end; S.frame(); S.paint(); check.eq(K.SetMenuEnv.spike_tags, true); K.NameTagsSpike = nil; S.frame(); S.paint(); check.eq(K.SetMenuEnv.spike_tags, nil)
+		cvars.kh2sora_feature_nametags, cvars.kh2sora_feature_hud, K.NameTagPreview, K.CMenuPreview = had, 1, nil, pv
 	end
 	check.eq(S.blendOn and true or false, false, "normal blending after it"); check.eq(big.kind, "EditablePanel")
 end)
 
 -- Data Axel plan Task 25: the page "Boss battles"
 local g2 = {}
+_G.player = _G.player or { GetAll = function() return { me } end }
 local function bossPage(list) fresh(); for k in pairs(g2) do g2[k] = nil end; g2.kh2sora_boss_list = list; _G.GetGlobal2String = function(k, d) return g2[k] or d end; open(); press(PAD.r1); S.clear() end
 local function drawn(id) S.paint(); for _, h in ipairs(ui.hot) do if h.row and h.row.id == id then return h end end end
 local function at(s) for i, l in ipairs(S.logs) do if l:find(s, 1, true) then return i end end end
@@ -247,9 +267,12 @@ check.run("Boss battles: confirm held since before the page calls nobody", funct
 end)
 check.run("Boss battles: what this client knows about why not, and it follows while the page is open", function()
 	local P, BS, M = require("kh2sora.core.bosspage"), require("kh2sora.core.bossspawn"), require("kh2sora.core.setmenu")
-	local function why() S.frame(); S.paint(); return M.why(M.list(ui.st, ui.rows, K.SetMenuEnv)[1], K.SetMenuEnv) end
+	local function why() S.frame(); S.paint(); local l = M.list(ui.st, ui.rows, K.SetMenuEnv); return M.why(l[#l], K.SetMenuEnv) end
 	bossPage("roxas=Roxas"); check.eq(why(), nil)
-	g2.kh2sora_boss_on = "1"; check.eq(why(), BS.refuse_line("fight")); g2.kh2sora_boss_on = ""; check.eq(why(), nil, "over")
+	g2.kh2sora_boss_on = "1"; check.eq(why(), BS.refuse_line("fight"))
+	local function first() S.frame(); return M.list(ui.st, ui.rows, K.SetMenuEnv)[1].id end
+	check.eq(first(), "boss_end"); K.TownGoesUp = function() return true end; check.eq(first(), "boss_leave", "on his way to the hidden arena he may leave as well"); me.alive = false; check.eq(first(), "boss_end"); me.alive = true; K.TownGoesUp = nil
+	g2.kh2sora_boss_on = ""; check.eq(why(), nil, "over")
 	g2.kh2sora_boss_who = "admins"; check.eq(why(), nil, "an admin"); me.admin = false; check.eq(why(), BS.refuse_line("admins")); g2.kh2sora_boss_who = "all"; check.eq(why(), nil)
 	me.admin, g2.kh2sora_boss_who = false, "admins"; me.IsListenServerHost = function() return true end; check.eq(why(), nil, "the host of this game, as the server has it"); me.IsListenServerHost = nil; me.admin, g2.kh2sora_boss_who = true, "all"
 	me.sora = false; check.eq(why(), P.NOBODY); me.sora = true; me.alive = false; check.eq(why(), P.DOWN); me.alive = true
@@ -271,4 +294,35 @@ check.run("Boss battles: 0, 1, 2 and 12 bosses in both looks and a small window;
 	end end end
 	bossPage("roxas=Roxas;axel=Axel"); press(PAD.down); g2.kh2sora_boss_list = "roxas=Roxas"; S.frame(70); press(PAD.circle); check.eq(ran[1], "kh2sora_boss_spawn roxas data", "a second after Axel went: a press means Roxas")
 	bossPage(nil); _G.GetGlobal2String = nil; S.frame(); S.paint(); press(PAD.circle); check.eq(#ran, 0); check.eq(K.SetMenuOpen(), true)
+end)
+check.run("the Sandlot's day: what this client knows about why not: the map, the days the server says it has, a fight; without the town's files no error", function()
+	local M = require("kh2sora.core.setmenu")
+	local g, map = {}, "gm_construct"
+	_G.GetGlobal2String = function(k, d) return g[k] or d end; _G.game.GetMap = function() return map end
+	local row; for _, r in ipairs(M.rows()) do if r.id == "town_day" then row = r end end
+	local a, b, all = {}, {}, _G.player
+	_G.player = { GetAll = function() return { a, b } end }
+	local function why() S.frame(); return M.why(row, K.SetMenuEnv) end
+	fresh(); open()
+	check.eq(why(), "Only on the Twilight Town map.")
+	K.Town, K.TownArea = require("kh2sora.core.town"), function() return nil end
+	check.eq(why(), "Only on the Twilight Town map."); map = "gm_twilight_town"; check.eq(why(), "Not in the server's build. Run Setup again.")
+	g.kh2sora_town_days = "0 1"; check.eq(why(), nil); g.kh2sora_boss_on = "1"; check.eq(why(), "Not during a fight."); g.kh2sora_boss_on = ""
+	K.DuelOpp = function(p) return p == b and a or nil end; check.eq(why(), "Not during a fight.", "others duel"); K.DuelOpp = nil; check.eq(why(), nil)
+	K.InBossFight = function(p) return p == a end; check.eq(why(), "Not during a fight.", "another one's end scene"); K.InBossFight = nil
+	map = "gm_flatgrass"; K.TownArea = function() return {} end; check.eq(why(), nil, "the test command's town"); K.Town, K.TownArea = nil, nil; _G.player = all
+end)
+check.run("the skateboard: on from his page, off again; why not under the row; the deck's picture; without a build grey, no error", function()
+	local M, Board = require("kh2sora.core.setmenu"), require("kh2sora.core.board")
+	local riding, refuse, built, pics = nil, nil, { sora = true, tr = true }, 0
+	K.BoardMode, K.BoardRefuse, K.BoardsBuilt = function() return riding end, function() return refuse end, function() return built end
+	K.BoardPreview = function(w, h) pics = pics + 1; check.eq(w > 0 and h > 0, true); return true end
+	fresh(); cvars.kh2sora_board_deck = "auto"; open(); go("board"); S.paint(); S.clear(); press(PAD.circle)
+	check.eq(ran[1], "kh2sora_menu_board 1"); check.eq(K.SetMenuOpen(), false, "the menu goes, he rides")
+	riding = "board_idle"; fresh(); open(); go("board"); S.clear(); press(PAD.circle); check.eq(ran[1], "kh2sora_menu_board 0"); riding = nil
+	refuse = "form"; fresh(); open(); go("board"); S.clear(); words = {}; S.paint(); press(PAD.circle); check.eq(#ran, 0); check.eq(M.why(ui.rows[1], K.SetMenuEnv), nil); check.eq(K.SetMenuEnv.board_no, Board.WHY.form); refuse = nil
+	fresh(); cvars.kh2sora_board_deck = "auto"; open(); go("board_deck"); S.paint(); check.eq(pics > 0, true, "its picture"); press(PAD.circle); S.paint(); press(PAD.down); S.clear(); press(PAD.circle); check.eq(ran[1], "kh2sora_board_deck sora")
+	built = nil; fresh(); open(); go("board"); S.clear(); press(PAD.circle); check.eq(#ran, 0); S.paint()
+	cvars.kh2sora_feature_board = 0; fresh(); cvars.kh2sora_feature_board = 0; K.BoardsBuilt = function() error("nothing is read while the host has it off") end; open(); go("board"); S.paint()
+	K.BoardMode, K.BoardRefuse, K.BoardsBuilt, K.BoardPreview = nil, nil, nil, nil; fresh(); open(); go("board"); S.paint()
 end)

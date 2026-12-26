@@ -11,6 +11,8 @@
 --   KH2Sora.IsSora(ply) -> bool       (from the networked class id, works on both realms)
 --   kh2sora_become 0|1                console command (server). Typed by a player: that player. From the server
 --                                     console / live `console` on a dedicated server: every player.
+--   1 for somebody who is Sora already changes nothing. Off and on again gives no health: he keeps his share of it (sv_combat.lua).
+--   0 gives back what the server had given him: class, speeds, jump, maximum health (plain Sandbox's when nothing was kept).
 --   The toggle does NOT kill the player: it swaps the class, re-applies the class's speeds/jump (no health reset),
 --   runs the class Spawn and SetModel, and keeps weapons, position and velocity.
 --   Sora stays Sora across death/respawn (sandbox's PlayerSpawn sets player_sandbox; the PlayerSetModel hook below
@@ -61,6 +63,7 @@ function PLAYER:SetupDataTables()
 	for _, v in ipairs(NetVars.list()) do
 		self.Player:NetworkVar(v[1], v[2], v[3])
 	end
+	NetVars.direct(self.Player, FindMetaTable("Entity"))
 end
 
 local function chooseModel()
@@ -93,6 +96,7 @@ local function zeroVars(ply)
 	end
 	-- drive task 7 (R4): drop a Drive / Revert still queued (KS_drive_done = DriveSeq; KS_form 0 from reset_values)
 	if ply.GetDriveSeq then ply:SetKS_drive_done(ply:GetDriveSeq()) end
+	if ply.GetBoardQ then ply:SetBoardA(Vector(ply:GetBoardQ().x, 0, 0)) end -- the skateboard (sh_board.lua): what is asked for is dropped
 	if ply.SetLockTarget then
 		ply:SetLockTarget(NULL)
 		ply:SetAutoTarget(NULL)
@@ -121,11 +125,16 @@ function PLAYER:ClassChanged()
 		KH2Sora.NoBlood(ply, false)
 		if KH2Sora.DriveReset then KH2Sora.DriveReset(ply, "class") end -- drive task 7 (sv_drive.lua)
 		if KH2Sora.MPReset then KH2Sora.MPReset(ply, "class") end -- magic task 1 (sv_mp.lua)
+		if KH2Sora.ApplySoraHp then KH2Sora.ApplySoraHp(ply, false) end -- before the other one sets his: Sora's maximum goes
+		if not ply.kh2sora_bosshp then ply.kh2sora_plainmax = nil end -- (in a fight sv_boss.lua gives it back a moment later)
+		ply.kh2sora_own = nil -- nothing kept for him outlives this
 		zeroVars(ply)
 		KH2Sora.Log("RESET reason=class gnd=%d", ply:OnGround() and 1 or 0)
 	end
 end
 
+local made = false
+function KH2Sora.CanBeSora() return made end -- false: a game mode not made from Sandbox (Trouble in Terrorist Town): there is no Sora there
 local function register()
 	local classes = player_manager.GetPlayerClasses()
 	if not classes.player_sandbox then
@@ -134,6 +143,7 @@ local function register()
 	end
 	player_manager.RegisterClass(CLASS, PLAYER, "player_sandbox")
 	PLAYER.BaseClass = classes.player_sandbox
+	made = true
 end
 
 -- player_manager.RegisterClass needs the base class registered first (it does not check), and lua/autorun runs
@@ -195,7 +205,7 @@ cvars.AddChangeCallback("kh2sora_feature_combat", function(_, _, new)
 		if KH2Sora.IsSora(p) then
 			if onNow then
 				giveKeyblade(p)
-				if KH2Sora.ApplySoraHp and p:Alive() then KH2Sora.ApplySoraHp(p, true) end
+				if KH2Sora.ApplySoraHp and p:Alive() then KH2Sora.ApplySoraHp(p, true, p.kh2sora_bosshp) end -- (a fight's maximum stays)
 			else
 				if KH2Sora.ApplySoraHp then KH2Sora.ApplySoraHp(p, false) end
 				stripKeyblade(p)
@@ -213,24 +223,65 @@ cvars.AddChangeCallback("kh2sora_hp_scale", function()
 	end
 end, "kh2sora_player_class")
 
--- Swap the class without a respawn: speeds/jump from the class (health kept), class Spawn, model, hands.
-local function applyClass(ply, class)
+-- What the server had given him: his class and the values a class sets (his maximum health: sv_combat.lua kh2sora_plainmax). Kept when he becomes
+-- Sora and anew at each spawn, given back at become 0: a server with classes and speeds of its own (DarkRP and others) had plain Sandbox's then
+local VALUES = { "SlowWalkSpeed", "WalkSpeed", "RunSpeed", "CrouchedWalkSpeed", "DuckSpeed", "UnDuckSpeed", "JumpPower", "AvoidPlayers" }
+local function valuesOf(ply)
+	local t = {}
+	for _, n in ipairs(VALUES) do t[n] = ply["Get" .. n](ply) end
+	return t
+end
+local function toOurs(ply) -- his class and its values become Sora's
+	local own = { class = player_manager.GetPlayerClass(ply), was = valuesOf(ply) }
+	ply.kh2sora_switching = true
+	player_manager.SetPlayerClass(ply, CLASS)
+	ply.kh2sora_switching = nil
+	player_manager.OnPlayerSpawn(ply, true)
+	own.ours = valuesOf(ply)
+	ply.kh2sora_own = own.class ~= CLASS and own or nil -- (another addon had set ours itself: nothing of the server's to keep)
+end
+local function toHis(ply) -- .. and the server's again
+	local own, now = ply.kh2sora_own, valuesOf(ply)
+	local class = own and own.class
+	if not (class and player_manager.GetPlayerClasses()[class]) then class = "player_sandbox" end
 	ply.kh2sora_switching = true
 	player_manager.SetPlayerClass(ply, class)
 	ply.kh2sora_switching = nil
 	player_manager.OnPlayerSpawn(ply, true)
+	ply.kh2sora_own = nil
+	if not own then return end
+	for _, n in ipairs(VALUES) do
+		local v = own.was[n]
+		if now[n] ~= own.ours[n] then v = now[n] end -- (the server changed it while he was Sora)
+		ply["Set" .. n](ply, v)
+	end
+end
+
+-- Swap the class without a respawn: speeds/jump (health kept), class Spawn, model, hands.
+local function applyClass(ply, to)
+	to(ply)
 	player_manager.RunClass(ply, "Spawn")
 	hook.Call("PlayerSetModel", GAMEMODE, ply)
 	ply:SetupHands()
 end
 
+local NO_SORA = "Sora works only in Sandbox and in game modes made from it."
 function KH2Sora.Become(ply, on)
 	if not IsValid(ply) then return end
+	if on and not made then -- (half of what follows would work: health, blood, the Keyblade, and the game mode's own model code stopped at each spawn)
+		KH2Sora.Log("BECOME refused: no player_sandbox in this game mode")
+		KH2Sora.Say(ply, NO_SORA) -- (sv_ownlines.lua)
+		return
+	end
 	if on then
+		if ply.kh2sora_want and KH2Sora.IsSora(ply) then -- (else the command, on a key, was full health and a fresh start in the middle of a duel)
+			KH2Sora.Log("BECOME 1 he is Sora already: nothing changed")
+			return
+		end
 		if KH2Sora.NoBuildTell then KH2Sora.NoBuildTell(ply) end -- sv_nobuild.lua: this server has no build
 		ply.kh2sora_want = true
 		if ply:Alive() then
-			applyClass(ply, CLASS)
+			applyClass(ply, toOurs)
 			KH2Sora.NoBlood(ply, true)
 		end -- dead: the next spawn makes him Sora
 		local m = chooseModel()
@@ -238,7 +289,7 @@ function KH2Sora.Become(ply, on)
 		KH2Sora.Reset(ply, "on")
 		if KH2Sora.KbOn and KH2Sora.KbOn() then KH2Sora.KbApply(ply, "become") end -- keyblades task 7: his own Keyblade
 		giveKeyblade(ply)
-		if KH2Sora.ApplySoraHp and ply:Alive() then KH2Sora.ApplySoraHp(ply, true) end -- sv_combat.lua (Task 9)
+		if KH2Sora.ApplySoraHp and ply:Alive() then KH2Sora.ApplySoraHp(ply, true, true) end -- sv_combat.lua (Task 9): his share of health kept
 	else
 		ply.kh2sora_want = false
 		KH2Sora.NoBlood(ply, false)
@@ -247,16 +298,26 @@ function KH2Sora.Become(ply, on)
 		if KH2Sora.ApplySoraHp then KH2Sora.ApplySoraHp(ply, false) end
 		stripKeyblade(ply) -- not Sora any more: no invisible Keyblade left in his weapons
 		if KH2Sora.IsSora(ply) then
-			applyClass(ply, "player_sandbox")
+			applyClass(ply, toHis)
 		end
 		KH2Sora.Log("BECOME 0")
 	end
 end
 
+-- the line of a command that did nothing: from a player at most one a second, so that nobody fills the server's log with them
+function KH2Sora.AskLog(ply, ...)
+	if IsValid(ply) then
+		local now = CurTime()
+		if now < (ply.kh2sora_asklog or 0) then return end
+		ply.kh2sora_asklog = now + 1
+	end
+	KH2Sora.Log(...)
+end
+
 concommand.Add("kh2sora_become", function(ply, _, args)
 	local v = tonumber(args[1] or "")
 	if v ~= 0 and v ~= 1 then
-		KH2Sora.Log("ERROR usage: kh2sora_become 0|1")
+		KH2Sora.AskLog(ply, "ERROR usage: kh2sora_become 0|1")
 		return
 	end
 	local targets = IsValid(ply) and { ply } or player.GetHumans()
@@ -268,11 +329,11 @@ end, nil, "1 = make yourself KH2 Sora, 0 = back to the normal player")
 concommand.Add("kh2sora_set_roll_level", function(ply, _, args)
 	local v = tonumber(args[1] or "")
 	if not v or v ~= v then
-		KH2Sora.Log("ERROR usage: kh2sora_set_roll_level 0..4")
+		KH2Sora.AskLog(ply, "ERROR usage: kh2sora_set_roll_level 0..4")
 		return
 	end
 	if IsValid(ply) and not (ply:IsAdmin() or ply:IsListenServerHost()) then
-		KH2Sora.Log("roll level: refused for %s (admin only)", ply:Nick())
+		KH2Sora.AskLog(ply, "roll level: refused for %s (admin only)", ply:Nick())
 		return
 	end
 	v = math.Clamp(math.floor(v), 0, 4)
@@ -284,7 +345,7 @@ end, nil, "Host / admin: set the Dodge Roll level 0..4 (0 = no roll)")
 -- drive task 7: the GMODHearts menu's Drive settings (Task 10 sliders / Keyblade choice), host / admin as the roll level
 local function hostOrAdmin(ply, what)
 	if IsValid(ply) and not (ply:IsAdmin() or ply:IsListenServerHost()) then
-		KH2Sora.Log("%s: refused for %s (admin only)", what, ply:Nick())
+		KH2Sora.AskLog(ply, "%s: refused for %s (admin only)", what, ply:Nick())
 		return false
 	end
 	return true
@@ -294,7 +355,7 @@ local function setInt(cmd, cvar, lo, hi, what)
 	concommand.Add(cmd, function(ply, _, args)
 		local v = tonumber(args[1] or "")
 		if not v or v ~= v then
-			KH2Sora.Log("ERROR usage: %s %d..%d", cmd, lo, hi)
+			KH2Sora.AskLog(ply, "ERROR usage: %s %d..%d", cmd, lo, hi)
 			return
 		end
 		if not hostOrAdmin(ply, what) then return end
@@ -332,7 +393,7 @@ local function setFormKeyblade(ply, key, setArg, usage)
 	local d = formRow(key, "kbCvar")
 	local set = string.lower(setArg or "")
 	if not d or not FormsK.kb_ok(set, KH2Sora.KbOn and KH2Sora.KbOn()) then -- keyblades task 7: the Kingdom Key too with the feature
-		KH2Sora.Log("ERROR usage: %s", usage)
+		KH2Sora.AskLog(ply, "ERROR usage: %s", usage)
 		return
 	end
 	if not hostOrAdmin(ply, d.key .. " keyblade") then return end
@@ -350,7 +411,7 @@ end, nil, "Host / admin: set a form's form-slot Keyblade (form key, set code, R9
 concommand.Add("kh2sora_set_keyblade", function(ply, _, args)
 	local set = string.lower(args[1] or "")
 	if not FormsK or not FormsK.kb_ok(set, true) then
-		KH2Sora.Log("ERROR usage: kh2sora_set_keyblade <set code: 00, 10, 20 .. r0>")
+		KH2Sora.AskLog(ply, "ERROR usage: kh2sora_set_keyblade <set code: 00, 10, 20 .. r0>")
 		return
 	end
 	if not hostOrAdmin(ply, "keyblade") then return end
@@ -363,7 +424,7 @@ concommand.Add("kh2sora_set_form_level", function(ply, _, args)
 	local d = formRow(args[1], "lvCvar")
 	local v = tonumber(args[2] or "")
 	if not d or not v or v ~= v then
-		KH2Sora.Log("ERROR usage: kh2sora_set_form_level <form key> 1..7")
+		KH2Sora.AskLog(ply, "ERROR usage: kh2sora_set_form_level <form key> 1..7")
 		return
 	end
 	if not hostOrAdmin(ply, d.key .. " level") then return end
@@ -375,16 +436,15 @@ end, nil, "Host / admin: set a form's level 1..7 (form key, level)")
 
 -- Respawn: sandbox's GM:PlayerSpawn sets player_sandbox; put Sora back before the model is set.
 hook.Add("PlayerSpawn", "kh2sora_spawn", function(ply)
-	if ply.kh2sora_want then ply.kh2sora_spawning = true end
+	if not ply.kh2sora_want then return end
+	ply.kh2sora_spawning = true
+	if KH2Sora.SoraHpEnd then KH2Sora.SoraHpEnd(ply) end -- the spawn gives him the server's maximum, Sora's comes after it
 end)
 
 hook.Add("PlayerSetModel", "kh2sora_spawn", function(ply)
 	if not ply.kh2sora_want then return end
 	if not KH2Sora.IsSora(ply) then
-		ply.kh2sora_switching = true
-		player_manager.SetPlayerClass(ply, CLASS)
-		ply.kh2sora_switching = nil
-		player_manager.OnPlayerSpawn(ply, true) -- class speeds; health was already set by this spawn
+		toOurs(ply) -- class speeds; health was already set by this spawn
 		player_manager.RunClass(ply, "Spawn")
 	end
 	player_manager.RunClass(ply, "SetModel")

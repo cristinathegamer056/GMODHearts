@@ -301,3 +301,59 @@ check.run("the burning floor's losses are no hit for the face, at any frame rate
 		S.me.hp = 90; S.paint(); check.eq(S.faceAg(), 1, "a hit at low HP")
 	end
 end)
+-- the world costumes' own portraits (costumes plan Task 7): gen/costume/<key>.lua, read when the costume changes
+local function costumeRig(o)
+	o = o or {}
+	local S = formRig()
+	local reads, base, files = {}, S.K.GenLoad.read, {}
+	local function file(key, names)
+		local t = { v = 1, key = key, sheets = {}, seqs = {} }
+		for _, n in ipairs(names) do addFaceSeq(t, n); t.sheets[n].mat = "kh2sora/hud/face_" .. key .. (n == "face" and "" or n:sub(5)) end
+		files["kh2sora/gen/costume/" .. key .. ".lua"] = t
+		return t
+	end
+	file("wi", { "face", "face_valor" }); file("nm", { "face" })
+	S.K.GenLoad.read = function(g, rel, op) if not rel:find("/costume/") then return base(g, rel, op) end; reads[#reads + 1] = rel; check.eq(op.mine, true, "this PC's own"); return files[rel] end
+	S.wear = "none"
+	S.K.CostumeOf = function() return S.wear end
+	S.file, S.reads = file, reads
+	function S.go(n) for _ = 1, n or 1 do S.think(); S.paint() end end
+	return S
+end
+check.run("test_hudface_costume", function()
+	local S = costumeRig()
+	S.go(3); check.eq(S.who(), "sora"); check.eq(#S.reads, 0)
+	S.wear = "wi"; S.go(); check.eq(S.who(), "wi"); S.go(5); check.eq(#S.reads, 1, "read once")
+	S.me.hp = 80; S.go(); check.eq(S.who(), "wi"); check.eq(S.K.HudFaceAg(), 1, "hurt"); S.go(20); S.me.hp = 20; S.go(30); check.eq(S.who(), "wi"); check.eq(S.K.HudFaceAg(), 0, "low")
+	S.me.form, S.me.left, S.me.total = VALOR_ID, 900, 900; S.go(); check.eq(S.who(), "wi_valor"); check.eq(S.K.HudFaceAg(), 0, "the state stays")
+	S.me.form = LIMIT_ID; S.go(); check.eq(S.who(), "limit", "a form his costume has no picture of: today's")
+	S.me.form, S.me.left, S.me.total = 0, 0, 0; S.wear = "nm"; S.go(); check.eq(S.who(), "nm"); check.eq(S.K.HudFaceAg(), 0)
+	S.wear = "none"; S.go(); check.eq(S.who(), "sora"); check.eq(#S.reads, 2)
+	S.wear = "wi"; S.go(); S.K.DownT0 = function() return 100 end; S.go(3); check.eq(S.who(), "wi"); check.eq(S.K.HudFaceAg(), 2, "beaten")
+end)
+check.run("test_hudface_costume_one_picture_a_frame", function()
+	local S = costumeRig()
+	S.file("tr", { "face", "face_valor", "face_wisdom", "face_limit", "face_master", "face_final", "face_anti" })
+	local was, got = Material, {}
+	_G.Material = function(n, ...) if n:find("face_tr") then got[#got + 1] = n:match("face_tr(.*)$") end return was(n, ...) end
+	S.me.form, S.me.left, S.me.total = VALOR_ID, 900, 900; S.go(3)
+	S.wear = "tr"; S.think(); check.eq(#got, 1, "a picture takes some ms to read"); check.eq(got[1], "_valor", "the one on the screen first")
+	S.paint(); check.eq(S.who(), "tr_valor")
+	for n = 2, 7 do S.go(); check.eq(#got, n) end
+	S.go(5); check.eq(#got, 7, "each once")
+	S.wear = "nm"; S.go(); S.wear = "tr"; S.go(); S.wear = "none"; local n = #got; S.go(9); check.eq(#got, n, "taken off meanwhile: no more"); check.eq(S.who(), "valor")
+	_G.Material = was
+end)
+check.run("test_hudface_costume_missing_or_damaged", function()
+	local S = costumeRig()
+	S.wear = "tr"; S.go(5); check.eq(S.who(), "sora", "a build without them"); check.eq(#S.reads, 1); check.eq(S.seen("portraits"), 1, "said once")
+	local t = S.file("xm", { "face", "face_valor" }); t.seqs.face.agroups = {}
+	S.wear = "xm"; S.go(3); check.eq(S.who(), "sora", "damaged: only that one"); S.me.form, S.me.left, S.me.total = VALOR_ID, 900, 900; S.go(); check.eq(S.who(), "xm_valor")
+	t = S.file("nm", { "face" }); t.v = 2; S.wear = "nm"; S.go(2); check.eq(S.who(), "valor")
+end)
+check.run("test_hudface_costume_roxas_and_own_pictures", function()
+	local S = costumeRig(); S.wear = "wi"; S.go(2)
+	local asked; S.K.OwnFace = function(who, state) asked = who .. " " .. state; return { mat = { n = "own" }, sheet = { scale = 1, tw = 8, th = 8 }, poly = { { x = 0, y = 0, u = 0, v = 0 }, { x = 8, y = 0, u = 8, v = 0 }, { x = 8, y = 8, u = 8, v = 8 } } } end
+	S.go(); check.eq(S.who(), "", "the player's own picture wins"); check.eq(asked, "sora normal"); S.K.OwnFace = nil
+	S.go(); check.eq(S.who(), "wi")
+end)

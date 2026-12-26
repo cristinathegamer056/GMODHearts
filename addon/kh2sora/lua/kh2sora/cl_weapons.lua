@@ -83,6 +83,7 @@ local function angR(a)
 end
 local FROZEN_C = angR(FROZEN_C_ANG)
 local IDENT = { R = M3.I(), t = ZERO3 }
+local boneMoved = KH2Sora.BoneMoved or function() end -- cl_bonemover.lua
 
 -- ---------- weapon model data (per world model path) ----------
 local modelData = {} -- path -> data | false
@@ -280,6 +281,7 @@ local function applyGrip(ply, s)
 		return false
 	end
 	local counts = { R = 0, L = 0 }
+	boneMoved(f)
 	WD.apply_grip(function(b, R)
 		local id = f:LookupBone(b)
 		if id then f:ManipulateBoneAngles(id, toMatrix(R):GetAngles()) end
@@ -409,6 +411,7 @@ local function frameHold(ply)
 		s.gunLocal = { R = mR, t = mt }
 	end
 	local ang, pos = toMatrix(mR):GetAngles(), Vector(mt[1], mt[2], mt[3])
+	boneMoved(ply)
 	ply:ManipulateBoneAngles(rh, ang)
 	ply:ManipulateBonePosition(rh, pos)
 	s.rh = rh
@@ -422,6 +425,7 @@ end
 
 local holdErr = { t = 0 }
 hook.Add("PrePlayerDraw", "kh2sora_weapons", function(ply)
+	if KH2Sora.PartsOf == ply then return end -- (cl_parts.lua: the engine asks again for each part that hangs on him)
 	local ok, err = pcall(frameHold, ply)
 	if not ok then -- final review m10: the same error at most once per 10 s
 		local msg = tostring(err)

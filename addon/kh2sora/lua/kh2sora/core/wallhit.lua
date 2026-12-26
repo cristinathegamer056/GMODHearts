@@ -13,12 +13,13 @@
 local WallHit = {}
 
 local FLAG_BG_HIT = 1
--- WallHit.is_wall(tr, feet_z, step, grounded) -> bool, why  (grounded == false = airborne: no step rule)   tr = the blade line's trace (Hit, StartSolid, HitNormal.z, HitPos.z; GMod
+-- WallHit.is_wall(tr, feet_z, step, grounded, marked) -> bool, why  (grounded == false = airborne: no step rule)   tr = the blade line's trace (Hit, StartSolid, HitNormal.z, HitPos.z; GMod
 --   units, z up), feet_z = Sora's origin z, step = his step height. KH2 (fx final review I4): the attack's BG line cast
 --   (EXE) collects BG polygons with EXE in mode 4, which keeps only polygons
 --   whose collision attribute has bit 0x80 (EXE): the map marks which faces a weapon can hit. GMod maps have no such flag,
 --   so: a face steeper than walkable (|n.z| < WALL_NZ) whose contact lies at least a step above his feet (GUESS: floors,
 --   ramps, displacement hills, ceilings and stair risers are not marked in KH2's maps as far as play shows).
+--   marked = true: the face is one KH2 itself marks so (Twilight Town's own attack walls): it counts whatever way it looks, a floor or a stair too.
 --   why = "no_hit" | "start_solid" | "floor" | "step" | nil.
 local WALL_NZ = 0.7 -- GUESS: Source's walkable-floor normal limit (PUBLIC, sv: 0.7); at or above = floor / ramp -- atkp Flags bit 0 (DATA 00battle atkp, builder params_bake.py "Flags")
 
@@ -47,12 +48,15 @@ function WallHit.each(name, f0, f1, keys, rows, window, fn)
 	return false
 end
 
-function WallHit.is_wall(tr, feet_z, step, grounded)
+function WallHit.is_wall(tr, feet_z, step, grounded, marked)
 	if not tr or not tr.Hit then
 		return false, "no_hit"
 	end
 	if tr.StartSolid then
 		return false, "start_solid"
+	end
+	if marked then
+		return true
 	end
 	local nz = tr.HitNormal and tr.HitNormal.z or 0
 	if nz >= WALL_NZ or nz <= -WALL_NZ then

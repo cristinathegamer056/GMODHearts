@@ -238,6 +238,7 @@ class Phf2:
             for i in range(ne):
                 nm, off, _ps, _us, nf, _fl, bone, pf, _r = EFFENT.unpack_from(self.raw, et + EFFENT.size * i)
                 self.effects[nm.split(b"\0", 1)[0].decode()] = (off, nf, bone, pf)
+            self.added = {}   # {number: picture} of add()
             self.own = {}   # {name: body} played by us instead (ppprec.own: a boss's `played`, fxtrail.repair)
             # a picture several files bring along (each Keyblade's copy of a common one) counts as its first
             first, self.same = {}, {}
@@ -250,7 +251,14 @@ class Phf2:
 
     def texture(self, i):
         off, size = self.textures[i]
-        return self.raw[off:off + size]
+        return self.added[i] if off is None else self.raw[off:off + size]
+
+    def add(self, blob):
+        """the number of one more picture (a DDS), which the recording does not have"""
+        i = len(self.textures)
+        self.textures.append((None, len(blob)))
+        self.added[i] = blob
+        return i
 
     def _bytes(self, name, count):
         """the unpacked bytes of each frame; count > 0 = only the first `count` frames"""
@@ -1375,6 +1383,14 @@ def build(bake, out, work, kh2=None, vtex=None, log=print):
             elements[k]["bound"] = True
     if not elements:
         return "no fx"
+    from . import prizefx
+    for n, (k, more, runs) in prizefx.add(src, kh2, log).items() if kh2 else ():
+        _off, _nf, _bone, pf = src.effects[n]
+        frames, bound = src.frames(n), bool(pf & 1) and not pf & 4
+        all_frames.append(frames)
+        elements[k] = dict(element_table(near(frames, runs, bound, n, log), bound, tex_name), **more)
+        if bound:
+            elements[k]["bound"] = True
     # textures of the kept batches only (tex_name ran for every written batch)
     clamps = clamp_flags(all_frames)
     for i in used:

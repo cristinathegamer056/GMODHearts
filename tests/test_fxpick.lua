@@ -291,3 +291,11 @@ check.run("fx_hit_window_by_sound", function()
 	check.eq(pick(10, -1, nil, { { 5, 30, 9 } }), 9, "the body's window by its number too, over a live Keyblade window")
 	check.eq(pick(10, 500005, { { { 5, 15, 7 } }, { { 12, 20, 1257 } } }, nil, true), 1257, "a Power 0 window still takes no hit")
 end)
+
+-- a rebound in Twilight Town with no wall as near as the blade is long came from below: the line from his chest to under the blade's end (live 2026-12-24)
+check.run("the spark of a rebound from below: on the ground, or on the front of what is as low as the stage; not on what is no mark", function()
+	local function tr(z, solid) return { Hit = true, StartSolid = solid or false, HitNormal = { z = z } } end
+	check.eq(FxPick.from_below(tr(1), true), "ground") check.eq(FxPick.from_below(tr(0), true), "front", "the stage's edge") check.eq(FxPick.from_below(tr(-1), true), nil, "a ceiling")
+	check.eq(FxPick.from_below(tr(1), false), nil) check.eq(FxPick.from_below(tr(0, true), true), nil) check.eq(FxPick.from_below({ Hit = false }, false), nil) check.eq(FxPick.from_below(nil, nil), nil)
+	check.eq(FxPick.BELOW >= 60, true, "he has bounced up again when the spark is drawn")
+end)

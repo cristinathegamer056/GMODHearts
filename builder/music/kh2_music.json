@@ -1,6 +1,7 @@
-{"what": "KH2 field / battle music for builder/music/musicbake.py: track numbers, file names, sizes, sha256 of the Epic files, no KH2 bytes; Steam not checked. Pairs DATA 03system area table, world names PUBLIC. extra = every other song, for the players' own pick (the doubles 086 = 149, 120 = 081, 134 = 053 left out)",
+{"what": "KH2 field / battle music for builder/music/musicbake.py: track numbers, file names, sizes, sha256 of the Epic files, no KH2 bytes; Steam not checked. Pairs DATA 03system area table, world names PUBLIC. extra = every other song, for the players' own pick (the doubles 086 = 149, 120 = 081, 134 = 053 left out: so the tower's battle song, 134 in KH2, is 053 here)",
  "sets": [
   {"id": "tt", "name": "Twilight Town", "field": "052", "battle": "053"},
+  {"id": "mt", "name": "Mysterious Tower", "field": "133", "battle": "053"},
   {"id": "hb", "name": "Hollow Bastion", "field": "152", "battle": "153"},
   {"id": "bb", "name": "Beast's Castle", "field": "101", "battle": "104"},
   {"id": "he", "name": "Olympus Coliseum", "field": "100", "battle": "102"},
@@ -17,7 +18,7 @@
  "extra": [
   "050", "051", "059", "060", "061", "062", "063", "066", "067", "068", "069", "081", "082", "084", "085", "087", "088", "089", "090", "091",
   "092", "093", "094", "095", "096", "097", "098", "099", "103", "106", "107", "108", "109", "110", "111", "113", "114", "115", "117", "118",
-  "119", "121", "122", "123", "129", "130", "131", "133", "137", "138", "139", "141", "142", "143", "145", "146", "148", "151", "158", "159",
+  "119", "121", "122", "123", "129", "130", "131", "137", "138", "139", "141", "142", "143", "145", "146", "148", "151", "158", "159",
   "164", "185", "188", "506", "507", "508", "509", "513", "517", "521", "530"
  ],
  "files": [

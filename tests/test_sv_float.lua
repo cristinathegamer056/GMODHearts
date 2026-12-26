@@ -40,6 +40,7 @@ _G.ents = { Create = function(class)
 	made[#made + 1] = e
 	return e
 end }
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 assert(loadfile("addon/kh2sora/lua/kh2sora/sv_float.lua"))()
 local function sora(o)
 	local p = { sora = true, alive = true, yaw = 90, pos = Vector(5, 6, 0), info = "1", motion = 40, rag = nil, corpse = "hl2mp_ragdoll" }

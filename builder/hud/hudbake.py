@@ -15,7 +15,7 @@ and icon sheets of fontimage.bar, fontinfo.bar 'sys' advances, sys.bar label tex
 category, name / description), and (optional) the sounds recipe's hud.icon_widths (mined from the KH2 FM exe).
 Writes hud.json: sheets (file, size, PS2 size, HD scale), seqs (rows as arrays, `cols` names the fields), layouts,
 font, icons (+ button cells), labels (KH2 text codes + a readable text), abilities, pieces (pieces.PIECES) and counts.
-Also writes looks.json + looks/*.png: the other command menu looks (pieces.LOOKS), {v, sheets{key}, seqs{key}} shaped as in
+Also writes costume/*.json + *.png, the world costumes' portraits (costumefaces.py), and looks.json + looks/*.png: the other command menu looks (pieces.LOOKS), {v, sheets{key}, seqs{key}} shaped as in
 hud.json, whose content does not depend on them. Optional, one by one: a look that is missing or does not read is left out
 (`hud: look <key> left out: <why>`); looks with the same pixels share one picture.
 A missing file (no KH2 install, a partial extract) = nothing written, ONE log line
@@ -343,6 +343,12 @@ def bake(kh2, out, recipe=None, ps2=False, faces=None):
         shutil.rmtree(os.path.join(tmp, "looks"), ignore_errors=True)
         if os.path.isfile(os.path.join(tmp, "looks.json")):
             os.remove(os.path.join(tmp, "looks.json"))
+    try:
+        from hud import costumefaces
+        costumefaces.bake(kh2, tmp, ps2, faces)
+    except Exception as e:  # cosmetic too
+        print(f"hud: costume portraits: none ({type(e).__name__}: {e})")
+        shutil.rmtree(os.path.join(tmp, "costume"), ignore_errors=True)
     shutil.rmtree(out, ignore_errors=True)
     os.replace(tmp, out)
     print(f"kh2sora: HUD bake sprites={counts['sprites']} groups={counts['groups']} labels={counts['labels']}")

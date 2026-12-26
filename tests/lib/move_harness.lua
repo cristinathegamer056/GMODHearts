@@ -76,8 +76,8 @@ local function player(env, name)
 		Alive = function(s) return s.alive end, IsPlayer = function() return true end, IsNPC = function() return false end,
 		IsNextBot = function() return false end, IsBot = function() return false end, IsWorld = function() return false end,
 		EntIndex = function(s) return s.index end, UserID = function(s) return s.index end, GetMoveType = function(s) return s.movetype or 2 end,
-		InVehicle = function() return false end, WaterLevel = function() return 0 end, GetHull = function() return V(-16, -16, 0), V(16, 16, 72) end,
-		GetStepSize = function() return 18 end, GetPos = function(s) return s.pos end, SetPos = function(s, v) s.pos = v end,
+		InVehicle = function() return false end, IsDrivingEntity = function(s) return s.driving == true end, WaterLevel = function(s) return s.level or 0 end, GetHull = function() return V(-16, -16, 0), V(16, 16, 72) end,
+		OnGround = function(s) return s.pos.z <= 0.01 end, GetStepSize = function() return 18 end, GetPos = function(s) return s.pos end, SetPos = function(s, v) s.pos = v end,
 		GetGroundEntity = function(s) return s.ground end, SetGroundEntity = function(s, e) s.ground = e end,
 		GetPhysicsObject = function() return nil end, GetInfo = function(s, k) return s.info[k] or "" end,
 		GetNW2Int = function(s, k, d) return s.nw2[k] or d end, GetNW2Float = function(s, k, d) return s.nw2[k] or d end,
@@ -129,6 +129,7 @@ function H.realm(o)
 	env.math = setmetatable({ Clamp = function(x, a, b) return x < a and a or (x > b and b or x) end,
 		Round = function(x, d) local m = 10 ^ (d or 0) return math.floor(x * m + 0.5) / m end }, { __index = math })
 	for k, v in pairs(H.IN) do env["IN_" .. k] = v end
+	env.MOVETYPE_LADDER, env.IN_USE = 9, 32
 	env.MOVETYPE_WALK, env.MOVETYPE_NONE, env.MOVETYPE_VPHYSICS, env.MOVETYPE_STEP = 2, 0, 6, 3
 	env.FCVAR_REPLICATED, env.FCVAR_ARCHIVE, env.MASK_SOLID_BRUSHONLY, env.MASK_PLAYERSOLID = 8192, 128, 1, 2
 	env.NULL = { valid = false, IsValid = function() return false end, EntIndex = function() return 0 end }
@@ -140,7 +141,8 @@ function H.realm(o)
 	env.CreateConVar = function(n, d) if r.cv[n] == nil then r.cv[n] = tonumber(d) or d end return env.GetConVar(n) end
 	env.CreateClientConVar = env.CreateConVar
 	env.hook = { Add = function(ev, name, fn) r.hooks[ev .. "/" .. name] = fn end, Run = function() end }
-	env.util = setmetatable({ TraceHull = trace, TraceLine = trace }, { __index = function() return any end })
+	env.util = setmetatable({ TraceHull = trace, PointContents = function(p) return r.water and r.water(p) and 32 or 0 end,
+		TraceLine = function(d) if d.mask == 0x20000000 then return { Hit = r.brush ~= nil and r.brush(d.start, d.endpos) or false } end return r.wall and r.wall(d) or trace(d) end }, { __index = function() return any end })
 	env.engine = { TickInterval = function() return r.tick end, TickCount = function() return r.n end }
 	env.CurTime = function() return r.time end
 	env.UnPredictedCurTime, env.RealTime = env.CurTime, env.CurTime
@@ -162,6 +164,7 @@ function H.realm(o)
 	env.player = { GetAll = function() return r.all or { r.ply } end }
 	env.IsFirstTimePredicted = function() return r.first end
 	env.LocalPlayer = function() return r.ply end
+	env.isvector = function(v) return type(v) == "table" and v.x ~= nil end
 	env.cvars = { AddChangeCallback = function(n, fn) r.changed[n] = r.changed[n] or {} table.insert(r.changed[n], fn) end }
 	env.concommand, env.net, env.timer, env.scripted_ents = any, any, any, any
 	env.globals = {}
@@ -199,6 +202,7 @@ function H.realm(o)
 			read = function(_, rel) return (o.gen or {})[rel] end, main_mode = function() return true end },
 	}
 	r.ply = player(env, o.server and "server" or "client")
+	env.include("kh2sora/sh_mapask.lua")
 	env.include("kh2sora/sh_move.lua")
 	r.move = assert(r.hooks["Move/kh2sora_move"], "no Move hook")
 	return r
@@ -212,7 +216,7 @@ function R:cmd(c)
 	self.time = self.n * self.tick
 	p.cmdn = self.n
 	local keys, old = c.keys or 0, p.oldkeys or 0
-	local mv = { o = p.pos, v = V(0, 0, 0) }
+	local mv = { o = p.pos, v = p.evel or V(0, 0, 0) }
 	function mv:GetOrigin() return self.o end
 	function mv:SetOrigin(v) self.o = v end
 	function mv:GetVelocity() return self.v end
@@ -225,7 +229,8 @@ function R:cmd(c)
 	function mv:KeyPressed(k) return bit.band(keys, k) ~= 0 and bit.band(old, k) == 0 end
 	self.steps = {}
 	self.handled = self.move(p, mv)
-	p.pos, p.oldkeys = mv.o, keys
+	if not self.handled and self.engine then self.engine(p, mv, c) end -- the test's own engine movement
+	p.pos, p.oldkeys, p.evel = mv.o, keys, mv.v
 	return self.steps
 end
 

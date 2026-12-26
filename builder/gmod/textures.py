@@ -22,6 +22,21 @@ def vmt(basetexture, alpha=False):
     return "\n".join(lines) + "\n"
 
 
+def vmt_costume(basetexture, way, envmap=None, mask=None):
+    """a world costume's material (costumes.py). way: "solid" | "cut" (hard edges) | "soft" (the second layer over "cut": both our choice for the fur) |
+    "glow" (envmap = the glow's cubes, seen through mask; none = all of it: costumeglow.py)"""
+    if way in ("solid", "cut"):
+        return vmt(basetexture, way == "cut")
+    lines = ['"VertexLitGeneric"', "{", f'\t"$basetexture" "{basetexture}"']
+    if way == "soft":
+        lines += ['\t"$translucent" "1"', '\t"$nocull" "1"']
+    elif way == "glow":
+        lines += [f'\t"$envmap" "{envmap}"', '\t"$envmaptint" "[1 1 1]"', '\t"$envmapframe" "0"'] + ([f'\t"$envmapmask" "{mask}"'] if mask else [])
+    else:
+        raise ValueError(f"no way {way!r}")
+    return "\n".join(lines + ["}"]) + "\n"
+
+
 def vtex_txt(clamp_s=False, clamp_t=False):
     """vtex options next to each TGA: no mipmap blur tricks, keep 8888 so KH2's palette art stays exact; the effect textures
     (fxdata) add clamps / clampt where KH2's batch clamps that axis"""

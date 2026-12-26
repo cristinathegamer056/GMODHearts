@@ -417,8 +417,8 @@ local function putFront(p, ent, dist, off, up)
 	local yaw = p.GetYaw and p:GetYaw() or p:EyeAngles().y
 	local a = math.rad(yaw + off)
 	local spot = p:GetPos() + Vector(math.cos(a), math.sin(a), 0) * dist
-	local tr = util.TraceLine({ start = spot + Vector(0, 0, 64 + (up or 0)), endpos = spot - Vector(0, 0, 256), filter = { p, ent },
-		mask = up and MASK_SOLID or MASK_SOLID_BRUSHONLY })
+	local tr = KH2Sora.MapLine({ start = spot + Vector(0, 0, 64 + (up or 0)), endpos = spot - Vector(0, 0, 256), filter = { p, ent },
+		mask = up and MASK_SOLID or nil })
 	local pos = tr.Hit and tr.HitPos or spot
 	ent:SetPos(pos)
 	if ent:IsPlayer() then ent:SetEyeAngles(Angle(0, yaw + off + 180, 0)) else ent:SetAngles(Angle(0, yaw + off + 180, 0)) end
@@ -1040,8 +1040,7 @@ concommand.Add("kh2sora_dbg_ent", function(ply, _, args)
 		return KH2Sora.Log("debug: ERROR kh2sora_dbg_ent: op %s", tostring(op))
 	end
 	local p = e:GetPos()
-	local tr = util.TraceLine({ start = p + Vector(0, 0, 1), endpos = p - Vector(0, 0, 16384), filter = e,
-		mask = MASK_SOLID_BRUSHONLY })
+	local tr = KH2Sora.MapLine({ start = p + Vector(0, 0, 1), endpos = p - Vector(0, 0, 16384), filter = e })
 	KH2Sora.Log("debug: ent %s %s pos=%.1f,%.1f,%.1f gap=%.1f mt=%d held=%d parent=%d hp=%d", tostring(e), op, p.x, p.y, p.z,
 		p.z - tr.HitPos.z, e:GetMoveType(), e:GetNW2Bool("kh2sora_held", false) and 1 or 0, IsValid(e:GetParent()) and 1 or 0,
 		e:Health())

@@ -66,6 +66,26 @@ class Reader(unittest.TestCase):
             np.testing.assert_array_equal(a[..., :3], b)
             self.assertEqual(int(a[..., 3].min()), 255)
 
+    def test_pictures_sent_in_their_own_format(self):
+        """their rows lie plainly one after the other; what is sent as 32 bit lies in the PS2's own order"""
+        rng = np.random.default_rng(1)
+        images = [np.repeat(rng.integers(0, 256, (gf.SIZE * gf.SIZE, 1), np.uint8), 3, 1).reshape(gf.SIZE, gf.SIZE, 3),
+                  np.repeat(rng.integers(0, 16, (gf.SIZE * gf.SIZE, 1), np.uint8) * 9, 3, 1).reshape(gf.SIZE, gf.SIZE, 3)] * 2
+        for own in ({}, {0: 0x13}, {1: 0x14}, {0: 0x13, 1: 0x14}):
+            got = kh2map.pictures(gf.tim(images, own=own))
+            self.assertEqual(len(got), 4)
+            for k, b in enumerate(images):
+                np.testing.assert_array_equal(got[k][..., :3], b, "%s, picture %d" % (own, k))
+        for own in ({0: 0x02}, {1: 0x1B}):                              # no format we know
+            with self.assertRaisesRegex(ValueError, "picture %d: sent as 0x" % next(iter(own))):
+                kh2map.pictures(gf.tim(images, own=own))
+        t = bytearray(gf.tim(images, own={0: 0x13}))                    # 8 bit pictures cannot be sent as 4 bit
+        at = struct.unpack_from("<I", t, 20)[0] + 0x90
+        i = t.index(struct.pack("<Q", 0x50), at) - 8
+        struct.pack_into("<Q", t, i, 0x14 << 56 | 0x2000 << 32)
+        with self.assertRaisesRegex(ValueError, "picture 0: sent as 0x14"):
+            kh2map.pictures(bytes(t))
+
     def test_broken(self):
         for bad in (b"", b"BAR\x01" + bytes(12), gf.room()[:900]):
             with self.assertRaises((ValueError, struct.error, IndexError, KeyError)):

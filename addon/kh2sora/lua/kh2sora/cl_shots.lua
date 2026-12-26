@@ -58,8 +58,8 @@ local function effect(ply, what, at, tag) -- -> how many recorded elements start
 	return fx.code(ply, what, at, tag) or 0
 end
 
-local function wall(a, b)
-	local tr = util.TraceLine({ start = gm(a), endpos = gm(b), mask = MASK_SOLID, filter = Shots.stops })
+local function wall(a, b, ply)
+	local tr = KH2Sora.MapLine({ start = gm(a), endpos = gm(b), mask = MASK_SOLID, filter = Shots.stops, town = "attack" }, ply)
 	if tr.StartSolid then return a end
 	return tr.Hit and kh(tr.HitPos) or nil
 end
@@ -91,7 +91,7 @@ local function shoot(ply, pick, t, row)
 	b.ply, b.form, b.tag = ply, pick.form, "shot" .. serial
 	local lock, auto = ply.GetLockTarget and ply:GetLockTarget(), ply.GetAutoTarget and ply:GetAutoTarget()
 	b.tgt = IsValid(lock) and lock or IsValid(auto) and auto or nil
-	local inWall = wall({ x = feet.x, y = from.y, z = feet.z }, from) ~= nil
+	local inWall = wall({ x = feet.x, y = from.y, z = feet.z }, from, ply) ~= nil
 	local n = inWall and 0 or effect(ply, "shot", function() return not b.why and drawn(b) or nil end, b.tag)
 	b.fx = n > 0
 	if not b.fx and not inWall and not saidNoFx then
@@ -175,7 +175,7 @@ local function fly(b, memo)
 	if not IsValid(p) or not p:Alive() or not KH2Sora.IsSora(p) or not p.GetKS_form or p:GetKS_form() ~= b.form then return finish(b, "gone") end
 	if b.tgt and (not IsValid(b.tgt) or KH2Sora.IsDead(b.tgt)) then b.tgt = nil end
 	local alive = Shots.step(b, b.tgt and kh(Actor.point_drawn(b.tgt)) or nil)
-	local stop = wall(b.prev, b.pos)
+	local stop = wall(b.prev, b.pos, p)
 	if stop then b.pos = stop end
 	if Shots.hits(b, bodies(p, memo)) then return finish(b, "hit") end
 	if stop then return finish(b, "wall") end
@@ -219,7 +219,8 @@ hook.Add("Think", "kh2sora_shots", function()
 end)
 
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_shots", function(depth, sky, sky3d)
-	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- the glass platform first (cl_arena.lua)
+	if KH2Sora.TownOrder then KH2Sora.TownOrder.first(depth, sky, sky3d) end -- what Twilight Town still owes (cl_townorder.lua)
+	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
 	if #live == 0 or depth or sky then return end
 	for _, b in ipairs(live) do
 		if not b.fx then

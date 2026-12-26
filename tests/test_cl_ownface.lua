@@ -26,12 +26,11 @@ local function rig(files, o)
 		Find = function(pat) local out, d = {}, pat:gsub("%*[%.png]*$", ""); for p in pairs(disk) do if p:sub(1, #d) == d then out[#out + 1] = p:sub(#d + 1) end end return out, {} end }
 	_G.util = { CRC = function(s) local n = 0; for i = 1, #s do n = (n * 31 + s:byte(i)) % 2147483647 end return tostring(n) end }
 	_G.concommand = { Add = function(n, f) cmds[n] = f end }
-	_G.chat = { AddText = function(...) local t = {}; for _, v in ipairs({ ... }) do if type(v) == "string" then t[#t + 1] = v end end said[#said + 1] = table.concat(t) end }
-	_G.color_white = {}
 	local S = Stub.new({ nomesh = true, files = { "cl_hud.lua", "cl_ownface.lua" }, groups = { { 122, {} }, { 125, {} }, { 126, {} }, { 127, {} }, { 137, {} }, { 132, {} } }, edit = function(T)
 		faceSeq(T, "face"); faceSeq(T, "face_valor"); if o.roxas then faceSeq(T, "face_roxas") end
 	end })
 	S.disk, S.cmds, S.said = disk, cmds, said
+	S.K.OwnLine = function(l) said[#said + 1] = l end
 	local M = _G.Material
 	S.opts = {}
 	_G.Material = function(n, how) -- o.filled[file name] = { [box 1 .. 4] = true }: what can be seen in a picture with four faces of 64 x 64
@@ -125,7 +124,7 @@ check.run("read once; reload takes the changed picture and drops the old copy; t
 	local S = rig({ ["sora.png"] = png(64, 64, "one") }); S.face(); local n = S.reads(); for _ = 1, 50 do S.paint() S.ticks(1) end; check.eq(S.reads(), n)
 	local _, a = S.face(); S.disk[DIR .. "sora.png"] = png(64, 64, "two"); S.ticks(); local _, b = S.face(); check.eq(a.mat, b.mat, "not by itself")
 	S.cmds.kh2sora_portraits_reload(); S.ticks(); _, b = S.face(); check.eq(a.mat ~= b.mat, true, "another name, so GMod reads it anew")
-	local left = 0; for p in pairs(S.disk) do if p:find("portrait_used", 1, true) then left = left + 1 end end; check.eq(left, 1); check.eq(S.said[1], "[GMODHearts] 1 own portrait loaded.")
+	local left = 0; for p in pairs(S.disk) do if p:find("portrait_used", 1, true) then left = left + 1 end end; check.eq(left, 1); check.eq(S.said[1], "1 own portrait loaded.")
 	S.cv.kh2sora_own_portraits = 0; check.eq(S.face(), "face"); S.cv.kh2sora_own_portraits = 1; check.eq(S.face(), "own:sora")
 	S.disk[DIR .. "sora.png"] = nil; S.cmds.kh2sora_portraits_reload(); S.ticks(); check.eq(S.face(), "face"); check.eq(S.said[2]:find("No own portraits found", 1, true) ~= nil, true)
 	S.cmds.kh2sora_portraits_folder(); local where = S.said[#S.said]; check.eq(where:find("Browse local files", 1, true) ~= nil and where:find("garrysmod > data > kh2sora > portrait", 1, true) ~= nil, true, where)

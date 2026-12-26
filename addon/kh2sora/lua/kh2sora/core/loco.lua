@@ -260,6 +260,9 @@
 --   A form's own motions (input.formroot = kh2sora_feature_formroot; our notes D-FR rows): root tracks
 --     (Loco.set_root(gen <key>_combat root, form id)), turn / finisher windows, range 41, range 3 without input.airfinish, A303's rise.
 --     Loco.own_form(form, on) -> does it play its own (a form that shoots or has ownMotions: always; another with no `root` in the build: never).
+--   Onto the tram (core/leap.lua, D-TOWN-22): input.leap = { kind = 1 | 2, x, z = the way (KH axes, length 1), speed = cm/GFR } | nil: the reaction command he has pressed and is
+--     offered (sh_towntram.lua). Taken on this step when KH2 lets him use a command, else lost. Modes leap / leapon until 5 GFR before the top, then fall: a jump like any other. ev.leap = kind
+--   The skateboard (core/board.lua, its header): input.board | nil, s.board, the modes board_*; ev.board_*. All its rules are in there; it is called round everything else here.
 --     Loco.drive_state(s) -> { grounded, free } for Drive.request_ok (Review Focus 1): free = idle / walk / run / Land.
 local Params
 if include then
@@ -367,6 +370,13 @@ else
 	Limit = require("kh2sora.core.limit")
 end
 local LIMIT = Limit.MODES
+local Board -- the skateboard (core/board.lua), round the whole step (the end of this file)
+if include then
+	Board = include("kh2sora/core/board.lua")
+	assert(Board, "kh2sora: board.lua failed to load")
+else
+	Board = require("kh2sora.core.board")
+end
 
 local PI = math.pi
 local sin, cos, sqrt, atan2 = math.sin, math.cos, math.sqrt, math.atan2
@@ -1053,7 +1063,7 @@ end
 -- (DATA): base Sora's swings from GFR 8 to the end (most), his reactions and the Guard; in Valor only a304 / a332 / a333 (from
 -- 65 / 46 / 89); no Master swing has one, so a Master swing takes a Revert from its range 11 (combo) / 50 (finisher) on
 local function command_free(s)
-	if DRIVE[s.mode] then return false end
+	if DRIVE[s.mode] or s.mode == "leap" or s.mode == "leapon" or Board.is(s.mode) then return false end
 	local name, f = cur_motion(s), s.form or 0
 	local own_f = Loco.own_form(f, rootOn) -- formroot: the second finisher window takes it too (rootOn: the switch of the last step)
 	if Combo.motion_info(name, s.gfr, f, own_f).allow_rc then return true end
@@ -1131,6 +1141,7 @@ end
 
 -- items task 3 (Loco header "Items"): may an item be used now? -> on the ground, busy
 function Loco.item_state(s)
+	if Board.is(s.mode) then return Board.MOTION[s.mode].at == "ground", true end
 	local grounded = not (airborne(s) or s.takeoff > 0 or s.roll_air or s.mode == "blow" or s.mode == "jump")
 	return grounded, not Roll.free(s) or s.cmd_lock > 0
 end
@@ -1147,7 +1158,8 @@ end
 
 
 function Loco.drive_state(s)
-	local grounded = not (airborne(s) or s.takeoff > 0 or s.roll_air or s.mode == "blow" or s.mode == "jump")
+	local grounded = not (airborne(s) or s.takeoff > 0 or s.roll_air or s.mode == "blow" or s.mode == "jump" or s.mode == "leap" or s.mode == "leapon")
+	if Board.is(s.mode) then grounded = Board.MOTION[s.mode].at == "ground" end
 	local m = s.mode
 	local free = grounded and (m == "idle" or m == "walk" or m == "run" or m == "land")
 	return { grounded = grounded, free = free, cmd = command_free(s) }
@@ -2410,7 +2422,8 @@ local function in_air(s)
 	-- the ACTION flag (Ref 8.3, EXE): the JUMP action (airborne(): not the take-off, GFR 0..3 on the ground), the
 	-- blow action (flags 0x1c1, bit 0 set, Ref 8.9) and the roll's air state
 	-- (formroot: GUESS, high up in Valor's A303 a hit is an air flinch too: a ground one would be cut by the fall at once)
-	return airborne(s) or s.mode == "blow" or s.roll_air or lifted(s)
+	if Board.is(s.mode) then return Board.MOTION[s.mode].at ~= "ground" end
+	return airborne(s) or s.mode == "blow" or s.roll_air or lifted(s) or (s.mode == "leap" or s.mode == "leapon") and s.takeoff <= 0
 end
 Loco.in_air = in_air -- (sh_move.lua KH2Sora.InAir)
 
@@ -2499,6 +2512,135 @@ function Loco.hit(s, hit)
 	end
 	s.vel.x, s.vel.y, s.vel.z = 0, 0, 0
 	return "flinch"
+end
+
+-- ---------------------------------------------------------------- onto the tram (core/leap.lua), around the whole step as the ledge grab: the modes leap / leapon never reach the code above
+do
+	local Leap
+	if include then
+		Leap = include("kh2sora/core/leap.lua")
+		assert(Leap, "kh2sora: leap.lua failed to load")
+	else
+		Leap = require("kh2sora.core.leap")
+	end
+	local step0 = Loco.step
+	local function may(s, kind, world) -- EXE
+		if (s.form or 0) == Leap.ANTI or Ledge.MODES[s.mode] then return false end
+		local own = Leap.usable(s.mode, s.gfr + P("physStep"), kind)
+		if own ~= nil then return own end
+		if kind == 1 and (in_air(s) or s.takeoff > 0 or world and world.on_ground == false) then return false end
+		return (s.cmd_lock or 0) <= 0 and command_free(s)
+	end
+	local function start(s, leap, k)
+		set_mode(s, k.mode)
+		s.held, s.released, s.no_steer, s.land_age, s.ceiling_hit, s.last_drop = false, false, 0, -1, false, 0
+		s.roll_air, s.blow_air, s.hjump, s.jump_seq, s.bank, s.spin_yaw = false, false, false, "jump", nil, 0
+		s.push.v, s.cmd_lock = 0, 0
+		s.hvel.x, s.hvel.z = leap.x * leap.speed, leap.z * leap.speed
+		s.takeoff = k.off
+		if leap.kind == 1 then s.adodge_ok = true end -- (from the ground, as a jump: EXE)
+		s.ev.leap = leap.kind
+	end
+	local function run(s, k, input, starts)
+		local step = P("physStep")
+		local a, b = k.turn[1], atan2(s.hvel.x, s.hvel.z)
+		for f = s.gfr, s.gfr + 1 do
+			if f < a then s.yaw = Attack.turn(s, k.turn[2], b, math.huge) s.want_yaw = s.yaw end
+		end
+		if s.takeoff > 0 and not starts then
+			s.takeoff = s.takeoff - step
+			if s.gfr >= k.off then s.takeoff = 0 end
+		end
+		if s.takeoff > 0 then
+			s.vel.x, s.vel.y, s.vel.z, s.gun_face = 0, 0, 0, s.yaw
+			return { move = { x = 0, y = 0, z = 0 }, anim = s.mode, air = false }
+		end
+		if s.ev.leap and k.off == 0 or not s.ev.leap and s.gfr >= k.off and s.air < 0 then
+			arc_start(s, k.high, s.y)
+			s.vel.x, s.vel.z = s.hvel.x, s.hvel.z
+			s.ev.launch = true
+		end
+		local stick = input.stick
+		local speed = k.move and s.gfr >= k.move and intent_speed(stick) or 0
+		s.air = s.air + step
+		if speed > 0 then
+			local keep, to = P("airKeep"), (input.cam_yaw or 0) + (stick.dir or 0)
+			s.vel.x, s.vel.z = keep * s.vel.x + (1 - keep) * sin(to) * speed, keep * s.vel.z + (1 - keep) * cos(to) * speed
+			s.want_yaw = atan2(sin(to), cos(to))
+		else
+			s.vel.x, s.vel.z = s.vel.x * P("airBrake"), s.vel.z * P("airBrake")
+		end
+		s.yaw = Loco.step_turn(s.yaw, s.want_yaw, P("turnSpeed") * step)
+		s.gun_face = s.yaw
+		local dy = Loco.arc_at(s.arc, s.air) - s.y
+		s.vel.y = dy / step
+		return { move = { x = s.vel.x * step, y = dy, z = s.vel.z * step }, anim = s.mode, air = true }
+	end
+	function Loco.step(s, input, world)
+		local k, leap = Leap.KINDS[Leap.MODES[s.mode] or 0], input and input.leap
+		if not k and not leap then return step0(s, input, world) end
+		input = input or {}
+		local q, b, w, step = input.drive, input.block, world or NO_WORLD, P("physStep")
+		local cut = input.hit ~= nil or q and q.seq ~= nil and q.seq ~= (s.drive_done or 0) or b and b.seq ~= nil and b.seq ~= (s.block_done or 0)
+			or not input.drive_on and (s.form or 0) ~= 0
+		if leap and (cut or not Leap.KINDS[leap.kind] or not may(s, leap.kind, world)) then leap = nil end
+		if k and not leap then
+			local got, req = w.got_dz or 0, w.req_dz or 0
+			-- his feet are on something again, a ceiling, the last GFR before the top: the rest is any jump's (EXE), with the same curve
+			local over = s.takeoff <= 0 and (touched_down(w, got, req) or req > 0 and got / req < P("ceilingStop") and s.air > P("hopMin") or s.air >= s.arc.apex - P("apexEarly"))
+			if cut or over then
+				set_mode(s, s.takeoff > 0 and "idle" or "fall")
+				s.gfr, s.takeoff = -step, 0
+				k = nil
+			end
+		end
+		if not k and not leap then return step0(s, input, world) end
+		formP = input.drive_on and s.form or 0
+		s.ev = {}
+		s.hit_result, s.block_result = nil, nil
+		s.y = s.y + (w.got_dz or 0)
+		s.guard_inv = math.max(0, (s.guard_inv or 0) - step)
+		s.iframes = math.max(0, s.iframes - step)
+		if leap then
+			k = Leap.KINDS[leap.kind]
+			start(s, leap, k)
+			s.air = -1 -- (not off the ground yet)
+		else
+			s.gfr = s.gfr + step + (input.kh2clock and s.gfr == 0 and P("firstFrameSkip") or 0)
+		end
+		local req = run(s, k, input, leap ~= nil)
+		formP = 0
+		return req
+	end
+	Loco.Leap = Leap
+end
+
+-- ---------------------------------------------------------------- the skateboard (core/board.lua), round the whole step: the modes board_* never reach the code above. Neither riding nor asked: nothing
+do
+	local step0 = Loco.step
+	Board.L = { P = P, set_mode = set_mode, arc_start = arc_start, next_seq = Loco.next_seq, arc_at = Loco.arc_at, wrap = Loco.wrap, step_turn = Loco.step_turn, touched_down = touched_down,
+		intent = intent_speed, hit = Loco.hit, class = Hurt.class, push_step = Hurt.push_step, REBOUND = Hurt.REBOUND, GROUND = NO_WORLD,
+		aloft = function(s) return in_air(s) or s.takeoff > 0 or s.mode == "jump" or Ledge.MODES[s.mode] ~= nil end,
+		free = function(s) return s.takeoff <= 0 and not Ledge.MODES[s.mode] and not LIMIT[s.mode] and command_free(s) and (s.cmd_lock or 0) <= 0 end }
+	function Loco.step(s, input, world)
+		if not Board.is(s.mode) and not (input and input.board) then return step0(s, input, world) end
+		input = input or {}
+		local was = Board.is(s.mode)
+		formP = 0
+		local req = Board.step(s, input, world)
+		if req then return req end
+		local ev, done = s.ev, s.done
+		s.done = nil
+		if was then
+			-- the step in which he gets off: his presses were the board's
+			input = setmetatable({ attack_pressed = false, roll_pressed = false, jump_pressed = false, react_pressed = false, cast_slot = false, item = false, leap = false, board = false }, { __index = input })
+			if done then world = NO_WORLD end
+		end
+		req = step0(s, input, world)
+		for k, v in pairs(ev) do if s.ev[k] == nil then s.ev[k] = v end end
+		return req
+	end
+	Loco.Board = Board
 end
 
 return Loco

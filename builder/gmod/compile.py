@@ -51,7 +51,8 @@ import devpaths  # noqa: E402
 
 from arena import wallfx  # noqa: E402
 from boss import roster  # noqa: E402
-from . import actor, arenadata, bosscap, bossdata, combatdata, face, floating, forms, fxdata, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, magicdata, msetraw, musicdata, phys, qc, rootmotion, roxas, scalekeys, skel, skrg, skrp, smd, soralevel, sounddata, soundfiles, split, textures
+from . import actor, arenadata, board, bosscap, bossdata, combatdata, costumes, face, floating, forms, fxdata, fxgrey, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, leap, magicdata, msetraw, musicdata, phys, qc, rootmotion, roxas, scalekeys, skel, skrg, skrp, smd, soralevel, sounddata, soundfiles, split, textures
+from . import towndata  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KH_CM_TO_UNITS = 1 / 2.54   # GUESS: core/units.lua default (1 unit = 1 inch); our notes
@@ -227,10 +228,11 @@ def boss_sounds(bake):
     return out
 
 
-def write_sounds(bake, slots, gen, out_dir=None, ps2_stereo=False, forms_slots=None):
+def write_sounds(bake, slots, gen, out_dir=None, ps2_stereo=False, forms_slots=None, worn=()):
     """gen/sounds.lua from <bake>/sounds/{sounds_recipe,kh2_sounds.kh.json} (Build-KH2 keeps both); an older build without them: no file.
     Drive task 3: forms_slots = {form: picked slots} -> gen/<form>_sounds.lua (same shape) from the form's recipe actor
-    (forms.FORMS actor; none in the recipe: no file, one log line); the clip subset covers both files"""
+    (forms.FORMS actor; none in the recipe: no file, one log line); the clip subset covers both files
+    worn = the costumes of this convert: costume.<key>.files = the lines their own voice has"""
     rp, tp = (os.path.join(bake, "sounds", n) for n in ("sounds_recipe.json", "kh2_sounds.kh.json"))
     out = os.path.join(gen, "sounds.lua")
     for p in [out] + [os.path.join(gen, f"{n}_sounds.lua") for n in (forms_slots or {})]:
@@ -248,8 +250,9 @@ def write_sounds(bake, slots, gen, out_dir=None, ps2_stereo=False, forms_slots=N
     se_present, is_ps2 = sounddata.read_build_info(bake)
     sd = sounddata.build_sounds(recipe, table, slots, se_present, ps2_stereo=ps2_stereo, sound_dir=bake, ps2_baked=is_ps2,
                                 bosses=boss_sounds(bake))   # `)` stereo prefix only with -Ps2SfxStereo
-    sounddata.write_lua(sd, out, "files[key]{file,src,vol,dur,variants}; motions[name]{len,loop_from,trig[]}; vtbl[row]; step[i]; lock; hit[n]. "
-                        "Triggers DATA P_EX100.mset, vtbl/atkp DATA 00battle.bin, steps EXE")
+    said = ("files[key]{file,src,vol,dur,variants}; motions[name]{len,loop_from,trig[]}; vtbl[row]; step[i]; lock; hit[n]. "
+            "Triggers DATA P_EX100.mset, vtbl/atkp DATA 00battle.bin, steps EXE")
+    sounddata.write_lua(sd, out, said)
     log(f"sounds: {len(sd['files'])} files, {len(sd['motions'])} motions, {len(sd['vtbl'])} voice rows, "
         f"se_present={se_present} ps2={is_ps2} -> {out}")
     for name, b in sd.get("boss", {}).items():
@@ -268,6 +271,19 @@ def write_sounds(bake, slots, gen, out_dir=None, ps2_stereo=False, forms_slots=N
         log(f"{name} sounds: {len(fd['files'])} files, {len(fd['motions'])} motions, {len(fd['vtbl'])} voice rows, "
             f"{len(set(fd['files']) - set(files))} clips not in sounds.lua -> {fout}")
         files.update(fd["files"])
+    voices = {}
+    for k in worn:
+        try:
+            v = sounddata.costume_voice(bake, k, files, log)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log(f"WARNING costume {k}: his voice: {e or type(e).__name__}: the normal one")
+            continue
+        if v:
+            voices[k] = {"files": v}
+            log(f"costume {k}: {len(v)} lines in his own voice")
+    if voices:
+        sounddata.write_lua(dict(sd, costume=voices), out, said)
+        files.update({f"{k} {n}": r for k, v in voices.items() for n, r in v["files"].items()})
     if out_dir:   # the clips themselves: only this subset, 44100 Hz 16-bit (mono unless ps2_stereo)
         dst = os.path.join(out_dir, "sound", "kh2sora")
         if os.path.isdir(dst):
@@ -336,6 +352,18 @@ def write_fx(args):
     return r
 
 
+def write_grey(args, worn):
+    """the grey copies of Sora's effect pictures (builder/gmod/fxgrey.py), only with a costume that needs them; a failure: his effects keep their colours"""
+    try:
+        if any(k in costumes.roster.GREY for k in worn):
+            fxgrey.build(args.out, [b.fx for b in roster.BOSSES.values()], log=log)
+        else:
+            fxgrey.clear(args.out)
+    except (Exception, SystemExit) as e:
+        fxgrey.clear(args.out)
+        log(f"WARNING fxgrey: {e or type(e).__name__}: the effects keep their colours in Timeless River's clothes")
+
+
 def write_hud(args):
     """gen/hud.lua + materials/kh2sora/hud/*.vtf from <bake>/hud (HUD plan H1). Optional: no HUD bake = one log line (an
     older hud.lua is removed); a failure here is one WARNING, the convert goes on"""
@@ -356,10 +384,10 @@ def write_music(args):
         log(f"WARNING music: {e}: no KH2 music")
 
 
-def write_face(args):
+def write_face(args, skins=None):
     """gen/face.lua + materials/kh2sora/face/* (builder/gmod/face.py): the moving face. Optional: a failure is one WARNING, his face stays still"""
     try:
-        return face.build(args.bake, args.out, load_slots(), log=log)
+        return face.build(args.bake, args.out, load_slots(), log=log, skins=skins)
     except (Exception, SystemExit) as e:
         face.clear_output(args.out)
         log(f"WARNING face: {e}: his face does not move")
@@ -377,6 +405,21 @@ def write_arena(args):
             pass
         log(f"WARNING arena: {e or type(e).__name__}: the boss fights stay on the map")
         return "failed"
+
+
+def write_town(args):
+    """gen/town_<area>.lua, gen/town_<area>_pic.lua + materials/kh2sora/town/* (builder/gmod/towndata.py): Twilight Town. Optional, as the arenas"""
+    try:
+        return towndata.build(args.bake, args.out, log=log, jobs=towndata.side.jobs())
+    except (Exception, SystemExit) as e:
+        try:
+            towndata.clear_output(args.out)
+        except OSError:
+            pass
+        log(f"town: {type(e).__name__}: {e}")
+        why = towndata.safe.why(e)
+        log("Twilight Town: not in this build" + (why and ": " + why))
+        return []
 
 
 def write_soralevel(args):
@@ -660,11 +703,11 @@ def blade_out(model, st, e):
     log(f"WARNING Keyblade {st} ({model}): {e or type(e).__name__}: left out (drawn as the Kingdom Key)")
 
 
-def prepare_models(args, tag, mdl, sk, parents, ref_k, seq_s, kbs=()):
+def prepare_models(args, tag, mdl, sk, parents, ref_k, seq_s, kbs=(), extra=None):
     """SMD / QC / TGA / VMT for one body: <tag>_body + the split.plan parts + one model per Keyblade in kbs (BASE_KB for Sora;
     none for a form: form_blades) -> {qcs, models [(name, bones)], tex [texture file stems]}. tag "sora" = the base
     (extra hand bones, attachments, phys); a form ("valor", drive task 2) gets no phys / hand bones, its own material names
-    <tag>_t<n> (its textures differ). A Keyblade model = its root hand bone + its 12 chain bones (<prefix>00..11)"""
+    <tag>_t<n> (its textures differ). extra = {name: Source matrices} for the body's parts alone, with the quick cross-fade too (board.py). A Keyblade model = its root hand bone + its 12 chain bones (<prefix>00..11)"""
     scale, work = args.scale, args.work
     ref_s = source_mats(ref_k, scale)
     pos = source_points(skrg.positions(mdl, ref_k), scale)
@@ -748,11 +791,11 @@ def prepare_models(args, tag, mdl, sk, parents, ref_k, seq_s, kbs=()):
             smd_tris.append((m, vs))
         ref = os.path.join(work, f"{mname}.smd")
         ref_frames = frames_for(ref_s[None], bones, sp)
-        extra = BODY_EXTRA_BONES if mname == BODY_MODEL else []
+        more = BODY_EXTRA_BONES if mname == BODY_MODEL else []
         attach = BODY_ATTACHMENTS if mname == BODY_MODEL else ()
-        names_x, sp_x, ref_frames = extra_bones(names, sp, ref_frames, extra)
-        if extra:
-            log(f"{mname}: extra bones {[n for n, _ in extra]} (no vertices), attachments {[a[0] for a in attach]}")
+        names_x, sp_x, ref_frames = extra_bones(names, sp, ref_frames, more)
+        if more:
+            log(f"{mname}: extra bones {[n for n, _ in more]} (no vertices), attachments {[a[0] for a in attach]}")
         with open(ref, "w", encoding="ascii", newline="\n") as f:
             f.write(smd.write_text(names_x, sp_x, ref_frames, smd_tris))
         block = None
@@ -763,15 +806,16 @@ def prepare_models(args, tag, mdl, sk, parents, ref_k, seq_s, kbs=()):
                 f.write(ptxt)
             log(f"{mname}: {n_phys} collision pieces -> {os.path.join(work, PHYS_SMD)}")
         seqs = []
-        for sname, ms in seq_s.items():
+        own = (extra or {}) if mname.startswith(f"{tag}_") else {}   # (not the Keyblade's)
+        for sname, ms in {**seq_s, **own}.items():
             rel = f"anims/{mname}_{sname}.smd"
             with open(os.path.join(work, rel), "w", encoding="ascii", newline="\n") as f:
-                f.write(smd.write_text(names_x, sp_x, extra_bones(names, sp, frames_for(ms, bones, sp), extra)[2]))
+                f.write(smd.write_text(names_x, sp_x, extra_bones(names, sp, frames_for(ms, bones, sp), more)[2]))
             seqs.append((sname, rel))
         qcp = os.path.join(work, f"{mname}.qc")
         with open(qcp, "w", encoding="ascii", newline="\n") as f:
             f.write(qc.text(f"kh2sora/{mname}.mdl", f"{mname}.smd", seqs, keep=names_x, phys=block,
-                            attachments=attach))
+                            attachments=attach, quick=tuple(own)))
         qcs.append(qcp)
         log(f"{mname}: {len(names_x)} bones, {len(tris)} tris, {len(seqs)} sequences -> {qcp}")
 
@@ -904,7 +948,7 @@ def prepare_roxas(args, bodies):
                     seqs.append((n, rel))
                 qcp = os.path.join(args.work, roxas.MOVES_MODEL.replace("/", "_") + ".qc")
                 with open(qcp, "w", encoding="ascii", newline="\n") as fh:
-                    fh.write(qc.text(f"kh2sora/{roxas.MOVES_MODEL}.mdl", f"{name}.smd", seqs, keep=names))
+                    fh.write(qc.text(f"kh2sora/{roxas.MOVES_MODEL}.mdl", f"{name}.smd", seqs, keep=names, quick=board.QUICK))
                 job["qcs"].append(qcp)
                 job["models"].append((roxas.MOVES_MODEL, names))
                 rows[body].append("moves")
@@ -936,6 +980,8 @@ def roxas_moves(args, own, pair, sora, rox):
     fl = floating.roxas_pose(args.bake, len(rox[0]), log=log)   # D-BOSS-91
     if fl is not None:
         his[floating.NAME] = fl
+    his.update(leap.roxas_poses(args.bake, len(rox[0]), log=log))   # D-TOWN-22
+    his.update(board.roxas_poses(args.bake, len(rox[0]), log=log))
     moves, own = roxas.motions(his, own, pair, sora, rox)
     long = skrp.Pose(os.path.join(args.bake, "out", "sora_pose.bin")).dir
     for n, m in roxas.HELD.items():
@@ -1129,7 +1175,7 @@ def build_form(args, name, sk, gen, all_slots, base, sets):
         log(f"{name}: body windows {'; '.join(body)}")
     seq_s = {n: source_mats(slot_frames(n, s), scale) for n, s in picked.items()}
     # task 10 fix 1: a fighter held by a boss while in this form plays the capture motions on the form's own models (bosscap.for_body)
-    caps = getattr(args, "boss_caps", None) or {}
+    caps = {**(getattr(args, "boss_caps", None) or {}), **(getattr(args, "leaps", None) or {})}
     bosscap.add(seq_s, bosscap.for_body(caps, ref_k, f.get("chains", ("r", "l")), spare), lambda fr: source_mats(fr, scale))
     if caps:
         log(f"{name}: capture sequences {sorted(caps)}")
@@ -1209,7 +1255,7 @@ def compile_jobs(args, jobs, names=(), failed=None, only_bosses=False):
             try:
                 todo(j)
             except (Exception, SystemExit) as e:
-                if j.get("form") != "roxas" and not str(j.get("form") or "").startswith("boss_") \
+                if j.get("form") not in ("roxas", "board") and not str(j.get("form") or "").startswith(("boss_", costumes.PREFIX)) \
                         and not forms.FORMS.get(j.get("form"), {}).get("optional"):
                     raise
                 failed[j["form"]] = e
@@ -1234,6 +1280,7 @@ def compile_jobs(args, jobs, names=(), failed=None, only_bosses=False):
             raise SystemExit(f"convert: {mname}.mdl has {h['numbones']} bones, the SMD {n_smd} (studiomdl dropped some)")
 
     each(lambda j: [vtex1(stem) for stem in j["tex"]], hard)
+    each(lambda j: [shutil.copyfile(p, os.path.join(stage, f"{stem}.vtf")) for stem, p in j.get("made", {}).items()], hard)
     studiomdl = os.path.join(bindir, "studiomdl.exe")
     built = os.path.join(args.game, "models", "kh2sora")
     dest = os.path.join(args.out, "models", "kh2sora")
@@ -1252,14 +1299,19 @@ def compile_jobs(args, jobs, names=(), failed=None, only_bosses=False):
         each(lambda j: [check(built, mname, bones) for mname, bones in j["models"]], hard)
         for n_ in failed:   # nothing of a failed form is moved
             drop_form_models(built, n_)
-        tex = {t for j in jobs if j.get("form") not in failed for t in j["tex"]} - set(bad)
+        tex = {t for j in jobs if j.get("form") not in failed for t in [*j["tex"], *j.get("made", ())]} - set(bad)
         if not only_bosses:   # --boss-only: nothing but the boss files changes
             clear_old(args.out, tex, names)
             drop_form_models(dest, "roxas")   # all of an earlier convert's: a form left out now must not keep his old model
+        for f in {j["form"] for j in jobs if str(j.get("form") or "").startswith(costumes.PREFIX)}:
+            drop_form_models(dest, f)   # before the new pictures come: never an old model with them
+            costumes.remove_materials(args.out, f[len(costumes.PREFIX):], tex)
         os.makedirs(matdir, exist_ok=True)
         for t in sorted(tex):
             os.replace(os.path.join(stage, f"{t}.vtf"), os.path.join(matdir, f"{t}.vtf"))
         for d, _, files in os.walk(built):   # models/kh2sora/kb/ too (keyblades task 2)
+            if os.path.basename(os.path.dirname(d)) == "costume":   # the game asks for their .mdl alone: those last
+                files.sort(key=lambda n: n.endswith(".mdl"))
             to = os.path.normpath(os.path.join(dest, os.path.relpath(d, built)))
             os.makedirs(to, exist_ok=True)
             for fn in files:
@@ -1295,12 +1347,18 @@ def gen_sizes(gen, log=log):
 
 def drop_form_models(root, name):
     """remove a form's models from <root> (.../models/kh2sora): <form>_*, kb/*_<form>_<hand>.*; "roxas" = the skin's folder;
-    "boss_<name>" = that boss's models (remove_boss_models)"""
+    "boss_<name>" = that boss's models (remove_boss_models); "costume_<key>" = that costume's"""
     if name.startswith("boss_"):
         remove_boss_models(root, name[5:])
         return
+    if name.startswith(costumes.PREFIX):
+        costumes.remove_models(root, name[len(costumes.PREFIX):])
+        return
     if name == "roxas":
         shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+        return
+    if name == "board":
+        drop_model(root, "board")
         return
     for d, hit in ((root, lambda fn: fn.startswith(f"{name}_")), (os.path.join(root, "kb"), lambda fn: f"_{name}_" in fn)):
         for fn in os.listdir(d) if os.path.isdir(d) else ():
@@ -1392,6 +1450,9 @@ def build(args):
     args.boss_caps = bosscap.sequences(bake, pose.n_bones, log=log, bosses=BOSSES)   # task 10 fix 1: build_form adds them too
     bosscap.add(seq_s, args.boss_caps, lambda fr: source_mats(fr, scale))
     bosscap.add(seq_s, floating.sequences(bake, pose.n_bones, log=log), lambda fr: source_mats(fr, scale))   # D-BOSS-89: how he floats when he died
+    args.leaps = leap.sequences(bake, pose.n_bones, log=log)   # D-TOWN-22: onto the tram (build_form adds them too)
+    bosscap.add(seq_s, args.leaps, lambda fr: source_mats(fr, scale))
+    args.board = board.sequences(bake, pose.n_bones, log=log)   # KH2's skateboard: his body alone, no Keyblade and no form
 
     if args.kb_spike:   # keyblades task 2: the two ways to share the Keyblade animation, into <dir> only, then stop
         args.out = args.kb_spike
@@ -1402,6 +1463,7 @@ def build(args):
     # dropped scale: which skinned bones carry scale in these sequences, given back per frame (D-T7-1)
     counts = np.bincount(mdl.infl["b"], minlength=mdl.n_bones)
     keys = scale_keys(slot_frames, slots, counts, ref_k, "sora")
+    keys.update(scale_keys(lambda n, _s: args.board[n], dict.fromkeys(args.board), counts, ref_k, "board"))
     gen = os.path.join(args.out, "lua", "kh2sora", "gen")
     os.makedirs(gen, exist_ok=True)
     with open(os.path.join(gen, "scalekeys.lua"), "w", encoding="ascii", newline="\n") as f:
@@ -1439,14 +1501,14 @@ def build(args):
     write_fx(args)
     write_hud(args)
     write_music(args)
-    write_face(args)
     write_arena(args)
+    write_town(args)
     wallfx.write(args.bake, args.out, log=log)   # Data Axel's wall of fire (after write_fx, which empties its folders); a failure is one line
     write_soralevel(args)
     boss_jobs, boss_sp = prepare_bosses(args)   # plan 3 Task 2: models + scaleparts, before the gen table that carries them
     write_bosses(args, boss_sp)
 
-    jobs = [prepare_models(args, "sora", mdl, sk, parents, ref_k, seq_s, kbs=[BASE_KB])]
+    jobs = [prepare_models(args, "sora", mdl, sk, parents, ref_k, seq_s, kbs=[BASE_KB], extra={n: source_mats(fr, scale) for n, fr in args.board.items()})]   # extra=args.board
     # keyblades task 4: every Keyblade as a mesh on one animation model (keyblade_kingdomkey stays: kh2sora_feature_keyblades 0)
     anims, meshes = kbshared.base_plans()
     jobs.append(prepare_blades(args, mdl, parents, ref_k, seq_s, anims, meshes))
@@ -1474,13 +1536,19 @@ def build(args):
     else:
         log("forms: none in the bake")
         remove_form_outputs(args.out)
-    jobs += try_roxas(args, {"sora": ref_k, **{j["form"]: j["ref_k"] for j in jobs if "ref_k" in j}}, gen)
+    bodies = {"sora": ref_k, **{j["form"]: j["ref_k"] for j in jobs if "ref_k" in j}}
+    jobs += try_roxas(args, bodies, gen)
+    jobs += [j for j in (board.try_prepare(args, log),) if j]
+    worn = costumes.try_all(args, sk, bodies, gen)
+    jobs += worn + costumes.try_blades(args, mdl, gen, worn)
+    write_grey(args, [j["form"][len(costumes.PREFIX):] for j in worn])
+    write_face(args, {j["form"][len(costumes.PREFIX):]: j["skin"] for j in worn})
     jobs += boss_jobs
     hl = combatdata.write_hitlines({k: v for k, v in args.hit_lines.items() if k == "sora" or k.rsplit("_", 1)[0] in form_slots}, gen)
     log("hit lines: " + ("; ".join(f"{k} " + " ".join(f"{n}:{len(g)}" for n, g in sorted(v.items())) for k, v in sorted(hl.items())) or "none"))
     write_kbreach(args, [st for st, _, _ in forms.KEYBLADES], gen)   # every blade, with or without a form (keyblades task 3)
     kb_rows = write_keyblades(args, gen)
-    files = write_sounds(bake, slots, gen, args.out, args.ps2_sfx_stereo, forms_slots=form_slots)
+    files = write_sounds(bake, slots, gen, args.out, args.ps2_sfx_stereo, forms_slots=form_slots, worn=[j["form"][len(costumes.PREFIX):] for j in worn])
     kbsounds.build(args, kb_rows, gen, log, [files])   # after write_sounds: it empties sound/kh2sora
     gen_sizes(gen)
     if args.no_compile:
@@ -1495,9 +1563,13 @@ def build(args):
     if failed:
         if "roxas" in failed:
             drop_roxas(args, failed.pop("roxas"))
+        if "board" in failed:
+            board.drop(args, failed.pop("board"), log)
         for b in [b for b in failed if b.startswith("boss_")]:
             log(f"WARNING boss {b[5:]}: model: {failed.pop(b) or 'failed'}: this convert has no {b[5:]} model")
             remove_boss_models(dest, b[5:])
+        for f in [f for f in failed if f.startswith(costumes.PREFIX)]:
+            costumes.drop(args, f[len(costumes.PREFIX):], failed.pop(f), gen)
         for name, e in failed.items():
             drop_form(args, name, e)
             rows.pop(name, None)

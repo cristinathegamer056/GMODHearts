@@ -24,7 +24,13 @@ local function load(server)
 		return out
 	end }
 	_G.KH2Sora = { DuelCanHit = function() return false end }
+	local was = _G.hook
+	_G.hook = was or { Add = function() end }
 	assert(loadfile("addon/kh2sora/lua/kh2sora/sh_target.lua"))()
+	_G.hook = was
+	-- (whom the engine is asked for at all: tests/test_target_bodies.lua; here always everybody)
+	_G.KH2Sora.MayTarget = function(_, pos, r) return ents.FindInSphere(pos, r) end
+	_G.KH2Sora.NobodyFor = function() return false end
 	return _G.KH2Sora
 end
 local function player(id, x, y)

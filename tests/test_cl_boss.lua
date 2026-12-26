@@ -100,6 +100,7 @@ _G.KH2Sora = {
 	end },
 }
 
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 assert(loadfile("addon/kh2sora/lua/kh2sora/cl_boss.lua"))()
 
 -- the boss entity: the server's NetworkVars (entities/kh2sora_boss.lua) and the model it set

@@ -185,6 +185,29 @@ check.run("a half seen boss is drawn after his wall, on the map and on the glass
 	rt = {} check.eq(KH2Sora.BossWallBehind(e, Vector(x, y, 0)), nil) rt = nil
 	KH2Sora.BossFaded = nil
 end)
+check.run("in Twilight Town the wall comes after the town's own see-through things, and he with it (flags showed through the flames)", function()
+	up()
+	local late, seen = nil, nil
+	KH2Sora.TownOrder = { late = function(f) late = f return true end } KH2Sora.BossFaded = function() seen = #drawn end
+	check.eq(frame(), 0) check.eq(seen, nil) late() check.eq(#drawn, 3) check.eq(seen, 3) check.eq(tone, 7) check.eq(pushed, 0)
+	-- a watcher outside of the ring: the far side then, the near side after his effects
+	eye = { 1000 + 2000 / K, 0, 60 } frame() drawn = {} late() check.eq(#drawn, 3) drawn = {} KH2Sora.BossWallNear() check.eq(#drawn, 3, "its near side is not lost") eye = { 1000, 0, 60 }
+	KH2Sora.TownOrder.late = function() return nil end check.eq(frame(), 3, "no town in this picture")
+	KH2Sora.ArenaSkip = function() return true end KH2Sora.TownOrder.late = function() error("the glass comes first") end check.eq(frame(), 0) KH2Sora.ArenaSkip, KH2Sora.TownOrder, KH2Sora.BossFaded = nil, nil, nil
+end)
+
+check.run("the dark behind the wall: for its fighters, before the fire, as much as there is of it; not for a watcher, not on the glass", function()
+	local b, asked, ended = up(), nil, 0
+	KH2Sora.BossDark = { draw = function(x, y, z, r, k) asked = { x, y, r, k, #drawn } end, over = function() ended = ended + 1 end }
+	KH2Sora.BossOf = function() return nil end frame() check.eq(asked[4], 0, "a watcher")
+	KH2Sora.BossOf = function() return b end frame() check.eq(asked[1], 1000) check.near(asked[3], 748 / K, 1e-9) check.eq(asked[4], 1) check.eq(asked[5], 0, "before the first shape")
+	KH2Sora.BossOf = function() return nil end KH2Sora.InBossFight = function(p) return p == me end frame() check.eq(asked[4], 1, "beaten, or his finish scene") me.GetPos = function() return Vector(9000, 0, 0) end frame() check.eq(asked[4], 0, "of another fight") me.GetPos = function() return Vector(1000, 0, 0) end
+	KH2Sora.ArenaSkip = function(_, fn) fn(true) return true end asked = nil frame() check.eq(asked[4], 0, "his own room") KH2Sora.ArenaSkip = nil
+	-- as it comes up
+	load() b = boss("axel") KH2Sora.BossDark, KH2Sora.BossOf = { draw = function(_, _, _, _, k) asked = k end, over = function() ended = ended + 1 end }, function() return b end think() frame() now = now + 0.375 frame() check.near(asked, 0.5, 0.01)
+	ended = 0 b.removed = true think(1) check.eq(ended, 1) KH2Sora.BossDark, KH2Sora.BossOf, KH2Sora.InBossFight = nil, nil, nil
+end)
+
 check.run("at the fight's start it comes up; with the glass out of the black", function()
 	load() boss("axel") me.nw.kh2sora_introt = now think()
 	frame() check.eq(#drawn, 0, "not there yet")
@@ -213,7 +236,7 @@ check.run("under KH2's start scene: it is waited for (BossWallLoads), and then a
 end)
 check.run("not in the depth, sky and water passes", function()
 	up()
-	check.eq(frame(true), 0) check.eq(frame(false, true), 0) check.eq(frame(false, false, true), 0)
+	check.eq(frame(true), 0) check.eq(frame(false, true, true), 0) check.eq(frame(false, false, true), 0) check.eq(frame(false, true), 3, "no 3D sky")
 	rt = {} check.eq(frame(), 0) rt = nil check.eq(frame(), 3)
 end)
 check.run("the player's brightness: what is added, not what covers or takes away", function()

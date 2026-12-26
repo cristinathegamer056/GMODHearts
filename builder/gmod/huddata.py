@@ -44,6 +44,7 @@ VTF_BGRA8888 = 12
 MAT_DIR = ("materials", "kh2sora", "hud")
 GEN = ("lua", "kh2sora", "gen", "hud.lua")
 LOOKS_DIR = ("lua", "kh2sora", "gen", "looks")
+COSTUME_DIR = ("lua", "kh2sora", "gen", "costume")
 ZERO_BASED_SEQ = ("sprites", "parts", "sgroups", "anims", "agroups")
 
 
@@ -97,6 +98,8 @@ def lua(v):
             return "{}"
         return "{[0]=" + ",".join(lua(x) for x in v) + "}"
     if isinstance(v, (list, tuple)):
+        if len(v) > 8 and set(map(type, v)) == {int}:              # (long lists of whole numbers: the town has 20 million in them)
+            return "{" + ",".join(map(str, v)) + "}"
         return "{" + ",".join(lua(x) for x in v) + "}"
     if isinstance(v, dict):
         parts = []
@@ -150,6 +153,7 @@ def clear_output(out):
     if os.path.isfile(p):
         os.remove(p)
     shutil.rmtree(os.path.join(out, *LOOKS_DIR), ignore_errors=True)
+    shutil.rmtree(os.path.join(out, *COSTUME_DIR), ignore_errors=True)
     shutil.rmtree(os.path.join(out, *MAT_DIR), ignore_errors=True)
 
 
@@ -170,6 +174,22 @@ def _write_sheet(png, mats, name):
         tw, th, bgra = vtf_rgba_pad(w, h, rgba.tobytes())
     write_vtf(os.path.join(mats, name + ".vtf"), tw, th, bgra)
     write_vmt(os.path.join(mats, name + ".vmt"), name)
+    return tw, th
+
+
+def _copy_png(png, mats, name):
+    """a picture -> <mats>/<name>.png, which GMod reads as it is; returns its size. Pixel for pixel what _write_sheet's shows (measured in the game,
+    2026-12-24: 28 of 28 the same) in a ninth of the size; read one a frame (cl_hud.lua): about 7 ms each. Sides that are no power of two: padded"""
+    os.makedirs(mats, exist_ok=True)
+    to = os.path.join(mats, name + ".png")
+    with Image.open(png) as im:
+        w, h = im.size
+        if not (w & (w - 1) or h & (h - 1)):
+            shutil.copyfile(png, to)
+            return w, h
+        rgba = im.convert("RGBA")
+        tw, th, bgra = vtf_rgba_pad(w, h, rgba.tobytes())
+    Image.frombytes("RGBA", (tw, th), bytes(bgra), "raw", "BGRA").save(to)
     return tw, th
 
 
@@ -223,6 +243,43 @@ def build_looks(src, out, log=print):
     return done
 
 
+def build_costumes(src, out, log=print):
+    """<bake>/hud/costume/<key>.json (hud/costumefaces.py) -> gen/costume/<key>.lua {v, key, sheets, seqs} + cos_<key>_<n>.png; one that does not read costs
+    only itself. As the looks: never sent, never hashed, each PC's own. Returns the keys written"""
+    d, mats, done = os.path.join(src, "costume"), os.path.join(out, *MAT_DIR), []
+    for fn in sorted(os.listdir(d)) if os.path.isdir(d) else ():
+        key, ext = os.path.splitext(fn)
+        if ext != ".json":
+            continue
+        try:
+            with open(os.path.join(d, fn), encoding="utf-8") as f:
+                k = json.load(f)
+            sheets, sizes = {}, {}
+            for name, s in k["sheets"].items():
+                mat = "cos_" + os.path.splitext(os.path.basename(s["file"]))[0]
+                if mat not in sizes:
+                    sizes[mat] = _copy_png(os.path.join(src, s["file"]), mats, mat)
+                sheets[name] = _sheet_row(s, mat + ".png", sizes[mat])
+            _write_gen(os.path.join(out, *COSTUME_DIR, key + ".lua"), {"v": 1, "key": key, "sheets": sheets, "seqs": {n: _seq_row(q, n) for n, q in k["seqs"].items()}})
+            done.append(key)
+        except Exception as e:  # cosmetic: his normal portraits are shown
+            log(f"kh2sora: HUD costume portraits {key} left out: {type(e).__name__}: {e}")
+            for p in os.listdir(mats):
+                if p.startswith(f"cos_{key}_"):
+                    os.remove(os.path.join(mats, p))
+    if done:
+        log(f"kh2sora: HUD costume portraits {len(done)} ({', '.join(done)})")
+    return done
+
+
+def drop_costume(out, key):
+    """a costume that failed later: its portraits"""
+    d = os.path.join(out, *MAT_DIR)
+    for p in [os.path.join(out, *COSTUME_DIR, key + ".lua")] + [os.path.join(d, fn) for fn in (os.listdir(d) if os.path.isdir(d) else ()) if fn.startswith(f"cos_{key}_")]:
+        if os.path.isfile(p):
+            os.remove(p)
+
+
 def table(hud, sizes):
     """hud.json + {sheet: (tw, th)} -> the gen/hud.lua table"""
     sheets = {n: _sheet_row(s, n, sizes[n]) for n, s in hud["sheets"].items()}
@@ -262,6 +319,7 @@ def build(bake, out, log=print):
         for n in os.listdir(mats):
             if n.startswith("look_"):
                 os.remove(os.path.join(mats, n))
+    build_costumes(src, out, log)
     return "ok"
 
 

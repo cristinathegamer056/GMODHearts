@@ -32,6 +32,8 @@ local Params = include("kh2sora/core/params.lua")
 local Pack = include("kh2sora/core/loco_pack.lua")
 local Gate = include("kh2sora/core/padgate.lua")
 local PressHold = include("kh2sora/core/presshold.lua")
+local Glyph = include("kh2sora/core/glyph.lua")
+local TABS = { kb = { "Q", "E" }, xbox = { "LB", "RB" }, ps = { "L1", "R1" } } -- the two tabs' buttons
 assert(PressHold and Gate and Items and IM and Forms and Btn and Params and Pack, "kh2sora: a core file of cl_items.lua did not load")
 
 local band = bit.band
@@ -249,9 +251,9 @@ local function makePanel()
 			draw.RoundedBox(4, x + (kb and pw / 2 or rh * 0.4), y + 4, pw / 2 - rh * 0.4, rh - 6, SEL)
 			draw.SimpleText("Items", "kh2sora_items", x + pw * 0.27, y + rh * 0.5, kb and GREY or TEXT, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 			draw.SimpleText("Keyblades", "kh2sora_items", x + pw * 0.73, y + rh * 0.5, kb and TEXT or GREY, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-			local keys = KH2Sora.InputDevice == "keyboard"
-			draw.SimpleText(keys and "Q" or "L1", "kh2sora_items_small", x + rh * 0.7, y + rh * 0.5, TEXT, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-			draw.SimpleText(keys and "E" or "R1", "kh2sora_items_small", x + pw - rh * 0.7, y + rh * 0.5, TEXT, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+			local keys = TABS[Glyph.device(KH2Sora.InputDevice, KH2Sora.PadName and KH2Sora.PadName())]
+			draw.SimpleText(keys[1], "kh2sora_items_small", x + rh * 0.7, y + rh * 0.5, TEXT, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+			draw.SimpleText(keys[2], "kh2sora_items_small", x + pw - rh * 0.7, y + rh * 0.5, TEXT, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
 		else
 			draw.SimpleText(kb and "Keyblades" or "Items", "kh2sora_items", x + rh * 0.5, y + rh * 0.5, TEXT, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 		end

@@ -7,6 +7,7 @@
 --     st = core/cmenu.lua's + slot_owns_down (the Reaction slot shows a duel invite: D-pad Down declines it)
 --       shortcut = KH2's shortcut page is over the menu (L1 / +kh2sora_shortcut held, magic task 9): it has no cursor and the menu's is
 --       hidden, so nothing moves, opens or closes; only Attack under the cursor still runs (+attack)      (D-pad there: GUESS, KH2 not read)
+--       board = he rides the skateboard: its three commands are the buttons themselves, which go to the game as they are
 --     out = { action = core/cmenu.lua's action | nil, moved = rows (+ down), attack = send IN_ATTACK (only when the press
 --       ran the Attack row: Q4), jump_eaten = the press closed the page (no jump), sound = a Sound.play_ui name | nil,
 --       log = the CMENU line | nil, pick = that line is logged without kh2sora_debug_hud too }
@@ -48,6 +49,7 @@ end
 function CMenuIn.route(m, st, ev)
 	out.action, out.sound, out.log = nil, nil, nil
 	out.moved, out.attack, out.jump_eaten, out.pick = 0, false, false, false
+	if st.board then return out end
 	if st.shortcut then
 		if (ev.confirm or ev.attack_key or ev.key_confirm) and m.page == "top" and m.cur == 1 then act(CMenu.confirm(m, st)) end
 		return out

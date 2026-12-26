@@ -390,6 +390,8 @@ check.run("songs: every one, those the list is for first", function()
 	local function names(first) local o = {}; for _, s in ipairs(Music.songs(t, first)) do o[#o + 1] = s.name end; return table.concat(o, "|") end
 	check.eq(names(), "The Afternoon Streets (Twilight Town)|Working Together (Twilight Town)|One-Winged Angel (boss)|Roxas (story)|Song 999 (other)")
 	check.eq(names({ "boss", "battle" }), "One-Winged Angel (boss)|Working Together (Twilight Town)|The Afternoon Streets (Twilight Town)|Roxas (story)|Song 999 (other)")
+	t.sets[2] = { id = "mt", name = "Mysterious Tower", field = "146", battle = "053" }
+	check.eq(names(), "The Afternoon Streets (Twilight Town)|Working Together (Twilight Town)|One-Winged Angel (boss)|Roxas (Mysterious Tower)|Song 999 (other)", "a song of two pairs has the first one's name")
 	check.eq(#Music.songs(nil), 0); check.eq(#Music.songs({}), 0)
 end)
 
@@ -402,4 +404,27 @@ check.run("pick: the chosen set, else the first; nil when a track is missing", f
 	check.eq(Music.pick(t, "hb"), nil)
 	check.eq(Music.pick({}, "tt"), nil)
 	check.eq(Music.pick(nil, "tt"), nil)
+end)
+
+-- the Twilight Town map (town plan Task 11): what kh2sora_music and kh2sora_town_music mean there
+check.run("Music.mode: his setting, the town, the town's music", function()
+	for _, r in ipairs({
+		-- setting, in the town: music 1, music 0, elsewhere
+		{ 0, "off", "off", "off" },
+		{ -1, "all tt", "boss", "boss" },
+		{ 1, "all", "all", "all" },
+	}) do
+		local function m(...) local mode, set = Music.mode(...); return set and mode .. " " .. set or mode end
+		check.eq(m(r[1], true, true), r[2], r[1] .. " town, its music")
+		check.eq(m(r[1], true, false), r[3], r[1] .. " town, without")
+		check.eq(m(r[1], false, true), r[4], r[1] .. " elsewhere"); check.eq(m(r[1], false, false), r[4], r[1] .. " elsewhere, without")
+	end
+end)
+
+check.run("Music.world: exactly that world's own pair, never another one in its place", function()
+	local gen = { sets = { { id = "hb", field = "001", battle = "002" }, { id = "tt", field = "003", battle = "004" } }, tracks = { ["001"] = {}, ["002"] = {}, ["003"] = {}, ["004"] = {} } }
+	check.eq(Music.world(gen, "tt").field, "003")
+	check.eq(Music.world(gen, "xx"), nil, "pick would give the first one")
+	gen.tracks["004"] = nil; check.eq(Music.world(gen, "tt"), nil, "a song is missing")
+	check.eq(Music.world(nil, "tt"), nil); check.eq(Music.world({}, "tt"), nil)
 end)

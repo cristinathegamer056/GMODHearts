@@ -80,6 +80,7 @@ KH2Sora.GenLoad:when(SCALEKEYS, { once = true }, function(t)
 	end
 end)
 local ONE = Vector(1, 1, 1)
+local boneMoved = KH2Sora.BoneMoved or function() end -- cl_bonemover.lua
 
 local kids = {} -- player -> { list = { clientside models }, scale = { bone name -> { ent, id } } [, form = form draw] }
 local rags = {} -- player -> { rag = ragdoll entity, list = { clientside models } } (phase 3 task 12)
@@ -136,11 +137,26 @@ local function refWatch(ply)
 	end)
 end
 
+-- Roxas or a costume is there whole or not at all: the engine made no model of one of them (too many, a damaged file) -> what there is goes, and he is
+-- normal Sora. Said once a model
+local refusedSaid = {}
+local function whole(list, want, mdl)
+	if #list >= want then return true end
+	for i = #list, 1, -1 do list[i]:Remove(); list[i] = nil end
+	if not refusedSaid[mdl] then
+		refusedSaid[mdl] = true
+		KH2Sora.Log("PARTS not all of %s could be made: normal Sora", mdl)
+	end
+	return false
+end
+
 -- the parts but the Keyblade on his death ragdoll, posed as the body was last drawn (k.lastName / k.lastCyc)
-local function ragAttach(ply, rag, k)
+local ragAttach
+function ragAttach(ply, rag, k, plain) -- plain: as normal Sora, whatever he wore
 	local list = {}
 	local name, cyc = k and k.lastName, k and k.lastCyc or 0
-	local mdls = k and k.mdls or PARTS
+	local skin = not plain and k ~= nil and k.named ~= nil and k.named.skin ~= nil
+	local mdls = skin and k.mdls or PARTS
 	for i, mdl in ipairs(mdls) do
 		if i ~= #mdls then -- not the Keyblade (the last)
 			local c = ClientsideModel(mdl, RENDERGROUP_OPAQUE)
@@ -159,7 +175,8 @@ local function ragAttach(ply, rag, k)
 			end
 		end
 	end
-	rags[ply] = { rag = rag, list = list, skin = k and k.named and k.named.skin ~= nil }
+	if skin and not whole(list, #mdls - 1, mdls[1]) then return ragAttach(ply, rag, k, true) end
+	rags[ply] = { rag = rag, list = list, skin = skin }
 	if debugAnim() then
 		KH2Sora.Log("PARTS ragdoll n=%d ply=%d rag=%d physobjs=%d pose=%s %.3f", #list, ply:EntIndex(), rag:EntIndex(),
 			rag:GetPhysicsObjectCount(), name or "?", cyc)
@@ -171,12 +188,13 @@ local function ragAttach(ply, rag, k)
 	end
 end
 
--- how a dead Sora is put together elsewhere (cl_float.lua): his parts but the Keyblade, the one with his face when he is no Sora, his last drawn pose
+-- how a dead Sora is put together elsewhere (cl_float.lua): his parts but the Keyblade (plain = normal Sora's, should one not be made), the one with his face when he is no Sora, his last drawn pose
 function KH2Sora.DeathLook(ply)
 	local k = kids[ply]
-	local out = { mdls = {}, char = k and k.char or KH2Sora.CharacterOf(ply), skin = k and k.named and k.named.skin or nil, name = k and k.lastName or nil, cycle = k and k.lastCyc or 0 }
-	if out.char ~= "sora" then out.moves = Character.moves(out.char, KH2Sora.HasFile) end -- the last of mdls again, with KH2's own motion of hair and clothes
-	local his = not k and Character.models(out.char, "sora", KH2Sora.HasFile) -- (never drawn here: he died before this player came)
+	local out = { plain = { PARTS[1], PARTS[2], PARTS[3] }, mdls = {}, char = k and k.char or KH2Sora.LookOf(ply), skin = k and k.named and k.named.skin or nil, name = k and k.lastName or nil, cycle = k and k.lastCyc or 0 }
+	local look = k and k.look or out.char -- (whom he is drawn as: attach)
+	if look ~= "sora" then out.moves = Character.moves(look, KH2Sora.HasFile) end -- the last of mdls again, with KH2's own motion of hair and clothes
+	local his = not k and KH2Sora.LookModels(out.char, "sora") -- (never drawn here: he died before this player came)
 	if his then
 		for i, m in ipairs(his) do
 			out.mdls[i] = m[2]
@@ -226,7 +244,7 @@ local function remove(ply, why)
 	if IsValid(ply) then
 		KH2Sora.HideBody(ply, false)
 		for _, t in pairs(k.scale) do
-			if t[1] == ply then ply:ManipulateBoneScale(t[2], ONE) end
+			if t[1] == ply and t.on ~= nil then ply:ManipulateBoneScale(t[2], ONE) end -- (never drawn here: nothing to set back, and setting it makes a bone object)
 		end
 	end
 	KH2Sora.KbDrop(k)
@@ -310,16 +328,21 @@ local function hemLoad(path) -- once: a model of its own in frame 0 of his idle,
 	end
 	c:Remove()
 end
-local function hemJoints(ids, c) -- his joints at his own size -> how large he is | nil
-	for k in pairs(Hem.JOINTS) do
-		local m = c:GetBoneMatrix(ids[k])
+-- (GetBoneMatrix makes a new matrix each time: nothing is asked for that is not used, nor twice in one go)
+local ALL, FEW = {}, { "chest", "back", "low", "belly" } -- FEW: all that front, sign, turn, lean and loose look at (clear: his hips and thighs too)
+for k in pairs(Hem.JOINTS) do ALL[#ALL + 1] = k end
+local HEMS = {} -- hemFix's matrices of the hem, as it set them
+local function hemJoints(ids, c, want, chest) -- his joints at his own size -> how large he is | nil; chest = its matrix if somebody asked already
+	for i = 1, #want do
+		local k = want[i]
+		local m = k == "chest" and chest or c:GetBoneMatrix(ids[k])
 		if not m then return nil end
 		read(hemBody[k], m)
 	end
 	local s = Hem.size(hemBody.chest)
 	if s < 0.01 then return nil end -- (somebody hides his bones)
 	if math.abs(s - 1) > 1e-4 then
-		for k in pairs(Hem.JOINTS) do Hem.times(hemBody[k], hemBody[k], 1 / s) end
+		for i = 1, #want do Hem.times(hemBody[want[i]], hemBody[want[i]], 1 / s) end
 	else
 		s = 1
 	end
@@ -330,9 +353,9 @@ local function hemPut(c, id, m, s)
 	m:SetUnpacked(M4[1], M4[2], M4[3], M4[4], M4[5], M4[6], M4[7], M4[8], M4[9], M4[10], M4[11], M4[12], 0, 0, 0, 1)
 	c:SetBoneMatrix(id, m)
 end
-local function hemFix(h, c)
+local function hemFix(h, c, chest) -- -> how large he is, if hemClear can go on from here: all joints read, the hem set by HEMS
 	local ids = h.hemIds[c]
-	local size = ids and hemJoints(ids, c)
+	local size = ids and hemJoints(ids, c, c == h.swing and ALL or FEW, chest)
 	if not size then return end
 	for i, f in ipairs(Hem.FRONT) do
 		local m = ids.front[i] and c:GetBoneMatrix(ids.front[i])
@@ -367,16 +390,19 @@ local function hemFix(h, c)
 			if c == h.moves then Hem.spin(M4, M5, M4) else Hem.loose(M4, M5, hemBody, hemRest[i], M4) end
 			hemPut(c, ids.hem[i], m, size)
 		end
+		HEMS[i] = m
 	end
+	return c == h.swing and size or nil
 end
-local function hemClear(h, c) -- the physics' hem out of him; after a fade, too: the mix of two moves lies between them, where he may be
+local function hemClear(h, c, size) -- size = hemFix's, just before with nothing in between; the physics' hem out of him; after a fade, too: the mix of two moves lies between them, where he may be
 	local ids = h.hemIds[c]
 	if not ids or not hemRest then return end
-	local size = hemJoints(ids, c)
+	local known = size ~= nil
+	size = size or hemJoints(ids, c, ALL)
 	if not size then return end
 	Hem.tick(h.hemS, CurTime())
 	for i = 1, #Hem.BONES do
-		local m = c:GetBoneMatrix(ids.hem[i])
+		local m = known and HEMS[i] or c:GetBoneMatrix(ids.hem[i])
 		if m then
 			read(M4, m)
 			if size ~= 1 then Hem.times(M4, M4, 1 / size) end
@@ -385,20 +411,21 @@ local function hemClear(h, c) -- the physics' hem out of him; after a fade, too:
 		end
 	end
 end
-local function hairSize(h, c) -- the engine's jigglebones know no size: a player made small had hair as large as before
+local function hairSize(h, c) -- -> his chest's matrix; the engine's jigglebones know no size: a player made small had hair as large as before
 	local ids = h.hemIds[c]
-	local m = ids and c:GetBoneMatrix(ids.chest)
-	if not m then return end
-	local s = Hem.size(read(M4, m))
-	if s < 0.01 or math.abs(s - 1) <= 1e-4 then return end
+	local chest = ids and c:GetBoneMatrix(ids.chest)
+	if not chest then return end
+	local s = Hem.size(read(M4, chest))
+	if s < 0.01 or math.abs(s - 1) <= 1e-4 then return chest end
 	local v = Vector(s, s, s)
 	for _, b in ipairs(h.bones) do
-		m = c:GetBoneMatrix(b[c])
+		local m = c:GetBoneMatrix(b[c])
 		if m then
 			m:SetScale(v)
 			c:SetBoneMatrix(b[c], m)
 		end
 	end
+	return chest
 end
 -- h.hemW, h.hemQ: how much of the turn, and his body's bend; from one move of his to the next over 10 frames (the models' own blend is 8 to 16)
 local function hemStep(h, name, t, fresh)
@@ -424,17 +451,17 @@ local function hairBones(h)
 end
 local function hairBlend(h, c) -- BuildBonePositions: from the other model's bones to c's own
 	if h.hemIds[c] == nil then h.hemIds[c] = hemIds(c) end
-	if c == h.swing then hairSize(h, c) end -- first: what follows counts on it
-	if c == h.now or c == h.from then hemFix(h, c) end
+	local chest, size = c == h.swing and hairSize(h, c) or nil, nil -- first: what follows counts on it
+	if c == h.now or c == h.from then size = hemFix(h, c, chest) end
 	if h.now ~= c then
-		if c == h.from and c == h.swing then hemClear(h, c) end
+		if c == h.from and c == h.swing then hemClear(h, c, size) end
 		return
 	end
 	if not h.known and c == h.moves then hairBones(h) end
 	local from = h.from and IsValid(h.from) and h.from or nil
 	local swings = c == h.moves and h.loose > 0 and IsValid(h.swing) and h.swing or nil -- the hair on its own (hairPick)
 	if not from and not swings then
-		if c == h.swing then hemClear(h, c) end
+		if c == h.swing then hemClear(h, c, size) end
 		return
 	end
 	for _, b in ipairs(h.bones) do
@@ -527,31 +554,42 @@ local function hairPlay(h, c, name, cyc)
 	return h.air, (t / h.len1 + (h.phase or 0)) % 1
 end
 
+local function dress(c, ply) if KH2Sora.KbDress then KH2Sora.KbDress(c, ply) end end -- a costume's colours (cl_kbdress.lua)
+local SORAS = { fingers = PARTS[1], hair = PARTS[2], coat = PARTS[3] }
 local function attach(ply)
 	local list = {}
-	local char = KH2Sora.CharacterOf(ply)
-	local skin = Character.models(char, "sora", KH2Sora.HasFile)
-	local mdls, named = PARTS, { fingers = PARTS[1], hair = PARTS[2], coat = PARTS[3] }
+	local char = KH2Sora.LookOf(ply) -- Roxas or a costume: his own body hidden, these in its place (sh_costume.lua)
+	local skin = KH2Sora.LookModels(char, "sora")
+	local mdls, named = PARTS, SORAS
 	if skin then
 		mdls, named = {}, {}
 		for i, m in ipairs(skin) do mdls[i], named[m[1]] = m[2], m[2] end
 		named.skin = named.body
 		mdls[#mdls + 1] = PARTS[#PARTS]
 	end
-	for _, mdl in ipairs(mdls) do
-		local c = ClientsideModel(mdl, RENDERGROUP_OPAQUE)
-		if IsValid(c) then
-			c:SetNoDraw(true) -- drawn from PostPlayerDraw only
-			putOn(c, ply)
-			c:SetPlaybackRate(0)
-			list[#list + 1] = c
-		else
-			KH2Sora.Log("PARTS could not create %s", mdl)
+	local function make(from, to)
+		for i = from, to do
+			local mdl = mdls[i]
+			local c = ClientsideModel(mdl, RENDERGROUP_OPAQUE)
+			if IsValid(c) then
+				c:SetNoDraw(true) -- drawn from PostPlayerDraw only
+				putOn(c, ply)
+				c:SetPlaybackRate(0)
+				list[#list + 1] = c
+			else
+				KH2Sora.Log("PARTS could not create %s", mdl)
+			end
 		end
 	end
+	make(1, #mdls - 1)
+	if skin and not whole(list, #skin, skin[1][2]) then
+		skin, mdls, named = nil, PARTS, SORAS
+		make(1, #mdls - 1)
+	end
+	make(#mdls, #mdls) -- the Keyblade
 	local bladeIdx = nil
 	for i, c in ipairs(list) do
-		if c:GetModel() == PARTS[#PARTS] then bladeIdx = i end
+		if c:GetModel() == PARTS[#PARTS] then bladeIdx = i; dress(c, ply) end
 	end
 	local hair, moves = nil, skin and bladeIdx == #mdls and Character.moves(char, KH2Sora.HasFile) -- all his parts are there
 	if moves then
@@ -564,7 +602,7 @@ local function attach(ply)
 			hair = hairMake(list[bladeIdx - 1], c) -- his own part stands just before the Keyblade
 		end
 	end
-	kids[ply] = { list = list, scale = scaleTargets(ply, list), scaleKeys = keys ~= nil, bladeIdx = bladeIdx, char = char, mdls = mdls, named = named, hair = hair }
+	kids[ply] = { list = list, scale = scaleTargets(ply, list), scaleKeys = keys ~= nil, bladeIdx = bladeIdx, char = char, look = skin and char or "sora", mdls = mdls, named = named, hair = hair } -- char = whom he should be, look = whom he is
 	KH2Sora.Log("PARTS attach n=%d ply=%d scalebones=%d%s", #list, ply:EntIndex(), table.Count(kids[ply].scale), skin and " as=" .. char or "")
 end
 
@@ -617,7 +655,7 @@ hook.Add("Think", "kh2sora_parts", function()
 			remove(ply, "inactive")
 		elseif standIn(ply) then
 			remove(ply, "standin")
-		elseif KH2Sora.CharacterOf(ply) ~= kids[ply].char then
+		elseif KH2Sora.LookOf(ply) ~= kids[ply].char then
 			remove(ply, "character") -- made anew just below
 		elseif lost(kids[ply]) then
 			remove(ply, "lost") -- made anew just below
@@ -661,6 +699,9 @@ hook.Add("NotifyShouldTransmit", "kh2sora_parts", function(ent, inSight)
 	end
 end)
 
+-- KH2Sora.PartsOf = the player whose parts are being drawn right now, else nil. For each part that hangs on him the engine asks for his bones again: a
+-- whole run of the player draw hooks with flags 0 that draws nothing (4 of the 5 runs in every pass). Our hooks were through with him before the first
+-- part, so they leave at once then
 -- KH2 bone scale for this frame (lerp between the two baked frames around p.frame)
 local drawing = false -- a bonemerged part's DrawModel runs the player's draw hooks again: no re-entry
 
@@ -676,6 +717,7 @@ local function applyScale(ply, k, targets, allKeys, p)
 		local a = seqKeys and seqKeys[b]
 		local ent = t[1]
 		if IsValid(ent) then
+			if ent == ply then boneMoved(ply) end
 			if a then
 				local i0 = 3 * f0
 				-- drive task 9: a frame past the keys (the base model drawing a form's longer motion: fallback) holds the
@@ -789,6 +831,7 @@ function KH2Sora.KbEnsure(ply, k)
 	local path = set ~= "00" and Keyblades.mesh(set, "sora", "r", hasModel) or nil
 	local c = path and formModel(path, ply) or nil
 	if c then
+		dress(c, ply)
 		k.kb = { ent = c, set = set }
 	elseif set ~= "00" then
 		KH2Sora.KbFallback("nomodel", set)
@@ -814,12 +857,12 @@ formRemove = function(k)
 	end
 end
 
--- a form's fingers, hair and coat (Roxas: his own three) -> { { path, skin = it is his body } .. }
+-- a form's fingers, hair and coat (Roxas: his own three; a costume: its four of that form) -> { { path, skin = it is his body } .. }
 local function formParts(char, key)
-	local as, out = Character.models(char, key, hasModel), {} -- Roxas stays Roxas in a form (user 2026-12-19)
-	for i, part in ipairs({ "fingers", "hair", "coat" }) do
-		out[i] = { as and as[i][2] or "models/kh2sora/" .. key .. "_" .. part .. ".mdl", skin = as ~= nil and as[i][1] == "body" }
-	end
+	local out = {}
+	for i, m in ipairs(KH2Sora.LookModels(char, key) or {}) do out[i] = { m[2], skin = m[1] == "body" } end -- Roxas stays Roxas in a form (user 2026-12-19)
+	if #out > 0 then return out end
+	for i, part in ipairs({ "fingers", "hair", "coat" }) do out[i] = { "models/kh2sora/" .. key .. "_" .. part .. ".mdl", skin = false } end
 	return out
 end
 -- before a boss fight (cl_fxready.lua, D-FX-26): what this player's form `want` will draw -> { path .. } | nil: no Drive, no such body. The first
@@ -830,8 +873,8 @@ function KH2Sora.FormNeeds(ply, want)
 	if not (k and key and driveOn() and hasModel(bodyPath)) then return nil end
 	local main = KH2Sora.KbOn and KH2Sora.KbOn() and KH2Sora.HeldKeyblade(ply) or nil
 	local plan, out = Forms.draw_plan(want, true, formKbSet(want), hasModel, main), { bodyPath }
-	for _, p in ipairs(formParts(k.char, key)) do out[#out + 1] = p[1] end
-	out[#out + 1] = Character.models(k.char, key, hasModel) and Character.moves(k.char, hasModel) or nil
+	for _, p in ipairs(formParts(k.look, key)) do out[#out + 1] = p[1] end
+	out[#out + 1] = Character.models(k.look, key, hasModel) and Character.moves(k.look, hasModel) or nil
 	if not Forms.DEFS[want].noKeyblade then out[#out + 1] = plan.kb_r or "models/kh2sora/kb/00_" .. key .. "_r.mdl" end
 	out[#out + 1] = plan.kb_l
 	return out
@@ -869,15 +912,26 @@ function KH2Sora.FormEnsure(ply, k)
 	end
 	if f.body then
 		f.list[1] = f.body
-		for _, p in ipairs(formParts(k.char, key)) do
-			local c = formModel(p[1], f.body)
-			if c then
-				if p.skin then f.skin = c end
-				f.list[#f.list + 1] = c
-				f.parts[#f.parts + 1] = c
+		if KH2Sora.SwimBody then KH2Sora.SwimBody(f.body, ply) end
+		local function parts(look)
+			local all, his = formParts(look, key), false
+			for _, p in ipairs(all) do
+				local c = formModel(p[1], f.body)
+				if c then
+					if p.skin then f.skin = c end
+					f.parts[#f.parts + 1] = c
+				end
+				his = his or p.skin
+			end
+			if his and not whole(f.parts, #all, all[1][1]) then
+				f.skin = nil
+				return parts("sora")
 			end
 		end
-		local moves = f.skin and Character.moves(k.char, hasModel) -- in the air his hair and clothes are his own fall's (Character.air)
+		parts(k.look)
+		for _, c in ipairs(f.parts) do f.list[#f.list + 1] = c end
+		-- in the air his hair and clothes are his own fall's (Character.air): Roxas alone, and only when all of his parts are there (f.skin; k.look, not k.char)
+		local moves = f.skin and Character.moves(k.look, hasModel)
 		moves = moves and #f.parts == 3 and formModel(moves, f.body)
 		if moves then
 			f.list[#f.list + 1] = moves
@@ -886,9 +940,9 @@ function KH2Sora.FormEnsure(ply, k)
 		-- anti task 6: a form without Keyblades (DEFS noKeyblade) has none here either
 		local noKb = Forms.DEFS[want].noKeyblade
 		f.kb_r = not noKb and formModel(plan.kb_r or "models/kh2sora/kb/00_" .. key .. "_r.mdl", f.body) or nil
-		if f.kb_r then f.list[#f.list + 1] = f.kb_r end
+		if f.kb_r then f.list[#f.list + 1] = f.kb_r; dress(f.kb_r, ply) end
 		f.kb_l = plan.kb_l and formModel(plan.kb_l, f.body) or nil
-		if f.kb_l then f.list[#f.list + 1] = f.kb_l end
+		if f.kb_l then f.list[#f.list + 1] = f.kb_l; dress(f.kb_l, ply) end
 		f.set_r, f.set_l = plan.set_r, f.kb_l and plan.set_l or nil -- keyblades task 8: DrawnKb
 		if main and not noKb and f.set_r ~= main then KH2Sora.KbFallback("nomodel", main) end
 		local sk = formScaleKeys(key)
@@ -936,6 +990,7 @@ local function formSeq(c, p)
 	c.kh2sora_seqName = p.seq
 	local id = c:LookupSequence(p.seq)
 	if not id or id < 0 then id = c:LookupSequence(p.base) end
+	if (not id or id < 0) and p.engine then id = c:LookupSequence(KH2Sora.AnimPick.FALLBACK[p.base] or p.base) end -- (most forms have no Glide of their own; cl_swim.lua makes the rest)
 	if not id or id < 0 then
 		c.kh2sora_missing = c.kh2sora_missing or {}
 		if not c.kh2sora_missing[p.base] then
@@ -947,7 +1002,7 @@ local function formSeq(c, p)
 	if id and id >= 0 then c:ResetSequence(id) end
 end
 
-local function away(ply) return KH2Sora.KbAway ~= nil and KH2Sora.KbAway(ply) end -- L3 (sh_sheath.lua)
+local function away(ply) return KH2Sora.KbAway ~= nil and KH2Sora.KbAway(ply) or KH2Sora.Swimming ~= nil and KH2Sora.Swimming(ply) end -- L3 (sh_sheath.lua); both hands are busy in the water (cl_swim.lua)
 local function drawForm(ply, k, f, p, flags)
 	if KH2Sora.ApplyDrawOrigin then KH2Sora.ApplyDrawOrigin(ply) end
 	k.lastName, k.lastCyc = p.seq, p.cycle -- (as drawParts: what he dies in)
@@ -991,6 +1046,7 @@ local function drawForm(ply, k, f, p, flags)
 	for _, c in ipairs(f.list) do
 		if IsValid(c) and c ~= other and (blade or (c ~= f.kb_r and c ~= f.kb_l)) and not (thrown and c == f.kb_r) then
 			c:InvalidateBoneCache()
+			if KH2Sora.TownLight then KH2Sora.TownLight(ply) end -- Twilight Town: his ground's colour (cl_townsky.lua)
 			if f.skin and c == f.body then c:SetupBones() else c:DrawModel(flags) end -- Roxas' parts hang on it
 		end
 	end
@@ -1010,6 +1066,7 @@ hook.Add("PrePlayerDraw", "kh2sora_parts", function(ply, flags)
 			drawing = true
 			local ok, err = pcall(drawForm, ply, k, f, p, flags)
 			drawing = false
+			if KH2Sora.TownUnlight then KH2Sora.TownUnlight() end
 			if ok then
 				k.formDrawn = true
 				return true
@@ -1145,6 +1202,7 @@ local function drawParts(ply, k, flags)
 				c:SetupBones()
 				setup = setup + (SysTime() - t1)
 			end
+			if KH2Sora.TownLight then KH2Sora.TownLight(ply) end -- his ground's colour, until TownUnlight: a part's draw runs the players' hooks first (cl_townsky.lua)
 			-- keyblades task 2 (kh2sora_dbg_kb_spike only): the shared-animation blade drawn in place of the Keyblade part
 			if i == k.bladeIdx and KH2Sora.KbSpike and ply == LocalPlayer() then
 				KH2Sora.KbSpike(ply, c, name, cyc, flags)
@@ -1159,9 +1217,10 @@ end
 hook.Add("PostPlayerDraw", "kh2sora_parts", function(ply, flags)
 	local k = kids[ply]
 	if drawing or not k then return end
-	drawing = true
+	drawing, KH2Sora.PartsOf = true, ply
 	local ok, err = pcall(drawParts, ply, k, flags)
-	drawing = false
+	drawing, KH2Sora.PartsOf = false, nil
+	if KH2Sora.TownUnlight then KH2Sora.TownUnlight() end
 	if not ok then ErrorNoHalt("kh2sora: PARTS draw error: " .. tostring(err) .. "\n") end
 end)
 

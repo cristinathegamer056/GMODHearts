@@ -80,6 +80,7 @@ _G.KH2Sora = {
 }
 local okStub, stub = pcall(require, "lib.genload_stub")
 if okStub then KH2Sora.GenLoad = stub() end
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 dofile("addon/kh2sora/lua/kh2sora/cl_fx.lua")
 
 local function sora(id, form)
@@ -395,7 +396,12 @@ check.run("smooth_switch", function()
 	check.eq(e.flow, nil, "0: nothing is computed")
 	cv.kh2sora_fx_smooth = 1
 	KH2Sora.FX.draw(FxPlay.frames(p, 0.101)); check.eq(batch, 2, "not worked out yet: KH2's step")
-	run(0.2); check.eq(e.flow, true)
+	-- the work has a share of ms in each picture: by a clock of our own, for with this PC's (os.clock) four pictures were sometimes not enough under load
+	local real, t = _G.SysTime, 0
+	_G.SysTime = function() t = t + 0.00001 return t end
+	local fine, err = pcall(run, 0.2)
+	_G.SysTime = real
+	check.eq(fine, true, tostring(err)) check.eq(e.flow, true, "worked out in four pictures")
 	KH2Sora.FX.draw(FxPlay.frames(p, 0.151)); check.eq(between, 1)
 	do -- an element the boss's loader cut meanwhile (core/fxflow.lua "cut"): no failure line
 		local real, e2 = Flow.build, { frames = e.frames }
@@ -1204,4 +1210,147 @@ check.run("a_forms_light_is_seen_only_on_a_sora_that_is_drawn", function()
 	KH2Sora.FX.budget = function() return 0 end; a.form, a.base, a.mseq = VALOR, "entry", 9; think(0.3); a.base, a.mseq = "idle", 10; think(3)
 	KH2Sora.FX.budget = real; think(1); check.eq(pic(a), 1, "after a slow decode"); check.eq(shown, 1, "one, not two")
 	_G.render, KH2Sora.FX.draw, V.entry, V.elements[2] = realRender, realDraw, nil, nil
+end)
+-- costumes plan Task 8: what belongs to a Sora in Timeless River's clothes is grey: his picture's grey copy, his corners' colours by KH2's weights
+check.run("grey_for_timeless_river", function()
+	local FxPlay = require("kh2sora.core.fxplay")
+	FILES["lua/kh2sora/gen/fxgrey.lua"] = "return { v = 1, tex = { fx9 = { 0.5, 0.25, 0 }, fx7 = { 0.5, 0.25, 0 } } }"
+	local asked = 0; KH2Sora.HasFile = function(f) asked = asked + 1; return f ~= "materials/kh2sora/fx/fx7_g.vtf" end
+	dofile("addon/kh2sora/lua/kh2sora/cl_fx.lua")
+	local old = { _G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh }
+	_G.EyeAngles = function() return { Right = function() return { x = 0, y = -1, z = 0 } end, Up = function() return { x = 0, y = 0, z = 1 } end } end
+	_G.CreateMaterial = function(n, _, kv) return kv["$basetexture"] end
+	_G.MATERIAL_TRIANGLES, _G.MATERIAL_QUADS = 2, 7
+	local said = {}
+	_G.render = { SetMaterial = function(m) said[#said + 1] = m:gsub("kh2sora/fx/", "") end }
+	local nop = function() end
+	_G.mesh = { Begin = nop, End = nop, Position = nop, TexCoord = nop, AdvanceVertex = nop, Color = function(r, g, b) said[#said] = said[#said]:gsub(" .*", "") .. " " .. r .. "," .. g .. "," .. b end }
+	cv.kh2sora_fx_smooth = 0
+	local a, b, boss = sora(1, 0), sora(2, 0), { npc = true }
+	a.IsPlayer, b.IsPlayer, boss.IsPlayer = function() return true end, function() return true end, function() return false end
+	KH2Sora.CostumeOf = function(p) return p.wears or "none" end
+	local function plain(tex) local t = {}; for _ = 1, 3 do for _, v in ipairs({ 0, 0, 0, 0, 0, 0, 0, 100, 60, 20, 255 }) do t[#t + 1] = v end end; return { frames = { { batches = { { tex = tex, blend = 0, flags = 0, verts = t } } } } } end
+	local function pic(list)
+		local p = FxPlay.new({ frameHz = 60, elements = {} })
+		for i, o in ipairs(list) do FxPlay.spawn(p, "t" .. i, { x = 0, y = 0, z = 0 }, 0, 0, o.follow, { e = plain(o.tex), owner = o.owner, by = o.by }) end
+		said = {}
+		KH2Sora.FX.draw(FxPlay.frames(p, 0))
+		return table.concat(said, " | ")
+	end
+	local COLOUR = "fx9 100,60,20"
+	check.eq(pic({ { tex = "fx9", owner = a }, { tex = "fx9", owner = b } }), COLOUR .. " | " .. COLOUR)
+	a.wears = "wi"; b.wears = "nm"
+	check.eq(pic({ { tex = "fx9", owner = a }, { tex = "fx9", owner = b } }), "fx9_g 65,65,65 | " .. COLOUR, "two side by side")
+	check.eq(pic({ { tex = "fx9", by = a }, { tex = "fx9", follow = a }, { tex = "fx9", owner = boss }, { tex = "fx9" } }), "fx9_g 65,65,65 | fx9_g 65,65,65 | " .. COLOUR .. " | " .. COLOUR, "his hit spark, what hangs on him; not a boss's, not nobody's")
+	check.eq(pic({ { tex = nil, owner = a } }), "vgui/white 70,70,70", "no picture: KH2's own weights"); check.eq(pic({ { tex = "fx8", owner = a } }), "fx8 100,60,20", "a picture without a copy keeps its colours, its corners too")
+	for _ = 1, 3 do check.eq(pic({ { tex = "fx7", owner = a } }), "fx7 100,60,20", "its copy is not on this PC") end
+	check.eq(asked, 2, "asked once a picture")
+	a.wears = nil; check.eq(pic({ { tex = "fx9", owner = a } }), COLOUR, "changed while it runs")
+	FILES["lua/kh2sora/gen/fxgrey.lua"] = nil; dofile("addon/kh2sora/lua/kh2sora/cl_fx.lua"); a.wears = "wi"
+	check.eq(pic({ { tex = "fx9", owner = a } }), COLOUR, "a build without them: as before")
+	KH2Sora.CostumeOf, KH2Sora.HasFile = nil, nil
+	_G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh = old[1], old[2], old[3], old[4]
+end)
+
+-- .. and every way there knows whose it is
+check.run("grey_knows_whose", function()
+	FILES["lua/kh2sora/gen/fxgrey.lua"] = "return { v = 1, tex = { fx9 = { 0.5, 0.25, 0 } } }"
+	dofile("addon/kh2sora/lua/kh2sora/cl_fx.lua")
+	KH2Sora.CostumeOf = function(p) return p.wears or "none" end
+	local El = GEN["kh2sora/gen/fx.lua"].elements
+	local one = { frames = { { batches = {} } } }; for _ = 1, 600 do one.frames[#one.frames + 1] = one.frames[1] end
+	for _, n in ipairs({ "hit", "hit_finish", "hit_guard", "sys11", "sys12", "sys13", "kbappear" }) do El[n] = one end
+	local function by(elem)
+		local w, real = nil, KH2Sora.FX.draw
+		KH2Sora.FX.draw = function(l) for _, f in ipairs(l) do if f.elem == elem then w = f.inst.owner or f.inst.by or f.inst.kb or f.inst.follow or "nobody" end end end
+		hooks["PostDrawTranslucentRenderables/kh2sora_fx"](false, false, false); KH2Sora.FX.draw = real
+		return w
+	end
+	local function think() now, frameNo = now + 0.05, frameNo + 1; hooks["Think/kh2sora_fx"]() end
+	-- the Guard's and the deflect's spark
+	local a = hitter(1, 0)
+	local n, m = 1, 1
+	a.GetBlockSeq, a.GetBlockDir, a.GetSparkSeq, a.GetSparkDir = function() return n end, function() return Vector(1, 0, 0) end, function() return m end, function() return Vector(1, 0, 0) end
+	players = { a }; think(); think(); n = 2; think(); check.eq(by("sys11"), a, "Guard"); m = 2; think(); check.eq(by("sys13"), a, "deflect")
+	-- his hit's
+	KH2Sora.CombatGen = { atkp = { [1] = { effect = 1, power = 5 } } }
+	a.mode, a.base, a.atk, a.frame = 12, "a300", 0, 12; KH2Sora.FX.on_hit(a, Vector(1, 2, 3), nil, 0, false, 1, false, 0)
+	check.eq(by("hit"), a, "hit")
+	-- the ribbon of his Keyblade, and a mesh that is kept (what stays the same is drawn from it)
+	local Trail, Pick = require("kh2sora.core.trail"), require("kh2sora.core.fxpick")
+	local old = { _G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh, _G.Mesh, _G.EyePos, _G.ScrW, Trail.new, Trail.strip, Pick.trail_quads }
+	_G.CreateMaterial = function(_, _, kv) return kv["$basetexture"] end
+	_G.EyeAngles = function() return { Forward = function() return Vector(1, 0, 0) end, Right = function() return Vector(0, -1, 0) end, Up = function() return Vector(0, 0, 1) end } end
+	_G.MATERIAL_TRIANGLES, _G.MATERIAL_QUADS = 2, 7
+	local nop, said, kept, into = function() end, {}, 0, nil
+	_G.render = { SetMaterial = function(x) said[#said + 1] = x:gsub("kh2sora/fx/", "") end }
+	_G.mesh = { Begin = function(x) into = type(x) == "table" and x or nil end, End = nop, Position = nop, TexCoord = nop, AdvanceVertex = nop,
+		Color = function(r, g, b) local c = " " .. r .. "," .. g .. "," .. b; if into then into.c = c else said[#said] = said[#said]:gsub(" .*", "") .. c end end }
+	Trail.new = function() return setmetatable({}, { __index = function(_, k) return k == "active" or nil end, __newindex = nop }) end
+	Trail.strip = function() return {} end
+	Pick.trail_quads = function() local v = {}; for i = 1, 4 do for _, x in ipairs({ i, i, i, 0, 0, 100, 60, 20, 255 }) do v[#v + 1] = x end end return v end
+	El.kiseki = { tex = "fx9", blend = 0, segs = 4 }
+	dofile("addon/kh2sora/lua/kh2sora/cl_fx.lua")
+	KH2Sora.BladeDrawn = function() return false end
+	a.Alive, a.LookupBone = function() return true end, function() return nil end
+	local function ribbon() said = {}; frameNo = frameNo + 1; hooks["PostPlayerDraw/kh2sora_fx"](a); hooks["PostDrawTranslucentRenderables/kh2sora_fx"](false, false, false); return table.concat(said, " | ") end
+	think(); a.wears = "none"; check.eq(ribbon(), "fx9 100,60,20"); a.wears = "wi"; check.eq(ribbon(), "fx9_g 65,65,65", "his ribbon")
+	-- kept
+	local function u(v) v = v % 65536; return string.char(v % 256, math.floor(v / 256)) end
+	local q = {}; for i = 1, 60 do q[i] = u(i) .. u(i % 7) .. u(i % 5) .. u(0) .. u(0) end
+	local sky = { tex = "fx9", blend = 0, flags = 0, n = 60, p = table.concat(q), c = (u(0) .. u(0) .. string.char(100, 60, 20, 255)):rep(60), q = { 1, 1, 1 / 1024 } }
+	local FxPlay, frames = require("kh2sora.core.fxplay"), {}
+	for i = 1, 90 do frames[i] = { batches = { sky } } end
+	_G.Mesh = function() kept = kept + 1; return { Draw = function(s) said[#said] = said[#said] .. s.c .. " kept" end, Destroy = nop } end
+	_G.EyePos = function() return Vector(0, 0, 0) end
+	_G.ScrW = function() return 1000 end
+	_G.string.SetVector = nop
+	cv.kh2sora_test_fxplain, cv.kh2sora_test_fxlook, cv.kh2sora_fx_smooth = 0, 1, 0
+	local p = FxPlay.new({ frameHz = 60, elements = {} })
+	FxPlay.spawn(p, "t", { x = 0, y = 0, z = 0 }, 0, 0, nil, { e = { frames = frames }, owner = a })
+	local function draw(f) frameNo, said = frameNo + 1, {}; KH2Sora.FX.draw(FxPlay.frames(p, f / 60 + 1e-4)); return table.concat(said, " | ") end
+	a.wears = "none"; local s; for f = 1, 12 do s = draw(f) end
+	check.eq(s:find("^fx9 .*kept$") ~= nil and s:find("_g", 1, true) == nil, true, s)
+	local coloured = s
+	a.wears = "wi"; for f = 13, 24 do s = draw(f); check.eq(s:find("^fx9_g ") ~= nil, true, "at once, not the kept one: " .. s) end
+	check.eq(s:find("kept", 1, true) ~= nil and kept == 2, true, "a mesh of its own")
+	local r, g, b = s:match(" (%d+),(%d+),(%d+)"); check.eq(r == g and g == b, true, s)
+	a.wears = "none"; check.eq(draw(25), coloured)
+	_G.string.SetVector, cv.kh2sora_test_fxplain, cv.kh2sora_test_fxlook = nil, 1, nil
+	KH2Sora.CostumeOf, KH2Sora.BladeDrawn, El.kiseki = nil, nil, nil
+	for _, k in ipairs({ "hit", "hit_finish", "hit_guard", "sys11", "sys12", "sys13", "kbappear" }) do El[k] = nil end
+	_G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh, _G.Mesh, _G.EyePos, _G.ScrW, Trail.new, Trail.strip, Pick.trail_quads = unpack(old, 1, 10)
+	FILES["lua/kh2sora/gen/fxgrey.lua"] = nil
+end)
+
+-- the Drive orbs (cl_orbs.lua): their element as it is, KH2's glow on the Sora who took one
+check.run("orb_element_and_glow", function()
+	local E = GEN["kh2sora/gen/fx.lua"].elements
+	local one = { batches = { { blend = 0, flags = 1, verts = { 0, 0, 0, -1, 1, 0, 0, 255, 255, 255, 255, 0, 0, 0, 1, 1, 0, 0, 255, 255, 255, 255, 0, 0, 0, -1, -1, 0, 0, 255, 255, 255, 255 } } } }
+	E.orb = { frames = { one, one }, small = 0.9, big = 1.7, half = true }
+	E.orbglow = { frames = { one, one, one, one }, bound = true, half = true }
+	local p = sora(9, 0)
+	players = { p }
+	check.eq(KH2Sora.FX.elem("orb"), E.orb); check.eq(KH2Sora.FX.elem("no"), nil)
+	check.eq(KH2Sora.FX.body(p, "orbglow", 33), true); check.eq(KH2Sora.FX.body(p, "orbglow_big", 33), false, "a build without it")
+	local inst
+	for _, i in ipairs(KH2Sora.FX.live()) do if i.owner == p then inst = i end end
+	check.eq(inst.up, 33); check.eq(inst.follow, p); check.eq(inst.pos.z, 33); now = now + 5 -- (over: nothing to draw)
+	local n = 0
+	KH2Sora.DrawOrbs = function() n = n + 1 end
+	local draw = hooks["PostDrawTranslucentRenderables/kh2sora_fx"]
+	draw(false, false, false); draw(true, false, false); draw(false, true, false); check.eq(n, 1)
+	cv.kh2sora_feature_fx = 0
+	draw(false, false, false); check.eq(n, 2, "an orb is seen with the effects off too"); check.eq(KH2Sora.FX.body(p, "orbglow", 33), false)
+	check.eq(KH2Sora.FX.elem("orb"), E.orb)
+	cv.kh2sora_feature_fx = 1
+	logs = {}
+	KH2Sora.DrawOrbs = function() error("broken") end
+	KH2Sora.FX.body(p, "orbglow", 33); now = now + 5
+	draw(false, false, false); draw(false, false, false)
+	check.eq(count("FX the Drive orbs could not be drawn: .*broken"), 1, "said once")
+	n = 0
+	for _, i in ipairs(KH2Sora.FX.live()) do if i.owner == p then n = n + 1 end end
+	check.eq(n, 0, "the rest of the picture goes on")
+	KH2Sora.DrawOrbs = nil; E.orb, E.orbglow = nil, nil
 end)

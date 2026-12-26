@@ -38,6 +38,7 @@ local function world()
 		FormGen = { [2] = { motion = { a300 = { shots = { { 10, 25 }, { 20, 26 }, { 30, 27 } }, tip = { [10] = { 0, 100, 50 } } } } } },
 		Sound = { play_effect = function(_, e, f) sounds[#sounds + 1] = e .. ":" .. tostring(f) end },
 	}
+	dofile("addon/kh2sora/lua/kh2sora/sh_mapask.lua")
 	dofile("addon/kh2sora/lua/kh2sora/cl_shots.lua")
 end
 local function sora(id)
@@ -134,6 +135,23 @@ check.run("hit_wall_gone", function()
 	frames(2); check.eq(count("why=gone"), 1, "he reverted"); check.eq(#code, 1, "no burst")
 	one(function() wallX = Units.khcm_to_u(20) end) -- the tip is behind a wall
 	check.eq(count("why=wall"), 1); check.eq(#KH2Sora.ShotsDrawn(), 0)
+end)
+
+check.run("Twilight Town: another player's bullets end at KH2's attack wall, those of one without this ground fly on", function()
+	for _, plain in ipairs({ false, true }) do
+		world()
+		KH2Sora.MapGround({ valid = true, kh2sora_townground = true })
+		KH2Sora.TownWalls = function(set) return set == "attack" or nil end
+		local x = Units.khcm_to_u(200)
+		KH2Sora.TownRay = function(_, a, b) if a.x < x and b.x >= x then return (x - a.x) / (b.x - a.x), "w", -1, 0, 0 end end
+		util.TraceLine = function(t) return { Hit = false, StartSolid = false, Fraction = 1, HitPos = t.endpos } end
+		VM.__sub, VM.__add = function(a, b) return V(a.x - b.x, a.y - b.y, a.z - b.z) end, function(a, b) return V(a.x + b.x, a.y + b.y, a.z + b.z) end
+		VM.__mul = function(a, k) return V(a.x * k, a.y * k, a.z * k) end
+		local p = sora(1) p.kh2sora_townplain = plain or nil
+		p.pick.frame = 1; hooks.Think(); p.pick.frame = 10; hooks.Think(); frames(20)
+		local n = 0 for _, l in ipairs(logs) do if l:find("why=wall", 1, true) then n = n + 1 end end
+		check.eq(n > 0, not plain, plain and "plain" or "has it")
+	end
 end)
 
 check.run("targets_follow", function()

@@ -68,6 +68,7 @@ local function withFx()
 	S.FX = { code = function(p, what, at, tag) fx[#fx + 1] = p.i .. what; return 1 end, code_end = function(p, tag) ended[#ended + 1] = tag end,
 		shot_spark = function(p, id, _, missed) sparks[#sparks + 1] = id .. tostring(missed) end }
 end
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 dofile("addon/kh2sora/lua/kh2sora/sh_limit.lua")
 local function fresh()
 	me, two, three = sora(1), sora(2), sora(3)
@@ -90,16 +91,26 @@ end
 local function seen(t, v) local n = 0 for _, l in ipairs(t) do if l:find(v, 1, true) then n = n + 1 end end return n end
 
 check.run("cl_limit_throw", function()
+	local dressed, was = {}, KH2Sora.KbDress
+	KH2Sora.KbDress = function(e, p) dressed[#dressed + 1] = p end
 	fresh(); withFx()
 	run(two, "limit", "k421")
 	frames(7); check.eq(S.KbThrown(two), false, "in his hand until GFR 8"); frames(2)
 	check.eq(S.KbThrown(two), true); check.eq(S.KbThrown(me), false, "his own only"); check.eq(blades, 1)
+	check.eq(dressed[#dressed], two, "in the colours of his costume"); KH2Sora.KbDress = was
 	check.eq(S.LimitHitAtkp(two, "k421"), 1866); check.eq(S.LimitHitAtkp(two, "k422"), 1867); check.eq(S.LimitHitAtkp(me, nil), nil)
 	frames(30); check.eq(seen(logs, "LSHOTDRAW spawn ply=2 kind=raid n=1"), 1, "once")
 	run(two, "limit", "k423"); frames(1)
 	check.eq(S.KbThrown(two), false, "the catch"); check.eq(blades, 0); check.eq(table.concat(fx, " "), "2trail 2catch"); check.eq(#ended, 1)
 	run(two, "limit", "k421"); frames(10); run(two, "flinch", nil); two.motion = nil; frames(1)
 	check.eq(S.KbThrown(two), false, "hit"); check.eq(seen(logs, "why=cut"), 1); check.eq(seen(fx, "catch"), 1, "no catch")
+end)
+
+-- a map without a 3D sky (gm_twilight_town) has its sky in the main picture: GMod says sky = true, sky3d = false there (live 2026-12-24)
+check.run("cl_limit_no_3d_sky", function()
+	fresh(); withFx(); run(two, "limit", "k421"); frames(9)
+	local draw = hooks["PostDrawOpaqueRenderables/kh2sora_limit"]
+	blades = 0; draw(false, true, true); draw(true, false, false); draw(false, true); check.eq(blades, 0); draw(false, true, false); check.eq(blades, 1)
 end)
 
 check.run("cl_limit_ring", function()

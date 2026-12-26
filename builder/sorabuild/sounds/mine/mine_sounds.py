@@ -42,10 +42,14 @@ import mine_effects  # noqa: E402
 import mine_misc  # noqa: E402
 sys.path.append(os.path.normpath(os.path.join(HERE, "..", "..", "..")))   # builder/
 from boss import roster  # noqa: E402
+from costume import roster as wardrobe  # noqa: E402
 
 TOOLS = os.path.normpath(os.path.join(HERE, "..", ".."))
 FX = os.path.join(TOOLS, "fx")
 BANK_DIRS = ["se", "voice/us/battle"]
+# The costumes' own voice (builder/costume/voice.py): fetched after this runs, so it lies here only from the second run of a kept folder on, and it may be
+# damaged (it is optional). Never looked at: the recipe is the same with and without it
+OTHERS = {v + ".win32.scd" for v in wardrobe.VOICE.values()}
 
 # OUR constants -------------------------------------------------------------------------------------------------------
 LVUP_WAV = "se/se000/025.wav"            # steps/fx.py sfx_lvup_wav reads it directly (not through sndsrc): always in
@@ -99,7 +103,7 @@ def all_banks(kh2, cache=None):
                 p = os.path.join(kh2, pk, sub, bd)
                 if os.path.isdir(p):
                     rels.update(bd + "/" + f for f in os.listdir(p) if f.endswith(".win32.scd"))
-    return sorted(rels)
+    return sorted(rels - OTHERS)
 
 
 def full_table(kh2, cache):

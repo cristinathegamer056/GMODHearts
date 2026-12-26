@@ -224,6 +224,7 @@ local function load(o)
 				table.sort(drawn, function(a, b) return a.ord < b.ord end) -- (as they started, for the tests that count on it)
 			end },
 	}
+	assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_boss.lua"))()
 	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_bossfx.lua"))()
 end

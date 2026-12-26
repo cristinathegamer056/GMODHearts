@@ -338,6 +338,7 @@ local soralevel = { v = 2, hp = 120, lv = {}, hpl = {} }
 -- boss fix wave A1: HP 100 at every level (= the stub players' 100 at kh2sora_hp_scale 1: the damage tests see no change)
 for l = 1, 99 do soralevel.lv[l] = { str = 30, mag = 20, def = 12 }; soralevel.hpl[l] = 90 end
 _G.KH2Sora = {
+	Say = function(p, l) p:ChatPrint(l) end,
 	Log = function(fmt, ...) logs[#logs + 1] = string.format(fmt, ...) end,
 	IsDead = function() return false end,
 	ReactStart = function() end,
@@ -356,6 +357,7 @@ _G.AddCSLuaFile = function() end
 _G.MASK_PLAYERSOLID, _G.MASK_SOLID_BRUSHONLY, _G.MOVETYPE_NONE, _G.SOLID_BBOX, _G.COLLISION_GROUP_NPC, _G.SIMPLE_USE, _G.DMG_SLASH = 1, 2, 0, 2, 9, 3, 4
 _G.MOVETYPE_VPHYSICS = 6
 _G.include = function(p) return assert(loadfile("addon/kh2sora/lua/" .. p))() end
+assert(loadfile("addon/kh2sora/lua/kh2sora/sh_mapask.lua"))()
 
 local V = {}
 V.__index = V

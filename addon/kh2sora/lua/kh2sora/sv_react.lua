@@ -212,7 +212,7 @@ local function trace(ent, s, e, by, skip)
 	local mn, mx = ent:OBBMins(), ent:OBBMaxs()
 	local filter = IsValid(by) and { ent, by } or { ent }
 	for o in pairs(skip or {}) do filter[#filter + 1] = o end
-	return util.TraceHull({ start = s, endpos = e, mins = mn, maxs = mx, filter = filter,
+	return util.TraceHull({ start = s, endpos = e, mins = mn, maxs = mx, filter = KH2Sora.NotTown(ent, filter),
 		mask = ent:IsPlayer() and MASK_PLAYERSOLID or MASK_NPCSOLID })
 end
 

@@ -13,6 +13,9 @@ VM.__eq = function(a, b) return a.x == b.x and a.y == b.y and a.z == b.z end
 function VM.__sub(a, b) return Vector(a.x - b.x, a.y - b.y, a.z - b.z) end
 function VM.__add(a, b) return Vector(a.x + b.x, a.y + b.y, a.z + b.z) end
 function VM.__mul(a, k) return Vector(a.x * k, a.y * k, a.z * k) end
+function VM:Sub(b) self.x, self.y, self.z = self.x - b.x, self.y - b.y, self.z - b.z end
+function VM:Add(b) self.x, self.y, self.z = self.x + b.x, self.y + b.y, self.z + b.z end
+function VM:Mul(k) self.x, self.y, self.z = self.x * k, self.y * k, self.z * k end
 function VM:DistToSqr(b) local d = self - b return d.x * d.x + d.y * d.y + d.z * d.z end
 _G.Vector = function(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, VM) end
 _G.Angle = function(p, y, r) return { p = p, y = y, r = r } end
@@ -208,4 +211,50 @@ check.run("D-BOSS-71: in the end scene his own pose crawls evenly at 144 fps", f
 	end
 	check.eq(n > 300, true)
 	KH2Sora.BossSceneTick = nil
+end)
+
+-- Garry's Mod's movement has him (sh_engmove.lua): no idle pose in the water
+check.run("deep water and ladders: KH2's motions he has, by time in the water and by his height on a ladder; no sounds or effects of theirs; himself again on land", function()
+	for _, own in ipairs({ true, false }) do
+		for _, form in ipairs({ 0, 5 }) do
+			hold, waits, KH2Sora.DownT0 = nil, nil, nil
+			local p, way, v = player(Pack.mode_id("run")), nil, 150
+			cv.kh2sora_feature_drive = 1
+			p.GetKS_form = function() return form end
+			me = own and p or player(0)
+			p.OnGround = function() return false end
+			p.GetVelocity = function() return { x = v, y = 0, z = 0 } end
+			KH2Sora.EngineWay, KH2Sora.EngineDeep = function(q) return q == p and way or nil end, function() return true end
+			for _ = 1, 10 do frame(p) end
+			check.eq(frame(p).engine, nil)
+			p.mode, way = 0, "water"
+			local a = frame(p); check.eq(a.base, "glide"); check.eq(a.engine, true); check.eq(a.mode, "none"); check.eq(a.form, form ~= 0 and form or nil)
+			local f = a.frame; check.eq(frame(p).frame > f, true, "it runs")
+			KH2Sora.EngineDeep = function() return false end
+			check.eq(frame(p).base, "fall"); p.OnGround = function() return true end; check.eq(frame(p).base, "run", "he wades")
+			KH2Sora.EngineDeep, p.OnGround = function() return true end, function() return false end; frame(p)
+			v = 0; a = frame(p); check.eq(a.base, "fall"); check.eq(a.frame >= 12, true, "its loop, not its start: " .. a.frame)
+			way, p.pos = "ladder", Vector(0, 0, 100)
+			a = frame(p); check.eq(a.base, "climb"); f = a.frame; check.eq(f >= 20 and f <= 30, true)
+			for _ = 1, 30 do check.eq(frame(p).frame, f, "still") end
+			p.pos = Vector(0, 0, 105); check.eq(frame(p).frame ~= f, true, "with his way")
+			way, p.mode = nil, Pack.mode_id("run"); a = frame(p); check.eq(a.engine, nil); if not own then check.eq(a.base, "run") end
+		end
+	end
+	KH2Sora.EngineWay, cv.kh2sora_feature_drive = nil, nil
+end)
+
+check.run("the skateboard: he leans with the ground and is drawn lower by what the hill's edge lifts his middle; the board's file not there: as ever", function()
+	hold, waits = nil, nil
+	local p = player(Pack.mode_id("run"))
+	me = p
+	for _ = 1, 5 do frame(p) end
+	local z = frame(p).draw_org.z
+	KH2Sora.BoardFloor = function(who, pick, at) check.eq(who, p); check.eq(pick.mode, "run"); check.near(at.z, 0, 1e-6) return 7 end
+	KH2Sora.BoardAngle = function(_, yaw) return Angle(-20, yaw, 5) end
+	check.near(frame(p).draw_org.z, z - 7, 1e-6)
+	local ang; p.SetPlaybackRate, p.SetCycle, p.SetRenderAngles = function() end, function() end, function(_, a) ang = a end
+	hooks["UpdateAnimation/kh2sora_anim"](p); check.eq(ang.p, -20); check.eq(ang.r, 5)
+	KH2Sora.BoardFloor, KH2Sora.BoardAngle = nil, function() return nil end
+	frame(p); hooks["UpdateAnimation/kh2sora_anim"](p); check.eq(ang.p, 0); KH2Sora.BoardAngle = nil; hooks["UpdateAnimation/kh2sora_anim"](p); check.eq(ang.r, 0)
 end)
