@@ -371,6 +371,7 @@ setInt("kh2sora_set_drive_always", "kh2sora_drive_always", 0, 1, "drive always f
 setInt("kh2sora_set_stance_range", "kh2sora_stance_range", 3, 50, "stance range") -- metres
 setInt("kh2sora_set_mp_max", "kh2sora_mp_max", 10, 999, "mp max") -- magic task 1
 setInt("kh2sora_set_magic_level", "kh2sora_magic_level", 1, 3, "magic level") -- magic task 8
+setInt("kh2sora_set_curaga_full", "kh2sora_curaga_full", 0, 1, "curaga full")
 setInt("kh2sora_set_hp_max", "kh2sora_hp_max", 10, 999, "hp max")
 setInt("kh2sora_set_ap_max", "kh2sora_ap_max", 0, 999, "ap max") -- HUD H4
 setInt("kh2sora_set_item_uses", "kh2sora_item_uses", 1, 9, "item uses") -- items task 4

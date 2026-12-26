@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from . import skrg, smd
+from . import roxasforms, skrg, smd
 
 OWN_FIRST = 240    # after Sora's 228 body bones and his Keyblade chain's 12
 NEAR = 0.05        # cm: "the same place" (measured 0.00 on every pair, PC and PS2)
@@ -44,6 +44,63 @@ def read_bones(mdlx):
         parents.append(p)
         bind[b] = bind[p] @ m if p >= 0 else m
     return parents, bind
+
+
+def no_stripe(tx):
+    """his small clothes picture (256 x 256, the same on the disc and in the PC's .mdlx; DATA) with the inner side of his sleeve's top in the colour of the cloth below it. It
+    is painted dark there and shows as a black slanted stripe beside the checkerboard whenever the sleeve leaves the chest; the PC version's sharper picture has it in the
+    cloth's colour (decided, 2026-12-26). Place: u 22 .. 73, v 20 .. 37, down to the first light point of each column; another picture: as it is"""
+    if (tx.w, tx.h) != (256, 256):
+        return tx
+    px = np.frombuffer(bytes(tx.bgra), np.uint8).reshape(256, 256, 4).copy()
+    light, some = px[..., :3].astype(float) @ (.114, .587, .299), []
+    for u in range(22, 73):
+        if not (light[24:35, u] < 72).any():
+            continue
+        v = next((v for v in range(26, 40) if light[v, u] >= 110 and light[v - 1, u] < 110), None)
+        if v:
+            px[20:v + 1, u, :3] = np.median([px[w, u, :3] for w in range(v, v + 3) if light[w, u] >= 110], 0)   # (the checkerboard may begin at once)
+            some.append((u, v))
+    if not some:
+        return tx
+    spot = np.frombuffer(bytes(tx.bgra), np.uint8).reshape(256, 256, 4)[24:32, 26:66, :3].reshape(-1, 3)
+    px[63:79, 121:136, :3] = np.median(spot[spot @ (.114, .587, .299) < 72], 0)   # the inside of his jacket (lining): grey and black here, that dark in the PC version's
+    out = px.copy()   # (each column has its own colour: softened across)
+    for u, v in some:
+        out[20:v + 1, u, :3] = np.round(np.mean([px[20, w, :3] for w, _ in some if abs(w - u) < 3], 0))
+    return replace(tx, bgra=out.tobytes())
+
+
+INSIDE, DARK = (34, 20, 62, 37), (122.5, 65.0, 133.5, 76.0)   # u0, v0, u1, v1 in points of 256 (DATA): where the disc's model has the inside of his jacket; the PC's place for it
+
+
+def lining(mdl):
+    """the disc's model takes the inside of his jacket from the same dark spot of the picture as the inner side of his sleeve, which no_stripe paints light: it goes to the
+    place the PC's model has for it, which no_stripe paints in that dark (DATA). Only a piece that lies in that spot as a whole, so the sleeve stays; the PC's model: as it is"""
+    pics = [mdl.idx[g.first:g.first + g.n].reshape(-1, 3).astype(int) for g in mdl.groups if g.tex == 0 and not g.attr & skrg.ATTR_WEAPON]
+    if not pics:
+        return mdl
+    tris, uv = np.concatenate(pics), np.stack([mdl.verts["u"], mdl.verts["v"]], -1).astype(float) * 256
+    piece = {}   # a corner's place on the picture -> the piece it belongs to
+
+    def top(a):
+        while piece.setdefault(a, a) != a:
+            a = piece[a]
+        return a
+    at = [tuple(p) for p in np.round(uv * 4).astype(int).tolist()]
+    for a, b, c in tris:
+        piece[top(at[b])] = top(at[a])
+        piece[top(at[c])] = top(at[a])
+    boxes = {}
+    for i in np.unique(tris):
+        boxes.setdefault(top(at[i]), []).append(int(i))
+    move = [i for some in boxes.values() if (uv[some] >= INSIDE[:2]).all() and (uv[some] <= INSIDE[2:]).all() for i in some]
+    if not move:
+        return mdl
+    lo, hi, v = uv[move].min(0), uv[move].max(0), mdl.verts.copy()
+    new = (np.array(DARK[:2]) + (uv[move] - lo) / np.maximum(hi - lo, 1e-6) * np.subtract(DARK[2:], DARK[:2])) / 256
+    v["u"][move], v["v"][move] = new[:, 0], new[:, 1]
+    return replace(mdl, verts=v)
 
 
 def _turn(a, b):
@@ -245,8 +302,8 @@ def model(body, part):
     return f"roxas/{body}_{part}"
 
 
-def qc_text(body, part, ref_smd, bones, own, scale):
-    """one mesh-only model that plays <body>'s own sequences (as the Keyblades: kbshared.mesh_qc)"""
+def qc_text(body, part, ref_smd, bones, own, scale, skins=()):
+    """one mesh-only model that plays <body>'s own sequences (as the Keyblades: kbshared.mesh_qc); skins = roxasforms.skins' rows"""
     out = [f'$modelname "kh2sora/{model(body, part)}.mdl"', '$cdmaterials "models/kh2sora/"', '$surfaceprop "flesh"', '$illumposition 0 0 32',
            f'$body "body" "{ref_smd}"']
     out += [f'$bonemerge "{bone_name(b)}"' for b in bones]
@@ -257,7 +314,7 @@ def qc_text(body, part, ref_smd, bones, own, scale):
                        f'\t\tyaw_stiffness {k}\n\t\tyaw_damping {d}\n\t\tpitch_stiffness {k}\n\t\tpitch_damping {d}\n\t\tangle_constraint {a}\n\t}}\n}}')
     out.append(f'$includemodel "kh2sora/{body}_{"fingers" if part == "fingers" else "body"}.mdl"')
     out.append(f'$sequence "reference" "{ref_smd}"')
-    return "\n".join(out) + "\n"
+    return "\n".join(out) + "\n" + roxasforms.texturegroup(skins)
 
 
 def lua_text(rows):

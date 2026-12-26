@@ -387,3 +387,9 @@ check.run("fxdrive_hurried", function() -- what is needed now against what is on
 	check.eq(c.elems.x ~= nil, true); check.eq(FxDrive.hurried(c), false, "done: the rest has time")
 	FxDrive.want(c, { "b" }, true); FxDrive.drop(c, function() return true end); FxDrive.want(c, { "b" }); check.eq(FxDrive.hurried(c), false)
 end)
+
+check.run("near_picked: Anti Form in his own Drive list is made ready from its price there on, else from what the roll takes", function()
+	local idx, defs = { forms = { valor = {}, anti = {} } }, { { key = "valor", cost = 3 }, { key = "anti", cost = 9, pickCost = 3 } }
+	local function near(pts, own) return table.concat(FxDrive.near(idx, defs, pts, function() return true end, own), ",") end
+	check.eq(near(300), "valor"); check.eq(near(900), "valor,anti"); check.eq(near(249, true), ""); check.eq(near(250, true), "anti,valor")
+end)

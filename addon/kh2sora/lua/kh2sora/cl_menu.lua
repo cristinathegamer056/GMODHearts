@@ -176,6 +176,7 @@ end
 concommand.Add("kh2sora_menu_drive_fill", menuDriveFill)
 intCommand("kh2sora_menu_mp_max", "mp max", "kh2sora_set_mp_max", 10, 999) -- magic task 1
 intCommand("kh2sora_menu_magic_level", "magic level", "kh2sora_set_magic_level", 1, 3) -- magic task 9
+intCommand("kh2sora_menu_curaga_full", "curaga full", "kh2sora_set_curaga_full", 0, 1)
 local Magic = include("kh2sora/core/magic.lua")
 local function two() return GetConVar("kh2sora_feature_magic2"):GetBool() end -- magic 2: Magnet and Reflect too
 local function shortcutList() return Magic.shortcuts(GetConVar("kh2sora_magic_shortcuts"):GetString(), two()) end

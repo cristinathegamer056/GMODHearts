@@ -79,6 +79,8 @@ CreateConVar("kh2sora_feature_float", "1", FCVAR_REPLICATED, "1 = a beaten Sora 
 -- costumes plan task 3 (sh_costume.lua): Sora's world costumes; each player chooses with kh2sora_costume. A look only
 CreateConVar("kh2sora_feature_nametags", "1", FCVAR_REPLICATED, "1 = players see each other's names and health over their heads (multiplayer; each player's own kh2sora_nametags); 0 = nobody does, for example for hide and seek", 0, 1)
 CreateConVar("kh2sora_feature_costumes", "1", FCVAR_REPLICATED, "1 = Sora can wear his world costumes (each player's own kh2sora_costume; needs a build with them); 0 = everybody sees his normal clothes", 0, 1)
+-- Roxas's own clothes in the Drive Forms (sh_formclothes.lua); each player chooses with kh2sora_form_clothes. A look only
+CreateConVar("kh2sora_feature_formclothes", "1", FCVAR_REPLICATED, "1 = Roxas has clothes of his own in each Drive Form (each player's own kh2sora_form_clothes; needs a build with them); 0 = everybody sees his normal clothes", 0, 1)
 CreateConVar("kh2sora_debug_camera", "0", FCVAR_REPLICATED, "1 = log the KH2 camera (kh2sora: CAM ...)", 0, 1)
 -- s7 combo-smooth: KH2's battle mode (an enemy within 1200 cm: battle idle / walk / run, the pose every ground swing starts
 -- and ends on; core/bstance.lua) and the drawn facing / motion time between physics steps and ticks (core/drawsmooth.lua). Both default 1 since s7 (combo_smooth.live passed, approved)
@@ -143,6 +145,11 @@ CreateConVar("kh2sora_master_level", "7", FCVAR_REPLICATED, "Master Form level 1
 CreateConVar("kh2sora_master_keyblade", "10", FCVAR_REPLICATED, "Keyblade set code in Master's form slot (KH2 W_EX010_<code>; never 00; the GMODHearts menu picks it)")
 -- anti task 5: Drive Forms stage 6 (Anti Form, needs kh2sora_feature_drive 1; no other ConVar: project decision); 0 = main
 CreateConVar("kh2sora_feature_anti", "1", FCVAR_REPLICATED, "1 = KH2 Anti Form (Drive Forms stage 6; needs kh2sora_feature_drive 1): KH2's form roll on every Drive, Anti's body, hits and rules", 0, 1)
+-- Anti Form in the Drive list (decided, 2026-12-26; ours, D-AF-17): the host's switch lets it, each player's own setting asks for it
+CreateConVar("kh2sora_feature_antipick", "1", FCVAR_REPLICATED, "1 = players may put Anti Form into their own Drive list (kh2sora_anti_pick 1; needs kh2sora_feature_anti 1): 3 bars, Revert at any time. 0 = it only comes by surprise, as in KH2", 0, 1)
+if CLIENT then
+	CreateClientConVar("kh2sora_anti_pick", "0", true, true, "1 = Anti Form stands last in your Drive list, for 3 bars; 0 = as in KH2: it only comes by surprise", 0, 1)
+end
 -- final task 7: Final Form and Glide (our notes); 0 = no row, no glide, exactly as before
 CreateConVar("kh2sora_feature_final", "1", FCVAR_REPLICATED, "1 = KH2 Final Form (Drive Forms stage 5) and the Glide (in Final, and on base Sora from Final level 3); both need kh2sora_feature_drive 1. A glide is fast: Final level 7 = 756 units/s, sinks at most 24 units/s, never climbs", 0, 1)
 CreateConVar("kh2sora_final_level", "7", FCVAR_REPLICATED, "Final Form level 1..7 (KH2 form LV: form gauge bars, Glide: 378 units/s at 1, 756 at 7; the GMODHearts menu slider sets it)", 1, 7)
@@ -174,6 +181,8 @@ CreateConVar("kh2sora_drive_always", "0", FCVAR_REPLICATED, "1 = every Sora's Dr
 -- first two; kh2sora_mp_max is shared with the Limit Form (sv_mp.lua)
 CreateConVar("kh2sora_feature_magic", "1", FCVAR_REPLICATED, "1 = KH2 magic stage 1: Fire / Blizzard / Thunder / Cure from the L1 shortcuts, MP and MP Charge", 0, 1)
 CreateConVar("kh2sora_magic_level", "3", FCVAR_REPLICATED, "Spell level for every spell: 1 = Fire / Blizzard / Thunder / Cure, 2 = -ra, 3 = -ga (the GMODHearts menu slider sets it)", 1, 3)
+CreateConVar("kh2sora_curaga_full", "1", FCVAR_REPLICATED, "1 = Curaga (kh2sora_magic_level 3) fills the health up. 0 = KH2's own amounts: friends then get half of the caster's (all levels of Cure)", 0, 1)
+CreateConVar("kh2sora_feature_curefriends", "1", FCVAR_REPLICATED, "1 = Cure, Cura and Curaga heal friends near the caster too, as in KH2 (needs kh2sora_feature_magic 1)", 0, 1)
 if CLIENT then -- magic task 7: this player's L1 shortcuts (the server reads them as user info: core/magic.lua Magic.shortcuts)
 	CreateClientConVar("kh2sora_magic_shortcuts", "fire,blizzard,thunder,cure", true, true, "The four spell shortcuts: fire, blizzard, thunder, cure or none, separated by commas")
 end
@@ -313,6 +322,8 @@ if SERVER then
 	AddCSLuaFile("kh2sora/core/bosspage.lua") -- calling a boss: the settings' page and the spawn menu's buttons
 	AddCSLuaFile("kh2sora/core/bossspawn.lua") -- (its words)
 	AddCSLuaFile("kh2sora/cl_setmenu.lua")
+	AddCSLuaFile("kh2sora/core/welcome.lua") -- the three cards for new players
+	AddCSLuaFile("kh2sora/cl_welcome.lua")
 	AddCSLuaFile("kh2sora/core/hostset.lua") -- the page's host switches (cl_menu.lua)
 	AddCSLuaFile("kh2sora/core/forms.lua") -- drive task 5
 	AddCSLuaFile("kh2sora/core/orbs.lua") -- drive task 8 (entities/kh2sora_driveorb.lua includes it on clients)
@@ -481,6 +492,7 @@ if SERVER then
 	AddCSLuaFile("kh2sora/sh_character.lua")
 	AddCSLuaFile("kh2sora/core/costume.lua") -- what Sora wears
 	AddCSLuaFile("kh2sora/sh_costume.lua")
+	AddCSLuaFile("kh2sora/sh_formclothes.lua") -- Roxas's own clothes in the Drive Forms
 	AddCSLuaFile("kh2sora/core/respawn.lua") -- comforts: respawn with any button, Sora remembered
 	AddCSLuaFile("kh2sora/core/remember.lua")
 	AddCSLuaFile("kh2sora/cl_comfort.lua")
@@ -522,6 +534,7 @@ if SERVER then
 	AddCSLuaFile("kh2sora/cl_townarena.lua")
 	AddCSLuaFile("kh2sora/sh_town.lua")
 	AddCSLuaFile("kh2sora/cl_rtback.lua") -- our painted pictures after a reset of the graphics
+	AddCSLuaFile("kh2sora/cl_facesize.lua")
 	AddCSLuaFile("kh2sora/cl_face.lua")
 	AddCSLuaFile("kh2sora/core/bossface.lua") -- a boss's (cl_bossface.lua)
 	AddCSLuaFile("kh2sora/cl_bossface.lua")
@@ -576,6 +589,7 @@ include("kh2sora/sh_sheath.lua")  -- L3: the Keyblade away / out
 include("kh2sora/sh_crown.lua")   -- the crown on / off
 include("kh2sora/sh_character.lua") -- Sora or Roxas
 include("kh2sora/sh_costume.lua") -- his world costumes (after sh_character.lua; off: kh2sora_feature_costumes 0)
+include("kh2sora/sh_formclothes.lua") -- Roxas's own clothes in the Drive Forms (off: kh2sora_feature_formclothes 0)
 include("kh2sora/sh_ladders.lua") -- the map's ladders (before the map's things are made)
 include("kh2sora/sh_board.lua")   -- KH2's skateboard (before sh_move, which calls it; off: kh2sora_feature_board 0)
 include("kh2sora/sh_move.lua")    -- Task 12 move glue (shared, predicted)
@@ -644,12 +658,14 @@ if CLIENT then
 	include("kh2sora/cl_cmenu.lua")  -- HUD plan H2: KH2 command menu, Drive page, Reaction slot art (off: kh2sora_feature_hud 0)
 	include("kh2sora/cl_abilmenu.lua") -- HUD H4: KH2 ability screen (off: kh2sora_feature_hud 0)
 	include("kh2sora/cl_setmenu.lua") -- the GMODHearts settings screen (after cl_abilmenu: it reads the pad for both)
+	include("kh2sora/cl_welcome.lua") -- the three cards for new players (after cl_setmenu: its drawing; before cl_comfort: it looks at was_sora.txt first)
 	include("kh2sora/cl_ehud.lua")   -- HUD plan H3: the locked target's HP bar (off: kh2sora_feature_hud 0)
 	include("kh2sora/cl_bosshud.lua") -- plan 3 Task 5: a boss fight's bar, reaction commands, menu override (off: kh2sora_feature_bosses 0)
 	include("kh2sora/cl_drive.lua")   -- drive task 10: Drive picker + gauge piece (off: kh2sora_feature_drive 0)
 	include("kh2sora/cl_mp.lua")      -- magic task 1: the MP bar
 	include("kh2sora/cl_magic.lua")   -- magic task 9: presses, shortcut list, spells drawn (off: kh2sora_feature_magic 0)
 	include("kh2sora/cl_input.lua")
+	include("kh2sora/cl_facesize.lua") -- how big a face is on the screen: before the two that paint them
 	include("kh2sora/cl_face.lua")    -- Sora blinks and makes KH2's faces
 	include("kh2sora/cl_comfort.lua") -- any controller button respawns; "Become Sora" remembered
 	include("kh2sora/cl_screenfx.lua") -- GMod's screen effects off while Sora

@@ -11,6 +11,7 @@
 --       one's shots still fly) | "air" | "busy" (st.unfree: not on his feet and free) | "charge" (st.mp = { mp, charging }), below = true: less MP than it costs, not grey
 --       (EXE state 2, EXE: it starts all the same) }.
 --     anti task 4: in Anti with st.battle (KS_bmode 1) Revert is grey, why "anti" (EXE).
+--     st.chosen: he chose Anti himself, Revert is free. st.anti: Anti Form stands last in the list, for its pickCost (decided, 2026-12-26, D-AF-17).
 --     A greyed row only tells the player early; the server (sv_drive.lua Drive.decide) checks everything again.
 --     st.over (KH2Sora.FightOver): the fight is decided, no form and no Limit can be used, grey, why "over" (EXE, D-HUD-65).
 --   DriveMenu.new(st) -> m { rows, sel = 1 }; DriveMenu.refresh(m, st) rebuilds the rows (sel kept, clamped).
@@ -26,6 +27,9 @@ end
 
 local DM = {}
 
+local WITH_ANTI = { "anti" }
+for i, key in ipairs(Forms.ORDER) do table.insert(WITH_ANTI, i, key) end
+
 function DM.rows(st)
 	if st.form == Limit.FORM then
 		local rows, mp = {}, st.mp or {}
@@ -38,19 +42,19 @@ function DM.rows(st)
 	end
 	if (st.form or 0) ~= 0 then
 		local f = Forms.DEFS[st.form]
-		if st.battle and f and f.anti and f.anti.is then
+		if st.battle and not st.chosen and f and f.anti and f.anti.is then
 			return { { id = "revert", grey = true, why = "anti" } }
 		end
 		return { { id = "revert", grey = false, why = st.busy and "busy" or nil } }
 	end
 	local rows = {}
-	for _, key in ipairs(Forms.ORDER) do
+	for _, key in ipairs(st.anti and WITH_ANTI or Forms.ORDER) do
 		local id = Forms.id_of(key)
 		if id and not (st.enabled and st.enabled[key] == false) then
 			local why
 			if not (st.built and st.built[key]) then
 				why = "nobuild"
-			elseif (st.bars or 0) < Forms.DEFS[id].cost then
+			elseif (st.bars or 0) < Forms.pick_cost(id) then
 				why = "bars"
 			elseif st.over then
 				why = "over"

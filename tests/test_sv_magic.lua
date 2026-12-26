@@ -26,6 +26,12 @@ local function world(o)
 	K.DuelHitBegin, K.DuelHitEnd = function() end, function() end
 	K.IsFriendly = function(_, e) return e.friend == true end
 	K.SoundSrv = { hit = function() error("no Keyblade sound for a spell") end, voice = function(p, n) r.voices[#r.voices + 1] = p.index .. ":" .. n end }
+	r.net = {}
+	local msg
+	local function word(_) return function(v) msg[#msg + 1] = v end end
+	r.env.net = { Start = function(n) msg = { name = n } end, WriteUInt = word(), WriteFloat = word(), WriteEntity = word(),
+		Send = function(f) msg[#msg], msg.to = nil, f.at r.net[#r.net + 1] = msg end } -- (without the spare bits)
+	r.env.RecipientFilter = function() return { at = {}, AddPVS = function(s, v) s.at[#s.at + 1] = v end } end
 	r.env.include("kh2sora/sv_mp.lua")
 	r.env.include("kh2sora/sv_magic.lua")
 	r.env.include("kh2sora/sv_combat.lua")
@@ -228,14 +234,14 @@ check.run("a spell aims at a boss's lock-on part, not at the middle of his GMod 
 	check.near(Spells.unpack(p.nw2.kh2sora_spell1).pos.y, 60 / CM + 72, 0.1)
 end)
 
-check.run("Cure: the caster only, all the MP, never over the maximum", function()
+check.run("Cure: all the MP, never over the maximum", function()
 	local r = world({ players = 3 })
 	local p, q = r.players[1], r.players[2]
 	q.pos = V(20, 0, 0)
 	p.health, p.maxhealth, q.health = 5, 60, 5
 	tick(r, 5)
 	cast(r, p, CURE, 100)
-	check.eq(p.health, 33, "+28"); check.eq(q.health, 5); check.eq(p.nw2.kh2sora_mp, 0); check.eq(p.nw2.kh2sora_mpcharge > 0, true)
+	check.eq(p.health, 33, "+28"); check.eq(q.health, 5, "the switch is off"); check.eq(p.nw2.kh2sora_mp, 0); check.eq(p.nw2.kh2sora_mpcharge > 0, true)
 	check.eq(table.concat(r.voices, " "), "1:23", "the self voice")
 	r.K.MPFill(p, "dbg")
 	p.health = 50
@@ -245,6 +251,162 @@ check.run("Cure: the caster only, all the MP, never over the maximum", function(
 	p.health = 75 -- over it already (a health kit, another addon)
 	cast(r, p, CURE, 100)
 	check.eq(p.health, 75)
+end)
+
+-- ---------------------------------------------------------------- Cure and friends (DATA CURE_n.mag, atkp 709)
+-- the real sh_items.lua says who is a friend; r.net = the messages sent { name, words .., to = where (AddPVS) }
+local function party(o)
+	o = o or {}
+	local cv = { kh2sora_magic_level = 3, kh2sora_curaga_full = 1, kh2sora_feature_curefriends = 1 }
+	for k, v in pairs(o.cv or {}) do cv[k] = v end
+	local r = world({ players = o.players or 4, cv = cv })
+	r.env.include("kh2sora/sh_items.lua")
+	r.env.ents.GetAll = function() return r.near end
+	for i, p in ipairs(r.players) do
+		p.pos, p.health, p.maxhealth = V((i - 1) * 40, 0, 0), 5, 100 * i
+	end
+	tick(r, 5)
+	r.net = {}
+	return r
+end
+local function cures(r, p, n)
+	r.K.MPFill(p, "dbg")
+	r.net = {}
+	cast(r, p, CURE, n or 100)
+end
+local function hps(r)
+	local t = {}
+	for i, p in ipairs(r.players) do t[i] = p.health end
+	return table.concat(t, " ")
+end
+local function shown(r) -- who got the picture
+	local t = {}
+	for _, m in ipairs(r.net) do
+		check.eq(m.name, "kh2sora_curefx")
+		for i = 4, 3 + m[3] do t[#t + 1] = m[i].index end
+		check.eq(#m.to, m[3], "to everyone who can see one of them")
+	end
+	return table.concat(t, " ")
+end
+
+check.run("Curaga: full for him and for every friend in reach, once, each by his own maximum", function()
+	local r = party({ players = 6 }) -- (more than KH2's 3)
+	local p = r.players[1]
+	r.players[2].sora = false -- a Garry's Mod player
+	r.players[6].pos = V(1201 * CM, 0, 0)
+	cures(r, p, 15)
+	check.eq(hps(r), "5 5 5 5 5 5", "not before the cast frame")
+	for _, q in ipairs(r.players) do
+		q.sets = 0
+		local real = q.SetHealth
+		q.SetHealth = function(s, h) s.sets = s.sets + 1 real(s, h) end
+	end
+	tick(r, 60)
+	check.eq(hps(r), "100 200 300 400 500 5"); check.eq(p.sets + r.players[2].sets, 2)
+	check.eq(shown(r), "2 3 4 5"); check.eq(#r.net, 1, "one message"); check.eq(r.net[1][2], 3, "the level")
+	check.eq(p.nw2.kh2sora_mp, 0); check.eq(#logs(r, "MAGIC pay"), 1, "the same price")
+	check.eq(#logs(r, "MAGIC heal ply=1 add=95 hp=100"), 1); check.eq(#logs(r, "MAGIC heal ply=2 add=195 hp=200 by=1"), 1)
+end)
+
+check.run("Cure and Cura: KH2's amount, for the friends the same, KH2's reach", function()
+	for lv, want in ipairs({ { 28, 280 }, { 35, 600 } }) do
+		local r = party({ cv = { kh2sora_magic_level = lv } })
+		for _, q in ipairs(r.players) do q.maxhealth = 500 end
+		r.players[3].pos, r.players[4].pos = V(0, (want[2] - 1) * CM, 0), V(0, (want[2] + 1) * CM, 0)
+		cures(r, r.players[1])
+		check.eq(hps(r), ("%d %d %d 5"):format(5 + want[1], 5 + want[1], 5 + want[1])); check.eq(shown(r), "2 3"); check.eq(r.net[1][2], lv)
+	end
+end)
+
+check.run("kh2sora_curaga_full 0: KH2's own amounts, friends half", function()
+	local r = party({ cv = { kh2sora_curaga_full = 0 } })
+	for _, q in ipairs(r.players) do q.maxhealth = 500 end
+	cures(r, r.players[1])
+	check.eq(hps(r), "47 26 26 26")
+end)
+
+check.run("kh2sora_feature_curefriends 0: only himself, nothing is sent", function()
+	local r = party({ cv = { kh2sora_feature_curefriends = 0 } })
+	cures(r, r.players[1])
+	check.eq(hps(r), "100 5 5 5"); check.eq(#r.net, 0)
+	r = party({ players = 1 }); cures(r, r.players[1]); check.eq(#r.net, 0, "alone")
+end)
+
+check.run("friends: not the dead, not Anti Form, not who is beaten by a boss", function()
+	local r = party({ players = 5 })
+	r.players[2].alive, r.players[2].health = false, 0
+	r.K.InAnti = function(q) return q == r.players[3] end
+	r.K.DownT0 = function(q) return q == r.players[4] and 12 or 0 end
+	cures(r, r.players[1])
+	check.eq(hps(r), "100 0 5 5 500"); check.eq(shown(r), "5")
+end)
+
+check.run("friends: NPCs that like him, no enemies and no props", function()
+	local r = party({ players = 1 })
+	local function npc(o)
+		o.health, o.max = 5, 40
+		local e = enemy(r, o)
+		e.Health, e.GetMaxHealth, e.SetHealth = function(s) return s.health end, function(s) return s.max end, function(s, h) s.health = h end
+		return e
+	end
+	local a, b, c = npc({ pos = V(60, 0, 0), friend = true, index = 60 }), npc({ pos = V(-60, 0, 0), index = 61 }), npc({ pos = V(0, 60, 0), kind = "prop", index = 62 })
+	cures(r, r.players[1])
+	check.eq(a.health, 40); check.eq(b.health, 5); check.eq(c.health, 5); check.eq(shown(r), "60")
+end)
+
+check.run("friends: a duel stays separate, both ways; PvP on: nobody, but the fighters of one boss are friends", function()
+	local r = party()
+	local a, b, c = r.players[1], r.players[2], r.players[3]
+	r.K.DuelOpp = function(q) return q == a and b or q == b and a or nil end
+	r.duel = function(x, y) return x == a and y == b or x == b and y == a end
+	cures(r, a); check.eq(hps(r), "100 5 5 5", "a fighter: himself")
+	a.health = 5
+	cures(r, c); check.eq(hps(r), "5 5 300 400", "an onlooker: not the two")
+	r = party({ cv = { kh2sora_pvp = 1 } })
+	cures(r, r.players[1]); check.eq(hps(r), "100 5 5 5")
+	r.players[1].health = 5
+	r.K.BossFriends = function(x, y) return x.index <= 2 and y.index <= 2 end
+	cures(r, r.players[1]); check.eq(hps(r), "100 200 5 5")
+end)
+
+check.run("a boss fight: a fighter takes it only from a fighter of the same fight; he still heals who looks on", function()
+	local r = party()
+	local a, b, c = r.players[1], r.players[2], r.players[3]
+	r.K.InBossFight = function(q) return q == a or q == b end
+	r.K.BossFriends = function(x, y) return x ~= y and r.K.InBossFight(x) and r.K.InBossFight(y) end
+	cures(r, c); check.eq(hps(r), "5 5 300 400"); check.eq(shown(r), "4", "no light on the fighters")
+	cures(r, a); check.eq(hps(r), "100 200 300 400")
+	c.health = 5; b.health = 5; a.health = 5
+	cures(r, b); check.eq(hps(r), "100 200 300 400")
+end)
+
+check.run("a spectator: no heal, no light", function()
+	local r = party()
+	r.players[2].GetObserverMode = function() return 6 end
+	cures(r, r.players[1])
+	check.eq(hps(r), "100 5 300 400"); check.eq(shown(r), "3 4")
+end)
+
+check.run("a boss fight: his level's Magic counts for KH2's amounts", function()
+	local r = party({ cv = { kh2sora_magic_level = 1 } })
+	for _, q in ipairs(r.players) do q.maxhealth = 600 end
+	r.K.BossMagic = function(q) return q == r.players[1] and 54 or nil end
+	cures(r, r.players[1])
+	check.eq(hps(r), "225 225 225 5", "400 x (54 + 1) / 100 = 220")
+end)
+
+check.run("a crowd: everyone is healed, 32 are shown", function()
+	local r = party({ players = 1 })
+	local l = {}
+	for i = 1, 40 do
+		local e = enemy(r, { pos = V(20, i, 0), friend = true, index = 100 + i })
+		e.health = 5
+		e.Health, e.GetMaxHealth, e.SetHealth = function(s) return s.health end, function() return 40 end, function(s, h) s.health = h end
+		l[i] = e
+	end
+	cures(r, r.players[1])
+	for _, e in ipairs(l) do check.eq(e.health, 40) end
+	check.eq(r.net[1][3], 32)
 end)
 
 check.run("players: pvp, duel, 30 GFR between two casters; each pays his own", function()

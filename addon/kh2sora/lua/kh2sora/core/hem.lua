@@ -13,7 +13,9 @@
 --   Hem.lean(out, body, st) -> 3 x 3           Hem.turn for Hem.IDLE's bend, at most FAST a second
 --   Hem.loose(out, turn, body, rest, now) -> m a hem bone in a move he lacks: rest (against the chest) turned so (Hem.lean's), SWING of what the physics
 --     makes of it (now)
---   Hem.clear(out, body, m, len, i, st) -> m   hem bone i lifted outwards until its stick is out of the body: up fast, down slowly
+--   Hem.clear(out, body, m, len, i, st, most) -> m   hem bone i lifted outwards until its stick is out of the body: up fast, down slowly; not seen for half a
+--     second: at once; most = no further than that (radians), then up slowly too; 0 = let it be: what lift there is sinks away
+--   Hem.most(seq, i) -> radians | nil         that for the hem bone i in his own move `seq`; nil = as far as it takes
 --   Hem.lift(body, m, len, i) -> angle, ox, oy, oz   how far (radians), and towards where (across the stick); no memory in it
 --   Hem.size(m) -> how large the player is (SetModelScale is in every bone)   Hem.times(out, m, s) -> m, all twelve numbers times s: divided by his size
 --     the bones are those of the same body at its own size, so everything here is worked out there and put back
@@ -116,7 +118,8 @@ end
 -- the body where the hem lies, measured on his mesh (DATA, bind pose) with a finger's width of cloth: two ellipses that widen downwards, one on the hips, one
 -- on the back; the thighs as round bars. Height from the joint, half width to the side, half depth
 local CM = 1 / 2.54
-local GAP = 1.2 * CM
+local GAP = 1.6 * CM -- (1.2 until 2026-12-26: his hem has two corners at the back with a straight edge between, and the shirt a corner of its own in the middle of it, which
+-- came 4 mm through as he walked: user)
 local HIPS = { -3 * CM, 3 * CM, 15 * CM, 16.6 * CM + GAP, 10.8 * CM + GAP, 10.8 * CM + GAP, 8.6 * CM + GAP } -- from, wide until, to; wide x, z; narrow x, z
 local BACK = { 0, 0, 14 * CM, 10.8 * CM + GAP, 8.6 * CM + GAP, 9.5 * CM + GAP, 8.4 * CM + GAP }
 local THIGH = 10.8 * CM + GAP
@@ -175,13 +178,24 @@ function Hem.state()
 	for i = 1, #Hem.BONES do st.lift[i], st.was[i] = 0, 0 end
 	return st
 end
+-- his four front corners where a raised thigh would throw them up once a stride, up to 78 degrees: a stiff flap in front of his belly (review, 2026-12-26). A
+-- little of it keeps his sides clean from behind (12 degrees: nearly all there is to gain). In the jump it gains nothing: KH2's as it is
+local FRONTS, STRIDE, FLAP = { [2] = true, [3] = true, [6] = true, [7] = true }, { run = true, nrun = true, brun = true, land = true, climb = true }, math.rad(12)
+local BASE = {} -- move -> its name without the blend
+function Hem.most(seq, i)
+	if not FRONTS[i] or not seq then return nil end
+	local n = BASE[seq]
+	if not n then n = string.match(seq, "^(.-)_b%d+$") or seq; BASE[seq] = n end
+	if n == "jump" or n == "hjump" then return 0 end
+	return (STRIDE[n] or string.sub(n, 1, 6) == "board_") and FLAP or nil
+end
 function Hem.tick(st, t)
 	if st.t == t then return end
 	local dt = st.t and t - st.t or STALE + 1
 	local old = dt < 0 or dt > STALE -- not drawn, or in moves of his own meanwhile: nothing to go on from
 	for i = 1, #Hem.BONES do st.was[i] = old and 0 or st.lift[i] end
 	for i = 1, 9 do st.qwas[i] = not old and st.q[i] or nil end
-	st.t, st.dt = t, old and 1 / 60 or dt
+	st.t, st.dt, st.new = t, old and 1 / 60 or dt, old
 end
 
 local function dot(q, i, p, k) return q[i] * p[k] + q[i + 1] * p[k + 1] + q[i + 2] * p[k + 2] end
@@ -210,11 +224,13 @@ function Hem.lean(o, body, st)
 	return o
 end
 
-function Hem.clear(o, body, m, len, i, st)
+function Hem.clear(o, body, m, len, i, st, most)
 	local zx, zy, zz = m[3], m[7], m[11]
-	local angle, ox, oy, oz = Hem.lift(body, m, len, i)
 	local was = st.was[i]
-	angle = math.max(math.min(angle, was + FAST * st.dt), was - SLOW * st.dt)
+	local angle, ox, oy, oz = 0, 0, 0, 0
+	if most ~= 0 or was > 0 then angle, ox, oy, oz = Hem.lift(body, m, len, i) end
+	if most then angle = math.min(angle, most) end
+	if not st.new then angle = math.max(math.min(angle, was + (most and SLOW or FAST) * st.dt), was - SLOW * st.dt) end
 	st.lift[i] = angle
 	if angle > 1e-6 then return Hem.spin(o, about(D, zy * oz - zz * oy, zz * ox - zx * oz, zx * oy - zy * ox, math.sin(angle), math.cos(angle)), m) end
 	for k = 1, 12 do o[k] = m[k] end

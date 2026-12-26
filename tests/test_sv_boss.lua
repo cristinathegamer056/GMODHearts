@@ -157,6 +157,13 @@ check.run("fighters' hits: only fighters may hit; HP to 0 = won by that fighter,
 	local p3 = mkply(3, 5000, 0)
 	check.eq(KH2Sora.BossCanHit(p3, boss), false, "not a fighter")
 	check.eq(KH2Sora.BossCanHit(p2, boss), true)
+	-- Cure's amount in a fight: his level's Magic, as his spells on the boss (sv_magic.lua)
+	local function up(fn, name) for i = 1, 60 do local n, v = debug.getupvalue(fn, i) if n == name then return v end end end
+	local SL = up(up(KH2Sora.BossMagic, "soraStats"), "M").SoraLevel -- (his own instance)
+	check.eq(KH2Sora.BossMagic(p2), nil, "no soralevel: the normal number")
+	SL.set({ hp = 20, lv = { [50] = { str = 30, mag = 32, def = 30 }, [99] = { str = 52, mag = 54, def = 53 } } })
+	check.eq(KH2Sora.BossMagic(p2), SL.stats(cv.kh2sora_sora_level).mag); check.eq(KH2Sora.BossMagic(p3), nil, "not a fighter")
+	SL.set(nil)
 	for _ = 1, 400 do
 		if boss.removed then break end
 		KH2Sora.BossTakeHit(boss, p2, { power = 50000 }, nil, 0) -- no soralevel: Str 1 over his Def (Damage.kh2 floor), so a big Power

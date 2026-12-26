@@ -44,6 +44,7 @@ local function thing(model)
 	function c:GetNoDraw() return self.nodraw == true end
 	function c:SetPlaybackRate() end
 	function c:SetCycle(v) self.cycle = v end
+	function c:SetSkin(n) self.skin = n end
 	function c:LookupSequence(n) return seqs[n] or -1 end
 	function c:ResetSequence(id) self.seq = id; self.set[#self.set + 1] = id end
 	function c:GetSequence() return self.seq end
@@ -241,6 +242,26 @@ check.run("a costume, and another one while he floats: four parts of it, one bod
 	char, look.char, look.mdls, look.skin = "sora", "sora", was, nil
 	step(); for i = 6, 10 do check.eq(models[i].removed, true) end
 	KH2Sora.FloatGone(e)
+end)
+
+check.run("Sora floats in a Drive Form's clothes: his parts wear them, not the hidden body; one refused: normal Sora, undressed", function()
+	local was = look.mdls
+	KH2Sora.OutfitDress = function(c, l) c.dressed = l end
+	local function worn() local o = {}; for i, m in ipairs(models) do if not m.removed then o[#o + 1] = m.dressed or "-" end end; return table.concat(o, " ") end
+	char, look.char, look.skin, look.plain, look.mdls = "valor", "valor", BODY, was, { BODY }; for i, part in ipairs({ "fingers", "hair", "coat" }) do look.mdls[i + 1] = "models/kh2sora/sora_" .. part .. ".mdl" end
+	local e = scene(); KH2Sora.FloatDraw(e); check.eq(worn(), "- valor valor valor valor"); check.eq(models[1].hidden, true); KH2Sora.FloatGone(e)
+	refuse = "sora_fingers"; e = scene(); KH2Sora.FloatDraw(e); check.eq(worn(), "- - -"); KH2Sora.FloatGone(e)
+	refuse, char, look.char, look.mdls, look.skin, look.plain, KH2Sora.OutfitDress = nil, "sora", "sora", was, nil, nil, nil
+end)
+
+check.run("Roxas floats in a Drive Form's clothes: a skin of his parts, not of the hidden body; another one meanwhile", function()
+	local was, skins = look.mdls, function() local o = {}; for i, m in ipairs(models) do o[i] = m.skin or 0 end; return table.concat(o, " ") end
+	look.mdls, look.skin = { "models/kh2sora/roxas/sora_body.mdl", "models/kh2sora/roxas/sora_own.mdl" }, "models/kh2sora/roxas/sora_body.mdl"
+	char, look.char = "roxas", "roxas"
+	local n = 1; KH2Sora.OutfitSkin = function() return n end
+	local e = scene(); KH2Sora.FloatDraw(e); check.eq(skins(), "0 1 1")
+	n = 6; step(); check.eq(skins(), "0 6 6"); check.eq(#models, 3); n = 0; step(); check.eq(skins(), "0 0 0")
+	KH2Sora.FloatGone(e); char, look.char, look.mdls, look.skin, KH2Sora.OutfitSkin = "sora", "sora", was, nil, nil
 end)
 
 check.run("one of a costume's models is refused while he floats: all of normal Sora", function()

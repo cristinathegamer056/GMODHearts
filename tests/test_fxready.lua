@@ -185,6 +185,8 @@ check.run("cl_fxready: held, the forms in the list, one line when all is decoded
 		boss, mine = nil, nil; step(1); check.eq(F.held(), false)
 		local Forms = require("kh2sora.core.forms")
 		for _, id in ipairs(F.forms()) do check.eq(Forms.DEFS[id].noMenu, nil, "no Anti Form: it is in no list") end
+		local n = #F.forms(); KH2Sora.AntiPick = function() return true end
+		check.eq(#F.forms(), n + 1); check.eq(F.forms()[n + 1], 6, "he has it in his list"); KH2Sora.AntiPick = function() return false end; check.eq(#F.forms(), n)
 	end)
 	for i, n in ipairs(names) do _G[n] = old[i] or nil end
 	if not ok then error(err, 0) end

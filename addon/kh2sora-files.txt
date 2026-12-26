@@ -30,6 +30,7 @@ lua/kh2sora/cl_drawhook.lua
 lua/kh2sora/cl_drive.lua
 lua/kh2sora/cl_ehud.lua
 lua/kh2sora/cl_face.lua
+lua/kh2sora/cl_facesize.lua
 lua/kh2sora/cl_float.lua
 lua/kh2sora/cl_framelog.lua
 lua/kh2sora/cl_fx.lua
@@ -83,6 +84,7 @@ lua/kh2sora/cl_townshadow.lua
 lua/kh2sora/cl_townsky.lua
 lua/kh2sora/cl_towntram.lua
 lua/kh2sora/cl_weapons.lua
+lua/kh2sora/cl_welcome.lua
 lua/kh2sora/cl_white.lua
 lua/kh2sora/core/abil.lua
 lua/kh2sora/core/abilmenu.lua
@@ -284,6 +286,7 @@ lua/kh2sora/core/trail.lua
 lua/kh2sora/core/units.lua
 lua/kh2sora/core/wallhit.lua
 lua/kh2sora/core/weaponkind.lua
+lua/kh2sora/core/welcome.lua
 lua/kh2sora/core/wepdraw.lua
 lua/kh2sora/core/wephide.lua
 lua/kh2sora/core/whitefade.lua
@@ -298,6 +301,7 @@ lua/kh2sora/sh_debug.lua
 lua/kh2sora/sh_duel.lua
 lua/kh2sora/sh_engmove.lua
 lua/kh2sora/sh_fastcode.lua
+lua/kh2sora/sh_formclothes.lua
 lua/kh2sora/sh_gcstep.lua
 lua/kh2sora/sh_gen.lua
 lua/kh2sora/sh_items.lua

@@ -25,10 +25,11 @@ import sys
 
 import numpy as np
 
+from arena import dxt
 from boss import roster
 from costume import roster as wardrobe
 
-from . import board, bosscap, floating, forms, huddata, msetraw, skrg
+from . import board, bosscap, floating, forms, hdtex, huddata, msetraw, skrg
 
 GEN = ("lua", "kh2sora", "gen", "face.lua")
 MAT = ("materials", "kh2sora", "face")
@@ -42,6 +43,7 @@ AS_ROXAS = {"eyes": {41: 159, 66: 75, 68: 75, 87: 162},
             "mouth": {42: 76, 72: 156, 73: 76, 76: 76, 77: 163, 78: 158, 88: 163, 90: 66, 92: 146}}
 R_FACE = 23        # range trigger: the expression
 SIZE = 512         # the atlas
+ALIKE = 2          # of 255: the skins of Sora's forms differ by 1 at the edges of his mouth (DATA)
 MAX_ERR = 12.0     # mean colour error of the closest picture against the skin (measured 3.5 .. 5.6): more = not the skin's CLUT
 CSM1 = np.array([(i & 0xE7) | ((i & 8) << 1) | ((i & 16) >> 1) for i in range(256)])
 
@@ -175,14 +177,45 @@ def skin_of(path, tex=SKIN):
 def write_pics(mats, key, atlas):
     bgra = np.dstack([atlas[:, :, ::-1], np.full((SIZE, SIZE), 255, np.uint8)])
     huddata.write_vtf(os.path.join(mats, f"{key}.vtf"), SIZE, SIZE, bgra.tobytes())
+    write_vmt(mats, key)
+
+
+def write_vmt(mats, key):
     with open(os.path.join(mats, f"{key}.vmt"), "w", encoding="ascii", newline="\n") as f:
         f.write(f'"UnlitGeneric"\n{{\n\t"$basetexture" "kh2sora/face/{key}"\n\t"$ignorez" "1"\n}}\n')
+
+
+def write_sharp(mats, key, f, seen):
+    """hdtex.face()'s pictures as <name>[_2, _4].vtf and <name>_skin<1, 2>.vtf -> the row's fields: hd = the biggest size, pic / sk = whose files (equal ones, or no more than ALIKE apart, once; seen = {} for
+    one convert). As the game paints them point for point they stay uncompressed; only the biggest eyes and mouths take 4 bits a point"""
+    os.makedirs(mats, exist_ok=True)
+
+    def files(kind, sizes, name_of):
+        same = next((n for n, z in seen.get(kind, ()) if z.keys() == sizes.keys() and all(
+            z[s].shape == px.shape and int((np.maximum(z[s], px) - np.minimum(z[s], px)).max()) <= ALIKE for s, px in sizes.items())), None)
+        if same is None:
+            seen.setdefault(kind, []).append((key, sizes))
+            for s, px in sizes.items():
+                n = name_of(s)
+                if s < 4:
+                    huddata.write_vtf(os.path.join(mats, n + ".vtf"), px.shape[1], px.shape[0], np.dstack([px[:, :, ::-1], np.full(px.shape[:2], 255, np.uint8)]).tobytes())
+                else:
+                    dxt.vtf(os.path.join(mats, n + ".vtf"), px, "dxt1", dxt.CLAMP | dxt.NOLOD)
+                write_vmt(mats, n)
+        return same or key
+    return {"hd": f["top"], "pic": files("atlas", f["atlas"], lambda s: key + (f"_{s}" if s > 1 else "")), "sk": files("skin", f["skin"], lambda s: f"{key}_skin{s}")}
+
+
+def sharp(mats, key, who, path, tab, root, seen, log):
+    """write_sharp for that body when the PC version's face is there | {}: the small pictures it is"""
+    f = hdtex.face(who, skrg.read(path), root, tab, log) if root else None
+    return write_sharp(mats, key, f, seen) if f else {}
 
 
 def lua_text(tabs):
     out = ["-- KH2-derived (builder/gmod/face.py): Sora's eye and mouth scripts and which motion plays which. Do not share.", "return {"]
     for key, t in tabs.items():
-        own = ", ".join(f'{k} = "{t[k]}"' if isinstance(t[k], str) else f"{k} = {t[k]}" for k in ("as", "skin", "pic", "sw", "sh") if k in t)   # a costume's
+        own = ", ".join(f'{k} = "{t[k]}"' if isinstance(t[k], str) else f"{k} = {t[k]}" for k in ("as", "skin", "pic", "sw", "sh", "hd", "sk") if k in t)   # a costume's
         if "as" in t:
             out.append(f"{key} = {{ {own} }},")
             continue
@@ -213,7 +246,7 @@ def roxas_slots(name, slot):
     return out
 
 
-def bosses(bake, kh2, mats, log):
+def bosses(bake, kh2, mats, log, root=None, seen=None):
     """{boss_<name>: table} + their pictures. A boss whose face cannot be made has none; Sora's and the others' stay"""
     out = {}
     for name in roster.names():
@@ -227,7 +260,10 @@ def bosses(bake, kh2, mats, log):
                 continue
             tab, atlas, err = r
             tab["motion"] = boss_motions(bake, name)
-            write_pics(mats, key, atlas)
+            own = sharp(mats, key, key, os.path.join(his, "model.bin"), tab, root, seen, log)
+            tab.update(own)
+            if not own:
+                write_pics(mats, key, atlas)
         except (Exception, SystemExit) as e:
             log(f"WARNING face: {key}: {type(e).__name__}: {e}: his face does not move")
             continue
@@ -236,7 +272,7 @@ def bosses(bake, kh2, mats, log):
     return out
 
 
-def costumes(bake, kh2, mats, skins, log):
+def costumes(bake, kh2, mats, skins, log, root=None, seen=None):
     """{cos_<key>_<body>: table} + their pictures. skins = {key: {body: material | None}} (gmod/costumes.py). One that cannot be made has none"""
     out = {}
     for key in [k for k in wardrobe.KEYS if k in skins]:
@@ -253,14 +289,17 @@ def costumes(bake, kh2, mats, skins, log):
                     log(f"face: {name}: no moving face in it")
                     continue
                 tab, atlas, err = r
-                pic = pics.get(atlas.tobytes())
-                if pic is None:
+                fine = sharp(mats, name, f"{key}_{b}", path, tab, root, seen, log)
+                pic = fine.get("pic") or pics.get(atlas.tobytes())
+                if fine:
+                    pics[pic] = pic
+                elif pic is None:
                     write_pics(mats, name, atlas)
                     pic = pics[atlas.tobytes()] = name
             except (Exception, SystemExit) as e:
                 log(f"WARNING face: {name}: {type(e).__name__}: {e}: that face does not move")
                 continue
-            own = {"skin": skin, "pic": pic, "sw": px.shape[1], "sh": px.shape[0]}
+            own = {"skin": skin, "pic": pic, "sw": px.shape[1], "sh": px.shape[0]} | fine
             first = tables.setdefault(repr(tab), name)
             out[name] = {**own, **tab, "motion": {}} if first == name else {"as": first, **own}
         log(f"face: costume {key}: {sum(n.startswith(f'cos_{key}_') for n in out)} faces, {len(pics)} pictures")
@@ -292,6 +331,7 @@ def build(bake, out, all_slots, log=print, skins=None):
     rox = os.path.join(bake, "out", "forms", "roxas_model.bin")
     bodies = {**MODELS, **({"roxas": "P_EX110"} if os.path.isfile(rox) else {})}
     os.makedirs(mats, exist_ok=True)
+    hd, seen = hdtex.source(bake), {}   # the PC version's sharper faces
     have, caps = forms.available(bake), {**captures(bake), **floating.faces(bake), **board.faces(bake)}
     for key, model in bodies.items():
         if key not in ("sora", "roxas") and key not in have:
@@ -300,7 +340,8 @@ def build(bake, out, all_slots, log=print, skins=None):
             log(f"face: {key}: no {model} in the extract")
             continue
         try:
-            r = body(kh2, model, skin_of(os.path.join(bake, "out", "sora_model.bin" if key == "sora" else "forms/roxas_model.bin" if key == "roxas" else forms.FORMS[key]["model"])))
+            path = os.path.join(bake, "out", "sora_model.bin" if key == "sora" else "forms/roxas_model.bin" if key == "roxas" else forms.FORMS[key]["model"])
+            r = body(kh2, model, skin_of(path))
             if r is not None:
                 r[0]["motion"] = motions(kh2.read(f"obj/{model}.mset"), all_slots, key != "sora")
         except (Exception, SystemExit) as e:
@@ -317,10 +358,12 @@ def build(bake, out, all_slots, log=print, skins=None):
             tabs[key]["motion"] = {}
             for n in ("eyes", "mouth"):
                 tabs[key][n]["slot"] = roxas_slots(n, tabs[key][n]["slot"])
-        write_pics(mats, key, atlas)
-        log(f"face: {key}: {tabs[key]['eyes']['n']} eyes, {tabs[key]['mouth']['n']} mouths, {len(tabs[key]['motion'])} motions, colour error {err:.1f}")
-    tabs.update(bosses(bake, kh2, mats, log))
-    tabs.update(costumes(bake, kh2, mats, skins or {}, log))
+        tabs[key].update(sharp(mats, key, key, path, tabs[key], hd, seen, log))
+        if "hd" not in tabs[key]:
+            write_pics(mats, key, atlas)
+        log(f"face: {key}: {tabs[key]['eyes']['n']} eyes, {tabs[key]['mouth']['n']} mouths, {len(tabs[key]['motion'])} motions, colour error {err:.1f}{', sharp' if 'hd' in tabs[key] else ''}")
+    tabs.update(bosses(bake, kh2, mats, log, hd, seen))
+    tabs.update(costumes(bake, kh2, mats, skins or {}, log, hd, seen))
     p = os.path.join(out, *GEN)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, "w", encoding="ascii", newline="\n") as f:

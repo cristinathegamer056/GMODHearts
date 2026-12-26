@@ -154,6 +154,11 @@ foreach ($case in @(@('crash', 3, $true), @('held', 0, $true), @('fine', 0, $fal
     $r = @{}; $ErrorActionPreference = 'Continue'
     $r.Out = & cmd /c "`"$pl\Setup.cmd`" -WhatIf" 2>&1 | Out-String -Width 400; $r.Code = $LASTEXITCODE
     Check 'setup_cmd passes its options and the exit code' ($r.Code -eq 0 -and $r.Out.Contains($kh2s))
+    $r.Out = & cmd /c "`"$pl\Setup.cmd`" -Console < nul" 2>&1 | Out-String -Width 400; $r.Code = $LASTEXITCODE
+    Check 'setup_cmd -Console: as text, without lines for a window' ($r.Out -match 'Step 1 of 3' -and $r.Out -notmatch '@@')
+    $r.Out = & cmd /c "`"$pl\Setup.cmd`" -Console -KH2 `"$root\no such\`" -WhatIf < nul" 2>&1 | Out-String -Width 400
+    Check 'setup_cmd -Console: the options after it count' ($r.Out.Contains("$root\no such") -and $r.Out -match 'KH2 not found')
+    if (Test-Path -LiteralPath "$pl\build") { Remove-Item -LiteralPath "$pl\build" -Recurse }
     New-Item -ItemType Directory -Force "$root\zip" | Out-Null
     if (Test-Path "$pl\Setup.cmd") { Copy-Item "$pl\Setup.cmd" "$root\zip" }
     $r.Out = & cmd /c "`"$root\zip\Setup.cmd`" -WhatIf" 2>&1 | Out-String -Width 400; $r.Code = $LASTEXITCODE

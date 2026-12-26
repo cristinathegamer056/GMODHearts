@@ -15,6 +15,8 @@
 --     DriveSeq + 1. Revert ok only in a form -> DriveReq = 0, DriveSeq + 1.
 --     anti task 5: KH2Sora.AntiRoll (sv_anti.lua) may turn an accepted Drive into Anti (form 6): the spend and DriveReq are the
 --     result's, the req line ends " to=anti"; a refund gives the Anti points back too (KH2Sora.AntiRefund).
+--     Anti Form asked for (D-AF-17): only with KH2Sora.AntiPicks and KH2Sora.AntiReady, for Forms.pick_cost; the gauge keeps "chosen" until the form ends,
+--     and the clients hear it as NW2Bool kh2sora_antiself (cl_drive.lua: Revert is not grey in a fight). Nothing is sent for anybody else.
 --   Each server Loco step (sh_move.lua -> KH2Sora.DriveStep): ev.drive_start logged; Drive.follow (R3: ev.revert
 --     "queue" / "off" -> Drive.revert; ev.drive_refused air / busy / form -> the spend back); ev.form_enter ->
 --     Drive.enter(g, form, the form row's lvCvar e.g. kh2sora_valor_level; master task 1), health = max (EXE: full HP on entering a form).
@@ -83,6 +85,7 @@ local cvTools = GetConVar("kh2sora_debug_tools") -- sh_debug.lua made it (includ
 
 local RATE_MAX = 4 -- requests a second per player (GUESS, as sv_duel.lua)
 local TICK_LOG = 60 -- GFR between DRIVE tick lines
+local ANTI = Forms.ID.anti
 local OP_DRIVE, OP_REVERT, OP_LIMIT = 1, 2, 3 -- limit task 9: 3 = a Limit command (form = its index)
 
 local function on() return cvDrive ~= nil and cvDrive:GetBool() end
@@ -101,6 +104,11 @@ end
 
 -- the gauge into the NetworkVars (only while the class's vars exist)
 local function publish(ply, g)
+	local own = g ~= nil and g.chosen == true
+	if own ~= (ply.kh2sora_antiself == true) then
+		ply.kh2sora_antiself = own or nil
+		ply:SetNW2Bool("kh2sora_antiself", own)
+	end
 	if not ply.SetDrivePts then return end
 	local pts, left, total = 0, 0, 0
 	if g then
@@ -172,10 +180,12 @@ function KH2Sora.DriveRequest(ply, op, form, src)
 	if op == OP_LIMIT then return KH2Sora.LimitRequest(ply, form) end -- limit task 9 (sv_limit.lua: its own checks, MP, log)
 	local g = gauge(ply)
 	local st = KH2Sora.DriveState and KH2Sora.DriveState(ply) or nil
+	local anti = op == OP_DRIVE and form == ANTI
 	local ok, why = Drive.decide(g, op, form, {
+		pick = anti and KH2Sora.AntiPicks ~= nil and KH2Sora.AntiPicks(ply),
 		st = st or { cmd = false }, -- no Loco state yet (Mode 0): busy
 		seq = ply:GetDriveSeq(), done = ply:GetKS_drive_done(),
-		data = KH2Sora.FormData ~= nil and KH2Sora.FormData[form] == true,
+		data = KH2Sora.FormData ~= nil and KH2Sora.FormData[form] == true and (not anti or KH2Sora.AntiReady()),
 		battle = ply:GetKS_bmode() == 1, -- anti task 4: no Revert out of Anti in battle
 		over = KH2Sora.FightOver ~= nil and KH2Sora.FightOver(ply),
 		enabled = Forms.enabled(form, cvBool), -- master1 review I1: false must reach Drive.decide (Revert / badform first)
@@ -184,7 +194,7 @@ function KH2Sora.DriveRequest(ply, op, form, src)
 	if ok then
 		if op == OP_DRIVE then
 			if KH2Sora.AntiRoll then to = KH2Sora.AntiRoll(ply, form) end -- anti task 5 (its feature 0: the form itself)
-			Drive.spend(g, Forms.DEFS[to].cost)
+			Drive.spend(g, to == form and Forms.pick_cost(to) or Forms.DEFS[to].cost, anti)
 			queue(ply, to)
 		else
 			g.revert_why = "menu"

@@ -29,7 +29,7 @@
 --   FxDrive.aerialrec(idx, formKey) -> name | nil
 --   FxDrive.form_of(name) -> "valor" | ... | nil (nil = base Sora's "sora.*")
 --   Decode cache (lazy, per element; the caller's load(name) -> E | nil, err does file.Read + FxPack.element):
---   FxDrive.near(idx, defs, pts, enabled) -> { key... }   (fxsmooth) the forms whose effects are decoded ahead for a Sora with pts gauge
+--   FxDrive.near(idx, defs, pts, enabled, picks) -> { key... }   (fxsmooth) the forms whose effects are decoded ahead for a Sora with pts gauge
 --       points (100 a bar): those he can pay, or can pay half a bar from now, the cheapest first; defs = Forms.DEFS, enabled(id) -> bool
 --   FxDrive.slice(job, fn, clock, budget) -> true, ... | false   one frame's share of fn(pause) in a coroutine kept in job.co; true and
 --       fn's results at its end (nil, err when it failed)
@@ -385,12 +385,13 @@ function FxDrive.pump(c, load, clock, budget)
 	return n
 end
 
-function FxDrive.near(idx, defs, pts, enabled)
+function FxDrive.near(idx, defs, pts, enabled, picks) -- picks: Anti Form is in his Drive list, for its price there
 	local out = {}
+	local function cost(d) return picks and d.pickCost or d.cost end
 	for id, d in pairs(defs) do
-		if d.cost and idx.forms and idx.forms[d.key] and pts >= d.cost * 100 - 50 and enabled(id) then out[#out + 1] = d end
+		if d.cost and idx.forms and idx.forms[d.key] and pts >= cost(d) * 100 - 50 and enabled(id) then out[#out + 1] = d end
 	end
-	table.sort(out, function(a, b) return a.cost < b.cost or a.cost == b.cost and a.key < b.key end)
+	table.sort(out, function(a, b) return cost(a) < cost(b) or cost(a) == cost(b) and a.key < b.key end)
 	for i, d in ipairs(out) do out[i] = d.key end
 	return out
 end

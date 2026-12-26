@@ -18,7 +18,7 @@ import os
 
 import numpy as np
 
-from . import combatdata, qc, scalekeys, skel, skrg, skrp, smd, textures
+from . import combatdata, hdtex, qc, scalekeys, skel, skrg, skrp, smd, textures
 
 MAX_BONES = 128      # Source's limit per model (builder/gmod/split.py)
 ZERO_SCALE = 0.1     # GUESS: a part KH2 shrinks under 10 % on every axis is "hidden" (research s16 counted b212's 29
@@ -289,7 +289,8 @@ def prepare(args, bake_dir, name, log=print):
     `scale` (units per KH cm)). args: scale, work, out"""
     from . import compile as gc
     a = analyse(bake_dir, name, log=log)
-    info, parts, mdl, lk, tris = a["info"], a["parts"], a["mdl"], a["links"], a["tris"]
+    info, parts, lk, tris = a["info"], a["parts"], a["links"], a["tris"]
+    mdl = hdtex.swap(a["mdl"], "boss_" + name, hdtex.source(args.bake), log)   # the PC version's sharper pictures
     parents = info["parents"]
     scale, work = args.scale, args.work
     log(f"boss {name}: {info['bones']} bones ({sum(1 for w in info['weights'] if w)} with vertices), {info['meshes']} meshes, "

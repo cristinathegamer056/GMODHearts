@@ -42,6 +42,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import replace
 
 import numpy as np
@@ -49,9 +50,9 @@ import numpy as np
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import devpaths  # noqa: E402
 
-from arena import wallfx  # noqa: E402
+from arena import dxt, wallfx  # noqa: E402
 from boss import roster  # noqa: E402
-from . import actor, arenadata, board, bosscap, bossdata, combatdata, costumes, face, floating, forms, fxdata, fxgrey, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, leap, magicdata, msetraw, musicdata, phys, qc, rootmotion, roxas, scalekeys, skel, skrg, skrp, smd, soralevel, sounddata, soundfiles, split, textures
+from . import actor, arenadata, board, bosscap, bossdata, combatdata, costumes, face, floating, forms, fxdata, fxgrey, hdtex, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, leap, magicdata, msetraw, musicdata, phys, qc, rootmotion, roxas, roxasforms, scalekeys, skel, skrg, skrp, smd, soralevel, sounddata, soundfiles, split, textures
 from . import towndata  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -560,9 +561,16 @@ def signed_volume(pos, tris):
 
 
 def write_texture(work, stem, tx):
-    """one texture's TGA + vtex txt in the materialsrc folder"""
+    """one texture's TGA + vtex txt in the materialsrc folder; one of the PC version's sharper ones (hdtex.py) as the finished .vtf"""
     src = os.path.join(work, "materialsrc", "models", "kh2sora")
     os.makedirs(src, exist_ok=True)
+    for x in (".tga", ".txt", ".vtf"):   # none of an earlier convert's
+        if os.path.isfile(os.path.join(src, stem + x)):
+            os.remove(os.path.join(src, stem + x))
+    if isinstance(tx, hdtex.Hd):
+        px = np.frombuffer(bytes(tx.bgra), np.uint8).reshape(tx.h, tx.w, 4)[..., (2, 1, 0, 3)]
+        dxt.vtf(os.path.join(src, f"{stem}.vtf"), px if tx.kind == "dxt5" else px[..., :3], tx.kind, 0)
+        return
     with open(os.path.join(src, f"{stem}.tga"), "wb") as f:
         f.write(textures.tga(tx.w, tx.h, tx.bgra))
     with open(os.path.join(src, f"{stem}.txt"), "w", encoding="ascii") as f:
@@ -866,6 +874,9 @@ def claim_built(built):
     raise SystemExit(f"convert: {built} is not from GMODHearts: not touched. Move it away, then convert again")
 
 
+ROXAS_OUTFITS = tuple(roxasforms.stem(f, "") for f in roxasforms.SKINS)   # their files' names begin so
+
+
 def prepare_roxas(args, bodies):
     """Roxas (the skin, builder/gmod/roxas.py): bodies = {"sora" / a form: its reference pose} -> one job (form "roxas") + gen/roxas.lua's rows,
     or (None, {}) with a line when this bake has no Roxas. Each body: mesh-only models that take their sequences from that body's own"""
@@ -883,7 +894,12 @@ def prepare_roxas(args, bodies):
     sora, rox = two
     whole = {p.name: p for p in split.plan(skel.Skel(sora[0], sora[1][:, :3, 3], []))}
     pair, flaps = roxas.without(roxas.pairs(sora, rox), set(whole["coat"].bones))
-    mdl, own = roxas.rebase(skrg.read(f), pair, sora, rox)
+    mdl = skrg.read(f)
+    mdl = roxas.lining(mdl)
+    mdl = hdtex.swap(mdl, "roxas", hdtex.source(args.bake), log)
+    mdl = replace(mdl, textures=[roxas.no_stripe(t) if i == 0 else t for i, t in enumerate(mdl.textures)])   # (only the small picture has it)
+    pics = roxas_outfits(args, mdl, rox[1])   # before rebase: with his own bones; their files are there before a model names them
+    mdl, own = roxas.rebase(mdl, pair, sora, rox)
     own = {b: replace(o, kind="cloth") if o.bone in flaps else o for b, o in own.items()}
     log(f"roxas: {len(pair)} of {len(rox[0])} bones are Sora's, {len(own)} of his own swing")
     moves, own = roxas_moves(args, own, pair, sora, rox)
@@ -927,11 +943,12 @@ def prepare_roxas(args, bodies):
                                 for v in t]))
             name = roxas.model(body, part)
             names = [roxas.bone_name(b) for b in bones]
+            skins = roxasforms.skins(sorted({m for m, _ in out}), pics)
             with open(os.path.join(args.work, f"{name}.smd"), "w", encoding="ascii", newline="\n") as fh:
                 fh.write(smd.write_text(names, sp, frames_for(ref_s[None], bones, sp), out))
             qcp = os.path.join(args.work, name.replace("/", "_") + ".qc")
             with open(qcp, "w", encoding="ascii", newline="\n") as fh:
-                fh.write(roxas.qc_text(body, part, f"{name}.smd", bones, own, args.scale))
+                fh.write(roxas.qc_text(body, part, f"{name}.smd", bones, own, args.scale, skins))
             job["qcs"].append(qcp)
             job["models"].append((name, names))
             rows.setdefault(body, []).append(part)
@@ -948,7 +965,7 @@ def prepare_roxas(args, bodies):
                     seqs.append((n, rel))
                 qcp = os.path.join(args.work, roxas.MOVES_MODEL.replace("/", "_") + ".qc")
                 with open(qcp, "w", encoding="ascii", newline="\n") as fh:
-                    fh.write(qc.text(f"kh2sora/{roxas.MOVES_MODEL}.mdl", f"{name}.smd", seqs, keep=names, quick=board.QUICK))
+                    fh.write(qc.text(f"kh2sora/{roxas.MOVES_MODEL}.mdl", f"{name}.smd", seqs, keep=names, quick=board.QUICK) + roxasforms.texturegroup(skins))
                 job["qcs"].append(qcp)
                 job["models"].append((roxas.MOVES_MODEL, names))
                 rows[body].append("moves")
@@ -962,7 +979,49 @@ def prepare_roxas(args, bodies):
             job["tex"].append(stem)
         with open(os.path.join(matdir, f"{m}.vmt"), "w", encoding="ascii", newline="\n") as fh:
             fh.write(textures.vmt(f"models/kh2sora/{stem}", alpha))
+    job["tex"] += [roxasforms.stem(f, t) for f, t in pics]
     return job, rows
+
+
+def roxas_outfits(args, mdl, bind):
+    """his own clothes for each Drive Form (builder/gmod/roxasforms), files and all -> {(form, picture): texture}; whatever goes wrong: {}, his normal ones"""
+    try:
+        t = time.time()
+        mats = {material(g, "roxas"): (g.tex, bool(g.attr & skrg.ATTR_ALPHA)) for g in mdl.groups if not g.attr & skrg.ATTR_WEAPON}
+        pics = outfit_materials(args, mats, roxasforms.pictures(mdl, bind, log))
+        log(f"roxas: his own clothes for {len({f for f, _ in pics})} Drive Forms ({time.time() - t:.0f} s)")
+        return pics
+    except Exception as e:
+        log(f"WARNING roxas: {type(e).__name__}: {e}: his normal clothes in every form")
+        return {}
+
+
+def outfit_materials(args, mats, pics):
+    """the pictures and their materials, like his own ones (mats = {material: (picture, see-through)}); none of an earlier convert's stay -> pics without the forms whose
+    files could not be written (one WARNING each)"""
+    matdir, pics = blade_mat_dir(args.out), dict(pics)
+    os.makedirs(matdir, exist_ok=True)
+
+    def clear():
+        keep = [roxasforms.stem(f, t) for f, t in pics]
+        for fn in os.listdir(matdir):
+            if fn.startswith(ROXAS_OUTFITS) and fn.split(".")[0].removesuffix("_a") not in keep:
+                os.remove(os.path.join(matdir, fn))
+    clear()
+    for (form, t), tx in list(pics.items()):
+        if (form, t) not in pics:
+            continue
+        try:
+            stem = roxasforms.stem(form, t)
+            write_texture(args.work, stem, tx)
+            for alpha in {a for mt, a in mats.values() if mt == t}:
+                with open(os.path.join(matdir, f"{stem}{'_a' if alpha else ''}.vmt"), "w", encoding="ascii", newline="\n") as fh:
+                    fh.write(textures.vmt(f"models/kh2sora/{stem}", alpha, shines=True))
+        except Exception as e:
+            log(f"WARNING roxas {form}: {type(e).__name__}: {e}: his normal clothes in this form")
+            pics = {k: v for k, v in pics.items() if k[0] != form}
+            clear()
+    return pics
 
 
 def roxas_moves(args, own, pair, sora, rox):
@@ -1014,7 +1073,7 @@ def remove_roxas(out):
     """his files of an earlier convert: gen/roxas.lua, models/kh2sora/roxas/, his materials"""
     mat = blade_mat_dir(out)
     for p in [os.path.join(out, "lua", "kh2sora", "gen", "roxas.lua")] + [os.path.join(mat, fn) for fn in (os.listdir(mat) if os.path.isdir(mat) else ())
-                                                                           if fn.startswith("roxas_t")]:
+                                                                           if fn.startswith(("roxas_t", *ROXAS_OUTFITS))]:
         if os.path.isfile(p):
             os.remove(p)
     shutil.rmtree(os.path.join(out, "models", "kh2sora", "roxas"), ignore_errors=True)
@@ -1082,7 +1141,7 @@ def build_form(args, name, sk, gen, all_slots, base, sets):
     chain's 12 bones flat under its hand bone, as the base Keyblade without kb_skel.txt)."""
     f = forms.FORMS[name]
     bake, scale = args.bake, args.scale
-    mdl = skrg.read(os.path.join(bake, "out", f["model"]))
+    mdl = hdtex.swap(skrg.read(os.path.join(bake, "out", f["model"])), name, hdtex.source(bake), log)
     pose = skrp.Pose(os.path.join(bake, "out", f["pose"]))
     motion = os.path.join("out", f["motion"])
     if mdl.n_bones != pose.n_bones or mdl.n_bones < N_BODY:
@@ -1261,6 +1320,9 @@ def compile_jobs(args, jobs, names=(), failed=None, only_bosses=False):
                 failed[j["form"]] = e
 
     def vtex1(stem):
+        if os.path.isfile(os.path.join(src, f"{stem}.vtf")):   # (write_texture has made it)
+            shutil.copyfile(os.path.join(src, f"{stem}.vtf"), os.path.join(stage, f"{stem}.vtf"))
+            return
         run([vtex, "-nopause", "-mkdir", "-game", args.game, "-outdir", stage,
              os.path.join(src, f"{stem}.txt")], cwd=src)
         if not os.path.isfile(os.path.join(stage, f"{stem}.vtf")):
@@ -1403,7 +1465,9 @@ def build(args):
         return build_bosses_only(args)
     bake = args.bake
     sk = skel.read(os.path.join(bake, "skel.txt"))
-    mdl = skrg.read(os.path.join(bake, "out", "sora_model.bin"))
+    small, hd = skrg.read(os.path.join(bake, "out", "sora_model.bin")), hdtex.source(bake)
+    mdl = hdtex.blades(hdtex.swap(small, "sora", hd, log), hd, log)   # the PC version's sharper pictures, where there are any
+    log(f"sharp pictures: {'of the PC version' if hd else 'none (a disc has none)'}")
     pose = skrp.Pose(os.path.join(bake, "out", "sora_pose.bin"))
     all_slots = load_slots()
     # drive task 2: slots.json also names the form motions; a base slot P_EX100.mset lacks (`entry` 215) is left out
@@ -1540,7 +1604,7 @@ def build(args):
     jobs += try_roxas(args, bodies, gen)
     jobs += [j for j in (board.try_prepare(args, log),) if j]
     worn = costumes.try_all(args, sk, bodies, gen)
-    jobs += worn + costumes.try_blades(args, mdl, gen, worn)
+    jobs += worn + costumes.try_blades(args, small, gen, worn)
     write_grey(args, [j["form"][len(costumes.PREFIX):] for j in worn])
     write_face(args, {j["form"][len(costumes.PREFIX):]: j["skin"] for j in worn})
     jobs += boss_jobs

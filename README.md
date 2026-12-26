@@ -12,12 +12,15 @@
 <a href="#troubleshooting">Help</a>
 </p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-station-plaza.jpg" alt="Three Soras, two of them in costumes, and Roxas in front of the station of Twilight Town, with names over their heads" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f1ef0a03d3ce1cd18ef3d68891a3ed631fe5e2ba/frontpage/150-friends.jpg" alt="Two figures of Roxas and three of Sora in the clothes of their Drive Forms, on Sunset Hill at sunset" width="100%"></p>
 
-<p align="center"><b>New in 1.4.0: Twilight Town.</b> Walk through the whole town at sunset, from the Sandlot to the Old Mansion and the Mysterious Tower, alone or
-with friends. It is a map of its own, built from your own Kingdom Hearts II. <b>You already have GMODHearts? Run Setup again for Twilight Town.</b></p>
+<p align="center"><b>New in 1.5.0:</b> a window for Setup with one button, sharper Sora, Roxas and bosses with the PC game, an outfit for Roxas in every Drive Form, and
+Curaga heals everyone around you. <b>You already have GMODHearts? Run Setup again.</b></p>
 
-<p align="center"><b>Also new:</b> a skateboard for every map, four costumes for Sora, and names over other players.</p>
+<p align="center"><b>Twilight Town.</b> Walk through the whole town at sunset, from the Sandlot to the Old Mansion and the Mysterious Tower, alone or
+with friends. It is a map of its own, built from your own Kingdom Hearts II.</p>
+
+<p align="center"><b>Also there:</b> a skateboard for every map, four costumes for Sora, and names over other players.</p>
 
 <p align="center"><b>Data Axel.</b> Fight him alone or with up to seven friends, in his own room with the wall of fire. Data Roxas waits on his stained-glass floor.</p>
 
@@ -34,14 +37,30 @@ pictures on this page show.
 
 ## What it adds
 
+### New in 1.5.0
+
 <table>
 <tr>
-<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-skateboard.jpg" alt="Sora on his skateboard, grinding along a bench in the Sandlot"><br><b>Skateboard</b><br>Tricks, eight decks, and benches and rails to grind on.</td>
-<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-struggle-duel.jpg" alt="Roxas and Sora with raised Keyblades on the Struggle stage in the Sandlot"><br><b>Struggle stage</b><br>Duel a friend on the stage in the Sandlot.</td>
-<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-roxas-room.jpg" alt="Roxas in his room, looking out of the window at the sunset"><br><b>Roxas's Room</b><br>Its door is in Station Heights.</td>
-<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-star-chamber.jpg" alt="Sora in the dark Star Chamber, with glowing stars all around him"><br><b>Star Chamber</b><br>One of the rooms in the Mysterious Tower.</td>
+<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f1ef0a03d3ce1cd18ef3d68891a3ed631fe5e2ba/frontpage/150-sora-face.jpg" alt="Sora's face twice, from the PC game: softer in 1.4.1 on the left, sharper in 1.5.0 on the right"><br><b>Sora's face, before and after</b><br>With the PC game his face, hair and clothes are sharper.</td>
+<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f1ef0a03d3ce1cd18ef3d68891a3ed631fe5e2ba/frontpage/150-sharp-roxas.jpg" alt="Roxas on Sunset Hill with his Keyblade, made from the PC game"><br><b>Sharper Roxas</b><br>His hair and clothes are sharper too, with the PC game.</td>
+<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f1ef0a03d3ce1cd18ef3d68891a3ed631fe5e2ba/frontpage/150-anti-clothes.jpg" alt="Roxas and Sora in Anti Form's dark clothes with glowing yellow eyes"><br><b>A Drive Form's clothes</b><br>Wear them all the time, as here Anti Form's.</td>
+<td width="25%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f1ef0a03d3ce1cd18ef3d68891a3ed631fe5e2ba/frontpage/150-curaga.jpg" alt="Sora casts Curaga in the Sandlot, and its light is on the three friends around him too"><br><b>Curaga for everyone</b><br>It heals you and everyone around you completely.</td>
 </tr>
 </table>
+
+### Twilight Town
+
+<table>
+<tr>
+<td width="20%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-station-plaza.jpg" alt="Three Soras, two of them in costumes, and Roxas in front of the station of Twilight Town, with names over their heads"><br><b>Station Plaza</b><br>Meet your friends in front of the station.</td>
+<td width="20%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-skateboard.jpg" alt="Sora on his skateboard, grinding along a bench in the Sandlot"><br><b>Skateboard</b><br>Tricks, eight decks, and benches and rails to grind on.</td>
+<td width="20%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-struggle-duel.jpg" alt="Roxas and Sora with raised Keyblades on the Struggle stage in the Sandlot"><br><b>Struggle stage</b><br>Duel a friend on the stage in the Sandlot.</td>
+<td width="20%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-roxas-room.jpg" alt="Roxas in his room, looking out of the window at the sunset"><br><b>Roxas's Room</b><br>Its door is in Station Heights.</td>
+<td width="20%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f56d7e4c1351c963599ac4d71064c7eef0d03d68/frontpage/town-star-chamber.jpg" alt="Sora in the dark Star Chamber, with glowing stars all around him"><br><b>Star Chamber</b><br>One of the rooms in the Mysterious Tower.</td>
+</tr>
+</table>
+
+### Fight, Drive and play together
 
 <table>
 <tr>
@@ -81,11 +100,14 @@ pictures on this page show.
   - **Limit Form**: the Kingdom Hearts 1 style, with Sonic Blade, Ars Arcanum, Strike Raid and Ragnarok.
   - **Master Form**: two Keyblades, long air combos and Aerial Dodge.
   - **Final Form**: two floating Keyblades and Glide.
-  - **Anti Form**: as in KH2 you cannot choose it. Sometimes it comes instead of the form you picked.
+  - **Anti Form**: sometimes it comes instead of the form you picked, as in KH2. If you want to choose it yourself, switch on **Choose Anti Form yourself** in the settings
+    (3 bars; not in KH2).
 - **Roxas** as a second look: his own model, face, portrait and voice on Sora's moves. Each player picks Sora or Roxas in the
-  settings, and he stays Roxas in every Drive Form.
+  settings, and he stays Roxas in every Drive Form, with clothes of his own for each one (our idea, not in KH2; you can switch them off).
 - **Four costumes**: Sora as he looks in **Halloween Town**, **Christmas Town**, **Space Paranoids** and **Timeless River**, each with all its Drive Forms, Keyblade
   colours, portraits and moving faces. In Timeless River he is black and white, his effects too, and his voice sounds like an old film.
+- **A Drive Form's clothes as a costume**, for Sora and Roxas in the normal state. Only a look, no powers.
+- **Sharper clothes, faces and Keyblades** with the PC release, from its own bigger pictures. A build from the PS2 disc has the disc's own, softer ones.
 - **Names over other players** in multiplayer, with health and Drive Form, in four looks.
 - **Boss fights**, alone or with up to seven friends in one ring, with KH2's own start scenes and songs:
   - **Data Roxas**: his moves, The End, Reversal, and his two Keyblades that fight for you afterwards.
@@ -99,6 +121,7 @@ pictures on this page show.
   The map in the download is empty: Setup builds the town from your own game. More in the [player guide](docs/PLAYER_GUIDE.md).
 - **The skateboard** of KH2, on any map, with its tricks and eight decks. In Twilight Town also parked boards to hop on and rails to grind on. No fighting while you ride.
 - **A settings screen** in the look of KH2's pause menu, with every option, a search and help, for mouse, keyboard and controller.
+- **A small welcome for new players**: three cards with the buttons for your controller or keyboard, where everything is, and what to try first.
 - **Magic**: Fire, Blizzard, Thunder and Cure, Magnet and Reflect, each in three levels, with MP and MP Charge.
 - **All 24 Keyblades** of KH2, each with its own model, reach, strength, ability and sounds. All players pick their own.
 - **Ledge grab**: Sora catches an edge and climbs up. **L3** puts the Keyblade away and takes it out again.
@@ -107,7 +130,7 @@ pictures on this page show.
 - **Lock-on** and **KH2's field camera**.
 - **KH2's sounds and voices**, the **Keyblade trail, hit sparks and Guard spark**.
 - **KH2's music**: field, battle and boss songs, a pair for each world or any song you pick. At first you hear only the boss's song in a boss fight; the setting **KH2 music** has **Always** and **Off** too. Videos with this music can be claimed, so switch it off when you record.
-- **Controllers**: PS5 (DualSense) and PS4 pads through the controller module Setup installs, or keyboard and mouse.
+- **Controllers**: PS5 (DualSense) and PS4 pads through the controller module Setup installs, or keyboard and mouse. Steam Input must be off for them (Steam > Settings > Controller).
   Xbox pads: **not tested**.
 - **Multiplayer**: several Soras on one server, in a game you host or on a dedicated server.
 
@@ -116,7 +139,7 @@ pictures on this page show.
 ## What you need
 - **Windows** (64-bit) and **Garry's Mod** on Steam
 - **Your own Kingdom Hearts II Final Mix**: the PC version (HD 1.5+2.5 ReMIX, Epic or Steam), or an `.iso` of your own Japanese PS2 disc
-- **Free disk space while Setup works**: 16.9 GB with the PC version, 6.3 GB with the PS2 disc
+- **Free disk space while Setup works**: 17.5 GB with the PC version, 6.3 GB with the PS2 disc
 
 <details>
 <summary><b>The exact versions, disk space and sizes</b></summary>
@@ -130,10 +153,10 @@ pictures on this page show.
   - the PC release, **KINGDOM HEARTS -HD 1.5+2.5 ReMIX-** from the Epic Games Store or Steam (Setup checks the game
     exe and refuses other or modified versions), or
   - the Japanese PS2 disc **KINGDOM HEARTS II FINAL MIX (Japan), SLPM-66675 v1.01**, as an `.iso` image.
-- **Free disk space while Setup runs: 16.9 GB with the PC release, 6.3 GB with the PS2 disc.** Setup checks this first. (If Garry's Mod is on another
-  drive: 1.3 GB there, the rest where GMODHearts is.) An older `build` folder that is still there counts: Setup uses its room again.
-  Afterwards Setup's `build` folder keeps about 12 GB (PC) or 5 GB (disc); you may delete it (it never holds files of yours: those are in
-  `your-files-kept`, see below; the next Setup then starts from the beginning). The finished addon takes about 1.1 GB from the PC release
+- **Free disk space while Setup runs: 17.5 GB with the PC release, 6.3 GB with the PS2 disc.** Setup checks this first. (If Garry's Mod is on another
+  drive: 1.5 GB there, the rest where GMODHearts is.) An older `build` folder that is still there counts: Setup uses its room again.
+  Afterwards Setup's `build` folder keeps about 13 GB (PC) or 5 GB (disc); you may delete it (it never holds files of yours: those are in
+  `your-files-kept`, see below; the next Setup then starts from the beginning). The finished addon takes about 1.3 GB from the PC release
   (185 MB of it music) and about 0.8 GB from the PS2 disc (126 MB of it music). `Setup.cmd -NoMusic` leaves the music out; adding or
   removing it later builds Sora's data again, which takes 10 to 20 minutes.
 - Nothing else to install: the kit brings its own Python and .NET.
@@ -143,7 +166,9 @@ pictures on this page show.
 ## Install
 1. **Download** both files from the [latest release](https://github.com/cristinathegamer056/GMODHearts/releases/latest): GMODHearts and the GMODHearts kit.
 2. **Unzip** both into one folder with a short path, best `C:\Games\GMODHearts`. If Windows asks, let it merge the `kit` folders.
-3. **Close Garry's Mod** and double-click **`Setup.cmd`**. It took 30 to 40 minutes on our PC.
+3. **Close Garry's Mod** and double-click **`Setup.cmd`**. A window opens: press **Make my Sora!** It took 30 to 45 minutes on our PC.
+
+<p align="center"><img src="branding/png/setup-window.jpg" alt="Setup's window while it makes the light effects, with a bar and a list of what is done" width="640"></p>
 
 Then start Garry's Mod, hold **Q**, open **Utilities > GMODHearts** and press **Become Sora**.
 
@@ -160,12 +185,17 @@ Then start Garry's Mod, hold **Q**, open **Utilities > GMODHearts** and press **
 2. Close Garry's Mod and double-click **`Setup.cmd`**. (Windows may warn about a file from the internet: "More info" >
    "Run anyway".) It
    - finds Kingdom Hearts II Final Mix in your Epic or Steam libraries or the usual game folders,
-   - finds Garry's Mod in your Steam libraries (if it cannot find a game, it asks you to drag the folder into its window),
+   - finds Garry's Mod in your Steam libraries (if it cannot find a game, its window asks you for the folder, or for the image of your PS2 disc),
    - builds Sora's data from your game,
-   - makes Garry's Mod's models, textures, sounds and effects from it (both steps together took 28 to 35 minutes on our PC),
+   - makes Garry's Mod's models, textures, sounds and effects from it (both steps together took 31 to 43 minutes on our PC),
    - copies the finished addon into `GarrysMod\garrysmod\addons\kh2sora`, and
-   - ends with `Setup done: GMODHearts built into <folder>`. Every path it wrote is listed in `build\setup.log`.
-3. Options, if Setup cannot find something or you want another source:
+   - ends with **Sora is ready!** Every path it wrote is listed in `build\setup.log`.
+   The little menu sounds of the window are KH2's own, taken from your game into the `build` folder; **Sound on / off** is at the top right. You can press
+   **Stop** at any time: finished parts are kept. Only the copy at the very end, a few seconds, is always finished.
+   If the PC is shut down or the small black window is closed during that copy, run Setup again: that repairs it.
+3. The same as text in a console, and options for it:
+
+       Setup.cmd -Console         (as text; also used by itself when the window cannot open; the options below may follow it)
 
        Setup.cmd -KH2 "<KINGDOM HEARTS -HD 1.5+2.5 ReMIX- folder>"
        Setup.cmd -PS2Iso "<path to>\KH2FM.iso"
@@ -191,7 +221,7 @@ Setup, the `kh2sora` folder in your Garry's Mod `addons` and the controller modu
 - With `-Work "<folder>"` the build files go somewhere else. Setup stops if that folder already holds a `kh2` folder (an
   OpenKH extract, for example) that it did not make.
 
-**Update**: unpack the new release over the old one and run `Setup.cmd` again (for this version it builds everything again: 30 to 40 minutes on our PC).
+**Update**: unpack the new release over the old one and run `Setup.cmd` again (for this version it builds everything again: 30 to 45 minutes on our PC).
 **Uninstall**: delete `GarrysMod\garrysmod\addons\kh2sora` and
 `GarrysMod\garrysmod\lua\bin\gmcl_kh2pad_win64.dll` (other files in `lua\bin` belong to other mods), then the
 folder you unpacked (look into `your-files-kept` first). If there is a `garrysmod\models\kh2sora` with a file
@@ -206,8 +236,8 @@ keyboard: left mouse button, Space, Shift and the mouse wheel.
 <details>
 <summary><b>All controls, for the pad and the keyboard</b></summary>
 
-The PS5 buttons follow KH2's Japanese layout: Circle attacks, Cross jumps. For the Western way type `kh2sora_layout west`
-in the console: it swaps Circle and Cross everywhere in these tables. The keyboard column is Garry's Mod's normal keys.
+The PS5 buttons follow KH2's Japanese layout: Circle attacks, Cross jumps. For the American way set **Control scheme** to **American**
+(GMODHearts settings, page **Screen and controls**), or type `kh2sora_layout west` in the console: it swaps Circle and Cross everywhere in these tables. The keyboard column is Garry's Mod's normal keys.
 
 **Moving and fighting**
 
@@ -255,7 +285,7 @@ B for Circle, X for Square, Y for Triangle, LB / RB / RT for L1 / R1 / R2, View 
 one, please tell us how it goes.
 
 **Without the controller module** (it is a Windows file, so on the Steam Deck and Linux it is never there) GMODHearts reads an Xbox-type pad through
-Garry's Mod itself. There **A attacks and B jumps** (the other way round: setting **Attack and confirm button**, or `kh2sora_layout_gmod jp`). **Not tested by us on a Steam Deck or on Linux.** On the
+Garry's Mod itself. There **A attacks and B jumps** (the other way round: setting **Control scheme**, or `kh2sora_layout_gmod jp`). **Not tested by us on a Steam Deck or on Linux.** On the
 Deck, choose a **Gamepad** layout for Garry's Mod in Steam's controller settings: with **Keyboard and Mouse** the Deck sends keys, and this cannot work. The Menu button is always Garry's
 Mod's own menu; for the GMODHearts settings (and abilities) hold L1 and press View.
 

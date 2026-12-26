@@ -494,3 +494,17 @@ check.run("final hits while he climbs, the other forms do not", function()
 		if m then check.eq(m.climb, true); check.eq(m.hang, nil) end
 	end
 end)
+
+-- user, 2026-12-26: Anti Form in the Drive list, for whoever wants it
+check.run("forms_picks: every form of the list as before; Anti Form only by the player's own wish and with the host's switch; its price is ours, the roll keeps KH2's", function()
+	local on = {}
+	local function get(n) return on[n] == true end
+	for _, k in ipairs(Forms.ORDER) do
+		local id = Forms.id_of(k)
+		check.eq(Forms.picks(id, get, false), true, k); check.eq(Forms.pick_cost(id), Forms.DEFS[id].cost, k)
+	end
+	check.eq(Forms.picks(6, get, true), false, "the host's switch is off"); on.kh2sora_feature_antipick = true
+	check.eq(Forms.picks(6, get, true), true); check.eq(Forms.picks(6, get, false), false); check.eq(Forms.picks(6, get, nil), false)
+	check.eq(Forms.picks(9, get, true), false); check.eq(Forms.picks(0, get, true), false); check.eq(Forms.picks(nil, get, true), false)
+	check.eq(Forms.pick_cost(6), 3); check.eq(Forms.DEFS[6].cost, 9)
+end)

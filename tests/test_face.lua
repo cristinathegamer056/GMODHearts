@@ -80,3 +80,23 @@ check.run("test_face_roxas_turned", function() -- the glue: what is painted on e
 	-- the world costumes wear Sora's own face: KH2 plays the same pictures on them for the same motions
 	check.eq(look(false, 40, "wi"), "cos_wi_sora 1", "a costume: as Sora"); check.eq(look(false, 120, "wi"), "cos_wi_sora 3")
 end)
+-- the PC version's sharper face (decided, 2026-12-26): its copy is as big as the screen shows him, not bigger: without smaller versions of it, it would flicker
+check.run("test_face_size", function()
+	local P = F.PER_UNIT
+	check.eq(F.size(4, 6, nil), 1, "KH2's camera, 1080 lines: 6 points of the screen a unit"); check.eq(F.size(4, P, nil), 1)
+	check.eq(F.size(4, P * 1.01, nil), 2); check.eq(F.size(4, P * 2.01, nil), 4); check.eq(F.size(4, P * 99, nil), 4); check.eq(F.size(2, P * 99, nil), 2, "no bigger one")
+	check.eq(F.size(4, nil, 2), 1, "no view yet")
+	check.eq(F.size(4, P * 0.95, 2), 2, "no to and fro at the border"); check.eq(F.size(4, P * 0.8, 2), 1); check.eq(F.size(4, P * 1.9, 4), 4); check.eq(F.size(4, P * 0.5, 4), 1)
+end)
+check.run("test_face_share", function() -- the big places go to the nearest on the screen
+	local P = F.PER_UNIT
+	local function share(...) local l = {}; for i, x in ipairs({ ... }) do l[i] = { top = x[3] or 4, px = x[1], now = x[2] } end; F.share(l); local o = {}; for i, x in ipairs(l) do o[i] = x.size end; return table.concat(o, " ") end
+	check.eq(share({ P }, { P * 3 }, { P * 1.5 }), "1 4 2")
+	check.eq(share({ P * 2.5 }, { P * 9 }, { P * 3 }, { P * 5 }), "2 4 2 4", "two of the biggest: not the first in the list")
+	check.eq(share({ P * 9 }, { P * 9 }, { P * 1.1 }, { P * 1.9 }, { P * 1.8 }, { P * 1.7 }, { P * 1.6 }), "4 4 1 2 2 2 2")
+	check.eq(share({ P * 5, 4 }, { P * 5.2, 4 }, { P * 5.5, 2 }), "4 4 2", "a little nearer: who has the place keeps it")
+	check.eq(share({ P * 5, 4 }, { P * 5.2, 4 }, { P * 7, 2 }), "2 4 4", "much nearer: he gets it")
+	check.eq(share({ P * 5.2, 4 }, { P * 5.5, 2 }), "4 4", "a free place: up at once")
+	check.eq(share({ P * 9, nil, 2 }, { P * 9 }, { P * 8 }), "2 4 4", "Christmas Town's has no bigger one")
+	check.eq(share({ nil }), "1")
+end)

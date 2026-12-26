@@ -1970,6 +1970,11 @@ hook.Add("PlayerDeath", "kh2sora_boss", function(p) guardedOut(p, "dead") end)
 function KH2Sora.BossFighter(p)
 	return fight and fight.run and M and M.BossFight.is_in(fight.run.fight, p:UserID()) and fight.name or nil
 end
+-- sv_magic.lua: a fighter's own Magic at the fight's level, for what his Cure heals | nil: no fighter, or a build without the levels
+function KH2Sora.BossMagic(p)
+	local st = KH2Sora.BossFighter(p) and soraStats(fight.mode)
+	return st and st.mag or nil
+end
 -- sv_hurt.lua: the health that is KH2's 1 HP for a fighter still in a fight with a burning floor, which leaves him that much | nil: everybody else
 function KH2Sora.BossOneHp(p)
 	local run = fight and fight.run

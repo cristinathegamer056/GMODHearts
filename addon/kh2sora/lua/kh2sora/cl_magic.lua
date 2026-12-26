@@ -15,6 +15,7 @@
 --     Sounds: each element's own (gen/sounds.lua magic; the glow's with the cast motion), voices: cl_sound.lua KIND_VOICE.
 --   Magic 2 (kh2sora_feature_magic2 1): two more rows and spells. Magnet's later elements wait in sp.later; Reflect's flash and burst come
 --     when its slot's count / burst change (the same serial: the server writes it again), so every client shows them at the server's word.
+--   Who else a Cure healed (net kh2sora_curefx, sv_magic.lua): KH2's element 4 with its sound on each, whoever he is; once while two come at once.
 -- Logs, kh2sora_debug_fx 1: "SCUT %d spell=%s state=%d src=%s", "SPELLDRAW spawn ply=%d kind=%s serial=%d fx=%d",
 --   "SPELLDRAW elem=%s late=%.0f" (drawn now, late = GFR after its start: not decoded before), "SPELLDRAW stop ply=%d serial=%d"; kh2sora_debug_move 1: "CAST pred start spell=%s motion=%s".
 if not CLIENT then return end
@@ -255,6 +256,10 @@ local CENTRE = Vector(0, 0, Units.khcm_to_u(Params.soraMiddleUp.value)) -- his m
 local function placeAt(ply, d, o, now)
 	if d.at == "tipl" then return KH2Sora.FX.tip and (KH2Sora.FX.tip(ply, true) or KH2Sora.FX.tip(ply)) or KH2Sora.FX.origin(ply) + CENTRE end
 	if d.at == "tip" then return KH2Sora.FX.tip and KH2Sora.FX.tip(ply) or KH2Sora.FX.origin(ply) + CENTRE end
+	if d.at == "friend" then
+		if KH2Sora.IsSora(ply) then return KH2Sora.FX.origin(ply) + CENTRE end
+		return KH2Sora.FX.place(ply) + Vector(0, 0, ply:OBBMaxs().z * Params.itemFxOther.value) -- (GUESS, as the items' effect)
+	end
 	if d.at == "centre" then return KH2Sora.FX.origin(ply) + CENTRE end
 	if d.at == "feet" then return KH2Sora.FX.origin(ply) end
 	if d.at == "shot" then
@@ -376,7 +381,7 @@ local function start(p, now)
 	if p.sp.over or not IsValid(p.ply) or not FxDrive.visible(e) then return end
 	local pos = place(p.ply, d, o, now)
 	if not pos then return end
-	local yaw = d.follow and yawOf(p.ply) or turned(o, d)
+	local yaw = d.at == "friend" and FxBind.WORLD_YAW or d.follow and yawOf(p.ply) or turned(o, d) -- (a friend may be an NPC; KH2 turns this one with nobody)
 	if not FX.spawn(fxp, p.name, pos, yaw, p.t0, nil, { e = e, owner = p.ply, cap = CAP }) then return end
 	dbg("SPELLDRAW elem=%s late=%.0f", p.name, (now - p.t0) * 60)
 	local inst = fxp.live[#fxp.live]
@@ -402,7 +407,9 @@ local function watchCast(ply, st, now)
 	st.live[#st.live + 1] = sp
 	local ix = fxOn() and pack ~= false and index()
 	if ix then
-		FxDrive.want(cache, SpellDraw.names(kind, lv, ix, pick.base, form), true)
+		local l = SpellDraw.names(kind, lv, ix, pick.base, form)
+		if kind == "cure" and #player.GetAll() > 1 then l[#l + 1] = SpellDraw.friend(lv) end -- (it may heal them too)
+		FxDrive.want(cache, l, true)
 		held = true
 	end
 end
@@ -475,6 +482,31 @@ local function step(ply, st, now)
 	st.live = keep
 end
 
+-- who else a Cure healed: { live = { sp .. } } as a Sora's own spells, sp.ent = he
+local healed = { live = {} }
+local AGAIN = 0.5 -- s: a second Cure on the same friend that soon shows nothing more (ours: many casters at once)
+net.Receive("kh2sora_curefx", function()
+	local t, lv, n = net.ReadFloat(), net.ReadUInt(2), net.ReadUInt(6)
+	if not KH2Sora.MagicOn() then return end
+	local ix = fxOn() and pack ~= false and index() or nil
+	local name = SpellDraw.friend(lv)
+	for _ = 1, n do
+		local ent, seen = net.ReadEntity(), false
+		for _, sp in ipairs(healed.live) do seen = seen or sp.ent == ent and math.abs(t - sp.o.t) < AGAIN end
+		if IsValid(ent) and not ent:IsDormant() and not seen then
+			local sp = { ent = ent, o = { kind = "cure", lv = lv, t = t }, snd = {}, plain = not ix }
+			healed.live[#healed.live + 1] = sp
+			sound(name, ent, t, sp)
+			dbg("SPELLDRAW friend ent=%d lv=%d fx=%d", ent:EntIndex(), lv, ix and 1 or 0)
+			if ix then
+				wait[#wait + 1] = { name = name, ply = ent, sp = sp, d = { elem = name, at = "friend", follow = true }, t0 = t }
+				FxDrive.want(cache, { name }, true)
+				held = true
+			end
+		end
+	end
+end)
+
 -- a boss fight of this player's (cl_fxready.lua): what he can cast is decoded before he does, base Sora's and each form's
 local aheadAt = 0
 local function ahead(now)
@@ -501,6 +533,7 @@ hook.Add("Think", "kh2sora_magic", function()
 	if not KH2Sora.MagicOn() then
 		if was then
 			was, pending, per = false, 0, setmetatable({}, { __mode = "k" })
+			healed.live = {}
 			drop()
 		end
 		return
@@ -522,6 +555,11 @@ hook.Add("Think", "kh2sora_magic", function()
 		elseif per[ply] and not (IsValid(ply) and KH2Sora.IsSora(ply)) then
 			per[ply] = nil
 		end
+	end
+	if #healed.live > 0 then
+		for i = #healed.live, 1, -1 do if not IsValid(healed.live[i].ent) then table.remove(healed.live, i) end end
+		step(nil, healed, now)
+		busy = true
 	end
 	local hold = KH2Sora.FxReady ~= nil and KH2Sora.FxReady.held()
 	if hold then ahead(now) end
@@ -617,6 +655,9 @@ hook.Add("PostDrawTranslucentRenderables", "kh2sora_magic", function(depth, sky,
 		end
 		fxp.live = keep
 		KH2Sora.FX.draw(FX.frames(fxp, now), true)
+	end
+	for _, sp in ipairs(healed.live) do
+		if sp.plain and IsValid(sp.ent) and not sp.ent:IsDormant() then plainDraw(sp.ent, sp, now) end
 	end
 	for ply, st in pairs(per) do
 		if IsValid(ply) and not ply:IsDormant() then

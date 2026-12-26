@@ -17,7 +17,7 @@ local function row(sub, power, interval, sw)
 	return { sub = sub, sw = sw or 0, stat = 1, power = power, react = 4, interval = interval or 0 }
 end
 
-return {
+local ref = {
 	v = 1,
 	spells = {
 		fire = { kind = 0, cost = 12, ground = 56, finish = 57, air = 58, voice = 7, voice_fin = 11 },
@@ -52,3 +52,5 @@ return {
 		m065 = { frames = 68, snap = 1, cmdlock = 8 }, m067 = { frames = 72, nograv = { 16, 58 }, turn = { { 0, 12, 15 } }, cmdlock = 26 },
 	},
 }
+for i, r in ipairs({ 280, 280, 600, 600, 1200, 1200 }) do ref.magi[i - 1][15] = r end -- +56 how far Cure reaches
+return ref

@@ -359,3 +359,24 @@ check.run("decide_anti_revert", function()
 	Drive.enter(g, 1, 1); c.battle = true
 	check.eq(Drive.decide(g, 2, 0, c), true, "Valor reverts in battle")
 end)
+
+-- ---------------------------------------------------------------- Anti Form in the Drive list (decided, 2026-12-26)
+check.run("decide_anti_picked: with the wish and the switch it is asked like any form, for 3 bars; the reasons in the old order", function()
+	local g = Drive.new(9); g.pts = 300
+	local c = { st = { cmd = true }, seq = 0, done = 0, data = true, enabled = true, battle = true, pick = true }
+	check.eq(Drive.decide(g, 1, 6, c), true, "3 bars pay it")
+	g.pts = 299; check.eq(select(2, Drive.decide(g, 1, 6, c)), "bars")
+	c.st.cmd = false; check.eq(select(2, Drive.decide(g, 1, 6, c)), "busy"); c.over = true; check.eq(select(2, Drive.decide(g, 1, 6, c)), "over")
+	c.data = false; check.eq(select(2, Drive.decide(g, 1, 6, c)), "nodata"); c.enabled = false; check.eq(select(2, Drive.decide(g, 1, 6, c)), "off")
+	c.pick = false; check.eq(select(2, Drive.decide(g, 1, 6, c)), "nomenu")
+end)
+
+check.run("decide_anti_picked_revert: his own choice goes back in a fight too, through the motion's gate as every form; the mark ends with the form", function()
+	local g = Drive.new(9); g.pts = 750; Drive.spend(g, 3, true)
+	check.eq(g.pts, 450); check.eq(g.chosen, true); Drive.enter(g, 6); check.eq(g.chosen, true); check.eq(g.total, 3600, "as long as any Anti Form")
+	local c = { st = { cmd = true }, seq = 0, done = 0, battle = true }
+	check.eq(Drive.decide(g, 2, 0, c), true); c.st.cmd = false; check.eq(select(2, Drive.decide(g, 2, 0, c)), "busy"); c.st.cmd = true
+	Drive.follow(g, { revert = "queue" }); check.eq(g.chosen, nil)
+	g.pts = 900; Drive.spend(g, 9); Drive.enter(g, 6); check.eq(g.chosen, nil); check.eq(select(2, Drive.decide(g, 2, 0, c)), "anti", "a surprise: KH2's rule")
+	Drive.revert(g); g.pts = 340; Drive.spend(g, 3, true); check.eq(Drive.refund(g), 300); check.eq(g.pts, 340); check.eq(g.chosen, nil)
+end)

@@ -24,7 +24,10 @@
 --   Spells.blizzard_point(pos, yaw, motion, wall) -> the shard's start: the Keyblade's tip at the cast frame (Params.blizzardFrom).
 --       motion = the cast motion "m059" | "m060" | "m061" (nil = the ground one); wall as in ctx: with a wall between him and the tip it
 --       starts in his own axis (ours: GMod's walls can be thinner than the Keyblade is long)
---   Spells.heal(lv, mag) -> KH2 HP      Cure: Power x Magic / 100 rounded up (EXE Type 6)
+--   Spells.heal(lv, mag, form, friend) -> KH2 HP      Cure: Power x Magic / 100 rounded up (EXE Type 6). friend = KH2's own amount for
+--       another one of the party
+--   Spells.cured(hp, max, add | nil) -> his health after it (GMod HP; add nil = full), never less than before
+--   Spells.cure_reaches(row, from, to) -> bool      is he near enough: level distance only (row = o.row: 280 / 600 / 1200 cm)
 --   Spells.flammable(mat) -> bool       GMod surface props that Fire ignites (ours; project decision 5)
 --
 --   Drive Forms (formmagic): at.form = 2 Wisdom, 4 Master, 5 Final (nil / 0 = base Sora: nothing of this). at.shot = which of the motion's
@@ -50,7 +53,8 @@
 --     else there in the air (atkp 251). +48 GFR with no attack; then for +52 GFR the burst (sphere +36) and the column (atkp 249,
 --     radius +44, half height +40, its foot on the point) together. One attack (trap_attack_dup keeps the serial, EXE
 --     EXE): a target takes one of the two, the burst first.
---   Cure: no volume.
+--   Cure: no volume. The script goes through the 3 of the party (no summon): who is under +56 from the caster's bone 0x4001, the height set to 0,
+--     is healed at the shot: the target himself by atkp 708 with element 3, another one by 709 with element 4. No wall is asked.
 --   The forms (the same scripts): Fire, Final: the attack is copied (trap_attack_dup: one serial) onto a second ring at Params.fireUpOuter, 30 cm smaller
 --     each way; his finisher's first one is 450 cm wide. Blizzard, Wisdom's finisher: 5 shards at 0 / +-35 / +-70 deg that home with turn x 0.5 / 1 / 2;
 --     Master: 7, level, 0.96 up, 0.96 down, +-45 deg 0.4 up and 0.4 down (not normalised: the slanted ones are faster); these end at a hit. Final: the
@@ -579,13 +583,25 @@ function Spells.blizzard_tips(pos, yaw, motion, gfr, form, wall)
 	return at(r), form == FINAL and at(l) or nil
 end
 
-function Spells.heal(lv, mag, form)
+-- DATA atkp 709 (not in gen/magic.lua): half of 708's Power, 200 / 250 / 300 and Wisdom 400 / 500 / 600; Master and Final 3000 as 708's
+local function friend_power(p) return p < 3000 and p / 2 or p end
+
+function Spells.heal(lv, mag, form, friend)
 	local D = Magic.data()
 	local sub = Magic.index(lv, false, form) * 256
 	for _, r in ipairs(D and D.atkp[CURE] or {}) do
-		if r.sub == sub then return Damage.kh2(r.power, mag, 0) end
+		if r.sub == sub then return Damage.kh2(friend and friend_power(r.power) or r.power, mag, 0) end
 	end
 	return 0
+end
+
+function Spells.cured(hp, most, add)
+	return max(hp, add and math.min(most, math.floor(hp + add + 0.5)) or most)
+end
+
+function Spells.cure_reaches(row, from, to)
+	local x, z = to.x - from.x, to.z - from.z
+	return x * x + z * z < row[15] * row[15]
 end
 
 function Spells.flammable(mat)

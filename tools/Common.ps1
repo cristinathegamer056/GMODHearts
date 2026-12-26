@@ -79,6 +79,9 @@ public static class GsLink {
         FindClose(h);
         return (d.attr & 0x400) != 0 && (d.tag & 0x20000000) != 0;
     }
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint what);
+    // the PC does not fall asleep while this thread works (its screen may); 0 = Windows refused
+    public static uint Awake() { return SetThreadExecutionState(0x80000001); }
     public static int LinkCount(string path) {
         // access 0 (query only), share read/write/delete, OPEN_EXISTING, BACKUP_SEMANTICS (works on folders too)
         using (SafeFileHandle h = CreateFile(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {

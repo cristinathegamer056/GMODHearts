@@ -65,4 +65,6 @@ function KH2Sora.HideBody(ent, on)
 	for i = 0, h[2] - 1 do ent:SetSubMaterial(i, on and NOBODY or nil) end -- on: every frame, the crown and the face set theirs too
 	if not on then hidden[ent] = nil end
 end
-function KH2Sora.PlainMaterial(ent) return hidden[ent] and NOBODY or nil end -- what a slot of this model goes back to (cl_face.lua)
+function KH2Sora.PlainMaterial(ent, i) -- what a slot of this model goes back to (cl_face.lua, sh_crown.lua)
+	return hidden[ent] and NOBODY or KH2Sora.OutfitMaterial and KH2Sora.OutfitMaterial(ent, i) or nil
+end

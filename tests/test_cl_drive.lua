@@ -65,3 +65,22 @@ check.run("a dark entry of the reaction slot (a parked board beside him in a For
 	KH2Sora.DriveMenuToggle("pad") check.eq(KH2Sora.DriveMenuOpen(), false) check.eq(logs[#logs], "DMENU open refused src=pad why=duel")
 	KH2Sora.ReactionSlot = nil
 end)
+
+-- user, 2026-12-26: Anti Form in the list
+check.run("cl_drive_anti: only the player's own wish and the host's switch bring the row; the pick asks for form 6; Revert in a fight by how he got in", function()
+	local function rows() local o = {} for i, r in ipairs(KH2Sora.DriveRows()) do o[i] = r.id .. (r.grey and ":" .. r.why or "") end return table.concat(o, " ") end
+	local nw = {}
+	function me:GetNW2Bool(k, d) if nw[k] == nil then return d end return nw[k] end
+	me.form, me.mode = 0, "idle"
+	cvars.kh2sora_feature_anti = 1
+	local was = rows(); check.eq(was, "valor limit")
+	cvars.kh2sora_feature_antipick = 1; check.eq(rows(), was, "not wished"); check.eq(KH2Sora.AntiPick(), false)
+	local n = #sent; pick(nil, nil, { "anti" }); check.eq(#sent, n, "nothing asked"); check.eq(logs[#logs], "DMENU pick anti ok=0 why=norow")
+	cvars.kh2sora_anti_pick = 1; check.eq(rows(), "valor limit anti"); check.eq(KH2Sora.AntiPick(), true)
+	pick(nil, nil, { "anti" }); check.eq(sent[#sent], "kh2sora_drive 1/2 6/4")
+	cvars.kh2sora_feature_antipick = 0; check.eq(rows(), was, "the host forbids it"); cvars.kh2sora_feature_antipick = 1
+	cvars.kh2sora_feature_anti = 0; check.eq(rows(), was, "no Anti Form on this server"); check.eq(KH2Sora.AntiPick(), false); cvars.kh2sora_feature_anti = 1
+	me.form = 6; function me:GetKS_bmode() return 1 end
+	check.eq(rows(), "revert:anti", "a surprise"); nw.kh2sora_antiself = true; check.eq(rows(), "revert", "his own choice")
+	me.GetKS_bmode, me.form, cvars.kh2sora_anti_pick, cvars.kh2sora_feature_anti = nil, 3, nil, nil
+end)

@@ -18,6 +18,9 @@ local function cv(n)
 end
 local hooks, cmds, logs, sounds, ui, drawn, sprites, texts = {}, {}, {}, {}, {}, {}, 0, {}
 _G.CLIENT, _G.Vector, _G.GetConVar, _G.CreateClientConVar = true, V, cv, cv
+local recv, msg = {}, nil
+_G.net = { Receive = function(n, fn) recv[n] = fn end, ReadFloat = function() return table.remove(msg, 1) end }
+_G.net.ReadUInt, _G.net.ReadEntity = _G.net.ReadFloat, function() return table.remove(msg, 1) or nil end
 _G.Color = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
 _G.hook = { Add = function(ev, name, fn) hooks[ev .. "/" .. name] = fn end }
 _G.concommand = { Add = function(n, fn) cmds[n] = fn end }
@@ -291,6 +294,68 @@ check.run("cl_magic_heights: Cure's ring 85 cm up, its light 105 (EXE bone words
 	cast(two, "thunder", { pos = { x = 0, y = 50, z = 0 } }); frame(); frame()
 	for _, f in ipairs(drawn) do z[f.elem] = f.pos.z end
 	check.near(z["thunder_1.2"], (50 - 8.93) * CM, 1e-6)
+end)
+
+-- ---------------------------------------------------------------- who else a Cure healed (net kh2sora_curefx, sv_magic.lua)
+IDX.magic.cure[1].elements[4] = "cure_1.4"; elem("cure_1.4", 60)
+local function healed(lv, ...)
+	msg = { now, lv, select("#", ...), ... }
+	recv.kh2sora_curefx()
+end
+local function guest(i, h) -- a Garry's Mod player or an NPC
+	local g = player(i)
+	g.sora, g.OBBMaxs = false, function() return V(16, 16, h) end
+	return g
+end
+check.run("cl_magic_friends: KH2's element 4 and its sound on each healed one, nothing of the caster's", function()
+	fresh()
+	local CM = 1 / require("kh2sora.core.units").u_to_khcm(1)
+	local g = guest(7, 72)
+	healed(1, two, g, false) -- (false: one this client does not know)
+	frame(); frame()
+	check.eq(names(), "cure_1.4 cure_1.4")
+	local x = {}
+	for _, f in ipairs(drawn) do x[f.pos.x] = f.pos.z end
+	check.near(x[200], 105 * CM, 1e-6, "Sora: 105 cm"); check.near(x[700], 48, 0.01, "another one: two thirds of his height")
+	for _ = 1, 10 do frame() end
+	table.sort(sounds); check.eq(table.concat(sounds, " "), "cure_1.4@2 cure_1.4@7")
+	g.pos = V(900, 0, 0); frame()
+	x = {}; for _, f in ipairs(drawn) do x[f.pos.x] = true end; check.eq(x[900], true, "it goes with him")
+	g.gone = true; frame(); check.eq(names(), "cure_1.4", "he left")
+	for _ = 1, 80 do frame() end
+	check.eq(#drawn, 0, "over")
+	fresh(); g = guest(7, 72); healed(1, g); g.gone = true
+	for _ = 1, 20 do frame() end
+	check.eq(#sounds + #drawn, 0, "an NPC removed before its sound is due")
+end)
+check.run("cl_magic_friends: two Cures at once on one friend are drawn once; a later one again", function()
+	fresh()
+	healed(1, two); healed(1, two); frame(); frame(); check.eq(names(), "cure_1.4")
+	for _ = 1, 90 do frame() end
+	healed(1, two); frame(); frame(); check.eq(names(), "cure_1.4")
+end)
+check.run("cl_magic_friends: far away, magic off: nothing; no effects here: a glow", function()
+	fresh()
+	two.dorm = true; healed(1, two); frame(); frame(); check.eq(#drawn + #sounds, 0)
+	fresh(); cvars.kh2sora_feature_magic = 0; healed(1, two); frame(); check.eq(#drawn + sprites + #sounds, 0)
+	fresh(); idxOn = nil; load(); healed(1, two); frame(); check.eq(sprites, 1); check.eq(#drawn, 0)
+	for _ = 1, 80 do frame() end
+	check.eq(sprites, 0)
+	fresh(); cvars.kh2sora_feature_fx = 0; healed(1, two); frame(); check.eq(sprites, 1)
+end)
+check.run("cl_magic_friends: with others here their part is decoded from the cast motion on", function()
+	fresh()
+	local want = {}
+	local D = require("kh2sora.core.fxdrive")
+	local real = D.want
+	D.want = function(c, l, u) for _, n in ipairs(l) do want[n] = true end return real(c, l, u) end
+	two.mode, two.pick = "cast", { base = "m065", mseq = 3, frame = 0 }
+	frame(); check.eq(want["cure_1.4"], true)
+	local all = _G.player.GetAll
+	_G.player.GetAll = function() return { two } end
+	want = {}; fresh(); two.mode, two.pick = "cast", { base = "m065", mseq = 4, frame = 0 }
+	frame(); check.eq(want["cure_1.3"], true); check.eq(want["cure_1.4"], nil, "alone: not needed")
+	_G.player.GetAll, D.want = all, real
 end)
 
 -- ---------------------------------------------------------------- magic 2: Magnet and Reflect

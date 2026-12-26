@@ -78,6 +78,14 @@ check.run("the saved text: round trip, the table's order; what is no row or no 0
 	check.eq(next(HostSet.decode(nil)), nil); check.eq(next(HostSet.decode(("x"):rep(9000) .. "\ndrive 1\n")), nil, "not our file: too long")
 end)
 
+check.run("Cure: Curaga heals fully and friends too, both on from the start; the host's, and kept", function()
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	for _, n in ipairs({ "kh2sora_curaga_full", "kh2sora_feature_curefriends" }) do
+		check.eq(init:match('CreateConVar%("' .. n .. '", "(%d)", FCVAR_REPLICATED,[^\n]* 0, 1%)'), "1", n)
+	end
+	check.eq(HostSet.value("kh2sora_curaga_full", 0), "0"); check.eq(HostSet.value("kh2sora_curaga_full", 2), nil)
+	check.eq(HostSet.parse("curefriends", "0").switch, "kh2sora_feature_curefriends"); check.eq(HostSet.get("curefriends").needs, "magic")
+end)
 check.run("boss rows (plan 2 Task 7): the switch parses 0 / 1, the boss sliders keep their own ranges", function()
 	local r, v = HostSet.parse("bosses", "1")
 	check.eq(r and r.switch, "kh2sora_feature_bosses"); check.eq(v, 1)
@@ -292,8 +300,15 @@ check.run("Data Axel: a switch of his own under the bosses', on from the start",
 end)
 check.run("the world costumes and the names over players are on for everybody from the start (costumes plan Task 11)", function()
 	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
-	for _, n in ipairs({ "costumes", "nametags" }) do
+	for _, n in ipairs({ "costumes", "nametags", "formclothes" }) do
 		local v, words = init:match('CreateConVar%("kh2sora_feature_' .. n .. '", "(%d)", FCVAR_REPLICATED, "([^"]*)"')
 		check.eq(v, "1", n); check.eq(words:find("being made"), nil, words)
 	end
+end)
+check.run("Anti Form in the Drive list: the host's switch lets it, each player's own setting starts off", function()
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	check.eq(init:match('CreateConVar%("kh2sora_feature_antipick", "(%d)", FCVAR_REPLICATED'), "1")
+	check.eq(init:match('CreateClientConVar%("kh2sora_anti_pick", "(%d)", true, true'), "0", "saved, and the server hears it")
+	local r = HostSet.by_switch("kh2sora_feature_antipick"); check.eq(r and r.key, "antipick"); check.eq(r.needs, "anti")
+	check.eq(HostSet.why("antipick", on("kh2sora_feature_antipick", "kh2sora_feature_drive")), "The host has switched this off (Anti Form).")
 end)

@@ -4,12 +4,12 @@
 -- Plan and the user's answers: our notes.
 --   SetMenu.CATS = { { key, label, host } .. }
 --   SetMenu.rows() -> { row .. }     row = { id, cat, head, label, hint, help, kind, cvar, need, host, .. }
---     kind "check" (value 0 | 1), "slider" (lo, hi, step, drag, unit), "list" (options(env) -> { { value, label, grey } .. }), "button"
+--     kind "check" (value 0 | 1), "slider" (lo, hi, step, drag, unit), "list" (options(env) -> { { value, label, grey = true | why } .. }), "button"
 --     row.get(env) -> value           row.args(env, value) -> { command, arg .. }        row.hint / help = a text or fn(env)
 --   env = { str(cvar), def(cvar), may_switch, may_set, sora, held (his Keyblade now | nil), kb_on, blades, looks = { { key, label, here } },
 --           sets, field, battle = { { id, name } } (music), models = { { value, label } }, form_blades(key) | nil, look_note | nil,
 --           town_here = on the Twilight Town map, town_days = the days its server has (sv_town.lua: "0 1"), others_fight = anybody duels or is in a boss's scene,
---           costumes = { [key] = bool } (this build's; nil = none), spike_tags (another addon's names are up), other_mode (not Sandbox nor made from it),
+--           costumes, roxas_outfits = { [key] = bool } (this build's for Sora, for Roxas; nil = none), form_clothes (this build has Roxas's), anti_form (it has Anti Form), spike_tags (another addon's names are up), other_mode (not Sandbox nor made from it),
 --           boards = { [deck] = bool } (this build's; nil = no skateboard), board_on = he rides, board_no = why he cannot get on (core/board.lua WHY),
 --           bosses, boss_who, boss_fight, boss_in (I am in it), boss_others (somebody else is), down, duel (the page "Boss battles": core/bosspage.lua) }
 --   The page "Boss battles" has no fixed rows: one per fight in the server's list (env.bosses), found by the search too; over them, while a fight is on, the ways out of it. A row with call = true
@@ -62,17 +62,18 @@ SetMenu.DROP = 10 -- entries of an open list on the screen at once
 -- the host's switches under small headings; tests/test_setmenu.lua: every HostSet.ROWS key in exactly one group
 SetMenu.GROUPS = {
 	{ "Screen and music", "hud", "music", "town" },
-	{ "Drive Forms", "drive", "master", "wisdom", "limit", "final", "anti", "formroot" },
+	{ "Drive Forms", "drive", "master", "wisdom", "limit", "final", "anti", "antipick", "formroot" },
 	{ "Moving and guarding", "aerialdodge", "ledge", "guardface", "board" },
 	{ "Keyblades and abilities", "keyblades", "abilities_a", "abilities_b", "abilities_c", "support" },
-	{ "Magic and items", "magic", "magic2", "reflectrepel", "mpabil", "formmagic", "items" },
-	{ "Players and weapons", "duel", "pvp", "costumes", "nametags", "weapons" },
+	{ "Magic and items", "magic", "curefriends", "magic2", "reflectrepel", "mpabil", "formmagic", "items" },
+	{ "Players and weapons", "duel", "pvp", "costumes", "formclothes", "nametags", "weapons" },
 	{ "Bosses", "bosses", "axel" }, -- plan 2 Task 7
 	{ "Speed", "fastcode" },
 }
 
 local function num(env, cvar) return tonumber(env.str(cvar)) or 0 end
 local function isOn(env) return function(cvar) return num(env, cvar) ~= 0 end end
+local function isRoxas(env) return Character.clean(env.str("kh2sora_character")) == "roxas" end
 local function text(n) return string.format("%.10g", n) end -- 0.8, not 0.80000001
 
 local function blades(env)
@@ -115,18 +116,29 @@ function SetMenu.rows()
 		args = function(_, v) return { "kh2sora_character", v } end,
 		why = function(env) return not env.roxas and "Roxas is not in your build. Run Setup again to add him." or nil end })
 	add("list", "costume", "Costume", { cvar = "kh2sora_costume", on = "kh2sora_feature_costumes", anyway = true,
-		help = "What Sora wears. It also changes his Drive Forms, his Keyblade's colours and his portrait. Only for you, and everyone sees it.",
-		get = function(env) return Costume.clean(env.str("kh2sora_costume")) end,
+		words = "outfit valor wisdom limit master final anti form clothes",
+		help = "What you wear in your normal state. A world also changes Sora's Drive Forms, his Keyblade's colours and his portrait. A Drive Form's clothes are only a look: no powers, no other moves. Everyone sees it.",
+		get = function(env)
+			local s = env.str("kh2sora_costume")
+			return Costume.outfit(s) or not isRoxas(env) and Costume.clean(s) or "none" -- (Roxas wears none of the worlds')
+		end,
 		options = function(env)
-			local o = {}
-			for i, c in ipairs(Costume.LIST) do o[i] = { c[1], c[2], grey = i > 1 and not (env.costumes and env.costumes[c[1]]) } end
+			local o, rox = {}, isRoxas(env)
+			local there = rox and env.roxas_outfits or not rox and env.costumes or {}
+			for i, c in ipairs(Costume.LIST) do o[i] = { c[1], c[2], grey = i > 1 and (rox and "only for Sora" or not there[c[1]]) } end
+			for _, c in ipairs(Costume.OUTFITS) do o[#o + 1] = { c[1], c[2], grey = not there[c[1]] } end
 			return o
 		end,
 		args = function(_, v) return { "kh2sora_costume", v } end,
 		why = function(env)
-			if Character.clean(env.str("kh2sora_character")) ~= "sora" then return "Only for Sora." end
-			for _, there in pairs(env.costumes or {}) do if there then return nil end end
+			for _, there in pairs((isRoxas(env) and env.roxas_outfits or not isRoxas(env) and env.costumes) or {}) do if there then return nil end end
 			return "Not in your build. Run Setup again to add them."
+		end })
+	own("check", "form_clothes", "Roxas's Drive Form clothes", "kh2sora_form_clothes", { on = "kh2sora_feature_formclothes", anyway = true, words = "outfit costume own valor wisdom limit master final anti",
+		help = "Your Roxas has clothes of his own in each Drive Form, and in Anti Form he is all dark. Off: his normal clothes. Only for you, and everyone sees it.",
+		why = function(env)
+			if Character.clean(env.str("kh2sora_character")) ~= "roxas" then return "Only for Roxas." end
+			return not env.form_clothes and "Not in your build. Run Setup again to add them." or nil
 		end })
 	add("list", "keyblade", "Keyblade", { need = "keyblades", cvar = "kh2sora_my_keyblade", options = blades,
 		help = "Your Keyblade, one of 24. Each has its own strength, reach, sounds and ability. Only for you.",
@@ -141,6 +153,9 @@ function SetMenu.rows()
 	own("check", "crown", "Wear the crown", "kh2sora_crown", { help = "The little crown on Sora's head." })
 	own("check", "float", "Sora floats when beaten", "kh2sora_float", { help = "As on Kingdom Hearts II's Game Over screen. Off: he falls as a ragdoll. Only for you, and everyone sees it." })
 	own("check", "face", "Faces move", "kh2sora_face", { hint = "they blink and speak", help = "Sora, Roxas and Axel blink, and their mouths move when they speak." })
+	add("button", "welcome", "Welcome", { button = "Show the welcome", leaves = true, words = "Show the welcome tutorial help controls buttons new player start cards", -- cl_welcome.lua
+		help = "The three cards for new players: the buttons, where everything is, and what to try first.", args = function() return { "kh2sora_welcome", "menu" } end,
+		why = function(env) return not env.sora and "Become Sora first." or env.dead and "Not while Sora is down." or nil end })
 	head = "Skateboard" -- cl_board.lua, sv_board.lua
 	local NO_BOARD = "Not in your build. Run Setup again."
 	add("button", "board", "Skateboard", { need = "board", leaves = true, words = "skate board ride get on off tricks",
@@ -187,6 +202,11 @@ function SetMenu.rows()
 			end,
 			back = function(env) return i == 1 and { { "kh2sora_magic_shortcuts", env.def("kh2sora_magic_shortcuts") } } or {} end })
 	end
+
+	head = "Drive list"
+	own("check", "anti_pick", "Choose Anti Form yourself", "kh2sora_anti_pick", { need = "antipick", words = "antiform dark black drive forms revert",
+		help = "Anti Form stands last in your Drive list, for 3 bars. When you choose it yourself, you can go back at any time, in a fight too. It still comes by surprise as well. Not in Kingdom Hearts II. Only for you.",
+		why = function(env) return not env.anti_form and "Not in your build. Run Setup again to add it." or nil end })
 
 	page("screen", "Command menu")
 	add("list", "look", "Look", { need = "hud", cvar = "kh2sora_cmd_style", pic = "cmenu",
@@ -249,10 +269,10 @@ function SetMenu.rows()
 		get = function(env) return env.str("kh2sora_standin_model") end, options = function(env) return env.models or {} end,
 		args = function(_, v) return { "kh2sora_standin_model", v } end })
 	head = "Controls and camera"
-	add("list", "layout", "Attack and confirm button", { cvar = "kh2sora_layout", cvar_of = function(env) return env.layout or "kh2sora_layout" end, -- env.layout: without the controller module
-		help = "Circle attacks and Cross jumps, as in the Japanese game, or the other way round, as in the Western one. Xbox: B and A.",
+	add("list", "layout", "Control scheme", { cvar = "kh2sora_layout", words = "attack confirm button layout controller pad swap japan usa us western", cvar_of = function(env) return env.layout or "kh2sora_layout" end, -- env.layout: without the controller module
+		help = "Japanese: Circle (Xbox: B) attacks and chooses, Cross (Xbox: A) jumps and goes back. American: the two buttons change places, in the fight and in all menus.",
 		get = function(env) return string.lower(env.str(env.layout or "kh2sora_layout")) == "west" and "west" or "jp" end,
-		options = function() return { { "jp", "Circle / B" }, { "west", "Cross / A" } } end,
+		options = function() return { { "jp", "Japanese (Circle / B attacks)" }, { "west", "American (Cross / A attacks)" } } end,
 		args = function(env, v) return { env.layout or "kh2sora_layout", v } end })
 	own("check", "camera", "Camera follows by itself", "kh2sora_camera_auto",
 		{ help = "The camera turns behind Sora by itself while you run. Off: only you turn it." })
@@ -346,6 +366,8 @@ function SetMenu.rows()
 		help = "How often each item slot can be used before the player respawns." })
 	own("slider", "spells", "Strength of the spells", "kh2sora_magic_level", { host = true, need = "magic", cmd = "kh2sora_menu_magic_level", lo = 1, hi = 3,
 		hint = function(env) return ({ "Fire", "Fira", "Firaga" })[num(env, "kh2sora_magic_level")] or "" end, help = "1 is Fire, 2 is Fira, 3 is Firaga, and so on for the other spells." })
+	own("check", "curaga", "Curaga heals fully", "kh2sora_curaga_full", { host = true, need = "magic", cmd = "kh2sora_menu_curaga_full",
+		help = "Curaga fills up the health of everyone it heals. Off: Kingdom Hearts II's own amounts, and friends get half of what the caster gets." })
 	head = "Keyblade"
 	add("list", "firstblade", "First Keyblade", { host = true, need = "keyblades", cvar = "kh2sora_keyblade", options = blades, get = serverSet,
 		help = "The Keyblade new Soras start with.", args = function(_, v) return { "kh2sora_menu_server_keyblade", v } end })

@@ -85,6 +85,8 @@ local function lists() -- what can only change while it is closed
 	end
 	env.models = models()
 	env.roxas = KH2Sora.HasFile ~= nil and Character.has(KH2Sora.HasFile)
+	env.form_clothes = env.roxas and KH2Sora.FormClothesBuilt ~= nil and KH2Sora.FormClothesBuilt()
+	env.anti_form = KH2Sora.HasFile ~= nil and KH2Sora.HasFile("models/kh2sora/anti_body.mdl")
 end
 local hadMusic
 local look
@@ -98,7 +100,7 @@ local function refresh()
 	env.sora = there and KH2Sora.IsSora(me) or false
 	env.spike_tags = KH2Sora.NameTagsSpike and KH2Sora.NameTagsSpike() or nil
 	env.other_mode = KH2Sora.NameTagsMode ~= nil and not KH2Sora.NameTagsMode()
-	if not env.costumes and KH2Sora.CostumesBuilt and (tonumber(env.str("kh2sora_feature_costumes")) or 0) ~= 0 then env.costumes = KH2Sora.CostumesBuilt() end -- (no file asked for while it is off)
+	if not env.costumes and KH2Sora.CostumesBuilt and (tonumber(env.str("kh2sora_feature_costumes")) or 0) ~= 0 then env.costumes, env.roxas_outfits = KH2Sora.CostumesBuilt() end -- (no file asked for while it is off)
 	env.boards, env.board_on, env.board_no = nil, nil, nil
 	if (tonumber(env.str("kh2sora_feature_board")) or 0) ~= 0 then -- (nothing is read while the host has it off)
 		env.boards = KH2Sora.BoardsBuilt and KH2Sora.BoardsBuilt() or nil
@@ -536,6 +538,14 @@ local function frame(x, y, w, h, fill)
 	end
 end
 
+-- where the page of this frame stands and how it looks -> px of one unit
+local function begin(w, h)
+	KIT = look()
+	S = math.min(w / 1920, h / 1080)
+	OX, OY = (w - 1920 * S) / 2, (h - 1080 * S) / 2
+	return S
+end
+
 -- letters: KH2's own (the camp page's) or a font of this PC
 local fonts = {}
 local function font(px)
@@ -730,7 +740,7 @@ local function drawDrop(r)
 		if on then pill(1104, y, 630, 50, { 0, 110, 46 }) end
 		local c = o.grey and DIM or on and YELLOW or WHITE
 		local e = say(1136, y + 8, fit(o[2], 0.66, o.hint and 330 or 560), c, 0.66)
-		local more = o.grey and "not in your build" or o.hint
+		local more = o.grey and (type(o.grey) == "string" and o.grey or "not in your build") or o.hint
 		if more then say(math.max(e + 20, 1716 - width(more, 0.52)), y + 13, more, { 150, 190, 160 }, 0.52) end
 		hot(1104, y, 630, 54, { drop = i })
 	end
@@ -756,9 +766,7 @@ end
 function paint(w, h)
 	local st = ui.st
 	ui.hot, ui.at = {}, nil
-	KIT = look()
-	S = math.min(w / 1920, h / 1080)
-	OX, OY = (w - 1920 * S) / 2, (h - 1080 * S) / 2
+	begin(w, h)
 	surface.SetDrawColor(0, 0, 10, 215)
 	surface.DrawRect(0, 0, w, h)
 	surface.SetDrawColor(0, 0, 40, 70)
@@ -849,3 +857,6 @@ function paint(w, h)
 	end
 	if r then drawDrop(r) end
 end
+
+-- cl_welcome.lua draws its cards with these, in the same look
+KH2Sora.SetDraw = { begin = begin, x = X, y = Y, look = look, rect = rect, band = band_, round = round, pill = pill, nine = nine, frame = frame, bevel = ART.frame, say = say, fit = fit, wrap = wrap, width = width }

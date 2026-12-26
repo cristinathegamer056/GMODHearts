@@ -25,8 +25,14 @@
 --     first shot (the stored cost is cleared, EXE); Final's Blizzard finisher sends four more for it, MP Charge or not. Magic = his
 --     Keyblades' of that form (KH2Sora.HeldMagic). A shard or bolt that ends early goes into the ring string again (o.dirty). Magnet's second
 --     attack (976) only hurts: a held target is not pushed. A Revert ends what hangs on the old Sora (Spells.bound), the rest goes on.
+--   Cure (decided, 2026-12-26; D-MAG-8): at the shot, once: he and, with kh2sora_feature_curefriends 1, every friend in KH2's reach (core/spells.lua),
+--     the same amount for each. Friends = a Mega item's (sh_items.lua ItemFriends: pvp, duels, boss fights, NPCs), without Anti Form,
+--     spectators and who is beaten by a boss; a fighter in a boss fight only from another one of it. Curaga fills up everyone's health; kh2sora_curaga_full 0 = KH2's own amounts, where friends get half.
+--     In a boss fight the Magic is his level's (KH2Sora.BossMagic).
+--   net kh2sora_curefx (server -> who can see one of them): Float the server's time, UInt(2) level, UInt(6) n, n Entities: KH2's effect on
+--     the healed friends (cl_magic.lua). SHOWN of them at most, all are healed
 -- Logs, with the feature on: kh2sora: MAGIC cast ply=%d spell=%s lv=%d | MAGIC pay ply=%d cost=%d mp=%d charge=%d |
---   MAGIC lost ply=%d spell=%s why=charge|nodata|nopool | MAGIC heal ply=%d add=%d hp=%d | MAGIC ignite ent=%s |
+--   MAGIC lost ply=%d spell=%s why=charge|nodata|nopool | MAGIC heal ply=%d add=%d hp=%d (a friend: + " by=%d") | MAGIC ignite ent=%s |
 --   SPELL spawn ply=%d slot=%d kind=%s serial=%d at=%.0f,%.0f,%.0f | SPELL end ply=%d kind=%s serial=%d why=done|wall|reflect|owner|cut
 --   REFLECT block ply=%d count=%d type=%d src=%d | REFLECT void ply=%d type=%d (once per barrier and type) | REFLECT burst ply=%d tier=%d count=%d
 --   in a form the "MAGIC cast" line ends with " form=%d shot=%d"
@@ -48,12 +54,17 @@ local Units = need("kh2sora/core/units.lua")
 local M = need("kh2sora/core/movemath.lua")
 local Params = need("kh2sora/core/params.lua")
 local GFR_S = need("kh2sora/core/clock.lua").GFR_PER_SECOND
+local NetEnd = need("kh2sora/core/netend.lua")
+
+util.AddNetworkString("kh2sora_curefx")
 
 KH2Sora.GenLoad:when("kh2sora/gen/magic.lua", { shared = true }, function(t) Magic.set_data(t) end)
 
 local cvMagic = GetConVar("kh2sora_feature_magic")
 local cvScale = GetConVar("kh2sora_hp_scale")
+local cvFull, cvFriends = GetConVar("kh2sora_curaga_full"), GetConVar("kh2sora_feature_curefriends")
 local cvDebug = GetConVar("kh2sora_debug_move")
+local SHOWN = 32 -- healed friends whose effect is drawn, one Cure (ours: a map full of citizens)
 local FLOOR_DOWN = 20000 -- u: how far below its point Thunder looks for the floor (any map)
 local MARGIN = 16 -- u added to the entity query (as sv_combat.lua's)
 local live = {} -- ply -> list of objects
@@ -116,12 +127,50 @@ local function keyMag(ply, form)
 	if form and KH2Sora.HeldMagic then return KH2Sora.HeldMagic(ply, form) end
 	return KH2Sora.HeldRow and KH2Sora.HeldRow(ply).mag or nil
 end
-local function heal(ply, lv, form)
-	local add = Damage.to_gmod(Spells.heal(lv, Damage.sora_mag(keyMag(ply, form)), form), cvScale and cvScale:GetFloat() or 1)
-	local hp = ply:Health()
-	local to = math.max(hp, math.min(ply:GetMaxHealth(), math.floor(hp + add + 0.5))) -- (never down: HP over the maximum stays)
-	ply:SetHealth(to)
-	KH2Sora.Log("MAGIC heal ply=%d add=%d hp=%d", ply:EntIndex(), to - hp, to)
+local function heal(ent, add, by)
+	local hp = ent:Health()
+	local to = Spells.cured(hp, ent:GetMaxHealth(), add)
+	ent:SetHealth(to)
+	KH2Sora.Log("MAGIC heal ply=%d add=%d hp=%d%s", ent:EntIndex(), to - hp, to, by and " by=" .. by:EntIndex() or "")
+end
+
+local function healable(by, e)
+	if not e:IsPlayer() then return true end
+	if e:GetObserverMode() ~= OBS_MODE_NONE then return false end
+	if KH2Sora.InAnti and KH2Sora.InAnti(e) or KH2Sora.DownT0 and KH2Sora.DownT0(e) > 0 then return false end
+	return not (KH2Sora.InBossFight and KH2Sora.InBossFight(e)) or KH2Sora.BossFriends(by, e) -- (no help from outside the ring)
+end
+
+local function showCured(list, lv)
+	local to, n = RecipientFilter(), math.min(#list, SHOWN)
+	net.Start("kh2sora_curefx")
+	net.WriteFloat(CurTime())
+	net.WriteUInt(lv, 2)
+	net.WriteUInt(n, 6)
+	for i = 1, n do
+		net.WriteEntity(list[i])
+		to:AddPVS(list[i]:WorldSpaceCenter())
+	end
+	NetEnd.to(to)
+end
+
+local function cure(ply, o, pos)
+	local ours = cvFull ~= nil and cvFull:GetBool()
+	local mag = Damage.sora_mag(keyMag(ply, o.form), KH2Sora.BossMagic and KH2Sora.BossMagic(ply))
+	local function amount(friend) -- nil = full
+		if ours and o.lv == 3 then return nil end
+		return Damage.to_gmod(Spells.heal(o.lv, mag, o.form, friend and not ours), cvScale and cvScale:GetFloat() or 1)
+	end
+	local near = {}
+	if cvFriends and cvFriends:GetBool() and KH2Sora.ItemFriends then
+		for _, e in ipairs(KH2Sora.ItemFriends(ply)) do
+			if Spells.cure_reaches(o.row, pos, kh(e:GetPos())) and healable(ply, e) then near[#near + 1] = e end
+		end
+	end
+	heal(ply, amount(false))
+	if #near == 0 then return end
+	for _, e in ipairs(near) do heal(e, amount(true), ply) end
+	showCured(near, o.lv)
 end
 
 local Actor = include("kh2sora/core/actor.lua")
@@ -189,7 +238,7 @@ local function shot(ply, s, pos, e)
 	KH2Sora.Log("SPELL spawn ply=%d slot=%d kind=%s serial=%d at=%.0f,%.0f,%.0f", ply:EntIndex(), o.slot, o.kind, o.serial, o.pos.x,
 		o.pos.y, o.pos.z)
 	if e.spell == "cure" then
-		heal(ply, e.lv, e.form)
+		cure(ply, o, p)
 		if KH2Sora.LeafStart then KH2Sora.LeafStart(ply) end -- magic 2 task 6: Leaf Bracer
 		return
 	end

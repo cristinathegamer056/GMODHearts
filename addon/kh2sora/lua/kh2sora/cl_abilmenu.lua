@@ -65,8 +65,8 @@ local function play(name)
 	if name and KH2Sora.Sound and KH2Sora.Sound.play_ui then KH2Sora.Sound.play_ui(name) end
 end
 
--- a page over the whole screen: this one or the settings (cl_setmenu.lua)
-function KH2Sora.AbilMenuOpen() return panel ~= nil or KH2Sora.SetMenuOpen ~= nil and KH2Sora.SetMenuOpen() end
+-- a page over the whole screen: this one, the settings (cl_setmenu.lua) or the welcome (cl_welcome.lua)
+function KH2Sora.AbilMenuOpen() return panel ~= nil or KH2Sora.SetMenuOpen ~= nil and KH2Sora.SetMenuOpen() or KH2Sora.WelcomeOpen ~= nil and KH2Sora.WelcomeOpen() end
 
 function KH2Sora.AbilText(item)
 	local d = KH2Sora.Hud.data
@@ -427,6 +427,7 @@ hook.Add("Think", "kh2sora_abilmenu", function()
 		return
 	end
 	local held, new, y, dev, x = rawPad()
+	if KH2Sora.WelcomeOpen and KH2Sora.WelcomeOpen() then return KH2Sora.WelcomeThink(held, new, x, y, dev) end
 	if KH2Sora.SetMenuOpen and KH2Sora.SetMenuOpen() then return KH2Sora.SetMenuThink(held, new, x, y, dev) end -- the settings have it
 	if not panel then
 		Gate.release(KH2Sora.PadGate, held) -- let go: free again

@@ -193,6 +193,7 @@ end)
 check.run("sv_anti_heal_block", function()
 	local p = start(newPly(8)); enterAnti(p); tick()
 	check.eq(p.hp, 100, "the form's own full HP stands")
+	check.eq(KH2Sora.InAnti(p), true)
 	p.hp = 60; tick(); clear()
 	p.hp = 85; tick()
 	check.eq(p.hp, 60, "put back"); check.eq(count("^ANTI heal ply=8 from=85 to=60$"), 1)
@@ -201,7 +202,7 @@ check.run("sv_anti_heal_block", function()
 	check.eq(count("ANTI heal"), 1, "one line a second")
 	sysNow = sysNow + 1; p.hp = 61; tick(); check.eq(count("ANTI heal"), 2); sysNow = 12.5
 	revert(p); p.hp = 90; tick()
-	check.eq(p.hp, 90, "after the Revert he heals"); check.eq(has("ANTI exit ply=8 weapon=%-"), true)
+	check.eq(KH2Sora.InAnti(p), false); check.eq(p.hp, 90, "after the Revert he heals"); check.eq(has("ANTI exit ply=8 weapon=%-"), true)
 end)
 
 -- user 2026-12-15: Anti blocks healing only, suit chargers keep working
@@ -339,4 +340,70 @@ check.run("D-BOSS-71: Anti ends in a beaten boss's end scene, where no weapon ch
 	revert(p); tick(); tick(); check.eq(p.active, p.weps[KB])
 	on = false; tick(); check.eq(p.active, p.weps.weapon_x)
 	hooks["PlayerSwitchWeapon/kh2sora_anti"], KH2Sora.BossScene = real, nil
+end)
+
+-- ---------------------------------------------------------------- Anti Form in the Drive list (decided, 2026-12-26)
+local function wish(p, v) -- his own setting, as the engine hands it over
+	p.info, p.nw, p.said = v, {}, 0
+	p.GetInfo = function(s, n) check.eq(n, "kh2sora_anti_pick"); return s.info or "" end
+	p.SetNW2Bool = function(s, k, x) s.nw[k] = x; s.said = s.said + 1 end
+	return p
+end
+local function self(p) return p.nw.kh2sora_antiself == true end
+local function revertAsk(p) now = now + 2; return KH2Sora.DriveRequest(p, 2, 0, "net") end
+local function pickAnti(p)
+	check.eq(request(p, 6), true, "picked"); check.eq(p.v.DriveReq, 6)
+	take(p, { drive_start = 6 }); take(p, { form_enter = 6 }, 6)
+end
+
+check.run("sv_antipick: 3 bars, no roll, no Anti point given or taken, the forced roll stays for the next one; as long as any Anti Form", function()
+	local p = wish(start(newPly(31)), "1"); cv.kh2sora_feature_antipick = 1
+	KH2Sora.AntiSetPts(p, 7); KH2Sora.AntiForce(p, true); KH2Sora.DriveFill(p, 750); clear()
+	pickAnti(p)
+	check.eq(p.v.DrivePts, 450); check.eq(KH2Sora.AntiPts(p), 7); check.eq(count("ANTI roll"), 0); check.eq(p.v.FormLeft, 3600); check.eq(p.v.FormTotal, 3600)
+	check.eq(has("^DRIVE req ply=31 form=anti ok=1 why=%- pts=450$"), true); check.eq(has("ANTI enter ply=31"), true, "Anti's own rules hold")
+	check.eq(self(p), true); check.eq(p.said, 1)
+	-- in a fight he may go back
+	check.eq(p.v.KS_bmode, 1); check.eq(revertAsk(p), true); revert(p); check.eq(self(p), false); check.eq(p.said, 2)
+	-- and the next Drive's surprise is KH2's
+	KH2Sora.DriveFill(p, 900); check.eq(request(p, 1), true); check.eq(p.v.DriveReq, 6, "the force was not used up"); check.eq(p.v.DrivePts, 0); check.eq(KH2Sora.AntiPts(p), 2)
+	take(p, { drive_start = 6 }); take(p, { form_enter = 6 }, 6); check.eq(self(p), false)
+	check.eq(select(2, revertAsk(p)), "anti"); check.eq(p.said, 2)
+end)
+
+check.run("sv_antipick_refused: every check is the server's", function()
+	local p = wish(start(newPly(32)), "1"); KH2Sora.DriveFill(p, 900)
+	local function no(want, why) check.eq(select(2, request(p, 6)), want, why); check.eq(p.v.DrivePts >= 0 and p.v.DriveSeq, 0, why); check.eq(p.said, 0, why) end
+	cv.kh2sora_feature_antipick = 0; no("nomenu", "the host forbids it"); cv.kh2sora_feature_antipick = 1
+	for _, v in ipairs({ "0", "", "2", "yes" }) do p.info = v; no("nomenu", "not his wish: " .. v) end
+	p.info = "1"; cv.kh2sora_feature_anti = 0; no("off"); cv.kh2sora_feature_anti = 1
+	files[BODY] = nil; no("nodata", "no body on the server"); build(true); KH2Sora.BodyVolData = {}; no("nodata", "no hit shapes"); build(true)
+	KH2Sora.FightOver = function() return true end; no("over"); KH2Sora.FightOver = nil
+	KH2Sora.DriveFill(p, 299); no("bars"); check.eq(p.v.DrivePts, 299)
+	KH2Sora.DriveFill(p, 300); check.eq(request(p, 6), true); check.eq(p.v.DrivePts, 0); check.eq(select(2, request(p, 6)), "queue")
+end)
+
+check.run("sv_antipick_given_back: a Drive that never was costs nothing, and the mark goes with every end of the form", function()
+	local p = wish(start(newPly(33)), "1"); cv.kh2sora_feature_antipick = 1
+	KH2Sora.AntiSetPts(p, 4); KH2Sora.DriveFill(p, 360)
+	-- an earlier roll's points are not given back by it
+	KH2Sora.DriveFill(p, 900); request(p, 1); take(p, { drive_start = 1 }); take(p, { form_enter = 1 }, 1); revert(p); check.eq(KH2Sora.AntiPts(p), 5)
+	KH2Sora.DriveFill(p, 360); request(p, 6); check.eq(self(p), true); take(p, { drive_refused = "air" })
+	check.eq(p.v.DrivePts, 360); check.eq(KH2Sora.AntiPts(p), 5); check.eq(self(p), false)
+	request(p, 6); KH2Sora.DriveReset(p, "death"); check.eq(p.v.DrivePts, 360); check.eq(self(p), false)
+	request(p, 6); take(p, { drive_start = 6 }); KH2Sora.DriveCut(p); check.eq(p.v.DrivePts, 360, "put elsewhere in the change"); check.eq(self(p), false)
+	for _, how in ipairs({ "death", "reset", "off", "class" }) do
+		KH2Sora.DriveFill(p, 900); pickAnti(p); check.eq(self(p), true, how); KH2Sora.DriveReset(p, how); check.eq(self(p), false, how); p.v.KS_form = 0
+	end
+	KH2Sora.DriveFill(p, 900); pickAnti(p); callbacks.kh2sora_feature_drive(nil, nil, "0"); check.eq(self(p), false, "Drive Forms off"); p.v.KS_form = 0
+	KH2Sora.DriveFill(p, 900); pickAnti(p); KH2Sora.DriveFormLeft(p, 0); tick(); check.eq(p.v.DriveReq, 0); revert(p); check.eq(self(p), false, "the gauge ran out")
+	-- the host forbids it while he is in it: he stays, and may still go back
+	KH2Sora.DriveFill(p, 900); pickAnti(p); cv.kh2sora_feature_antipick = 0; check.eq(revertAsk(p), true)
+end)
+
+check.run("sv_antipick_many: chosen and surprise side by side, a third in Valor, a bot; without the wish nothing more is sent", function()
+	local a, b, c, bot = start(wish(newPly(34), "1"), wish(newPly(35), "1"), wish(newPly(36), "0"), wish(newPly(37), nil)); cv.kh2sora_feature_antipick = 1
+	KH2Sora.DriveFill(a, 900); pickAnti(a); enterAnti(b); KH2Sora.DriveFill(c, 900); request(c, 1); take(c, { drive_start = 1 }); take(c, { form_enter = 1 }, 1)
+	check.eq(self(a), true); check.eq(self(b), false); check.eq(revertAsk(a), true); check.eq(select(2, revertAsk(b)), "anti"); check.eq(revertAsk(c), true)
+	check.eq(b.said, 0); check.eq(c.said, 0); KH2Sora.DriveFill(bot, 900); check.eq(select(2, request(bot, 6)), "nomenu")
 end)

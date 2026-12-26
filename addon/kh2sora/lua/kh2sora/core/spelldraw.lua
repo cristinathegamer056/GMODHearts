@@ -16,6 +16,7 @@
 --       sounds (they play without the packs too)
 --   SpellDraw.shot(o, row, gfr) -> pos | nil     the Blizzard shard at a (fractional) GFR; nil = over (its life or o.stop)
 --   SpellDraw.life(kind, row) -> GFR the object lives ; SpellDraw.late(o, row, age) -> bool   too old to start drawing
+--   SpellDraw.friend(lv) -> name    Cure's element 4: on everyone else it healed (DATA CURE_n.mag; bone word 0x4009 as 3)
 --   SpellDraw.glow_sound(kind, lv) -> name | nil  the cast glow's element (its sound starts with the cast motion); Reflect has none
 --   Drive Forms (formmagic): plan, sounds take `sim`, this client's own Spells.spawn object of a form's spell (its parts / points), last; names,
 --       event, flash, burst, glow_sound the form. SpellDraw.Magic = the glue's core/magic.lua (with its data: the glow asks for the cast frame). nil = base Sora. More places: "tipl" (the left Keyblade's tip, bone word 0x4004); entry.part = the
@@ -216,5 +217,7 @@ function SpellDraw.late(o, row, age)
 end
 
 function SpellDraw.glow_sound(kind, lv, form) return kind ~= "reflect" and not (kind == "fire" and (form == WISDOM or form == FINAL)) and kind .. "_" .. lv .. ".0" or nil end
+
+function SpellDraw.friend(lv) return name("cure", lv, 4) end
 
 return SpellDraw

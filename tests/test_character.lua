@@ -31,7 +31,7 @@ check.run("the air moves KH2 never gave Roxas: whose jacket he has there", funct
 	for _, n in ipairs({ "hover", "glide", "glide_l", "glide_r" }) do -- user, 2026-12-24: the fall's front panel hung down as a long tongue in Final's hover
 		for _, form in ipairs({ false, true }) do
 			local move, hair, at = C.air(n, form)
-			check.eq(move, "brun", n); check.eq(hair, false, "the hair swings"); check.eq(at.mid, 20); check.eq(at.sway, 3)
+			check.eq(move, "brun", n); check.eq(hair, false, "the hair swings"); check.eq(at.mid, n:find("^hover") and 17 or 20, "the hover: from frame 21 on the panel is pressed into him"); check.eq(at.sway, 3)
 			check.eq(C.air(n .. "_b16", form), "brun_b16", "with the body's own blend")
 		end
 	end
@@ -40,4 +40,13 @@ check.run("the air moves KH2 never gave Roxas: whose jacket he has there", funct
 	end
 	check.eq(C.air("fall_b8"), nil, "his own already"); check.eq(C.air("fall_b8", true), "fall_b8", "a form's fall: only physics else"); check.eq(select(2, C.air("fall", true)), true)
 	for _, n in ipairs({ "roll", "idle_b8", "a300", "m050", "hoverx" }) do check.eq(C.air(n), nil, n); check.eq(C.air(n, true), nil, n) end
+end)
+
+check.run("Roxas's own clothes in the forms: which skin of his models, only what this PC's build has", function()
+	local F = require("kh2sora.core.forms")
+	for id = 1, 6 do check.eq(C.outfit(F.name(id), all), id) end
+	check.eq(C.outfit(nil, all), 0, "in no form: his normal clothes"); check.eq(C.outfit("valor", none), 0)
+	local asked
+	check.eq(C.outfit("wisdom", function(p) asked = p return true end), 2); check.eq(asked, "materials/models/kh2sora/roxas_wisdom_t0.vmt")
+	check.eq(C.outfits(none), false); check.eq(C.outfits(function(p) return p:find("roxas_limit_") ~= nil end), true)
 end)

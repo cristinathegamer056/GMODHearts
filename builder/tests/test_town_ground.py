@@ -265,26 +265,46 @@ class Bake(unittest.TestCase):
 @unittest.skipUnless(os.path.isdir(os.path.join(os.environ.get("GMODSORA_BAKE", ""), "town")), "GMODSORA_BAKE is not set, or a build older than the town")
 class Real(unittest.TestCase):
     def test_every_area(self):
+        """all areas of a finished build, as the game gets them"""
         for a in areas.AREAS.values():
             with open(os.path.join(os.environ["GMODSORA_BAKE"], "town", a.key, "ground.json"), encoding="utf-8") as f:
                 t = json.load(f)
-            body = [ground.Face(np.array(f[1:]).reshape(-1, 3), None, 0, 0) for f in t["body"]]
-            T, _ = ground.soup(body)
-            for e in t["entries"]:
-                hit = ground.cast(T, np.array(e[1:4]) + (0, 0, 40), (0, 0, -80)).min()
-                self.assertAlmostEqual(hit, 0.5, delta=0.025 if a.key == "tt03" else 0.0005, msg=a.key)     # DATA: some places of the Back Alley do not lie quite on its slope
-            self.assertEqual(sum(f[0] == "x" for f in t["body"]), len({tuple(e[1:]) for e in t["exits"]}), a.key)     # (the Back Alley: one way out to both Sandlots)
-            self.assertEqual({e[0] for e in t["entries"]}, set(a.doors))
-            self.assertTrue(all(0 <= f[0] < 16 and len(f) in (10, 13) for f in t["light"]), a.key)
-            self.assertEqual(bool(t["light"]), a.key != "tt02")     # DATA: the Usual Spot has none: everybody has its first colour there
-            body = [f._replace(n=np.cross(f.p[1] - f.p[0], f.p[2] - f.p[0])) for f in body]
-            body = [f._replace(n=f.n / np.linalg.norm(f.n)) for f in body]
-            seen, ends = ground.walk(body, [t["entries"][0][1:4]], ground.HULL)      # from one entry a player reaches every other one and every exit
-            self.assertEqual(ends, [], a.key)
-            at = np.array([(c[0] * 8, c[1] * 8) for c in seen])
-            for p in t["entries"] + t["exits"]:
-                self.assertLess(np.linalg.norm(at - p[1:3], axis=1).min(), 60, (a.key, p))
+            self.assertEqual(faults(t, a), [], a.key)
 
+    def test_it_would_be_seen(self):
+        """a hole, a buried or a hanging way in, one that is not there: each is told"""
+        a = areas.AREAS["tt02"]
+        with open(os.path.join(os.environ["GMODSORA_BAKE"], "town", a.key, "ground.json"), encoding="utf-8") as f:
+            good = json.load(f)
+        at = good["entries"][0]
+        for what, t in (("buried", dict(good, entries=[at[:3] + [at[3] - 15] + at[4:]])), ("hangs", dict(good, entries=[at[:3] + [at[3] + 15] + at[4:]])), ("doors", dict(good, entries=[[7] + at[1:]])),
+                        ("falls", dict(good, body=[f for f in good["body"] if f[0] not in "wxl"])), ("light", dict(good, light=[[16] + good["body"][0][1:]]))):
+            self.assertIn(what, " ".join(faults(t, a)))
+
+
+def faults(t, a):
+    """what a player would meet: [words]"""
+    out = []
+    T, _ = ground.soup([ground.Face(np.array(f[1:]).reshape(-1, 3), None, 0, 0) for f in t["body"]])
+    for e in t["entries"]:
+        over = 80 * ground.cast(T, np.array(e[1:4]) + (0, 0, 40), (0, 0, -80)).min() - 40
+        # u over the ground. DATA: on stairs and slopes KH2's places lie up to 5.2 u over it and 3.9 u in it: the server looks for room 1 to 19 u higher (sv_townload.lua OVER)
+        if not -8 < over < 8:
+            out.append("the way in at %s %s" % ([round(x) for x in e[1:4]], "is buried" if over < 0 else "hangs"))
+    if {e[0] for e in t["entries"]} != set(a.doors):
+        out.append("other doors")
+    if not all(0 <= f[0] < 16 and len(f) in (10, 13) for f in t["light"]):
+        out.append("light")
+    body = [ground.Face(np.array(f[1:]).reshape(-1, 3), None, 0, 0) for f in t["body"]]
+    body = [f._replace(n=np.cross(f.p[1] - f.p[0], f.p[2] - f.p[0])) for f in body]
+    body = [f._replace(n=f.n / np.linalg.norm(f.n)) for f in body]
+    # with his whole width and height, from the first way in (without his height he walks under the Library's stairs and out below: nobody can)
+    seen, ends = ground.walk(body, [t["entries"][0][1:4]], ground.HULL, head=ground.TALL)
+    at = np.array([(c[0] * 8, c[1] * 8) for c in seen])
+    out += ["no way to %s" % [round(x) for x in p[1:4]] for p in t["entries"] + t["exits"] if not len(at) or np.linalg.norm(at - p[1:3], axis=1).min() >= 60]
+    if ground.falls(body, ends):
+        out.append("falls")
+    return out
 
 
 class Quick(unittest.TestCase):

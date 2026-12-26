@@ -30,7 +30,7 @@ _G.ClientsideModel = function(path)
 	c.SetParent = function(_, p) c.sets = c.sets + 1 c.parent = IsValid(p) and p or nil end
 	c.GetParent = function() return c.says or c.parent or NULL end
 	c.AddEffects = function(_, e) c.fx = e end
-	c.LookupSequence = function(_, n) c.asked = n return (not path:find("sora_moves") or n:find("^idle") or n:find("^run") or n:find("^brun") or n:find("^fall")) and 1 or -1 end
+	c.LookupSequence = function(_, n) c.asked = n return (not path:find("sora_moves") or n:find("^idle") or n:find("^run") or n:find("^[bn]?walk") or n:find("^brun") or n:find("^fall")) and 1 or -1 end
 	c.SequenceDuration = function() return 0.5 end
 	c.LookupBone = function(_, n) return path:find("roxas/%w+_[om]") and ({ rx00 = 5, rx01 = HAIR and 6, b141 = 1, b068 = 0 })[n] or nil end
 	c.GetBoneParent = function(_, b) if c.drawn == 0 and not c.setups then return -1 end return b == 6 and 1 or b == 1 and 0 or b == 5 and 0 or -1 end -- rx00 = jacket (chest), rx01 = hair (head); a new model knows no parents yet (seen on g3)
@@ -43,6 +43,7 @@ _G.ClientsideModel = function(path)
 	c.GetPos, c.GetAngles = function() return Vector(0, 0, 0) end, function() return Angle(0, 0, 0) end
 	c.ResetSequence = function() c.played = c.asked end
 	c.Remove = function() c.gone = true end
+	c.SetSkin = function(_, n) c.skin, c.skins = n, (c.skins or 0) + 1 end
 	-- the engine keeps a picture's bones: whoever asks first has them set up, from where his Sora stands then and the cycle there is then
 	c.SetCycle = function(_, v) c.cyc = v end
 	c.InvalidateBoneCache = function() c.kept = nil end
@@ -55,7 +56,7 @@ _G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) en
 	AnimActive = function(p) return p.sora end, Anim = nop, KbOn = function() return keyblade ~= nil end, HeldKeyblade = function() return keyblade end, KbFallback = nop,
 	LookOf = function(p) return p.char or "sora" end, HasFile = function() return true end, HideBody = function(e, on) e.hiddenBody = on end }
 local Character, Costume = include("kh2sora/core/character.lua"), include("kh2sora/core/costume.lua")
-KH2Sora.LookModels = function(l, b) return Character.models(l, b, KH2Sora.HasFile) or Costume.models(l, b, KH2Sora.HasFile) end -- (as sh_costume.lua)
+KH2Sora.LookModels = function(l, b) return Character.models(l, b, KH2Sora.HasFile) or Costume.models(l, b, KH2Sora.HasFile) or Costume.dress(l, b, KH2Sora.HasFile) end -- (as sh_costume.lua)
 dofile("addon/kh2sora/lua/kh2sora/cl_parts.lua")
 local function ply(i)
 	local p = { sora = true }
@@ -303,6 +304,65 @@ for _, who in ipairs({ { "sora", 4 }, { "sora", 5 }, { "roxas", 5 }, { "wi", 4 }
 		_G.GetConVar = real
 	end)
 end
+check.run("Roxas's own clothes in a form: a skin of his parts, switched in the middle of it; never on the Keyblade, the hidden body, Sora or a costume", function()
+	local real = _G.GetConVar
+	_G.GetConVar = function(n) return { GetBool = function() return true end, GetFloat = function() return 0 end, GetString = function() return "" end } end
+	for _, h in pairs(hooks) do h.kh2sora_parts = nil end
+	dofile("addon/kh2sora/lua/kh2sora/cl_parts.lua")
+	for i = #made, 1, -1 do made[i] = nil end
+	local ids, on = { valor = 1, final = 5, anti = 6 }, true
+	KH2Sora.FormClothes = function(q, key) return q.char == "roxas" and on and ids[key] or 0 end
+	local p = ply(9)
+	p.char, p.form, players = "roxas", 5, { p }
+	p.GetKS_form = function(s) return s.form end
+	local function skins(what) local o = {} for _, c in ipairs(made) do if not c.gone and c.path:find(what) then o[#o + 1] = c.skin or 0 end end return table.concat(o, " ") end
+	think(); check.eq(skins("roxas/final_"), "5 5 5"); check.eq(skins("kb/"), "0"); check.eq(skins("sora/final_body"), "0")
+	check.eq(skins("sora_moves"), "0 5", "his hair and jacket in the air: the form's too, not the one of his normal self"); check.eq(skins("roxas/sora_[bfo]"), "0 0 0")
+	local n, sets = #made, 0
+	think(); think(); check.eq(#made, n)
+	for _, c in ipairs(made) do sets = sets + (c.skins or 0) end; check.eq(sets, 4, "once")
+	on = false; think(); check.eq(#made, n, "nothing made anew"); check.eq(skins("roxas/final_"), "0 0 0"); check.eq(skins("sora_moves"), "0 0")
+	on, p.form = true, 6; think(); check.eq(skins("roxas/anti_"), "6 6 6")
+	p.form = 0; think(); check.eq(skins("roxas/sora_[bfo]"), "0 0 0", "back to normal")
+	for _, who in ipairs({ "sora", "wi" }) do
+		p.char, p.form = who, 5; think(); for _, c in ipairs(made) do if not c.gone then check.eq(c.skin, nil, c.path) end end
+	end
+	KH2Sora.FormClothes, p.char, p.form = nil, "roxas", 1; think(); check.eq(skins("roxas/valor_"), "0 0 0")
+	players = {}; p.gone = true; think()
+	_G.GetConVar = real
+end)
+check.run("a Drive Form's clothes in the normal state: Sora: four parts, the real form in a Drive, back in them after it, dead in them; Roxas: a skin, never on the Keyblade", function()
+	local real = _G.GetConVar
+	_G.GetConVar = function(n) return { GetBool = function() return true end, GetFloat = function() return 0 end, GetString = function() return "" end } end
+	for _, h in pairs(hooks) do h.kh2sora_parts = nil end
+	dofile("addon/kh2sora/lua/kh2sora/cl_parts.lua")
+	for i = #made, 1, -1 do made[i] = nil end
+	local ids = { valor = 1, final = 5, anti = 6 }
+	KH2Sora.OutfitSkin = function(q) return q.char == "roxas" and ids[q.outfit] or 0 end
+	KH2Sora.FormClothes = function(q, key) return q.char == "roxas" and ids[key] or 0 end
+	local p = ply(9)
+	p.char, p.form, players = "valor", 0, { p }
+	p.GetKS_form = function(s) return s.form end
+	KH2Sora.OutfitDress = function(c, look) if Costume.outfit(look) then c.dressed = look end end
+	local function worn() local o = {} for _, c in ipairs(made) do if not c.gone and c.dressed then o[#o + 1] = c.path:match("([%w_]+)%.mdl$") .. "=" .. c.dressed end end return table.concat(o, " ") end
+	local function there(what) local o = {} for _, c in ipairs(made) do if not c.gone and c.path:find(what) then o[#o + 1] = c.path:match("([%w_]+)%.mdl$") end end return table.concat(o, " ") end
+	local function skins(what) local o = {} for _, c in ipairs(made) do if not c.gone and c.path:find(what) then o[#o + 1] = c.skin or 0 end end return table.concat(o, " ") end
+	think(); draw(p); check.eq(worn(), "sora_body=valor sora_fingers=valor sora_hair=valor sora_coat=valor"); check.eq(p.hiddenBody, true); check.eq(KH2Sora.PartEnt(p, "skin").path, "models/kh2sora/sora_body.mdl")
+	p.form = 5; think(); check.eq(there("kh2sora/final_"), "final_body final_fingers final_hair final_coat"); check.eq(KH2Sora.PartEnt(p, "skin").path, "models/kh2sora/sora_body.mdl", "until it is drawn"); check.eq(worn(), "sora_body=valor sora_fingers=valor sora_hair=valor sora_coat=valor", "nothing of the real form is dressed")
+	p.form = 0; local n = #made; think(); check.eq(there("kh2sora/final_"), ""); check.eq(worn(), "sora_body=valor sora_fingers=valor sora_hair=valor sora_coat=valor"); check.eq(#made, n)
+	p.char = "anti"; think(); check.eq(worn(), "sora_body=anti sora_fingers=anti sora_hair=anti sora_coat=anti")
+	local rag = ply(50); rag.IsDormant, rag.GetPhysicsObjectCount = function() return false end, function() return 0 end
+	local function die(on) p.Alive, p.GetRagdollEntity = function() return not on end, function() return on and rag or NULL end end
+	die(true); think(); check.eq(KH2Sora.RagSkin(p).path, "models/kh2sora/sora_body.mdl"); check.eq(KH2Sora.RagSkin(p).dressed, "anti"); check.eq(KH2Sora.RagSkin(p).parent, rag); die(false); think(); check.eq(KH2Sora.RagSkin(p), nil)
+	p.char, p.outfit = "roxas", "valor"; think(); check.eq(worn(), ""); check.eq(skins("roxas/sora_"), "1 1 1 1"); check.eq(skins("keyblade"), "0")
+	n = #made; think(); check.eq(#made, n); local sets = 0; for _, c in ipairs(made) do if not c.gone then sets = sets + (c.skins or 0) end end; check.eq(sets, 4, "once")
+	p.form = 5; think(); check.eq(skins("roxas/final_"), "5 5 5"); check.eq(skins("roxas/sora_[bfo]"), "1 1 1"); p.form = 0; think(); check.eq(skins("roxas/sora_[bfo]"), "1 1 1")
+	die(true); think(); check.eq(skins("roxas/sora_body"), "1 1", "his ragdoll too"); die(false); think()
+	p.outfit = "anti"; think(); check.eq(skins("roxas/sora_"), "6 6 6 6"); p.outfit = nil; think(); check.eq(skins("roxas/sora_"), "0 0 0 0")
+	p.char, refuse = "valor", "sora_body"; think(); check.eq(worn(), "", "one is refused: normal Sora, not half dressed"); refuse = nil
+	KH2Sora.OutfitSkin, KH2Sora.OutfitDress, KH2Sora.FormClothes, players = nil, nil, nil, {}; p.gone = true; think()
+	_G.GetConVar = real
+end)
 check.run("a costume in a form, changed in the middle of it: that form's four parts, made anew once, none left over", function()
 	local real = _G.GetConVar
 	_G.GetConVar = function(n) return { GetBool = function() return true end, GetFloat = function() return 0 end, GetString = function() return n:find("keyblade") and "r0" or "" end } end
@@ -401,7 +461,16 @@ check.run("Roxas hovers (the white of his jacket through his back): his battle r
 	name = "hover_b16"; check.eq(count(function() draw(p) end), "01", "not physics")
 	check.eq(moves.played, "brun_b16", "the battle run's, blended as his body"); local lo, hi = 1, 0
 	for _ = 1, 200 do now = now + 0.02; draw(p); lo, hi = math.min(lo, moves.cyc), math.max(hi, moves.cyc) end
-	check.eq(lo > 16.9 / 32 and lo < 17.3 / 32, true, "it sways slowly between its good frames"); check.eq(hi < 23.1 / 32 and hi > 22.7 / 32, true)
+	check.eq(lo > 13.9 / 32 and lo < 14.3 / 32, true, "it sways slowly between its good frames"); check.eq(hi < 20.1 / 32 and hi > 19.7 / 32, true, "never past frame 20: his left panel dips into his belly there")
+	-- into the glide and back: its sway lies three frames further on; never a jump
+	local last, most = moves.cyc, 0
+	for f = 1, 240 do
+		name = f % 120 < 60 and "glide_b16" or "hover_b16"; now = now + 1 / 60; draw(p); most = math.max(most, math.abs(moves.cyc - last) * 32); last = moves.cyc
+		if f % 60 == 59 then lo, hi = moves.cyc, moves.cyc end
+	end
+	check.eq(most < 0.36, true, "frames in one picture: " .. most .. " (the sway's own 0.19)")
+	name = "glide_b16"; now = now + 1; lo, hi = 1, 0; for _ = 1, 200 do now = now + 0.02; draw(p); lo, hi = math.min(lo, moves.cyc), math.max(hi, moves.cyc) end
+	check.eq(lo > 16.9 / 32 and hi > 22.7 / 32 and hi < 23.1 / 32, true, "the glides as they were"); name = "hover_b16"; now = now + 1; draw(p)
 	check.eq(find("sora_body").played, "hover_b16", "his body hovers")
 	-- user, 2026-12-24: he liked the picture with swinging hair; the fall's hangs into his face as he bends
 	local num
@@ -570,22 +639,47 @@ check.run("the hem of Roxas' jacket (it stands out as he stands, goes through hi
 	swing.set = {}; swing.cb(swing); local hm = swing.set[swing.bones.rx20]; check.eq(hm ~= nil and math.abs(Hem.size(hm) - 0.5) < 1e-6, true, "his hair has his size")
 	for _, b in pairs(Hem.JOINTS) do for i = 1, 12 do swing[swing.bones[b]][i] = swing[swing.bones[b]][i] * 2 end end
 	name = "idle"; draw(p); now = now + 1; draw(p)
-	now = now + 1; draw(p); local v = built(moves); check.eq(v ~= nil and v[3] < -0.05 or v ~= nil and v[3] > 0.05, true, "his idle: turned by the difference of the two bodies")
-	name = "run"; draw(p); local w = built(moves); check.eq(w ~= nil, true, "into a run: not at once"); now = now + 1; draw(p); draw(p); check.eq(built(moves), nil, "his run: KH2's as before")
+	now = now + 1; draw(p); local lift = Hem.clear; Hem.clear = function(o, _, m) for i = 1, 12 do o[i] = m[i] end return o end -- (the turn alone)
+	local v = built(moves); Hem.clear = lift; check.eq(v ~= nil and v[3] < -0.05 or v ~= nil and v[3] > 0.05, true, "his idle: turned by the difference of the two bodies")
+	name = "run"; draw(p); local w = built(moves); check.eq(w ~= nil, true, "into a run: not at once"); now = now + 1; draw(p); draw(p)
+	-- user, 2026-12-26: "when roxas walks, you see a bit in the back the black shirt pops through": his own moves had no lift at all
+	w = rested(moves); check.eq(w ~= nil and math.sqrt(w[1] ^ 2 + w[3] ^ 2) > 0.2, true, "his run: out of his belly too")
+	for _, n in ipairs({ "walk", "nwalk", "bwalk", "idle" }) do name = n; draw(p); now = now + 1; draw(p); w = rested(moves); check.eq(w ~= nil and math.sqrt(w[1] ^ 2 + w[3] ^ 2) > 0.2, true, n .. " too") end
 	name = "roll"; draw(p); now = now + 1; draw(p); v = rested(swing); check.eq(v ~= nil and math.sqrt(v[1] ^ 2 + v[3] ^ 2) > 0.2, true, "the roll: out of his belly")
 	-- seen live: a patch of his shirt through the jacket in the first pictures of a roll. The mix of the two moves is kept out of him as well
 	name = "run"; draw(p); now = now + 1; draw(p); name = "roll_b8"; draw(p); now = now + 1 / 60; draw(p); CLEARED = 0
 	local clear = Hem.clear; Hem.clear = function(...) CLEARED = CLEARED + 1 return clear(...) end
 	built(swing); check.eq(CLEARED, 9, "once a picture, after the fade"); now = now + 1; draw(p); CLEARED = 0; built(swing); check.eq(CLEARED, 9); Hem.clear, CLEARED = clear, nil
-	-- review: the same after a SHORT move of his own: the memory was old, so all of the lift came in one picture (up to 119 degrees)
+	-- review: after a SHORT move of his own the memory was old, so all of the lift came in one picture (up to 119 degrees). Now it is kept from move to move:
+	-- no corner turns by more than its own step into, during and out of any of them, however short
 	local function deg(x, y) return math.deg(math.acos(math.max(-1, math.min(1, x[1] * y[1] + x[2] * y[2] + x[3] * y[3])))) end
-	name = "roll"; draw(p); local up = rested(swing)
-	name = "run"; draw(p); for _ = 1, 18 do now = now + 1 / 60; draw(p); built(moves) end
-	name = "roll"; now = now + 1 / 60; draw(p); local clean = Hem.clear; Hem.clear = function(o, _, m) for i = 1, 12 do o[i] = m[i] end return o end
-	local low = built(swing); Hem.clear = clean; local first = built(swing)
-	check.eq(deg(up, low) > 24, true, "the lift is large there: " .. deg(up, low)); check.eq(deg(first, low) <= 12.1, true, "the first picture of the next roll: " .. deg(first, low))
-	now = now + 1 / 60; draw(p); local second = built(swing); check.eq(deg(second, first) <= 24.1 and deg(second, low) > deg(first, low), true, "and on from there")
-	name = "hover"; draw(p); now = now + 1; draw(p); check.eq(built(moves), nil, "the hover the user likes: untouched")
+	local function hung(c) for _, o in ipairs({ c == swing and moves or swing, c }) do o.set = {}; o.cb(o) end; local m = c.set[c.bones.rx43] or c[c.bones.rx43]; return { m[3], m[7], m[11] } end
+	_G.LerpVector = function(k, x, y) local o = { AngleEx = function(f, u) return { f, u } end }; for i = 1, 3 do o[i] = x[i] + (y[i] - x[i]) * k end return o end -- (a real mix of the two for this)
+	local plain = vm
+	function vm(m) local v = plain(m); v.SetAngles = function(s, a) local f, u = a[1], a[2] -- forward, up; left = up x forward
+		local l = { u[2] * f[3] - u[3] * f[2], u[3] * f[1] - u[1] * f[3], u[1] * f[2] - u[2] * f[1] }
+		for i = 1, 3 do s.m[i * 4 - 3], s.m[i * 4 - 2], s.m[i * 4 - 1] = f[i], l[i], u[i] end end; return v end
+	name = "roll"; draw(p); now = now + 1; draw(p); rested(swing)
+	local last, most, where = hung(swing), 0, ""
+	for _, l in ipairs({ { "run", 18 }, { "roll", 5 }, { "walk", 3 }, { "roll_b8", 20 }, { "walk", 30 }, { "hover_b16", 40 }, { "run", 30 }, { "roll", 30 } }) do
+		name = l[1]
+		for f = 1, l[2] do
+			now = now + 1 / 60; draw(p)
+			local v2 = hung((name:find("roll")) and swing or moves); local d = deg(last, v2)
+			if d > most then most, where = d, name .. " picture " .. f end
+			last = v2
+		end
+	end
+	check.eq(most <= 24.1, true, "from move to move: " .. most .. " degrees in one picture (" .. where .. ")")
+	vm = plain
+	-- review, 2026-12-26: in the run the raised thigh threw his front corners up to 60 and 72 degrees once a stride, a stiff flap in front of his belly
+	local function off(n, b) name = n; draw(p); now = now + 1; draw(p); rested(moves); local m, o = moves.set[moves.bones[b]], moves[moves.bones[b]]; return m and deg({ m[3], m[7], m[11] }, { o[3], o[7], o[11] }) or 0 end
+	for _, b in ipairs({ "rx13", "rx14", "rx43", "rx44" }) do
+		for _, n in ipairs({ "run", "brun" }) do local d = off(n, b); check.eq(d > 5 and d < 12.1, true, n .. " " .. b .. ": " .. d) end
+		check.eq(off("walk", b) > 24, true, "the walk: as far as it takes")
+	end
+	local rb = {}; for _, b in ipairs({ "rx08", "rx15", "rx16", "rx45", "rx46" }) do rb[#rb + 1] = off("run", b) end; check.eq(math.max(unpack(rb)) > 24, true, "his back in the run: as far as it takes: " .. table.concat(rb, " "))
+	name = "hover"; draw(p); now = now + 1; draw(p); local hv, h0 = built(moves), moves[moves.bones.rx43]; check.eq(hv == nil or deg(hv, { h0[3], h0[7], h0[11] }) < 1e-3, true, "the hover the user likes: untouched")
 	-- user, 2026-12-24: the trousers go through the bottom of the black shirt, hovering and walking. Its front edge hangs on the low back joint in every move
 	local function front(c, l)
 		c.set = {}; c.cb(c)

@@ -6,7 +6,8 @@
 --   Damage.stat(str, def, lo, hi) -> int   that Str - Def, held between them
 --   Damage.sora_str(attack) -> int       Sora's Str + his Keyblades' Attack (nil = the main Kingdom Key: 2 + 3 = 5; a form
 --     with its own Keyblade adds that one's: Forms.attack, 8 with Star Seeker; EXE)
---   Damage.sora_mag(mag) -> int          Sora's Magic + his Keyblade's (nil = the Kingdom Key's: 6 + 1 = 7), for a row with stat 1 (CriticalAdjust 1)
+--   Damage.sora_mag(mag, own) -> int     Sora's Magic + his Keyblade's (nil = the Kingdom Key's: 6 + 1 = 7), for a row with stat 1 (CriticalAdjust 1);
+--     own = the Magic of his level in a boss fight (nil = level 1's 6)
 --   Damage.sora_max(kh2, hp_max, scale) -> Sora's full GMod HP: KH2's x scale x the host's kh2sora_hp_max / 100 (100 = KH2's)
 --   Damage.keep_share(hp, old_max, new_max) -> his HP after the maximum changed: the same share of it, never dead by it
 --   Damage.to_gmod(kh2, scale) -> number GMod HP lost: KH2 damage x kh2sora_hp_scale (tuning, Task 9's ConVar)
@@ -33,8 +34,8 @@ function Damage.sora_str(attack)
 	return Params.soraStr.value + (attack or Params.keyAttack.value)
 end
 
-function Damage.sora_mag(mag)
-	return Params.soraMag.value + (mag or Params.keyMag.value)
+function Damage.sora_mag(mag, own)
+	return (own or Params.soraMag.value) + (mag or Params.keyMag.value)
 end
 
 function Damage.stat(str, def, lo, hi)

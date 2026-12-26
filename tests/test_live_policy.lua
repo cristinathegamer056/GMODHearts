@@ -143,6 +143,7 @@ check.run("dbg_cast_allowed", function()
 	check.eq(P.console_ok("kh2sora_menu_shortcuts fire none cure thunder"), true)
 	check.eq(P.console_ok("kh2sora_dbg_spell_list"), true)
 	check.eq(P.console_ok("kh2sora_set_magic_level 2"), true)
+	check.eq(P.console_ok("kh2sora_set_curaga_full 0"), true)
 	refused(P.console_ok("kh2sora_dbg_cast_as human2 3;kill"))
 end)
 

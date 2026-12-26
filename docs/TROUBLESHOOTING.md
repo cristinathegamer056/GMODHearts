@@ -24,6 +24,7 @@ cannot be shown (`kh2sora_chat_up 0` = always in the chat). The console has it t
 | The same, with `PARTS form ... body=0` | The form's model is not in your build. | Run `Setup.cmd` again. |
 | `SOUND off (files missing in sound/kh2sora)` | The sound table is there but its sound files are not. | Run `Setup.cmd` again; do not move files out of the addon. |
 | `PARTS no kh2sora/gen/scalekeys.lua: KH2 bone scale off (run tools\Convert-Sora.ps1)` | The build lacks KH2's animated bone scale: Sora's pose is slightly off. | Run `Setup.cmd` again. |
+| The buttons of a PlayStation controller are mixed up, or the controller acts like a keyboard and mouse (Windows) | Steam Input is on for it: Steam turns it into keys and mouse, so our controller module does not get the buttons as they are. | Switch **Steam Input** off for PlayStation controllers in **Steam > Settings > Controller**, then start Garry's Mod again. Not on a Steam Deck: see **Steam Deck and Linux** below. |
 | `JOY warning: joystick=1 while Sora (set joystick 0)` | Garry's Mod's own joystick layer reads the pad a second time. | Type `joystick 0` in the console. |
 | Message: `If your controller does nothing, type  joystick 1  in the console.` (Linux only) | `joystick` is 0; Garry's Mod may not read your pad then. | If your controller works, nothing. Else type `joystick 1`. |
 | `PAD hint: keys or the mouse come in, but no controller. ...` | Steam turns your controller into keys and a mouse. | In Steam's controller settings for Garry's Mod choose a **Gamepad** layout. On a real keyboard ignore it. |
@@ -62,12 +63,22 @@ at once.
 the next. Setup itself needs Windows.
 **Its controls:** GMODHearts reads the Deck's buttons through Garry's Mod and gives them Kingdom Hearts II's places. We could not try it on a Deck. In Steam's
 controller settings for Garry's Mod choose a **Gamepad** layout: with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. Connect a controller before you start Garry's Mod: it may not look for one later. A attacks and B jumps; for the other way
-round choose it under **Attack and confirm button** in the GMODHearts settings, or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest: put those keys on the Deck's back buttons in
+round set **Control scheme** to **Japanese** in the GMODHearts settings, or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest: put those keys on the Deck's back buttons in
 Steam. The Menu button always opens Garry's Mod's menu. For the GMODHearts settings hold **L1** and press **View**; **Abilities** is in there too. View alone is the item menu.
 If something is wrong, type `kh2sora_debug_pad 1`, hold the button or stick for a second, and send us the console lines with `PAD raw`. `kh2sora_debug_nopad 1` gives you Garry's
 Mod's own controls back until you restart the game.
 
 ## Setup
+Setup's window says the same as the lines below in a few plain words, with a button for what to do. **Show details** and **Open setup.log** show every line.
+
+| In the window | Cause | Fix |
+|---|---|---|
+| No window opens, only text | Windows could not open it (a PC with strict rules, for example). | Nothing to do: Setup works the same as text. `Setup.cmd -Console` starts it that way. |
+| `Setup ended before it was done` | Something closed Setup: a restart, a log-off, the small black window being closed, an antivirus or another program. | **Try again**: finished parts are kept. If it happens again, look into the quarantine of your antivirus. |
+| `Your Sora was made from your PS2 disc` | An update found the PC game, but not the disc image of last time. | Choose the image again, or **Use the PC game now**. |
+| `This folder is in OneDrive` | OneDrive would upload the build files and can lock them. | Move the GMODHearts folder to `C:\Games\GMODHearts`. |
+| `Another program holds a file` | A virus scanner, a backup or Explorer's preview has a file of the installed addon open. | Close it or wait a moment, then **Try again**. |
+| It is silent | The sounds are taken from your game in the first seconds; they are off, or could not be taken. | **Sound on / off** at the top right. Setup works without them. |
 
 | Message | Cause | Fix |
 |---|---|---|

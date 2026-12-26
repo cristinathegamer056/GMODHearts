@@ -77,6 +77,12 @@ local function enabled()
 	return e
 end
 
+local ANTI = Forms.ID.anti
+-- Anti Form in this player's list (D-AF-17): his own wish, the host's two switches
+function KH2Sora.AntiPick()
+	return Forms.enabled(ANTI, cvBool) and Forms.picks(ANTI, cvBool, cvBool("kh2sora_anti_pick"))
+end
+
 local function state(ply)
 	local ds = KH2Sora.DriveState and KH2Sora.DriveState(ply) or nil
 	return {
@@ -86,6 +92,8 @@ local function state(ply)
 		enabled = enabled(),
 		air = ds ~= nil and not ds.grounded,
 		battle = ply.GetKS_bmode ~= nil and ply:GetKS_bmode() == 1, -- anti task 6: no Revert out of Anti Form in a fight
+		anti = KH2Sora.AntiPick(),
+		chosen = ply.GetNW2Bool ~= nil and ply:GetNW2Bool("kh2sora_antiself", false), -- the server's word (sv_drive.lua): he chose Anti himself
 		over = KH2Sora.FightOver ~= nil and KH2Sora.FightOver(ply),
 		busy = ds ~= nil and ds.cmd == false, -- no Revert in a move's first GFR (D-DF-17)
 		-- limit task 11: the Limit rows (core/drivemenu.lua reads them in Limit Form only)

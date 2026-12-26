@@ -129,7 +129,7 @@ function H.realm(o)
 	env.math = setmetatable({ Clamp = function(x, a, b) return x < a and a or (x > b and b or x) end,
 		Round = function(x, d) local m = 10 ^ (d or 0) return math.floor(x * m + 0.5) / m end }, { __index = math })
 	for k, v in pairs(H.IN) do env["IN_" .. k] = v end
-	env.MOVETYPE_LADDER, env.IN_USE = 9, 32
+	env.MOVETYPE_LADDER, env.IN_USE, env.OBS_MODE_NONE = 9, 32, 0
 	env.MOVETYPE_WALK, env.MOVETYPE_NONE, env.MOVETYPE_VPHYSICS, env.MOVETYPE_STEP = 2, 0, 6, 3
 	env.FCVAR_REPLICATED, env.FCVAR_ARCHIVE, env.MASK_SOLID_BRUSHONLY, env.MASK_PLAYERSOLID = 8192, 128, 1, 2
 	env.NULL = { valid = false, IsValid = function() return false end, EntIndex = function() return 0 end }

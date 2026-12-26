@@ -10,7 +10,7 @@ _G.player = { GetAll = function() return players end }
 _G.GetConVar = function() return { GetBool = function() return on end } end
 _G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = f:format(...) end }
 _G.SERVER, _G.CLIENT = true, false
-for _, f in ipairs({ "sh_character", "sh_costume", "sh_crown" }) do dofile(FILE .. f .. ".lua") end
+for _, f in ipairs({ "sh_character", "sh_costume", "sh_crown", "sh_formclothes" }) do dofile(FILE .. f .. ".lua") end
 local function join(info)
 	local p = { info = info or {}, nw = {}, sets = 0 }
 	function p:GetInfo(k) return self.info[k] or "" end
@@ -23,7 +23,7 @@ local function join(info)
 	return p
 end
 local function tick() now = now + 0.5 for _, f in ipairs(timers) do f() end end
-local function is(p, who, wears, nocrown) check.eq(p.nw.kh2sora_character, who) check.eq(p.nw.kh2sora_costume, wears) check.eq(p.nw.kh2sora_nocrown, nocrown) end
+local function is(p, who, wears, nocrown) check.eq(p.nw.kh2sora_character, who) check.eq(p.nw.kh2sora_costume, wears) check.eq(p.nw.kh2sora_nocrown, nocrown) check.eq(p.nw.kh2sora_plainforms, false) end
 
 check.run("everybody's word is said a second after he came, once, also when it is plain", function()
 	local roxas = join({ kh2sora_character = "roxas", kh2sora_crown = "0" })
@@ -32,11 +32,11 @@ check.run("everybody's word is said a second after he came, once, also when it i
 	tick()
 	is(roxas, "roxas", "none", true) is(plain, "sora", "none", false) is(dressed, "sora", "nm", true) is(bot, "sora", "none", true)
 	for _ = 1, 5 do tick() end
-	for i, p in ipairs(players) do check.eq(p.sets, 3, "once each, player " .. i) end
+	for i, p in ipairs(players) do check.eq(p.sets, 4, "once each, player " .. i) end
 	check.eq(table.concat(logs, ";"), "CHARACTER ply=1 is=roxas;COSTUME ply=3 is=nm;CROWN ply=1 on=0;CROWN ply=3 on=0;CROWN ply=4 on=0", "no line for what is plain")
 	logs = {}
 	roxas.info.kh2sora_character, plain.info.kh2sora_crown = "sora", "0" tick()
-	is(roxas, "sora", "none", true) is(plain, "sora", "none", true) check.eq(#logs, 2) check.eq(roxas.sets, 4)
+	is(roxas, "sora", "none", true) is(plain, "sora", "none", true) check.eq(#logs, 2) check.eq(roxas.sets, 5)
 end)
 check.run("costumes off as he joins: said once they are on", function()
 	on = false local p = join({ kh2sora_costume = "none" }) for _ = 1, 4 do tick() end check.eq(p.nw.kh2sora_costume, nil)

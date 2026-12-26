@@ -31,6 +31,7 @@ Server (host / admin; replicated):
 | `kh2sora_feature_ledge` | 1 | Sora grabs ledges and climbs up |
 | `kh2sora_feature_drive` | 1 | Drive Forms: the gauge, the orbs and Valor Form |
 | `kh2sora_feature_wisdom`, `_limit`, `_master`, `_final`, `_anti` | 1 | The other forms, each with its own switch |
+| `kh2sora_feature_antipick` | 1 | Players may put Anti Form into their own Drive list (`kh2sora_anti_pick`). 0 = it only comes by surprise, as in Kingdom Hearts II |
 | `kh2sora_feature_formroot` | 1 | The Drive Forms move, turn and hit by their own KH2 data, and the change into a form hits too. 0 = Valor and Master move like normal Sora |
 | `kh2sora_drive_max` | 9 | Drive gauge size in bars, 3-9 |
 | `kh2sora_drive_always` | 0 | 1 = the Drive gauge is always full |
@@ -44,13 +45,16 @@ Server (host / admin; replicated):
 | `kh2sora_feature_reflectrepel` | 1 | A melee attacker that hits Reflect's barrier is thrown back, as by a Guard |
 | `kh2sora_feature_mpabil` | 1 | The MP and spell abilities (MP Rage, MP Haste, Boosts and more) |
 | `kh2sora_magic_level` | 3 | Level of every spell, 1-3 |
+| `kh2sora_curaga_full` | 1 | 1 = Curaga (spell level 3) fills up the health. 0 = KH2's own amounts, and friends get half of the caster's from Cure, Cura and Curaga |
+| `kh2sora_feature_curefriends` | 1 | Cure, Cura and Curaga heal friends near the caster too, as in KH2: other players and friendly NPCs. 0 = only the caster |
 | `kh2sora_mp_max` | 300 | MP of every Sora, 10-999 |
 | `kh2sora_feature_keyblades` | 1 | Each player picks one of the 24 Keyblades |
 | `kh2sora_keyblade`, `kh2sora_keyblade_lock` | 00, 0 | The Keyblade to start with; 1 = the same one for everybody |
 | `kh2sora_feature_items` | 1 | Items |
 | `kh2sora_item_uses` | 1 | How often a slot can be used per life, 1-9 |
 | `kh2sora_feature_duel` | 1 | Soras can duel each other (both have to agree) |
-| `kh2sora_feature_costumes` | 1 | Each player can choose one of Sora's four world costumes. 0 = everybody sees his normal clothes |
+| `kh2sora_feature_costumes` | 1 | Each player can choose one of Sora's four world costumes, or a Drive Form's clothes as a look (Roxas too). 0 = everybody sees his normal clothes |
+| `kh2sora_feature_formclothes` | 1 | Roxas has clothes of his own in each Drive Form. 0 = everybody sees his normal clothes |
 | `kh2sora_feature_nametags` | 1 | Players see each other's names and health over their heads. 0 = nobody does |
 | `kh2sora_feature_bosses` | 1 | Players can call a boss (settings page **Boss battles**, or the spawn menu) and fight him, one fight per server |
 | `kh2sora_feature_axel` | 1 | Data Axel can be called too. 0 = only Data Roxas |
@@ -81,7 +85,9 @@ Your own (client; saved, where nothing else is said):
 | ConVar | Default | What it does |
 |---|---|---|
 | `kh2sora_character` | sora | `sora` or `roxas` (needs a build with Roxas) |
-| `kh2sora_costume` | none | What Sora wears: `none` = his normal clothes, `nm` = Halloween Town, `xm` = Christmas Town, `tr` = Space Paranoids, `wi` = Timeless River (needs a build with them) |
+| `kh2sora_costume` | none | What Sora wears: `none` = his normal clothes, `nm` = Halloween Town, `xm` = Christmas Town, `tr` = Space Paranoids, `wi` = Timeless River. Or a Drive Form's clothes, only as a look, for Roxas too: `valor`, `wisdom`, `limit`, `master`, `final`, `anti` (needs a build with them) |
+| `kh2sora_form_clothes` | 1 | 1 = your Roxas has clothes of his own in each Drive Form, and in Anti Form he is all dark; 0 = his normal clothes in all of them. Everybody sees it (needs a build with them) |
+| `kh2sora_anti_pick` | 0 | 1 = Anti Form stands last in your Drive list, for 3 bars, and when you chose it yourself you can go back at any time, in a fight too. It still comes by surprise as well. 0 = as in Kingdom Hearts II: you cannot choose it |
 | `kh2sora_board_deck` | auto | Your skateboard's look, everybody sees it: `auto` = by your clothes, `sora` or `roxas` = Twilight Town's two, `he` = Olympus Coliseum, `al` = Agrabah, `ca` = Port Royal, `nm` = Halloween Town, `wi` = Timeless River, `tr` = Space Paranoids |
 | `kh2sora_board_tilt` | 1 | 1 = on a hill you see riders and their skateboards lie along the ground, 0 = always level, as in Kingdom Hearts II |
 | `kh2sora_nametags` | 1 | The names over other players on your screen |
@@ -92,7 +98,7 @@ Your own (client; saved, where nothing else is said):
 | `kh2sora_limit_dim` | 1 | The map gets darker during a Limit and while you change into a form, as in KH2 |
 | `kh2sora_draw_guard` | 1 | Other addons cannot keep Sora's Drive Forms from being drawn, as far as that is possible. 0 if another addon has trouble |
 | `kh2sora_fast_code` | 1 | More room for fast code in your own game (64-bit only): KH2's effects run much faster. It counts for all your addons; 0 if another addon has trouble |
-| `kh2sora_layout` | jp | `jp` = Circle attacks, Cross jumps; `west` = the other way round |
+| `kh2sora_layout` | jp | Control scheme: `jp` = Japanese, Circle attacks, Cross jumps; `west` = American, the other way round |
 | `kh2sora_layout_gmod` | west | The same without our controller module (Steam Deck, Linux), where it takes the place of `kh2sora_layout`: `west` = A attacks, B jumps; `jp` = the other way round |
 | `kh2sora_camera_auto` | 1 | The KH2 camera swings behind Sora by itself |
 | `kh2sora_boss_arena` | 1 | 1 = you see a boss fight in the boss's own arena (Roxas: the glass platform, Axel: his room), 0 = on the normal map (in Twilight Town's hidden arena always the boss's own) |
@@ -131,6 +137,8 @@ Console commands for a boss fight (also in the GMODHearts settings, page **Boss 
 | `kh2sora_boss_spawn roxas` or `axel` | everyone, or only admins (`kh2sora_boss_admins`) | Calls the boss where you are looking |
 | `kh2sora_boss_leave` | a fighter | You leave the fight, without winning or losing. Your friends fight on; if you were the last one, the fight is over |
 | `kh2sora_boss_leave all` | the host, admins | Ends the fight for everyone |
+
+`kh2sora_welcome` shows the three cards for new players again, and closes them (also in the GMODHearts settings, page **Sora**: **Show the welcome**).
 
 The other `kh2sora_feature_*` switches (drawing and timing details) are for testing; leave them at their defaults.
 `kh2sora_debug_*` / `kh2sora_test_*` are developer tools.

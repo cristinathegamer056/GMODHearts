@@ -218,3 +218,18 @@ check.run("his real face, when KH2SORA_AXEL_FACE_GEN names a gen/face.lua", func
 	end
 	check.eq(n, 27); check.eq(b.mouth.slot[33] ~= nil and b.eyes.slot[33] == nil, true)
 end)
+
+check.run("the PC version's sharper face: as big as the screen shows him", function()
+	local gen = { boss_axel = data() }
+	gen.boss_axel.hd, gen.boss_axel.sk, gen.boss_axel.pic = 4, "boss_axel", "boss_axel"
+	local S = rig({ gen = gen })
+	local b = S.boss()
+	local function first() S.painted = {}; S.frame(); return S.painted[1] end
+	KH2Sora.FacePixels = function() return 6 end
+	local p = first(); check.eq(p[1]:match("^%S+ %S+"), "kh2sora/face/boss_axel_skin1 0,0+256x256"); check.eq(p[2]:match("^%S+ %S+"), "kh2sora/face/boss_axel 0,68+96x32")
+	KH2Sora.FacePixels = function() return 15 end
+	p = first(); check.eq(p[1]:match("^%S+ %S+"), "kh2sora/face/boss_axel_skin2 0,0+512x512"); check.eq(p[2]:match("^%S+ %S+"), "kh2sora/face/boss_axel_2 0,136+192x64")
+	KH2Sora.FacePixels = function() return 60 end
+	p = first(); check.eq(p[1]:match("^%S+ %S+"), "models/kh2sora/boss_axel_t1 0,0+1024x1024"); check.eq(p[2]:match("^%S+ %S+"), "kh2sora/face/boss_axel_4 0,272+384x128")
+	check.eq(b ~= nil, true)
+end)

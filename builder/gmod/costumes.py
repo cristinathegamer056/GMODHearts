@@ -18,7 +18,7 @@ import shutil
 import numpy as np
 
 from costume import roster
-from . import costumeglow, face, forms, fxgrey, huddata, kbshared, skrg, smd, sounddata, split, textures
+from . import costumeglow, face, forms, fxgrey, hdtex, huddata, kbshared, skrg, smd, sounddata, split, textures
 
 PREFIX = "costume_"
 PARTS = ("body", "fingers", "hair", "coat")
@@ -79,8 +79,8 @@ class _Pictures:
             self.mats.update({stem + SUFFIX[w]: (DIR + stem, w) for w in how(tx, attr)})
         return self.layers[stem, attr]
 
-    def _glowing(self, stem, base, still, glow, mask=None):
-        self.tex[stem], self.tex[stem + "f"] = (skrg.Texture(p.shape[1], p.shape[0], p.tobytes()) for p in (base, still))
+    def _glowing(self, tx, stem, base, still, glow, mask=None):
+        self.tex[stem], self.tex[stem + "f"] = (hdtex.like(tx, p) for p in (base, still))
         px = costumeglow.glow_of(rgba(glow))
         cubes, new = self._once("g", px.tobytes())
         if new:
@@ -94,15 +94,15 @@ class _Pictures:
         stem, new = self._once("s", bytes(line.bgra), costumeglow.glow_of(rgba(glow)).tobytes())
         if new:
             base, mask = costumeglow.suit(rgba(line))
-            self.tex[stem + "m"] = skrg.Texture(mask.shape[1], mask.shape[0], mask.tobytes())
-            self._glowing(stem, base, paint(), glow, stem + "m")
+            self.tex[stem + "m"] = hdtex.like(line, mask)
+            self._glowing(line, stem, base, paint(), glow, stem + "m")
         return [stem]
 
     def bare(self, glow):
         """a piece of the glow with nothing above it"""
         stem, new = self._once("b", bytes(glow.bgra))
         if new:
-            self._glowing(stem, costumeglow.opaque(np.zeros((8, 8, 3))), costumeglow.opaque(rgba(glow)[..., :3]), glow)
+            self._glowing(glow, stem, costumeglow.opaque(np.zeros((8, 8, 3))), costumeglow.opaque(rgba(glow)[..., :3]), glow)
         return [stem]
 
 
@@ -187,7 +187,7 @@ def prepare(args, key, bodies, sk):
     job = {"qcs": [], "models": [], "tex": [], "form": PREFIX + key, "tris": 0, "skin": {}, "made": {}, "glow": {}}
     os.makedirs(os.path.join(args.work, "costume", key), exist_ok=True)
     for body, path in files.items():
-        mdl, ref_k = read(path), bodies[body][:c.N_BODY]
+        mdl, ref_k = hdtex.swap(read(path), f"{key}_{body}", hdtex.source(args.bake), c.log), bodies[body][:c.N_BODY]
         if int(mdl.infl["b"].max()) >= c.N_BODY:
             raise ValueError(f"{body}: a corner hangs on a bone that is not Sora's")
         first = np.concatenate([[0], np.cumsum(mdl.verts["n"])]).astype(int)

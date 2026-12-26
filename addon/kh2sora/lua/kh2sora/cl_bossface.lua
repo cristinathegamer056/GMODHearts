@@ -28,22 +28,25 @@ KH2Sora.GenLoad:when("kh2sora/gen/face.lua", { mine = true, once = true }, funct
 -- boss -> { due = `face` and `death` records to come, held, scene (Play.age's), recs = motion records, eyes, mouth = their scripts' states, t, f = his copy,
 --   idx, key }
 local per = {}
-local free, made = {}, 0
-local function copy()
-	if #free > 0 then return table.remove(free) end
+local free, made = {}, 0 -- size -> his free copies (1 = the small skin's; more: the PC version's sharper face, core/face.lua Face.size)
+local function copy(size)
+	local q = free[size]
+	if q and #q > 0 then return table.remove(q) end
 	made = made + 1
 	local n = "kh2sora_bossface_" .. made
-	local rt = GetRenderTargetEx(n, SIZE, SIZE, RT_SIZE_NO_CHANGE, MATERIAL_RT_DEPTH_NONE, 4 + 8 + 256, 0, IMAGE_FORMAT_BGRA8888) -- clamp s / t, no mips
+	local rt = GetRenderTargetEx(n, SIZE * size, SIZE * size, RT_SIZE_NO_CHANGE, MATERIAL_RT_DEPTH_NONE, 4 + 8 + 256, 0, IMAGE_FORMAT_BGRA8888) -- clamp s / t, no mips
 	local mat = CreateMaterial(n .. "_m", "VertexLitGeneric", { ["$basetexture"] = rt:GetName() })
 	mat:SetTexture("$basetexture", rt)
-	return { rt = rt, name = "!" .. n .. "_m" }
+	return { rt = rt, name = "!" .. n .. "_m", size = size }
 end
 
-local mats = {} -- key -> his skin, his pictures
-local function matsOf(key)
-	mats[key] = mats[key] or { CreateMaterial("kh2sora_bossface_skin_" .. key, "UnlitGeneric", { ["$basetexture"] = "models/kh2sora/" .. key .. "_t1", ["$ignorez"] = "1" }),
-		Material("kh2sora/face/" .. key) }
-	return mats[key][1], mats[key][2]
+local mats = {} -- key, size -> his skin, his pictures
+local function matsOf(key, body, size)
+	local k = size > 1 and key .. "_" .. size or key
+	local own = body.hd and size < body.hd and "kh2sora/face/" .. body.sk .. "_skin" .. size
+	mats[k] = mats[k] or { CreateMaterial("kh2sora_bossface_skin_" .. k, "UnlitGeneric", { ["$basetexture"] = own or "models/kh2sora/" .. key .. "_t1", ["$ignorez"] = "1" }),
+		Material("kh2sora/face/" .. (body.pic or key) .. (size > 1 and "_" .. size or "")) }
+	return mats[k][1], mats[k][2]
 end
 
 local P = { {}, {}, {}, {} } -- the corners, used again and again
@@ -55,19 +58,20 @@ local function quad(x, y, w, h, u, v, size)
 	corner(1, x, y, u, v); corner(2, x + w, y, u1, v); corner(3, x + w, y + h, u1, v1); corner(4, x, y + h, u, v1)
 	surface.DrawPoly(P)
 end
-local function part(b, pic) if pic then quad(b.u, b.v, b.w, b.h, pic % b.cols * b.w, b.y + math.floor(pic / b.cols) * b.h, ATLAS) end end
+local function part(b, pic, s) if pic then quad(b.u * s, b.v * s, b.w * s, b.h * s, pic % b.cols * b.w * s, (b.y + math.floor(pic / b.cols) * b.h) * s, ATLAS * s) end end
 local function paint(f, key, body, e, m)
-	local skin, pics = matsOf(key)
-	render.PushRenderTarget(f.rt, 0, 0, SIZE, SIZE)
+	local skin, pics = matsOf(key, body, f.size)
+	local side = SIZE * f.size
+	render.PushRenderTarget(f.rt, 0, 0, side, side)
 	cam.Start2D()
 	render.PushFilterMag(TEXFILTER.POINT)
 	render.PushFilterMin(TEXFILTER.POINT)
 	surface.SetDrawColor(255, 255, 255, 255)
 	surface.SetMaterial(skin)
-	quad(0, 0, SIZE, SIZE, 0, 0, SIZE)
+	quad(0, 0, side, side, 0, 0, side)
 	surface.SetMaterial(pics)
-	part(body.eyes, e)
-	part(body.mouth, m)
+	part(body.eyes, e, f.size)
+	part(body.mouth, m, f.size)
 	render.PopFilterMin()
 	render.PopFilterMag()
 	cam.End2D()
@@ -77,7 +81,8 @@ end
 local function off(ent, S) -- his own skin again
 	if not S.f then return end
 	if IsValid(ent) then ent:SetSubMaterial(S.idx, nil) end
-	free[#free + 1] = S.f
+	free[S.f.size] = free[S.f.size] or {}
+	table.insert(free[S.f.size], S.f)
 	S.f, S.key = nil, nil
 end
 
@@ -141,10 +146,12 @@ local function draw(ent, S, key, body, t)
 		e, m = cvPic:GetString():match("(%d+)_(%d+)")
 		e, m = tonumber(e), tonumber(m)
 	end
+	local size = body.hd and Face.size(body.hd, KH2Sora.FacePixels and KH2Sora.FacePixels(ent), S.f and S.f.size) or 1
+	if S.f and S.f.size ~= size then off(ent, S) end
 	if not S.f then
 		S.idx = faceSlot(ent, key)
 		if not S.idx then return end
-		S.f = copy()
+		S.f = copy(size)
 	end
 	local now = tostring(e) .. "/" .. tostring(m)
 	local new = now ~= S.key

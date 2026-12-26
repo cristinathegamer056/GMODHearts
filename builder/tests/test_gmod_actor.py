@@ -241,7 +241,7 @@ class Prepare(unittest.TestCase):
             for d in (bake, work, out):
                 os.makedirs(d)
             write_bake(bake, {0: frames(30), 201: frames(50, range(10, 39))}, pose2={212: frames(4)})
-            args = SimpleNamespace(scale=1 / 2.54, work=work, out=out)
+            args = SimpleNamespace(scale=1 / 2.54, work=work, out=out, bake=os.path.join(t, "bake"))
             with redirect_stdout(io.StringIO()):
                 job, sp = actor.prepare(args, bake, "roxas", log=lambda s: None)
             with open(job["qcs"][0], encoding="ascii") as f:

@@ -14,10 +14,13 @@ def tga(w, h, bgra):
     return head + bytes(bgra)
 
 
-def vmt(basetexture, alpha=False):
+def vmt(basetexture, alpha=False, shines=False):
+    """alpha = cut out where its alpha says so; shines = its alpha is how much of a point lights by itself (never both)"""
     lines = ['"VertexLitGeneric"', "{", f'\t"$basetexture" "{basetexture}"']
     if alpha:
         lines += ['\t"$alphatest" "1"', '\t"$alphatestreference" "0.5"', '\t"$nocull" "1"']
+    elif shines:
+        lines.append('\t"$selfillum" "1"')
     lines.append("}")
     return "\n".join(lines) + "\n"
 

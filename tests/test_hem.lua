@@ -94,6 +94,57 @@ check.run("thrown up fast, sinking slowly, the same at any frame rate; asked twi
 	Hem.tick(st, 5); near(st.was[2], 0, 1e-9, "not drawn for a while: from the start")
 end)
 
+check.run("walking (a bit of the black shirt popped through at the bottom of the back): the edge between two corners lies outside the shirt", function()
+	-- his outline at the hem's height is 10.8 cm deep (DATA). The hem has two corners at the back, 10 cm apart, the shirt one in the middle between them: the straight
+	-- edge has to pass behind that. 13.0 cm were too few by up to 4 mm (measured over KH2's walk on Sora's body); the first BAND of depth counts only in part
+	local CM = 1 / 2.54
+	for _, deep in ipairs({ 0, 0.3, 0.6, 1, 2 }) do -- so far in front of the shirt's back the corner would hang by itself
+		local b = body(0)
+		local m = stick(1, { 0, 1, -(10.8 - deep) * CM }); local o = rested(b, m, 5.371, 1)
+		local _, y, z = tip(o, 5.371)
+		check.eq(-z / CM > 13.4, true, ("%.1f cm in: its tip %.2f cm behind the middle"):format(deep, -z / CM))
+	end
+end)
+
+check.run("left alone (the hover): untouched, and what lift there was sinks away softly", function()
+	local b, m = body(0), stick(1, { 0, 4, -2.5 })
+	local o, st = rested(b, m, 5, 1); local up = st.lift[1]; check.eq(up > math.rad(8), true, "lifted before")
+	local last = { unpack(o) }
+	for f = 1, 60 do Hem.tick(st, 1 + f / 60); Hem.clear(o, b, m, 5, 1, st, 0); check.eq(turned(last, o) < 4.1, true, "picture " .. f); last = { unpack(o) } end
+	for i = 1, 12 do near(o[i], m[i], 1e-9, "as it hangs") end
+	st = Hem.state(); Hem.tick(st, 0); Hem.clear(o, b, m, 5, 1, st, 0); for i = 1, 12 do near(o[i], m[i], 1e-9, "from the start") end
+end)
+
+check.run("his front corners in his own run and jump (review, 2026-12-26: a stiff flap once a stride)", function()
+	for _, n in ipairs({ "run", "nrun", "brun", "run_b8", "board_leana" }) do
+		for _, i in ipairs({ 2, 3, 6, 7 }) do near(Hem.most(n, i), math.rad(12), 1e-9, n) end
+		for _, i in ipairs({ 1, 4, 5, 8, 9 }) do check.eq(Hem.most(n, i), nil, n .. ": his back as far as it takes") end
+	end
+	for _, n in ipairs({ "jump", "hjump", "jump_b4" }) do check.eq(Hem.most(n, 2), 0, n); check.eq(Hem.most(n, 1), nil, n) end
+	for _, n in ipairs({ "walk", "bwalk", "idle", "guard", "a300", "fall" }) do check.eq(Hem.most(n, 2), nil, n .. ": untouched by it") end
+	-- the thigh up through the hem once every 40 pictures
+	local b, st, o, was, top, step = body(0), Hem.state(), {}, nil, 0, 0
+	Hem.tick(st, -1); Hem.clear(o, b, stick(2, { 0, 1, 7 }), 6.4, 2, st, Hem.most("run", 2)) -- (seen before)
+	for f = -60, 160 do
+		local a = math.rad(55 - 55 * math.cos(math.max(f, 0) / 40 * 2 * math.pi))
+		for _, l in ipairs({ "kneeR", "kneeL" }) do b[l][8], b[l][12] = -5.7 - 6 * math.cos(a), 6 * math.sin(a) end
+		Hem.tick(st, f / 60); Hem.clear(o, b, stick(2, { 0.5, 4, 5 }), 6.4, 2, st, Hem.most("run", 2)); top = math.max(top, st.lift[2])
+		if was and f > 0 then step = math.max(step, turned(was, o)) end
+		was = { unpack(o) }
+	end
+	check.eq(math.deg(top) > 8 and math.deg(top) < 12.01, true, "lifted a little: " .. math.deg(top)); check.eq(step < 4.1, true, "and softly: " .. step .. " degrees in a picture")
+end)
+
+check.run("not drawn for more than half a second: as he is there now, at once", function()
+	local b, m = body(0), stick(2, { 0, 4, 2.5 }); local full = Hem.lift(b, m, 5, 2); check.eq(full > math.rad(24), true)
+	local st, o = Hem.state(), {}
+	Hem.tick(st, 3); Hem.clear(o, b, m, 5, 2, st); near(st.lift[2], full, 1e-9, "the first picture"); Hem.tick(st, 3); Hem.clear(o, b, m, 5, 2, st); near(st.lift[2], full, 1e-9, "asked again")
+	local free = body(0); for k in pairs(Hem.JOINTS) do free[k][8] = free[k][8] - 100 end
+	Hem.tick(st, 3.05); Hem.clear(o, free, m, 5, 2, st); check.eq(st.lift[2] > 0 and st.lift[2] < full, true, "0.05 s: softly on")
+	Hem.tick(st, 4); Hem.clear(o, free, m, 5, 2, st); near(st.lift[2], 0, 1e-9, "0.8 s: down at once")
+	Hem.tick(st, 5); Hem.clear(o, b, m, 5, 2, st, math.rad(12)); near(st.lift[2], math.rad(12), 1e-9, "never past the most")
+end)
+
 check.run("a hem bone of a move he lacks: rest against the back, a little of the swing", function()
 	local b, rest = body(30), mat({ 0, -1, 3.5 }, "x", 80) -- its z (the stick) down and a little ahead, in the chest's frame
 	local st = Hem.state(); Hem.tick(st, 0); local T, T2 = Hem.lean({}, b, st), Hem.turn({}, b, Hem.IDLE, 1); for i = 1, 9 do near(T[i], T2[i], 1e-3, "the turn") end

@@ -1,7 +1,7 @@
 -- core/fxready.lua's glue (D-FX-26): from a boss's spawn on, what this player can use in the fight is decoded and smoothed in the background, a
 -- small share of each frame, and stays until no boss is left. Where bosses are on, the spells and the forms his gauge nearly pays (all of them, and that boss's own effects, when he has fought one in the last 14 days; given back when no boss is called for ten minutes) are made ready some seconds after he
 -- has become Sora, before any boss is there (not on 32 bits), and stay as long as he is. cl_magic.lua does it for the spells, cl_fx.lua for the forms.
---   KH2Sora.FxReady.fight() -> bool   a fight of his runs ; .held() -> bool   that, or he may have one soon ; .lean -> bool ; .forms() -> { form id .. }   the forms in his Drive list (not Anti Form)
+--   KH2Sora.FxReady.fight() -> bool   a fight of his runs ; .held() -> bool   that, or he may have one soon ; .lean -> bool ; .forms() -> { form id .. }   the forms in his Drive list (Anti Form only if he put it there)
 --   KH2Sora.FxReady.all() -> bool   a fight, or he has fought lately ; .boss() -> name | nil   the one he fought last, while none is here: cl_bossfx.lua
 --   KH2Sora.FxReady.waits() -> bool   the spells are not decoded yet: the forms come after them
 --   KH2Sora.FxReady.intro() -> bool   the scene at his start, while he waits (core/bossintro.lua): a larger share (cl_fx.lua small)
@@ -33,8 +33,8 @@ local function bool(n)
 	return cv ~= nil and cv:GetBool()
 end
 function M.forms()
-	local out = {}
-	for id, d in pairs(Forms.DEFS) do if d.cost and not d.noMenu and Forms.enabled(id, bool) then out[#out + 1] = id end end
+	local out, anti = {}, KH2Sora.AntiPick ~= nil and KH2Sora.AntiPick()
+	for id, d in pairs(Forms.DEFS) do if d.cost and (not d.noMenu or anti) and Forms.enabled(id, bool) then out[#out + 1] = id end end
 	table.sort(out)
 	return out
 end

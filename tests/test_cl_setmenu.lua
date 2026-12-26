@@ -124,8 +124,8 @@ end)
 
 check.run("pad: pages, rows, switches; the press that closes is not the game's", function()
 	fresh(); open(); check.eq(ui.st.cat, 1); press(PAD.r1); check.eq(ui.st.cat, 2); press(PAD.l1); press(PAD.l1); check.eq(ui.st.cat, 8); press(PAD.r1)
-	for _ = 1, 4 do press(PAD.down) end; check.eq(ui.st.cur, 5); S.clear(); press(PAD.circle); check.eq(ran[1], "kh2sora_crown 1")
-	S.pad.ly = -1; S.frame(); check.eq(ui.st.cur, 6, "the stick"); S.pad.ly = 0; S.frame()
+	for _ = 1, 5 do press(PAD.down) end; check.eq(ui.st.cur, 6); S.clear(); press(PAD.circle); check.eq(ran[1], "kh2sora_crown 1")
+	S.pad.ly = -1; S.frame(); check.eq(ui.st.cur, 7, "the stick"); S.pad.ly = 0; S.frame()
 	S.pad.buttons = PAD.cross; S.frame(); check.eq(K.SetMenuOpen(), false, "Cross goes back"); check.eq(K.Pad.Read().buttons, 0, "held: no jump"); S.pad.buttons = 0; S.frame()
 	cvars.kh2sora_layout = "west"; open(); go("crown"); S.clear(); press(PAD.cross); check.eq(#ran, 1, "Western: Cross chooses"); press(PAD.circle); check.eq(K.SetMenuOpen(), false)
 end)
@@ -161,7 +161,7 @@ check.run("Costume: this build is asked only while the switch is on; the row is 
 	cvars.kh2sora_feature_costumes = 0; fresh(); cvars.kh2sora_feature_costumes = 0; open(); S.frame(); S.paint(); check.eq(asked, 0); check.eq(K.SetMenuEnv.costumes, nil)
 	fresh(); cvars.kh2sora_feature_costumes, cvars.kh2sora_costume, cvars.kh2sora_character = 1, "none", "sora"; open(); S.frame(); S.paint(); S.frame(); check.eq(asked, 1)
 	K.SetMenuEnv.costumes, cvars.kh2sora_feature_costumes = nil, "1.0"; S.frame(); check.eq(asked, 2, "1.0 is on too"); cvars.kh2sora_feature_costumes = 1
-	go("costume"); S.paint(); press(PAD.circle); check.eq(#ui.st.drop.options, 5); check.eq(ui.st.drop.options[3].grey, true); S.paint(); press(PAD.down); S.clear(); press(PAD.circle); S.paint()
+	go("costume"); S.paint(); press(PAD.circle); check.eq(#ui.st.drop.options, 11); check.eq(ui.st.drop.options[3].grey, true); S.paint(); press(PAD.down); S.clear(); press(PAD.circle); S.paint()
 	check.eq(ran[1], "kh2sora_costume nm")
 	cvars.kh2sora_feature_costumes, K.CostumesBuilt, K.SetMenuEnv.costumes, K.HasFile = 0, nil, nil, had
 end)
@@ -205,7 +205,7 @@ end)
 
 check.run("the live tests' way to a guest's screen: only with the debug tools", function()
 	fresh(); cvars.kh2sora_debug_tools = 0; testSet(nil, "0", "play 3"); check.eq(K.SetMenuOpen(), false); cvars.kh2sora_debug_tools = 1
-	testSet(nil, "0", "1 5 confirm"); check.eq(K.SetMenuOpen(), true); S.clear(); S.frame(); check.eq(ran[1], "kh2sora_crown 1"); testSet(nil, "", "0"); check.eq(K.SetMenuOpen(), false); cvars.kh2sora_debug_tools = 0
+	testSet(nil, "0", "1 6 confirm"); check.eq(K.SetMenuOpen(), true); S.clear(); S.frame(); check.eq(ran[1], "kh2sora_crown 1"); testSet(nil, "", "0"); check.eq(K.SetMenuOpen(), false); cvars.kh2sora_debug_tools = 0
 end)
 
 check.run("a drag moves only the slider it began on, whatever else is pressed", function()

@@ -45,6 +45,24 @@ check.run("dead and floating (D-BOSS-89): off on that body too", function()
 	p.off = false; think(); check.eq(fl.subs[1], nil)
 	KH2Sora.FloatOf = nil
 end)
+check.run("a Drive Form's clothes on normal Sora: the crown as he chose, alive, on his ragdoll and floating", function()
+	local p, worn, rag, fl = ent("sora"), ent("outfit"), ent("outfit"), ent("outfit")
+	local part = KH2Sora.PartEnt
+	KH2Sora.PartEnt = function(_, n) return n == "skin" and worn or nil end
+	p.sora, p.off, p.alive, players = true, true, true, { p }
+	function p:GetNW2Bool() return self.off end
+	function p:Alive() return self.alive end
+	function p:GetRagdollEntity() return nil end
+	think(); check.eq(worn.subs[1], "!kh2sora_nocrown"); p.off = false; think(); check.eq(worn.subs[1], nil)
+	KH2Sora.PlainMaterial = function(e, i) return e == worn and i == 1 and "models/kh2sora/valor_t2_a" or nil end
+	p.off = true; think(); p.off = false; think(); check.eq(worn.subs[1], "models/kh2sora/valor_t2_a", "on again: the form's own"); KH2Sora.PlainMaterial = nil
+	p.alive, p.off, worn = false, true, nil
+	KH2Sora.RagSkin = function(q) return q == p and rag or nil end
+	think(); check.eq(rag.subs[1], "!kh2sora_nocrown")
+	KH2Sora.RagSkin, KH2Sora.FloatOf = nil, function() return { body = ent("sora"), skin = fl } end
+	think(); check.eq(fl.subs[1], "!kh2sora_nocrown")
+	KH2Sora.FloatOf, KH2Sora.PartEnt = nil, part
+end)
 check.run("a costume's pictures are nobody's crown (builder/gmod/costumes.py names them)", function()
 	local p, was = ent("sora2"), body
 	body = ent("costume"); body.GetMaterials = function() return { "models/kh2sora/cos_wi_t0", "models/kh2sora/cos_wi_t1", "models/kh2sora/cos_wi_t2_a" } end

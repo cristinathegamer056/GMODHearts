@@ -47,6 +47,7 @@ check.run("spelldraw_names", function()
 	check.eq(table.concat(D.names("fire", 1, IDX, "m056"), " "), "fire_1.0~22 fire_1.1 fire_1.2 fire_1.5")
 	check.eq(table.concat(D.names("thunder", 2, IDX, "m062"), " "), "thunder_2.1 thunder_2.2 thunder_2.3")
 	check.eq(#D.names("fire", 1, nil, "m056"), 0); check.eq(D.glow_sound("cure", 3), "cure_3.0")
+	check.eq(D.friend(3), "cure_3.4", "who else a Cure healed")
 end)
 
 check.run("spelldraw_shot: where the server's shard is, to the GFR", function()

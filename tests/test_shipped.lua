@@ -12,6 +12,6 @@ check.run("cl_boss*.lua, cl_camera.lua, cl_sound.lua and what they include are s
 		local s = assert(slurp(LUA .. p), p):gsub("%-%-[^\r\n]*", "")
 		for q in s:gmatch('include%("(kh2sora/[%w_/]+%.lua)"%)') do walk(q, p) end
 	end
-	for _, f in ipairs({ "cl_boss", "cl_bossfx", "cl_bosssnd", "cl_bosshud", "cl_camera", "cl_sound", "cl_lockmark" }) do walk("kh2sora/" .. f .. ".lua", "the test") end
+	for _, f in ipairs({ "cl_boss", "cl_bossfx", "cl_bosssnd", "cl_bosshud", "cl_camera", "cl_sound", "cl_lockmark", "cl_welcome" }) do walk("kh2sora/" .. f .. ".lua", "the test") end
 	check.eq(n > 20, true)
 end)

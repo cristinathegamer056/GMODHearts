@@ -6,7 +6,7 @@ GMODHearts is a free fan project. It is not affiliated with or endorsed by Squar
 Kingdom Hearts files**: your PC builds Sora from your own copy of the game.
 
 ## 1. What you need
-- A **Windows** PC (64-bit) with 16.9 GB of free space for the PC game, or 6.3 GB for the PS2 disc. Setup needs that much while it works; about 12 GB
+- A **Windows** PC (64-bit) with 17.5 GB of free space for the PC game, or 6.3 GB for the PS2 disc. Setup needs that much while it works; about 13 GB
   (disc: 5 GB) stay in use afterwards, until you delete the `build` folder (section 2).
 - **Garry's Mod** on Steam.
 - **Your own copy of Kingdom Hearts II Final Mix**, one of these two:
@@ -26,21 +26,28 @@ Start Garry's Mod once before you install, so that its folders exist.
    first if you do.
 3. Close Garry's Mod.
 4. Double-click **`Setup.cmd`**. If Windows shows a blue warning, click **More info**, then **Run anyway**.
-5. Wait. Setup shows which games it found, then works through three steps. It took 30 to 40 minutes on our PC.
-   Leave the window open. It says what it is making; in the long parts it only says "still working" every minute.
-6. When it says **`Setup done`**, start Garry's Mod.
+5. A blue window opens and shows which games it found. Press **Make my Sora!** It took 30 to 45 minutes on our PC.
+   Leave the window open: it shows what it is making. You can use the PC meanwhile, but keep Garry's Mod closed.
+   (The small black window in the taskbar belongs to it. Leave it there too.)
+6. When it says **Sora is ready!**, start Garry's Mod.
 
-**If Setup does not find one of your games**, it asks for it: drag the game's folder into the Setup window and press
-Enter. In Steam, right-click the game > **Manage > Browse local files** shows its folder.
+**If Setup does not find one of your games**, it asks for it: press **Choose its folder...** and pick the file it names in the game's folder. In Steam, right-click the game > **Manage > Browse local files** shows its folder.
 
-**With the PS2 disc**, open a command window in that folder (type `cmd` in Explorer's address bar) and type
-`Setup.cmd -PS2Iso "<path to your .iso>"`.
+**With the PS2 disc**, press **My PS2 disc image...** and pick your `.iso` file. For an update Setup takes the same image again, and leaves the music out again if you did.
 If you also have *KINGDOM HEARTS II* on this PC, Setup finds it by itself and takes Sora's portrait from there in HD. Everything else
 comes from your disc.
 
-**If Setup stops**, it says why and what to do. You can start it again at any time; finished parts are kept.
+**If Setup stops**, it says why and what to do. You can start it again at any time; finished parts are kept. **Stop** or closing the window is safe too: Setup asks
+first, and only the copy at the very end, a few seconds, is always finished.
+Only one thing can cut off that copy: a PC that is shut down, a log-off, or the small black window being closed just then. Sora's files are then partly
+old and partly new. Start `Setup.cmd` again: that repairs it. The PC does not fall asleep by itself while Setup builds (closing a laptop's lid still
+does that; Setup goes on when it wakes up).
 
-**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 12 GB, from the PS2 disc 5 GB). The next Setup then
+**The sounds** of the window are Kingdom Hearts II's own, taken from your game. **Sound on / off** is at the top right.
+
+**No window, only text?** Then Windows could not open it, and Setup goes on as text by itself. `Setup.cmd -Console` always does that.
+
+**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 13 GB, from the PS2 disc 5 GB). The next Setup then
 starts from the beginning. Keep the folder `your-files-kept` if there is one: it holds your own versions of files that Setup
 replaced.
 
@@ -70,6 +77,11 @@ Without that file (Steam Deck, Linux) GMODHearts reads an Xbox-type pad through 
 3. Click **GMODHearts** in the list, then tick **Become Sora**.
 
 You are Sora, with the Kingdom Key in your hand. You stay Sora after you die. Untick the box to be yourself again.
+
+**The first time**, once you stand still and all is quiet, three cards welcome you: the buttons (with the choice whether Circle or Cross attacks, Xbox: B or A), where the settings,
+abilities, items and Keyblades are, and what to try first. They show the buttons of what you play with, and change when you take the controller or go back to the keyboard. To
+skip them all, press Esc, or hold the button at the bottom left on a controller for half a second. The game goes on behind them, so they close when an enemy comes near or somebody hits you, and come back when it is quiet. To see them again: GMODHearts settings,
+page **Sora**, **Show the welcome**, or type `kh2sora_welcome` in the console. If you have been Sora on this PC before, they do not come by themselves. Without your own build of Sora they wait until you have run Setup.
 
 To try a fight, open the spawn menu, go to **NPCs** and spawn an enemy such as a Zombie.
 
@@ -126,7 +138,7 @@ Good to know:
 - The three commands go to the fighter Axel attacks. The others can keep hitting him meanwhile.
 - If you miss one of the three, wait for his next dive. When the floor does not burn, only Burst Frontier comes.
 - When his health gets low he turns into a storm of fire. Nothing hurts him then: keep away or use Reflect until it is over.
-- Heal with Cure or an item when he is away in the wall. On the burning floor your health goes down again at once.
+- Heal with Cure or an item when he is away in the wall. At the usual level of a boss fight, Cure, Cura and Curaga all fill up your health, and that of the friends near you who fight with you. On the burning floor your health goes down again at once.
 - Axel's ring always has the size it has in Kingdom Hearts II, whatever the host has set.
 
 **The arenas.** When the fight begins, the map around you turns dark and the boss's own place from Kingdom Hearts II appears around you: the
@@ -255,8 +267,8 @@ Sora works in Sandbox and in game modes made from it.
 ## 4. Controls
 The keyboard column uses Garry's Mod's normal keys. If you changed yours, use your own.
 
-Pad buttons follow the Japanese game: Circle attacks, Cross jumps. For the Western way (Cross attacks, Circle jumps),
-change **Attack and confirm button** on the page **Screen and controls** of the settings (section 5), or type `kh2sora_layout west` in
+Pad buttons follow the Japanese game: Circle attacks, Cross jumps. For the American way (Cross attacks, Circle jumps),
+set **Control scheme** to **American** on the page **Screen and controls** of the settings (section 5), or type `kh2sora_layout west` in
 the console. `kh2sora_layout jp` goes back. Your choice is saved.
 
 | What | Keyboard and mouse | PS5 pad | Xbox pad (**untested**) |
@@ -362,12 +374,14 @@ without one it has a plain look.
 | Option | What it does |
 |---|---|
 | **Become Sora** | Turns you into Sora, or back. |
-| **Character** | Sora or Roxas. Roxas has his own look, face, portrait and voice; he fights with Sora's moves, and he stays Roxas in every Drive Form. Everyone with Roxas in their build sees him; the others see Sora. Grey if your build has no Roxas: run Setup again. |
-| **Costume** (list) | What Sora wears: his normal clothes, or his look from **Halloween Town**, **Christmas Town**, **Space Paranoids** or **Timeless River**. Each has its own Drive Forms, Keyblade colours (Christmas Town has Halloween Town's, as in Kingdom Hearts II), portrait and face. Timeless River is black and white, his effects too, and his voice sounds like an old film. It is only a look: he fights the same. Everyone with the costumes in their build sees it; the others see normal Sora. Grey if your build has none: run Setup again. Not for Roxas. |
+| **Character** | Sora or Roxas. Roxas has his own look, face, portrait and voice; he fights with Sora's moves, and he stays Roxas in every Drive Form, in clothes made for it. Everyone with Roxas in their build sees him; the others see Sora. Grey if your build has no Roxas: run Setup again. |
+| **Costume** (list) | What Sora wears: his normal clothes, or his look from **Halloween Town**, **Christmas Town**, **Space Paranoids** or **Timeless River**. Each has its own Drive Forms, Keyblade colours (Christmas Town has Halloween Town's, as in Kingdom Hearts II), portrait and face. Timeless River is black and white, his effects too, and his voice sounds like an old film. It is only a look: he fights the same. Everyone with the costumes in their build sees it; the others see normal Sora. Or wear a Drive Form's clothes in your normal state: **Valor Form's clothes** and the others down to **Anti Form's clothes**. They are only a look, without the form's powers or moves. When you really Drive, you change into the real form and come back in the clothes you chose. Roxas can wear the forms' clothes too, but not the four worlds'. Grey if your build has none: run Setup again. |
+| **Roxas's Drive Form clothes** | Roxas has clothes of his own in each Drive Form, with signs that shine softly. In Anti Form he is all dark, with yellow eyes. They are GMODHearts' own idea: in Kingdom Hearts II he has no Drive Forms. Off: he keeps his normal clothes. Everyone sees it. It starts on. It needs a build made with this version: run Setup again. |
 | **Keyblade** (list) | Your Keyblade, one of 24. Each has its own strength, reach, sounds and ability. |
 | **Wear the crown** | The crown on Sora's head. It starts off. |
 | **Sora floats when beaten** | When Sora is beaten he floats in the air where it happened, as on Kingdom Hearts II's Game Over screen. Everyone sees it. Off: he falls as a ragdoll. It needs a build made with this version: run Setup again. |
-| **Faces move** | Sora, Roxas and Axel blink, and their mouths move when they speak. It starts on. |
+| **Faces move** | Sora, Roxas and Axel blink, and their mouths move when they speak. It starts on. A build from the PC game has the sharper faces, clothes and Keyblades of that version, one from the PS2 disc the disc's own, softer ones. |
+| **Welcome** (button) | **Show the welcome**: the three cards for new players again (section 3). |
 | **Skateboard** (button) | **Get on**: the menu closes and you stand on the board. While you ride, the button says **Put it away**. If you cannot get on right now, it is grey and the line at the bottom says why (section 3). |
 | **Deck** (list) | How your board looks: **By your clothes**, or one of eight from Kingdom Hearts II's worlds. The picture shows it. Everyone sees it. A grey one is not in your build. |
 
@@ -387,6 +401,7 @@ everyone**, when others are in it. The search finds both, for example with "quit
 | **Abilities** (button) | Opens Kingdom Hearts II's ability screen. |
 | **Items** (button) | What is in your eight item slots. You start with three Potions. A change counts from your next respawn. |
 | **Magic shortcuts** (4 lists) | Which spell is on which shortcut button. Only for you. |
+| **Choose Anti Form yourself** | Puts Anti Form last into your Drive list. It costs 3 bars, and when you chose it yourself **Revert** always works, in a fight too. In it nothing heals you, and you take more damage. It still comes by surprise as well, and then there is no way back during a fight. This is GMODHearts' own idea: in Kingdom Hearts II you cannot choose it. Only for you. It starts off. |
 
 **Screen and controls**
 
@@ -405,7 +420,7 @@ everyone**, when others are in it. The search finds both, for example with "quit
 | **Brightness of the light effects** | 100 is as in Kingdom Hearts II. Lower it, down to 40, if bright maps or Data Axel's fire blind you: flashes and glows get softer, solid things like Curaga's flower stay. Only on your own screen. |
 | **More room for fast code** | Makes Kingdom Hearts II's effects run much faster (on one PC, a boss fight went from 102 to 139 pictures a second). It gives Lua, the language addons are written in, more room for its fast code, so it counts for all your addons, uses a little more memory, and replaces what another addon has set for this earlier. It starts on. Switch it off if another addon has trouble; that counts at once. It does nothing in the 32-bit Garry's Mod. |
 | **Model for Soras without a build** (list) | The model you see for Sora if you have no build of your own. |
-| **Attack and confirm button** | Circle attacks and Cross jumps, as in the Japanese game, or the other way round. |
+| **Control scheme** (list) | **Japanese**: Circle (Xbox: B) attacks and chooses, Cross (Xbox: A) jumps and goes back. **American**: the two buttons change places, in the fight and in all menus. It starts on Japanese, on a Steam Deck or Linux on American. |
 | **Camera follows by itself** | The camera turns behind Sora while you run. It starts on. |
 | **Boss arena** (list) | Where you see a boss fight: **Boss's own arena** (Roxas: Kingdom Hearts II's stained glass in the dark; Axel: his room with the wall of fire) or **Normal map**. In the hidden arena you always see the boss's own arena. Only on your own screen. It starts with the arena. |
 | **Dark around Data Axel's fire** | When you fight Data Axel with **Boss arena** on **Normal map**: what lies behind his wall of fire gets dark, much like the black room behind it in Kingdom Hearts II. Off: your map stays as bright as it is. It works at once, also during a fight, and only on your own screen. It starts on. |
@@ -441,6 +456,7 @@ The host's own changes are remembered (on a dedicated server: a superadmin's); a
 | **Ability Points** (0 to 999) | How many abilities a player can switch on at the ability screen. It starts at 68, as much as a level 99 Sora has. What does not fit is off; Dodge Roll, High Jump, Quick Run and Aerial Dodge go off last. |
 | **Uses of an item slot per life** (1 to 9) | How often you can use each slot before you respawn. It starts at 1. |
 | **Strength of the spells** (1 to 3) | 1 is Fire, 2 is Fira, 3 is Firaga, and so on. It starts at 3. |
+| **Curaga heals fully** | Curaga fills up the health of everyone it heals. Off: Kingdom Hearts II's own amounts, and friends get half of what the caster gets. It starts on. |
 | **First Keyblade** (list) | The Keyblade new Soras start with. It starts with the Kingdom Key. |
 | **Everyone holds that Keyblade** | Nobody can pick their own. |
 | **Who can call a boss** (list) | **Automatic**: everyone in a game that a player hosts, only admins on a dedicated server. Or **Everyone**, or **Only admins**. Whoever is in the ring fights, no matter who called him. It starts with Automatic. |
@@ -496,8 +512,10 @@ switch them in the GMODHearts settings (section 5).
 | `kh2sora_feature_wisdom 1` | Wisdom Form (3 bars): Sora shoots magic and glides over the ground. Needs Drive on as well. |
 | `kh2sora_feature_limit 1` | Limit Form (4 bars): Sonic Blade, Ars Arcanum, Strike Raid, Ragnarok and more. They cost MP. Needs Drive on as well. |
 | `kh2sora_feature_final 1` | Final Form (5 bars): two floating Keyblades and Glide. Needs Drive on as well. |
-| `kh2sora_feature_anti 1` | Anti Form. You cannot choose it: sometimes it comes instead of the form you picked, as in Kingdom Hearts II. |
+| `kh2sora_feature_anti 1` | Anti Form. Sometimes it comes instead of the form you picked, as in Kingdom Hearts II. |
+| `kh2sora_feature_antipick 1` | Players may also choose Anti Form themselves (**Choose Anti Form yourself**, section 5). `0`: it only comes by surprise. Needs Anti Form on as well. |
 | `kh2sora_feature_magic 1` | Fire, Blizzard, Thunder and Cure. A spell costs MP. When the MP is gone, MP Charge fills it up again, and you cannot cast until it is full. |
+| `kh2sora_feature_curefriends 1` | Cure, Cura and Curaga heal friends near you too, other players and friendly characters. `0`: only yourself. Needs magic on as well. |
 | `kh2sora_feature_magic2 1` | Magnet and Reflect. Needs magic on as well. |
 | `kh2sora_feature_reflectrepel 1` | Whoever hits Reflect's barrier from close by is thrown back, as with a Guard. |
 | `kh2sora_feature_guardface 1` | Sora turns to his target when he guards: the locked enemy, else the one the game picks by itself. |
@@ -515,7 +533,8 @@ switch them in the GMODHearts settings (section 5).
 | `kh2sora_feature_town 1` | Twilight Town stands on the map gm_twilight_town (section 3). `0` leaves only a plain floor there. Other maps never change. |
 | `kh2sora_feature_board 1` | Players can ride the skateboard (section 3). `0` switches it off, and whoever rides gets off. |
 | `kh2sora_feature_duel 1` | Two Soras can agree to a duel. |
-| `kh2sora_feature_costumes 1` | Players can choose a costume. `0`: everybody sees Sora in his normal clothes. |
+| `kh2sora_feature_costumes 1` | Players can choose a costume or a Drive Form's clothes. `0`: everybody sees the normal clothes. |
+| `kh2sora_feature_formclothes 1` | Roxas has clothes of his own in each Drive Form. `0`: everybody sees his normal clothes. |
 | `kh2sora_feature_nametags 1` | Players see each other's name and health. `0`: nobody does, for example for hide and seek. |
 | `kh2sora_feature_bosses 1` | Players can call a boss and fight him (section 3). `0` switches the bosses off. |
 | `kh2sora_feature_axel 1` | Data Axel can be called too. `0` leaves only Data Roxas. |
@@ -568,7 +587,7 @@ finishers. The rest is off until the player picks it.
 | Setting | What it does |
 |---|---|
 | `kh2sora_fast_code 0` | No extra room for fast code (section 5). `1` is normal. The host's own for the server: `kh2sora_fast_code_server 0`. |
-| `kh2sora_layout jp` or `west` | Which of Circle and Cross attacks, and which jumps. |
+| `kh2sora_layout jp` or `west` | The control scheme, Japanese or American (`west`): which of Circle and Cross attacks, and which jumps. |
 | `kh2sora_camera_auto 0` | The camera stops turning by itself. `1` is normal. |
 | `kh2sora_boss_arena 0` | You see boss fights on the normal map (in the hidden arena always the boss's own arena). `1` is normal: in the boss's own arena. |
 | `kh2sora_boss_dark 0` | Your map stays bright behind Data Axel's wall of fire. `1` is normal: it gets dark there. |
@@ -624,13 +643,17 @@ Good to know:
 - A friend with **another** build (another GMODHearts version, for example) can play. Their own swings show a little late. A
   message says so once per map. A build from the PC game and one from the PS2 disc play together.
 - Soras cannot hurt friends or friendly NPCs unless the host turns on `kh2sora_pvp 1`, or two players agree to a duel.
+- **Cure heals your friends too**, players who are not Sora and friendly characters as well. The stronger the spell, the farther it reaches: Cure
+  about 3 metres, Cura 6, Curaga 12. Curaga fills up everyone's health. In a duel it heals only yourself, and with `kh2sora_pvp 1` only you and those who
+  fight a boss with you. In a boss fight, Cure, Cura and Curaga all fill up the health at the usual levels, because Sora's magic is much stronger there; players
+  outside the fight cannot heal the fighters with them. Nothing heals a Sora in Anti Form. The host can switch it off: **Cure heals friends too** (Features on / off).
 - **Duels** (on at first; the host can turn them off: `kh2sora_feature_duel 0`): both are Sora with the Keyblade out, and stand close together. One presses
   E or Triangle, the other accepts. In chat, `!accept`, `!decline` and `!surrender` work too.
 - **Names:** you see the others' names and health over their heads. Each player chooses the look, or switches them off, on the page **Screen and
   controls**. For hide and seek, the host switches **Names over players** off (Features on / off). With Spike for Garry's Mod installed too, its own names are shown and
   these stay off, until you type `spike_nametags 0`.
   They are there only in Sandbox and in game modes made from it. If such a mode draws names of its own (DarkRP, for example), the host switches **Names over players** off.
-- **Costumes:** everyone can wear another one. A friend whose build is from before the costumes sees normal Sora.
+- **Costumes:** everyone can wear another one. A friend whose build is from before the costumes sees normal Sora. The same goes for a Drive Form's clothes.
 - **In a boss fight** the fighters are always friends: no duels, and they cannot hurt, push away or lock on to each other with
   Sora's attacks, also with `kh2sora_pvp 1`. A Mega item heals all of them. After the fight everything is as before.
 
@@ -654,9 +677,10 @@ when that box cannot be shown. Missed one? Look for `kh2sora: MESSAGE` in the co
 | Sora does not attack | Take the Keyblade in hand: scroll the mouse wheel to it, or click it under spawn menu > **Weapons > GMODHearts**. If the console says `no combo data`, build again. |
 | No sound from Sora (`SOUND off`) | Build again. Do not move files out of the `kh2sora` folder. Check `kh2sora_snd_gain`. |
 | No sparks or sword trail (`FX no data`) | Build again. |
-| The console says `COSTUME no ... in this PC's build: drawn as normal Sora`, or **Costume** is grey | Your build has no costumes, or not this one. Get the newest GMODHearts, run Setup and restart Garry's Mod. If Setup says that a costume could not be made, a mod may have changed the game's files: let your launcher verify or repair the game first. For Roxas it is always grey. |
+| The console says `COSTUME no ... in this PC's build: drawn as normal Sora`, or **Costume** is grey | Your build has no costumes, or not this one. Get the newest GMODHearts, run Setup and restart Garry's Mod. If Setup says that a costume could not be made, a mod may have changed the game's files: let your launcher verify or repair the game first. For Roxas the four worlds are always grey; he can wear the Drive Forms' clothes. |
 | There is no **Costume** on the page **Sora** | The host has switched the costumes off: settings, page **Features on / off**, **Costumes** (`kh2sora_feature_costumes 0`). |
 | A friend does not see my costume | Their build has no costumes: they run Setup again. Or the host has switched the costumes off. |
+| Roxas keeps his normal clothes in a Drive Form, or **Roxas's Drive Form clothes** is grey | Your build is from before them: get the newest GMODHearts, run Setup and restart Garry's Mod. The switch is only for Roxas: with Sora it is always grey. |
 | I do not see the others' names | You are alone, or the host has switched **Names over players** off, or yours are off (GMODHearts settings > Screen and controls), or this is another game mode: they are there only in Sandbox and in modes made from it. In a boss fight you see only those who fight with you. |
 | A boss is fought on the map, not in his own arena | See "The arenas" in section 3. |
 | `gm_twilight_town` is not in the list of maps | Your GMODHearts is older than this map. Get the newest one, run Setup and restart Garry's Mod. |
@@ -674,15 +698,17 @@ when that box cannot be shown. Missed one? Look for `kh2sora: MESSAGE` in the co
 | The fire in Data Axel's fight is too bright | Lower **Brightness of the light effects** (GMODHearts settings > Screen and controls). |
 | Sora does not roll | Roll while moving; standing still he guards. If you played an older version, Dodge Roll may be off in your saved abilities: open the ability screen (press OPTIONS shortly, or **Abilities** in the GMODHearts settings), go to **Dodge Roll** and switch it on. If there are not enough Ability Points left, switch another ability off first. Also check that the host's **Dodge Roll level** is not 0. |
 | The pad does nothing | See **Controller** in section 2. If the console says `kh2pad module not installed`, start `Setup.cmd` again and read its line about the controller file. |
+| My PlayStation controller's buttons are mixed up, or it acts like a keyboard | On Windows, **Steam Input** must be **off** for a PlayStation controller. When it is on, Steam sends Garry's Mod keys and mouse, and the Kingdom Hearts II buttons get mixed up. Switch it off in **Steam > Settings > Controller**, then start Garry's Mod again. (This is not for the Steam Deck: see its own row.) |
 | The camera or buttons react twice, or a message about `joystick` appears | Garry's Mod reads your pad too. Type `joystick 0` (not on a Steam Deck or Linux). To use a pad in Garry's Mod without Sora later, type `joystick 1`. |
 | A setting in the GMODHearts settings is grey | The help at the bottom says why. The host switches features on and off on the page **Features on / off**. |
 | Another addon behaves strangely, or Garry's Mod got unstable, since GMODHearts is installed | Switch off **More room for fast code** (GMODHearts settings > Screen and controls); the host also **More room for fast code on the server** (Features on / off). If that helps, please tell us which addon it was. |
 | It lags, or boss fights and big effects stutter | First switch your other addons off to test (main menu > **Addons**); if it runs well then, switch them on again a few at a time. Next, use the 64-bit Garry's Mod (Steam > Garry's Mod > Properties > Betas > `x86-64`), and check that **More room for fast code** is on (settings, page **Screen and controls**). In boss fights, switch off **Shadows in the boss arena** (same page); it helps most with many players. Then close Garry's Mod and start it again: now and then one start is slower than the next. |
-| I play on a Steam Deck | We have not tested it, and Setup needs Windows. One player told us that it runs there, sometimes well and sometimes slowly. Try the tips for lag in the row above, first of all a new start of the game. **Controls** (also not tested by us): in Steam's controller settings for Garry's Mod choose a **Gamepad** layout; with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. A attacks and B jumps; for the other way round choose it under **Attack and confirm button** (settings, page **Screen and controls**) or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest; put those keys on the back buttons in Steam. The Menu button always opens Garry's Mod's menu. For the GMODHearts settings hold **L1** and press **View**; **Abilities** is in there too. View alone is the item menu. (Elsewhere in this guide that is "hold OPTIONS".) If a button is wrong: type `kh2sora_debug_pad 1`, hold it for a second and send us the lines with `PAD raw`. |
+| I play on a Steam Deck | We have not tested it, and Setup needs Windows. One player told us that it runs there, sometimes well and sometimes slowly. Try the tips for lag in the row above, first of all a new start of the game. **Controls** (also not tested by us): in Steam's controller settings for Garry's Mod choose a **Gamepad** layout; with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. A attacks and B jumps; for the other way round set **Control scheme** to **Japanese** (settings, page **Screen and controls**) or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest; put those keys on the back buttons in Steam. The Menu button always opens Garry's Mod's menu. For the GMODHearts settings hold **L1** and press **View**; **Abilities** is in there too. View alone is the item menu. (Elsewhere in this guide that is "hold OPTIONS".) If a button is wrong: type `kh2sora_debug_pad 1`, hold it for a second and send us the lines with `PAD raw`. |
 | A Potion was used up at full health | That is how it works in Kingdom Hearts II. |
 | I cannot cast a spell | Wait until MP Charge is over, and hold the Keyblade. |
 | I change into a Drive Form, but Sora keeps his normal clothes | Another addon can stop GMODHearts from drawing the form. Switch your other addons off to test (main menu > **Addons** > **Disable All**) and start the game again. If the form looks right then, switch them on again a few at a time to find the one. If it still looks wrong, run Setup again. |
 | I picked a form and became a black Sora | That is Anti Form. In it nothing heals you, and you take more damage. |
+| Anti Form is not in the Drive list | That is how it starts, as in Kingdom Hearts II. Switch on **Choose Anti Form yourself** (settings, page **Abilities, items and magic**). If that is grey, the line at the bottom says why. |
 | A setting says `refused` or `admin only` | Only the host or an admin can change it; the switches for the features only the host or a superadmin. |
 | Valor Form or Master Form has no Keyblades in his hands | Your build is older than the addon, or you and the server have different GMODHearts versions. Run Setup again; everyone on a server should use the same version. |
 | Master Form is not in the Drive list | The host switches on **Drive Forms** and **Master Form** in the GMODHearts settings (section 5). |

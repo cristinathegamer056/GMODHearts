@@ -43,6 +43,14 @@ local function model(path)
 	c:SetPlaybackRate(0)
 	return c
 end
+local function clothes(st) -- Roxas in a Drive Form's clothes (sh_costume.lua): a skin of all his parts
+	local n = st.skin and KH2Sora.OutfitSkin and KH2Sora.OutfitSkin(st.ply) or 0
+	if n ~= st.clothes then
+		st.clothes = n
+		for i = 2, #st.list do st.list[i]:SetSkin(n) end
+	end
+	return st
+end
 -- -> his state with a body, or nil
 local function ready(ent)
 	local st = floats[ent]
@@ -51,7 +59,7 @@ local function ready(ent)
 	if st.body then
 		local whole = true
 		for _, c in ipairs(st.list) do whole = whole and IsValid(c) end
-		if whole and st.look.char == KH2Sora.LookOf(st.ply) then return st end -- (else: a part the engine took, another character or costume: all anew)
+		if whole and st.look.char == KH2Sora.LookOf(st.ply) then return clothes(st) end -- (else: a part the engine took, another character or costume: all anew)
 		remove(st)
 		st.body = nil
 	end
@@ -70,12 +78,12 @@ local function ready(ent)
 	local was = st.look.name and body:LookupSequence(st.look.name)
 	if not was or was < 0 then st.look.name = nil end -- (a motion only a Drive Form has: no pose to come from, at once in the new one)
 	st.ground, st.bones = nil, nil
-	st.skin = nil
+	st.skin, st.clothes = nil, 0
 	local moves = #st.look.mdls > 0 and st.look.moves and model(st.look.moves) or nil
 	local fl = moves and moves:LookupSequence(Floating.SEQ)
 	if moves and (not fl or fl < 0) then moves:Remove(); moves = nil end -- (a build from before it)
 	st.own = moves ~= nil
-	local function hang(mdls, own)
+	local function hang(mdls, own, look)
 		for i, m in ipairs(mdls) do
 			local c = i == #mdls and own or model(m)
 			if c then
@@ -85,16 +93,17 @@ local function ready(ent)
 				c:AddEffects(EF_BONEMERGE)
 				st.list[#st.list + 1] = c
 				if m == st.look.skin then st.skin = c end
+				if look and KH2Sora.OutfitDress then KH2Sora.OutfitDress(c, look) end
 			end
 		end
 	end
-	hang(st.look.mdls, moves)
+	hang(st.look.mdls, moves, st.look.skin and st.look.char)
 	if st.look.skin and st.look.plain and #st.list <= #st.look.mdls then -- never half of Roxas or a costume (cl_parts.lua whole)
 		for i = #st.list, 2, -1 do st.list[i]:Remove(); st.list[i] = nil end
 		st.skin, st.own = nil, false
 		hang(st.look.plain)
 	end
-	return st
+	return clothes(st)
 end
 function KH2Sora.FloatOf(ply)
 	for ent in pairs(floats) do

@@ -21,7 +21,7 @@ import numpy as np
 
 from deck import roster
 
-from . import huddata, qc, skel, skrg, skrp, smd, textures
+from . import hdtex, huddata, qc, skel, skrg, skrp, smd, textures
 
 MODEL, FORM = "board", "board"
 SOUND = "kh2sora_board"
@@ -110,7 +110,7 @@ def _decks(bake, log):
         if not os.path.isfile(p):
             continue
         try:
-            m = skrg.read(p)
+            m = hdtex.swap(skrg.read(p), "deck_" + k, hdtex.source(bake), log)   # the PC version's sharper picture
             if len(m.textures) != 1 or not len(m.idx) or int(m.infl["b"].max()) >= OWN:
                 raise ValueError("not a skateboard's mesh")
             if first is not None and not (np.array_equal(m.verts, first.verts) and np.array_equal(m.infl, first.infl) and np.array_equal(m.idx, first.idx)):

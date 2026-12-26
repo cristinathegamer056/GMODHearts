@@ -202,3 +202,22 @@ check.run("test_drivemenu_rows_over", function() -- D-HUD-65: the fight is decid
 	check.eq(r[1].grey, true); check.eq(r[1].why, "over"); check.eq(r[#r].id, "revert"); check.eq(r[#r].grey, false)
 	check.eq(DM.rows(st({ form = 1, over = true }))[1].grey, false)
 end)
+
+-- user, 2026-12-26: Anti Form in the list
+check.run("drivemenu_anti_row: last, only when asked for, 3 bars, grey with the same reasons; without the wish the list is the same", function()
+	local all = { valor = true, wisdom = true, limit = true, master = true, final = true, anti = true }
+	local function list(t) t.form, t.built, t.enabled = t.form or 0, t.built or all, t.enabled or all; return DM.rows(t) end
+	check.eq(ids(list({ bars = 9 })), "valor,wisdom,limit,master,final"); check.eq(ids(list({ bars = 9, anti = false })), "valor,wisdom,limit,master,final")
+	local r = list({ bars = 3, anti = true }); check.eq(ids(r), "valor,wisdom,limit,master,final,anti"); check.eq(r[6].grey, false); check.eq(r[6].why, nil)
+	r = list({ bars = 2, anti = true }); check.eq(r[6].grey, true); check.eq(r[6].why, "bars")
+	r = list({ bars = 9, anti = true, built = { valor = true } }); check.eq(r[6].grey, true); check.eq(r[6].why, "nobuild")
+	r = list({ bars = 9, anti = true, over = true }); check.eq(r[6].why, "over"); r = list({ bars = 9, anti = true, busy = true }); check.eq(r[6].grey, false); check.eq(r[6].why, "busy")
+	check.eq(ids(list({ bars = 9, anti = true, enabled = { anti = false } })), "valor,wisdom,limit,master,final", "Anti Form is off on this server")
+	check.eq(ids(list({ bars = 9, anti = true, form = 1 })), "revert")
+end)
+
+check.run("drivemenu_anti_revert: grey in a fight after a surprise, free when he chose it", function()
+	local r = DM.rows({ form = 6, battle = true, anti = true }); check.eq(r[1].grey, true); check.eq(r[1].why, "anti")
+	r = DM.rows({ form = 6, battle = true, chosen = true }); check.eq(#r, 1); check.eq(r[1].id, "revert"); check.eq(r[1].grey, false); check.eq(r[1].why, nil)
+	check.eq(DM.rows({ form = 6, battle = true, chosen = true, busy = true })[1].why, "busy")
+end)

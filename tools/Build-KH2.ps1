@@ -309,6 +309,9 @@ try {
         if ($why) { Write-Output "Build-KH2: WARNING boss ${b}: $why; this build has no $b boss, see $log" } else { $bossHave += $b }
     }
 
+    # KH2's sharper pictures of the PC version (builder\hd\pickhd.py, own list, never a failure; Convert puts them in: builder\gmod\hdtex.py). A disc has none
+    if (-not $IsPs2) { $null = Invoke-Logged $log @('-I', '-B', (Join-Path $Repo 'builder\hd\pickhd.py'), '--kit', $Kit, '--image', $img, '--work', $Work) }
+
     # Sora's world costumes: first their files (on the PC all of them; the disc's bodies are in its main list: builder\costume\pickcostumes.py, own lists, never a failure), then a step each
     $null = Invoke-Logged $log (@('-I', '-B', (Join-Path $Repo 'builder\costume\pickcostumes.py'), '--work', $Work) + $(if ($IsPs2) { @('--iso', $PS2Iso) } else { @('--kit', $Kit, '--image', $img) }))
     $cosHave = @()

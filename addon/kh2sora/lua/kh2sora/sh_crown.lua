@@ -41,7 +41,7 @@ local function apply(ent, off)
 	local i = slot(ent)
 	local was = hidden[ent]
 	if was and (not off or was ~= i) then
-		ent:SetSubMaterial(was, nil)
+		ent:SetSubMaterial(was, KH2Sora.PlainMaterial and KH2Sora.PlainMaterial(ent, was) or nil)
 		hidden[ent] = nil
 	end
 	if i and off then -- every frame: GMod may have cleared it
@@ -55,10 +55,16 @@ hook.Add("Think", "kh2sora_crown", function()
 		if KH2Sora.IsSora(ply) then
 			local off = ply:GetNW2Bool(NW, false)
 			apply(ply, off)
-			if KH2Sora.PartEnt then apply(KH2Sora.PartEnt(ply, "body"), off) end -- a Drive Form's own body
-			if not ply:Alive() then apply(ply:GetRagdollEntity(), off) end
+			if KH2Sora.PartEnt then
+				apply(KH2Sora.PartEnt(ply, "body"), off) -- a Drive Form's own body
+				apply(KH2Sora.PartEnt(ply, "skin"), off) -- its clothes on normal Sora (a costume and Roxas have no crown)
+			end
+			if not ply:Alive() then
+				apply(ply:GetRagdollEntity(), off)
+				if KH2Sora.RagSkin then apply(KH2Sora.RagSkin(ply), off) end
+			end
 			local fl = not ply:Alive() and KH2Sora.FloatOf and KH2Sora.FloatOf(ply)
-			if fl then apply(fl.body, off) end -- D-BOSS-89
+			if fl then apply(fl.body, off) apply(fl.skin, off) end -- D-BOSS-89
 		elseif hidden[ply] then
 			apply(ply, false) -- no hole in his next model
 		end

@@ -2,7 +2,7 @@
 local check = require("lib.check")
 local M, HostSet, Forms, MenuStyle = require("kh2sora.core.setmenu"), require("kh2sora.core.hostset"), require("kh2sora.core.forms"), require("kh2sora.core.menustyle")
 local START = { kh2sora_layout = "jp", kh2sora_magic_shortcuts = "fire,blizzard,thunder,cure", kh2sora_keyblade = "00", kh2sora_my_keyblade = "", kh2sora_cmd_style = MenuStyle.DEFAULT,
-	kh2sora_roll_level = "4", kh2sora_stance_range = "12", kh2sora_hp_max = "100", kh2sora_mp_max = "300", kh2sora_ap_max = "68", kh2sora_item_uses = "1", kh2sora_magic_level = "3",
+	kh2sora_roll_level = "4", kh2sora_stance_range = "12", kh2sora_hp_max = "100", kh2sora_mp_max = "300", kh2sora_ap_max = "68", kh2sora_item_uses = "1", kh2sora_magic_level = "3", kh2sora_curaga_full = "1",
 	kh2sora_drive_max = "9", kh2sora_music_range = "12", kh2sora_music_volume = "1", kh2sora_snd_gain = "1", kh2sora_fx_bright = "100", kh2sora_standin_model = "a.mdl", kh2sora_valor_keyblade = "30", kh2sora_boss_arena = "1", kh2sora_boss_hints = "1", kh2sora_boss_dark = "1", kh2sora_boss_shadows = "1",
 	kh2sora_master_keyblade = "10", kh2sora_final_keyblade = "30", kh2sora_music = "-1", kh2sora_town_music = "1", kh2sora_town_glow = "1", kh2sora_town_effects = "1", kh2sora_town_names = "1", kh2sora_town_shadows = "1", kh2sora_music_set = "", kh2sora_music_field = "", kh2sora_music_battle = "" }
 for _, r in ipairs(HostSet.ROWS) do START[r.switch] = "1" end
@@ -120,24 +120,52 @@ check.run("Name tags: grey with the host's switch off; between the command menu 
 	check.eq(sent()["kh2sora_nametags 1"], nil, "grey: his choice stays")
 	local h = HostSet.by_switch("kh2sora_feature_nametags"); check.eq(h.label, "Names over players"); check.eq(HostSet.get("nametags"), h)
 end)
-check.run("Costume: below Character, five entries, grey what the build lacks, not for Roxas, away with its switch off", function()
+check.run("Roxas's Drive Form clothes: a switch of his own, on; not for Sora, grey without them in the build, away with the host's switch", function()
+	local function open(t, built)
+		fresh({ kh2sora_feature_formclothes = "1", kh2sora_form_clothes = "1", kh2sora_character = "roxas" }); for k, v in pairs(t or {}) do cv[k] = v end
+		local d = env.def; env.def = function(n) return n == "kh2sora_form_clothes" and "1" or n == "kh2sora_character" and "sora" or d(n) end
+		env.roxas, env.form_clothes = true, built ~= false
+	end
+	open(); local r = go("form_clothes"); check.eq(r.get(env), 1); check.eq(M.why(r, env), nil)
+	check.eq(cmd(ev({ confirm = true })), "kh2sora_form_clothes 0")
+	open({ kh2sora_character = "sora" }); check.eq(M.why(row("form_clothes"), env), "Only for Roxas.")
+	open(nil, false); check.eq(M.why(row("form_clothes"), env), "Not in your build. Run Setup again to add them.")
+	local function sent() local o = {}; for _, c in ipairs(M.reset(rows, "sora", env)) do o[line(c)] = true end; return o end
+	open({ kh2sora_form_clothes = "0", kh2sora_character = "sora" }); check.eq(sent()["kh2sora_form_clothes 1"], true, "reset")
+	open({ kh2sora_feature_formclothes = "0" }); for _, x in ipairs(M.list(M.new(), rows, env)) do check.eq(x.id ~= "form_clothes", true) end
+	check.eq(HostSet.by_switch("kh2sora_feature_formclothes").key, "formclothes")
+end)
+check.run("Anti Form in the Drive list: on the page of the abilities, off; grey when the host forbids it or the build has none", function()
+	local function open(t, built)
+		fresh({ kh2sora_feature_drive = "1", kh2sora_feature_anti = "1", kh2sora_feature_antipick = "1", kh2sora_anti_pick = "0" }); for k, v in pairs(t or {}) do cv[k] = v end
+		local d = env.def; env.def = function(n) return n == "kh2sora_anti_pick" and "0" or d(n) end
+		env.anti_form, env.may_switch = built ~= false, false
+	end
+	open(); local r = go("anti_pick"); check.eq(r.cat, "abil"); check.eq(r.head, "Drive list"); check.eq(r.get(env), 0); check.eq(M.why(r, env), nil)
+	check.eq(cmd(ev({ confirm = true })), "kh2sora_anti_pick 1")
+	open({ kh2sora_feature_antipick = "0" }); check.eq(M.why(row("anti_pick"), env), "The host has switched this off (Choosing Anti Form).")
+	open({ kh2sora_feature_anti = "0" }); check.eq(M.why(row("anti_pick"), env), "The host has switched this off (Anti Form).")
+	open(nil, false); check.eq(M.why(row("anti_pick"), env), "Not in your build. Run Setup again to add it.")
+	open({ kh2sora_anti_pick = "1" }); local got = {}; for _, c in ipairs(M.reset(rows, "abil", env)) do got[line(c)] = true end; check.eq(got["kh2sora_anti_pick 0"], true, "reset")
+	open(); local found = false; for _, x in ipairs(M.find(rows, "anti drive list", env)) do found = found or x.id == "anti_pick" end; check.eq(found, true)
+end)
+check.run("Costume: below Character, the worlds and the forms' clothes, grey what the build lacks, away with its switch off", function()
 	local ON = { kh2sora_feature_costumes = "1", kh2sora_costume = "none", kh2sora_character = "sora" }
 	local function open(t, built)
 		fresh(ON); for k, v in pairs(t or {}) do cv[k] = v end
 		local d = env.def; env.def = function(n) return n == "kh2sora_costume" and "none" or n == "kh2sora_character" and "sora" or d(n) end
-		env.roxas, env.costumes = true, built or { nm = true, xm = true, tr = true, wi = true }
+		env.roxas, env.costumes, env.roxas_outfits = true, built or { nm = true, xm = true, tr = true, wi = true }, nil
 	end
 	open(); local r = go("costume")
 	local list, at = M.list(st, rows, env), nil
 	for i, x in ipairs(list) do if x == r then at = i end end
 	check.eq(list[at - 1].id, "character"); check.eq(r.label, "Costume"); check.eq(M.why(r, env), nil); check.eq(M.entry(r, r.get(env), env), "Normal")
-	ev({ confirm = true }); check.eq(#st.drop.options, 5); ev({ down = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_costume nm")
+	ev({ confirm = true }); check.eq(#st.drop.options, 11); ev({ down = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_costume nm")
 	open({ kh2sora_costume = "WI" }); check.eq(M.entry(row("costume"), row("costume").get(env), env), "Timeless River")
 	open(nil, { nm = true, xm = false, tr = true, wi = true }); go("costume"); ev({ confirm = true }); ev({ down = true }); ev({ down = true })
 	check.eq(st.drop.options[st.drop.cur][2], "Christmas Town"); check.eq(st.drop.options[st.drop.cur].grey, true); local out = ev({ confirm = true }); check.eq(out.sound, "error"); check.eq(out.run, nil)
 	open(nil, { nm = false, xm = false, tr = false, wi = false }); check.eq(M.why(row("costume"), env), "Not in your build. Run Setup again to add them.")
-	open({ kh2sora_character = "roxas" }); check.eq(M.why(row("costume"), env), "Only for Sora.")
-	open({ kh2sora_character = "roxas" }); env.roxas = false; check.eq(M.why(row("costume"), env), "Only for Sora.", "others see him as Roxas")
+	open({ kh2sora_character = "roxas" }); check.eq(M.why(row("costume"), env), "Not in your build. Run Setup again to add them.")
 	local function sent() local o = {}; for _, c in ipairs(M.reset(rows, "sora", env)) do o[line(c)] = true end; return o end
 	open({ kh2sora_costume = "tr" }); check.eq(sent()["kh2sora_costume none"], true, "reset")
 	open({ kh2sora_costume = "tr", kh2sora_character = "roxas" }); local o = sent(); check.eq(o["kh2sora_costume none"], true, "reset while it is grey for Roxas"); check.eq(o["kh2sora_character sora"], true)
@@ -148,9 +176,28 @@ check.run("Costume: below Character, five entries, grey what the build lacks, no
 	check.eq(sent()["kh2sora_costume none"], nil, "the switch off: his choice stays")
 end)
 
+check.run("Costume: a Drive Form's clothes, Sora and Roxas each by what his build has", function()
+	local SIX = { "valor", "wisdom", "limit", "master", "final", "anti" }
+	local function open(t, his, rox)
+		fresh({ kh2sora_feature_costumes = "1", kh2sora_costume = "none", kh2sora_character = "sora" }); for k, v in pairs(t or {}) do cv[k] = v end
+		env.roxas, env.costumes, env.roxas_outfits = true, his or {}, rox or {}
+	end
+	local function set(v) local o = {}; for _, k in ipairs(SIX) do o[k] = v end; return o end
+	local function grey() local o = {}; for i, x in ipairs(row("costume").options(env)) do o[i] = x.grey and "-" or "+" end; return table.concat(o) end
+	open(nil, set(true)); check.eq(grey(), "+----++++++"); check.eq(M.why(row("costume"), env), nil)
+	go("costume"); ev({ confirm = true }); ev({ up = true }); check.eq(st.drop.options[st.drop.cur][2], "Anti Form's clothes"); check.eq(cmd(ev({ confirm = true })), "kh2sora_costume anti")
+	open({ kh2sora_costume = "Master" }, set(true)); check.eq(M.entry(row("costume"), row("costume").get(env), env), "Master Form's clothes")
+	local all = set(true); for _, k in ipairs({ "nm", "xm", "tr", "wi" }) do all[k] = true end
+	open({ kh2sora_character = "roxas" }, all, set(true)); check.eq(grey(), "+----++++++"); check.eq(M.why(row("costume"), env), nil); check.eq(row("costume").options(env)[2].grey, "only for Sora")
+	open({ kh2sora_character = "roxas", kh2sora_costume = "nm" }, all, set(true)); check.eq(M.entry(row("costume"), row("costume").get(env), env), "Normal", "Roxas does not wear it")
+	open({ kh2sora_character = "roxas" }, all, set(false)); check.eq(M.why(row("costume"), env), "Not in your build. Run Setup again to add them.")
+	open(nil, { valor = true, nm = true }, {}); check.eq(grey(), "++---+-----")
+	for _, q in ipairs({ "form clothes", "outfit", "valor", "anti form" }) do local hit = false; for _, x in ipairs(M.find(rows, q, env)) do hit = hit or x.id == "costume" end; check.eq(hit, true, q) end
+end)
+
 check.run("what is sent: the menu's own commands", function()
 	fresh()
-	for id, want in pairs({ become = "kh2sora_menu_become 0", crown = "kh2sora_crown 1", lock = "kh2sora_menu_keyblade_lock 1", always = "kh2sora_menu_drive_always 1",
+	for id, want in pairs({ become = "kh2sora_menu_become 0", crown = "kh2sora_crown 1", lock = "kh2sora_menu_keyblade_lock 1", curaga = "kh2sora_menu_curaga_full 0", always = "kh2sora_menu_drive_always 1",
 		fill = "kh2sora_menu_drive_fill", feature_pvp = "kh2sora_menu_feature pvp 0", abilities = "kh2sora_abilities menu", items = "kh2sora_items_menu" }) do
 		go(id); check.eq(cmd(ev({ confirm = true })), want, id)
 	end
@@ -162,6 +209,12 @@ check.run("what is sent: the menu's own commands", function()
 	go("keyblade"); ev({ confirm = true }); ev({ down = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_menu_keyblade " .. Forms.KEYBLADES[2].set)
 	go("shortcut2"); ev({ confirm = true }); ev({ up = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_menu_shortcuts fire fire thunder cure", "the other three stay")
 	go("layout"); ev({ confirm = true }); ev({ down = true }); check.eq(cmd(ev({ confirm = true })), "kh2sora_layout west")
+	check.eq(row("layout").label, "Control scheme")
+	check.eq(M.entry(row("layout"), "jp", env), "Japanese (Circle / B attacks)"); check.eq(M.entry(row("layout"), "west", env), "American (Cross / A attacks)")
+	for _, w in ipairs({ "attack", "button", "layout", "japanese", "american", "western", "usa", "control scheme", "circle" }) do
+		local got = false; for _, r in ipairs(M.find(rows, w, env)) do got = got or r.id == "layout" end; check.eq(got, true, "found by " .. w)
+	end
+	for i, r in ipairs(rows) do if r.id == "layout" then check.eq(rows[i - 1].head ~= r.head, true, "the first under its heading") end end
 	START.kh2sora_layout_gmod = "west"; fresh(); env.layout = "kh2sora_layout_gmod" -- no controller module: a setting of its own (cl_pad.lua)
 	check.eq(row("layout").get(env), "west"); check.eq(line(row("layout").args(env, "jp")), "kh2sora_layout_gmod jp")
 	cv.kh2sora_layout_gmod = "jp"; cv.kh2sora_layout = "west"; check.eq(row("layout").get(env), "jp"); go("layout")
@@ -238,7 +291,7 @@ check.run("Sora or Roxas: grey with the reason without him in the build", functi
 end)
 
 check.run("cursor, pages and scrolling: the cursor's row is always on the screen", function()
-	fresh(); env.bosses = "roxas=Roxas;axel=Axel"; ev({ up = true }); check.eq(st.cur, 9, "round"); ev({ down = true }); check.eq(st.cur, 1)
+	fresh(); env.bosses = "roxas=Roxas;axel=Axel"; ev({ up = true }); check.eq(st.cur, 11, "round"); ev({ down = true }); check.eq(st.cur, 1)
 	ev({ prev = true }); check.eq(st.cat, 8); ev({ next = true }); check.eq(st.cat, 1); ev({ cat = 5 }); check.eq(st.cat, 5)
 	for c = 1, #M.CATS do
 		st = M.new(); st.cat = c

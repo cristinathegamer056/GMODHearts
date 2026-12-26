@@ -22,7 +22,8 @@
 --     names the ptya row), roll = true (Square + stick = the Dodge Roll at the form's own growth level), growthAbility "dodgeroll" (base Sora's roll never reads
 --     it: kh2sora_roll_level, project decision 5)
 --     anti task 3: anti = { add = n } a Drive into this form rolls for Anti, { sub = n } it takes Anti points off (Final),
---     { is = true } it IS Anti; no `anti` = neither. noMenu = KH2 never offers it (a request is refused "nomenu"), fixedBars = its form
+--     { is = true } it IS Anti; no `anti` = neither. noMenu = KH2 never offers it (a request is refused "nomenu"; a player who wants it in his
+--     list pays pickCost, the host's switch is pickFeature: Forms.picks / Forms.pick_cost, D-AF-17), fixedBars = its form
 --     gauge has no level (Drive.enter), noKeyblade = no Keyblade is drawn or swung, ownAbilities = false: Sora's own combo abilities do not count
 --     anti task 6: bodyHits = the file with the shapes on its body that hit (core/bodyvol.lua), hands 0: no Keyblade window is swept
 --     final task 3: moveIn = { [mode] = { a, b } } GFR (b excluded) of the take-off / Land in which the stick works (range 41; in such a take-off the
@@ -226,6 +227,8 @@ Forms.DEFS = {
 		square = 11,
 		roll = false,
 		noMenu = true,
+		pickCost = 3, -- ours (decided, 2026-12-26): the price when a player chooses it himself; KH2 has none
+		pickFeature = "kh2sora_feature_antipick",
 		fixedBars = true,
 		anti = { is = true },
 		src = {
@@ -312,6 +315,20 @@ function Forms.enabled(form, get_bool)
 	if not d then return false end
 	if d.feature then return get_bool ~= nil and get_bool(d.feature) == true end
 	return true
+end
+
+-- may a player ask for this form in the Drive list? wants = his own kh2sora_anti_pick (only a noMenu form asks: Anti)
+function Forms.picks(form, get_bool, wants)
+	local d = form and form ~= 0 and Forms.DEFS[form]
+	if not d then return false end
+	if not d.noMenu then return true end
+	return d.pickCost ~= nil and wants == true and get_bool ~= nil and get_bool(d.pickFeature) == true
+end
+
+-- the bars a form costs when it is chosen (cost = what the roll takes for Anti)
+function Forms.pick_cost(form)
+	local d = Forms.DEFS[form]
+	return d.pickCost or d.cost
 end
 
 function Forms.can_predict(form, data, main_path)

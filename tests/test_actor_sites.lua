@@ -26,6 +26,7 @@ local MIDDLE = { ["kh2sora/sh_target.lua"] = 1, --[[ MayTarget: the box itself i
 	["kh2sora/sv_combat.lua"] = 1, -- the way of a push over the ground: the same for both
 	["kh2sora/sv_sound.lua"] = 99, ["kh2sora/sv_drive.lua"] = 99, ["kh2sora/sv_items.lua"] = 99, ["kh2sora/cl_items.lua"] = 99, -- sounds, orbs, players
 	["kh2sora/sv_boss.lua"] = 99, ["entities/kh2sora_driveorb.lua"] = 99, ["kh2sora/sh_debug.lua"] = 99, -- players
+	["kh2sora/sv_magic.lua"] = 1, -- who can see a friend whom Cure healed: a boss is nobody's friend
 	["kh2sora/cl_drawhook.lua"] = 1, -- the local Sora himself: is he in the picture
 }
 

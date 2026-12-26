@@ -363,13 +363,21 @@ class RealTrackTests(unittest.TestCase):
     def test_cut_files_hold_the_original_samples(self):
         with tempfile.TemporaryDirectory() as t:
             for n, p in sorted(SCD.items()):
-                row = mb._track(p, n, t)
+                row = mb._track(p, n, t, once=n in mb.load_list()["extra"])       # as bake() does: KH2 plays some of the extra songs once, they start over at their end
                 a, b = row["loop_start"], row["loop_start"] + row["loop_len"]
                 x = decode(p, t)
                 for part, want in (("i", x[:row["intro_len"]]), ("l", x[a:b])):
                     y = decode(os.path.join(t, f"{n}_{part}.ogg"), t)
                     self.assertEqual(len(y), len(want), n + part)
                     self.assertLessEqual(abs(y - want).max(), 1, n + part)
+
+    def test_a_fields_music_has_kh2s_own_loop(self):
+        """only the players' extra songs may be ones that KH2 plays once"""
+        need = {n for s in mb.load_list()["sets"] for n in (s["field"], s["battle"])} & set(SCD)
+        self.assertTrue(need)
+        for n in sorted(need):
+            with open(SCD[n], "rb") as f:
+                self.assertTrue(mb.oggcut.Track(mb.oggcut.unwrap(f.read())).loop, n)
 
     @unittest.skipUnless(os.path.isfile(BASS), "needs a GMod copy's bass.dll")
     def test_gmods_own_player_repeats_the_loop_without_a_gap(self):

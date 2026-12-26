@@ -6,10 +6,13 @@
 --   KH2Sora.AntiReady() -> bool             this server can move, hit with and draw Anti: gen/forms.lua + gen/anti_combat.lua
 --     (FormData), gen/anti_bodyvol.lua (his hit shapes; else he would hit nothing) and the body model. If not, the roll keeps the
 --     chosen form (nodata=1). A client without the body draws base Sora (cl_parts.lua PARTS fallback).
+--   KH2Sora.AntiPicks(ply) -> bool          he may ask for Anti himself: his own kh2sora_anti_pick (userinfo) and the host's kh2sora_feature_antipick
+--     (decided, 2026-12-26; D-AF-17). Such a Drive is never rolled and moves no Anti points, so the surprise's odds stay KH2's (core/anti.lua: Anti has no rule).
 --   KH2Sora.AntiRefund(ply)                 sv_drive.lua gave a Drive's spend back (the step refused it, or it was dropped from
 --     the queue): its Anti points go back too. In KH2 the gate comes before the roll.
 --   KH2Sora.AntiHook(ply, form)             sv_drive.lua at every form_enter, after the full HP: form 6 -> heal baseline, weapon away.
 --   KH2Sora.AntiDamage(ply, dmg)            sv_hurt.lua, after its own rules let the damage through: x1.5 (EXE).
+--   KH2Sora.InAnti(ply) -> bool             he is in Anti Form, where nothing heals him (sv_magic.lua: a friend's Cure passes him over)
 --   Points: ply.kh2sora_anti = { pts, undo }: for the session, kept through death, Revert and become (project decision); gone
 --     on disconnect and map change.
 --   In Anti (the gauge AND KS_form say 6): health never rises (checked every tick and before every hit; armour may: user 2026-12-15); no weapon but the
@@ -56,6 +59,14 @@ function KH2Sora.AntiReady()
 	return file.Exists(BODY, "GAME") == true
 end
 
+local function cvBool(name)
+	local cv = GetConVar(name)
+	return cv ~= nil and cv:GetBool()
+end
+function KH2Sora.AntiPicks(ply)
+	return Forms.picks(ANTI, cvBool, ply.GetInfo ~= nil and ply:GetInfo("kh2sora_anti_pick") == "1")
+end
+
 function KH2Sora.AntiRoll(ply, chosen)
 	local was = ply.kh2sora_anti
 	if was then was.undo = nil end
@@ -94,6 +105,8 @@ local function inAnti(ply)
 	local g = ply.kh2sora_drive
 	return g ~= nil and g.form == ANTI and ply.GetKS_form ~= nil and ply:GetKS_form() == ANTI and ply:Alive()
 end
+
+function KH2Sora.InAnti(ply) return ply.kh2sora_anti_now ~= nil and inAnti(ply) end
 
 local function clamp(ply, now)
 	local hp, back = ply:Health(), nil

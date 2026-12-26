@@ -1773,12 +1773,13 @@ local function driveAhead(ply, s, now, out, wide)
 	if not s.dnear or now >= (s.dnearT or 0) or now < s.dnearT - 2 then
 		s.dnearT = now + 1
 		local idx = driveIndex()
+		local own = KH2Sora.AntiPick ~= nil and ply == LocalPlayer() and KH2Sora.AntiPick() -- (Anti Form in his own list)
 		s.dnear = idx and ply.GetDrivePts and FxDrive.near(idx, Forms.DEFS, wide and math.huge or ply:GetDrivePts(), function(id)
-			return not (wide and Forms.DEFS[id].noMenu) and Forms.enabled(id, function(n)
+			return not (wide and not own and Forms.DEFS[id].noMenu) and Forms.enabled(id, function(n)
 				local cv = GetConVar(n)
 				return cv ~= nil and cv:GetBool()
 			end)
-		end) or {}
+		end, own) or {}
 		if #s.dnear > 0 then
 			FxDrive.want(dCache, FxDrive.preload(idx, nil))
 			for _, k in ipairs(s.dnear) do FxDrive.want(dCache, FxDrive.preload(idx, k)) end

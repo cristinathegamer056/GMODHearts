@@ -22,7 +22,8 @@
 --     (no Forms.DEFS row), nomenu (anti task 4: a form KH2 never offers: Anti), off (c.enabled == false: Forms.enabled, master task 1), nodata, then Drive.request_ok (form / busy / bars). Spends nothing: the caller spends.
 --   Anti Form (anti task 4; Forms.DEFS anti.is): Drive.spend takes a part bar too when the cost is more than the bars held;
 --     Drive.enter gives a fixedBars row 6 bars; Drive.gain_form turns every gain into a loss; Drive.decide refuses a Revert
---     while c.battle (why "anti"). An empty gauge, death and "off" still end it (they do not ask Drive.decide).
+--     while c.battle (why "anti"), unless g.chosen: he chose it himself (c.pick = Forms.picks, else "nomenu"; Drive.spend's third
+--     argument sets g.chosen, Drive.revert clears it: user, 2026-12-26, D-AF-17). An empty gauge, death and "off" still end it (they do not ask Drive.decide).
 local Params, Forms
 if include then
 	Params = include("kh2sora/core/params.lua")
@@ -134,12 +135,13 @@ end
 -- EXE (anti task 4, read there): bars = max(0, bars - cost), and the part bar is wiped when the bars were full or
 -- fewer than the cost. For a form he can pay that is points - cost x 100 (full bars hold no part bar); Anti (9 bars, rolled
 -- on a cheaper form's Drive) takes everything.
-function Drive.spend(g, cost)
+function Drive.spend(g, cost, chosen)
 	local bar, had = P("driveBarPoints"), g.pts
 	local bars = Drive.bars(g)
 	local part = (bars >= g.max or bars < cost) and 0 or had - bars * bar
 	g.pts = math.max(0, bars - cost) * bar + part
 	g.pending = true
+	g.chosen = chosen or nil
 	g.pending_cost = had - g.pts -- drive task 6 fix 1: refunded if the step refuses the Drive (Drive.follow)
 end
 
@@ -171,6 +173,7 @@ function Drive.revert(g)
 	g.form = 0
 	g.left = 0
 	g.total = 0
+	g.chosen = nil
 	g.pending = nil
 	g.pending_cost = nil
 end
@@ -219,7 +222,7 @@ function Drive.decide(g, op, form, c)
 		if g.form == 0 then
 			return nil, "noform"
 		end
-		if c.battle and is_anti(g.form) then
+		if c.battle and is_anti(g.form) and not g.chosen then
 			return nil, "anti" -- KH2 greys Anti's Revert while in battle (EXE)
 		end
 		if c.st and c.st.cmd == false then
@@ -234,7 +237,7 @@ function Drive.decide(g, op, form, c)
 	if not d then
 		return nil, "badform"
 	end
-	if d.noMenu then
+	if d.noMenu and not c.pick then
 		return nil, "nomenu" -- Anti: only the roll gives it (EXE)
 	end
 	if c.enabled == false then
@@ -246,7 +249,7 @@ function Drive.decide(g, op, form, c)
 	if c.over then
 		return nil, "over" -- the fight is decided (EXE, D-HUD-65)
 	end
-	return Drive.request_ok(g, d.cost, c.st)
+	return Drive.request_ok(g, Forms.pick_cost(form), c.st)
 end
 
 return Drive

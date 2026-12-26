@@ -105,4 +105,47 @@ check.run("client: the switch off: as before the costumes, no file asked for", f
 	check.eq(KH2Sora.CostumeOf(p), "none"); check.eq(KH2Sora.LookOf(p), "sora"); check.eq(next(files), nil)
 	p.nw.kh2sora_character = "roxas"; check.eq(KH2Sora.LookOf(p), KH2Sora.CharacterOf(p)); check.eq(KH2Sora.LookOf(p), "roxas")
 end)
+-- a Drive Form's clothes in the normal state
+check.run("server: an outfit is a word like the others", function()
+	load(true); players[1] = player(1, { kh2sora_costume = "wisdom" }); timers.kh2sora_costume(); check.eq(players[1].nw.kh2sora_costume, "wisdom"); check.eq(logs[1], "COSTUME ply=1 is=wisdom")
+end)
+check.run("Sora in an outfit: his normal body wears it, a real form is the real form, no costume's extras", function()
+	load(false); local p = player(1); p.nw.kh2sora_costume = "valor"
+	check.eq(KH2Sora.OutfitOf(p), "valor"); check.eq(KH2Sora.LookOf(p), "valor"); check.eq(KH2Sora.CostumeOf(p), "none"); check.eq(KH2Sora.OutfitSkin(p), 0)
+	check.eq(KH2Sora.LookModels("valor", "sora")[1][2], "models/kh2sora/sora_body.mdl"); check.eq(KH2Sora.LookModels("valor", "valor"), nil); check.eq(KH2Sora.LookModels("valor", "final"), nil)
+	p.nw.kh2sora_costume = "nm"; check.eq(KH2Sora.OutfitOf(p), nil); check.eq(KH2Sora.LookOf(p), "nm")
+	check.eq(KH2Sora.OutfitOf(player(2)), nil)
+end)
+check.run("Roxas in an outfit: himself, in a skin of his", function()
+	load(false); local p = player(1); p.nw.kh2sora_character = "roxas"
+	for i, k in ipairs({ "valor", "wisdom", "limit", "master", "final", "anti" }) do
+		p.nw.kh2sora_costume = k; check.eq(KH2Sora.OutfitSkin(p), i); check.eq(KH2Sora.OutfitOf(p), k); check.eq(KH2Sora.LookOf(p), "roxas")
+	end
+	p.nw.kh2sora_costume = "nm"; check.eq(KH2Sora.OutfitSkin(p), 0); check.eq(KH2Sora.OutfitOf(p), nil)
+end)
+check.run("a build without it: normal clothes, said once for each; Sora's and Roxas's are not the same files", function()
+	load(false); _G.GONE = "kh2sora/valor_t1.vtf"
+	local a, b = player(1), player(2); a.nw.kh2sora_costume, b.nw.kh2sora_costume, b.nw.kh2sora_character = "valor", "valor", "roxas"
+	for _ = 1, 20 do check.eq(KH2Sora.OutfitOf(a), nil); check.eq(KH2Sora.LookOf(a), "sora"); check.eq(KH2Sora.OutfitSkin(b), 1) end
+	check.eq(#logs, 1); check.eq(logs[1], "COSTUME no valor in this PC's build: drawn as normal Sora (run Setup again)")
+	local his, rox = KH2Sora.CostumesBuilt(); check.eq(his.valor, false); check.eq(his.anti, true); check.eq(his.nm, true); check.eq(rox.valor, true); check.eq(rox.nm, nil)
+	load(false); _G.GONE = "roxas_valor_"
+	for _ = 1, 3 do check.eq(KH2Sora.OutfitSkin(b), 0); check.eq(KH2Sora.OutfitOf(b), nil); check.eq(KH2Sora.LookOf(b), "roxas") end
+	check.eq(#logs, 1); check.eq(logs[1], "COSTUME no valor for Roxas in this PC's build: his normal clothes (run Setup again)")
+	load(false); _G.GONE = "kh2sora/roxas/"; check.eq(KH2Sora.LookOf(b), "sora", "no Roxas here: normal Sora, not dressed up"); check.eq(KH2Sora.OutfitOf(b), nil)
+	_, rox = KH2Sora.CostumesBuilt(); check.eq(rox.valor, false)
+end)
+check.run("a model puts the form's pictures on; what covers one of them for a while gives it back; nobody else's model is touched", function()
+	load(false)
+	local function model(...) local e = { subs = {}, mats = { ... } }; function e:GetMaterials() return self.mats end; function e:SetSubMaterial(i, m) self.subs[i] = m end; return e end
+	local e = model("models/kh2sora/sora_t0", "models/kh2sora/sora_t1", "models/kh2sora/sora_t2_a")
+	KH2Sora.OutfitDress(e, "valor"); check.eq(e.subs[0], "models/kh2sora/valor_t0"); check.eq(e.subs[1], "models/kh2sora/valor_t1"); check.eq(e.subs[2], "models/kh2sora/valor_t2_a")
+	check.eq(KH2Sora.PlainMaterial(e, 1), "models/kh2sora/valor_t1"); check.eq(KH2Sora.PlainMaterial(e, 7), nil)
+	for _, look in ipairs({ "sora", "roxas", "nm" }) do local o = model("models/kh2sora/sora_t0"); KH2Sora.OutfitDress(o, look); check.eq(next(o.subs), nil, look); check.eq(KH2Sora.PlainMaterial(o, 0), nil) end
+end)
+check.run("an outfit with the switch off: nobody, no file asked for", function()
+	load(false); cv.kh2sora_feature_costumes = 0; local p = player(1); p.nw.kh2sora_costume = "valor"
+	check.eq(KH2Sora.OutfitOf(p), nil); check.eq(KH2Sora.LookOf(p), "sora"); check.eq(KH2Sora.OutfitSkin(p), 0); check.eq(next(files), nil)
+	p.nw.kh2sora_character = "roxas"; check.eq(KH2Sora.OutfitSkin(p), 0)
+end)
 _G.include = old.include

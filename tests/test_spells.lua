@@ -222,6 +222,28 @@ run("cure_heal", function()
 	check.eq(#Spells.step(o, 2, {}), 0) check.eq(o.done, true)
 end)
 
+run("cure: a friend's amount in KH2 is half of his own, but the same in Master and Final (DATA atkp 709)", function()
+	for lv, want in ipairs({ 14, 18, 21 }) do check.eq(Spells.heal(lv, Damage.sora_mag(), nil, true), want) end
+	local D, old = Magic.data(), nil
+	old = D.atkp[708]
+	D.atkp[708] = { { sub = 5120, power = 3000 }, { sub = 2560, power = 800 } }
+	check.eq(Spells.heal(1, 10, 4, true), Spells.heal(1, 10, 4)) check.eq(Spells.heal(1, 10, 2, true), 40)
+	D.atkp[708] = old
+end)
+
+run("cure: his health after it", function()
+	check.eq(Spells.cured(5, 60, 28), 33) check.eq(Spells.cured(50, 60, 28), 60) check.eq(Spells.cured(75, 60, 28), 75, "never down")
+	check.eq(Spells.cured(5, 600), 600, "no amount: full") check.eq(Spells.cured(700, 600), 700) check.eq(Spells.cured(5, 60, 0.4), 5) check.eq(Spells.cured(5, 0), 5, "no maximum known")
+end)
+
+run("cure: who is in reach: level, under the row's range, the height does not count (DATA CURE_n.mag)", function()
+	for lv, r in ipairs({ 280, 600, 1200 }) do
+		local row = Magic.row("cure", lv, false)
+		check.eq(Spells.cure_reaches(row, V(10, 0, 0), V(10, 5000, r - 1)), true) check.eq(Spells.cure_reaches(row, V(10, 0, 0), V(10, 0, r)), false)
+		check.eq(Spells.cure_reaches(row, O, V(r * 0.8, 0, r * 0.8)), false, "a circle")
+	end
+end)
+
 run("ellipsoid hits", function()
 	local v = { shape = "ellip", c = O, r = 200, h = 80, atkp = 502, tier = 0, g = 0, key = 1 }
 	local function hit(x, y, r, h) return #Spells.hits({ v }, { { id = 1, pos = V(x, y, 0), r = r, h = h } }) == 1 end

@@ -222,6 +222,27 @@ class Keyblades(unittest.TestCase):   # drive task 3: Valor's two Keyblades (spe
         self.assertEqual(combatdata.trails(p, {"a300": 604}, actor="99"), {})
 
 
+@unittest.skipUnless(os.path.isfile(os.path.join(devpaths.BAKE, "out", "forms", "valor_model.bin")), "no bake with forms")
+class SameMesh(unittest.TestCase):
+    def test_a_form_is_sora_in_other_pictures(self):
+        """core/costume.lua OUTFITS puts a form's pictures on normal Sora's models"""
+        import numpy as np
+        from gmod import skrg
+
+        def shape(path):
+            m = skrg.read(os.path.join(devpaths.BAKE, "out", *path.split("/")))
+            gs = [g for g in m.groups if not g.attr & skrg.ATTR_WEAPON]
+            i = np.concatenate([m.idx[g.first:g.first + g.n] for g in gs])
+            at = (np.cumsum(m.verts["n"]) - m.verts["n"])[i]
+            return [(g.tex, g.attr, g.n) for g in gs], (m.verts["n"][i], m.verts["u"][i], m.verts["v"][i], m.infl["b"][at], m.infl["p"][at])
+        groups, sora = shape("sora_model.bin")
+        for name in forms.available(devpaths.BAKE):
+            g, form = shape(forms.FORMS[name]["model"])
+            self.assertEqual(g, groups, name)
+            for a, b in zip(form, sora):
+                np.testing.assert_array_equal(a, b, name)
+
+
 class FormRoot(unittest.TestCase):   # anti task 6: the form's own root tracks, beside its combat rows
     def test_only_his_motions_and_every_axis(self):
         from gmod import compile as conv
