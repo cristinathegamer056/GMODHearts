@@ -185,7 +185,20 @@ pictures on this page show.
 > **Virus warning for the kit?** Windows Defender may call `GMODHearts-kit-1.0.0.zip` `Trojan:Win32/Tecabans.STV!cl`. **This is a false alarm, the kit is safe:**
 > we checked all 301 programs in it against our originals, and scanned it several times with the newest Windows Defender, which found nothing.
 > It happens because our small tools are rare and not signed. Please keep your antivirus on, and download GMODHearts only from this GitHub page.
-> If the kit gets blocked, please wait a little: we are reporting it to Microsoft so they can fix it.
+> We are reporting it to Microsoft so they can fix it.
+>
+> <details>
+> <summary><b>The kit got blocked? How to unblock it</b></summary>
+>
+> You can wait until Microsoft has fixed it, or allow it yourself. Your antivirus stays on the whole time:
+> 1. Open **Windows Security** > **Virus & threat protection** > **Protection history**.
+> 2. Click the entry with `Trojan:Win32/Tecabans.STV!cl` and make sure that it names `GMODHearts-kit-1.0.0.zip`. **Another name or another file? Then don't allow it, and tell us.**
+> 3. Click **Actions** > **Allow on device** (it may say **Allow** or **Restore**).
+> 4. Download the kit again from this GitHub page.
+> 5. **Before you unzip it,** check that it is really our file: open the folder with the kit, click into the address bar, type `powershell` and press Enter. Then type `Get-FileHash GMODHearts-kit-1.0.0.zip` and press Enter. The long code must be `BB4616F8ADDECE2D4FFFDD6BB815C2558919DD38A277D18B2F87B355E18ACDD7`. If it is different, delete the file.
+> 6. When Setup is done, take the permission back: **Virus & threat protection** > **Allowed threats** > the same name > **Don't allow**. Windows may then block or remove the kit again; Sora stays in Garry's Mod.
+>
+> </details>
 
 1. **Download** both files from the [latest release](https://github.com/cristinathegamer056/GMODHearts/releases/latest): GMODHearts and the GMODHearts kit.
 2. **Unzip** both into one folder with a short path, best `C:\Games\GMODHearts`. If Windows asks, let it merge the `kit` folders.
