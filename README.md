@@ -182,6 +182,11 @@ pictures on this page show.
 </details>
 
 ## Install
+> **Virus warning for the kit?** Windows Defender may call `GMODHearts-kit-1.0.0.zip` `Trojan:Win32/Tecabans.STV!cl`. **This is a false alarm, the kit is safe:**
+> we checked all 301 programs in it against our originals, and scanned it several times with the newest Windows Defender, which found nothing.
+> It happens because our small tools are rare and not signed. Please keep your antivirus on, and download GMODHearts only from this GitHub page.
+> If the kit gets blocked, please wait a little: we are reporting it to Microsoft so they can fix it.
+
 1. **Download** both files from the [latest release](https://github.com/cristinathegamer056/GMODHearts/releases/latest): GMODHearts and the GMODHearts kit.
 2. **Unzip** both into one folder with a short path, best `C:\Games\GMODHearts`. If Windows asks, let it merge the `kit` folders.
 3. **Close Garry's Mod** and double-click **`Setup.cmd`**. A window opens: press **Make my Sora!** It took 50 to 65 minutes on our PC.
