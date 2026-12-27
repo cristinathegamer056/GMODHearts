@@ -1,19 +1,20 @@
 {
+  "version": "2.0.0",
   "margin": 1.14,
-  "measured": { "pc": "2026-12-26", "disc": "2026-12-26", "minutes": "2026-12-26" },
-  "pc":   { "peak_gb": 14.0, "stays_gb": 12.5, "addon_gb": 1.3, "music_mb": 185 },
-  "disc": { "peak_gb": 4.7, "stays_gb": 4.7, "addon_gb": 0.8, "music_mb": 126 },
-  "shares": { "pc": [13, 10, 8, 9, 1.5, 1.5], "disc": [15, 1, 8, 6, 1.5, 2] },
+  "measured": { "pc": "2026-12-27", "disc": "2026-12-27", "minutes": "2026-12-27" },
+  "pc":   { "peak_gb": 14.6, "stays_gb": 14.3, "addon_gb": 1.4, "music_mb": 185 },
+  "disc": { "peak_gb": 5.3, "stays_gb": 5.3, "addon_gb": 0.8, "music_mb": 126 },
+  "shares": { "pc": [19, 11, 8, 11, 1.5, 2.5], "disc": [34, 1.5, 13, 10, 2, 2] },
   "minutes": {
-    "whole": "30 to 45",
-    "both_steps": "31 to 43",
-    "step1_pc": "10 to 15",
-    "step1_disc": "15 to 20",
-    "step1_any": "10 to 20",
-    "step2": "15 to 35",
+    "whole": "50 to 65",
+    "both_steps": "50 to 60",
+    "step1_pc": "20 to 30",
+    "step1_disc": "20 to 35",
+    "step1_any": "20 to 35",
+    "step2": "25 to 45",
     "disc_music": "about 3",
-    "lights": "about 8",
-    "faces": "6 to 9",
-    "models": "1 to 2"
+    "lights": "8 to 13",
+    "faces": "10 to 15",
+    "models": "2 to 3"
   }
 }

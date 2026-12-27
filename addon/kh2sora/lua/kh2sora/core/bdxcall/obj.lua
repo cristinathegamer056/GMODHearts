@@ -127,13 +127,16 @@ local DEFS = {
 		o.vm, o.script_obj, o.act_table = vm, a[1], a[2]
 		o.acts = table_at(vm, a[2])
 	end },
-	{ 1, 8, "EXE", function(vm, a, ctx) -- obj_act_start(obj, name) (EXE)
+	-- th.no_act: his blow met one more fighter, and what he does was decided by the first (core/bossrun.lua report_hit)
+	{ 1, 8, "EXE", function(vm, a, ctx, th) -- obj_act_start(obj, name) (EXE)
 		local o = obj(vm, ctx, a[1])
-		if o then BossObj.act_start(o, BdxMath.cstr(vm, a[2])) end
+		if not o or th and th.no_act then return end
+		local name = BdxMath.cstr(vm, a[2])
+		if ctx.act_start then ctx.act_start(o, name, th) else BossObj.act_start(o, name) end -- (core/bossrun.lua visit_start)
 	end },
-	{ 1, 9, "EXE", function(vm, a, ctx) -- obj_act_push(obj, name): queued after the current act (EXE)
+	{ 1, 9, "EXE", function(vm, a, ctx, th) -- obj_act_push(obj, name): queued after the current act (EXE)
 		local o = obj(vm, ctx, a[1])
-		if o then BossObj.act_push(o, BdxMath.cstr(vm, a[2])) end
+		if o and not (th and th.no_act) then BossObj.act_push(o, BdxMath.cstr(vm, a[2])) end
 	end },
 	{ 1, 10, "EXE", function(vm, a, ctx) -- obj_is_act_exec(obj): an act runs or waits in the queue
 		local o = obj(vm, ctx, a[1])
@@ -231,7 +234,7 @@ local DEFS = {
 	end },
 	{ 1, 238, "EXE", function(vm, a, ctx) -- obj_motion_capture_id(obj)
 		local o = obj(vm, ctx, a[1])
-		return { o and o.capture_id or 0 }
+		return { o and (o.capture and o.capture_id or -1) or 0 } -- (obj+0x184: each motion's start makes it -1, EXE; KH2 has it from the capture on)
 	end },
 	------------------------------------------------------------------ flags
 	{ 1, 70, "EXE", function(vm, a, ctx) -- obj_set_flag(obj, n)
@@ -384,7 +387,7 @@ local DEFS = {
 	end },
 	{ 1, 84, "EXE", function(vm, a, ctx) -- obj_sheet(obj) -> the address of its stats sheet (Task 5 fills it)
 		local o = obj(vm, ctx, a[1])
-		return { o and o.sheet_addr or 0 }
+		return { o and (o.sheet_of and o.sheet_of(vm) or o.sheet_addr) or 0 } -- (sheet_of: a fighter's, core/bossrun.lua)
 	end },
 	-- sysobj_player() -> the player's handle. KH2 has one player; in a boss fight ours is the fighter rule 7 picks
 	-- this frame (BossFight.player: the same pick as the target calls; 0 when every fighter is out); without a fight,
@@ -410,9 +413,9 @@ local DEFS = {
 		local o = by_handle(ctx, a[1])
 		return { b(o and not o.left) }
 	end },
-	{ 1, 0, "GUESS", function(vm, a, ctx) -- sysobj_appear(id) -> handle: spawns an object (EXE, not read)
+	{ 1, 0, "GUESS", function(vm, a, ctx, th) -- sysobj_appear(id) -> handle: spawns an object (EXE, not read)
 		local w = ctx and ctx.world
-		return { w and w.appear and w.appear(a[1]) or 0 }
+		return { w and w.appear and w.appear(a[1], th) or 0 }
 	end },
 	{ 1, 210, "GUESS", function(vm, a, ctx) -- obj_search_by_part(rec, part): writes the found handle into rec+4
 		local w = ctx and ctx.world               -- (EXE; the search EXE not read)

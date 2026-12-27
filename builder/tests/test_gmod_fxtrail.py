@@ -157,6 +157,54 @@ class Repair(unittest.TestCase):
             self.assertEqual((self.src.own, len(lines)), ({}, 1), (bit, lines))
 
 
+class LeftBehind(unittest.TestCase):
+    """D-BOSS-271: a fountain of models whose pieces stay where they were born (PPP 208, key byte 0x106; Sephiroth's smoke). Its command is no
+    trail's: the key says it"""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.kh2, self.raw = t.name, {}
+        files = {ppprec.COMMON: made.dpd([])}
+        with mock.patch.object(ppp, "play", lambda raw, *_a: raw):
+            for n, kept in (("kept", 1), ("plain", 0)):
+                files["obj/" + n] = self.raw[n] = made.Play().fountain_of_models(_106=kept)
+        for rel, raw in files.items():
+            p = os.path.join(t.name, "kh2_first", "original", *rel.split("/"))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(raw)
+        binp = os.path.join(t.name, "a.bin")
+        with mock.patch.object(ppp.Player, "frame", changed(8, 0)):
+            ppprec.record(t.name, binp, binp + ".json", {n: "obj/" + n for n in self.raw}, {"elements": {n: [21] for n in self.raw}, "tails": {}}, jobs=1, log=lambda s: None)
+        self.src = fxdata.Phf2(binp)
+        self.rows = {n: {"file": "obj/" + n.split(".")[0]} for n in self.src.effects}
+
+    def mend(self, frame=PLAY):
+        lines = []
+        with mock.patch.object(ppp.Player, "frame", frame):
+            fxtrail.repair(self.src, self.kh2, self.rows, ["kept.21", "plain.21"], jobs=1, log=lines.append)
+        return lines
+
+    def test_it_is_known_by_its_key(self):
+        self.assertEqual([fxtrail.stays_behind(ppp.Pax(self.raw[n]).effect(21)) for n in ("kept", "plain")], [True, False])
+
+    def test_its_ages_come_back(self):
+        lines = self.mend()
+        self.assertEqual((set(self.src.own), len(lines)), ({"kept.21"}, 1), lines)
+        self.assertEqual({v[8] for f in self.src.frames("kept.21") for _b, vs in f for v in vs}, {0, 1, 2, 3, 4, 5})
+
+    def test_one_that_does_not_fit_is_said(self):
+        """also when no frame has as many corners as ours, which says nothing about a trail"""
+        def more(player):
+            f = PLAY(player)
+            return f and [(s, ppp.np.concatenate([rows, rows[:3]])) for s, rows in f]
+        for frame, why in ((changed(0, 0.5, first=3), "place"), (more, "count")):
+            lines = self.mend(frame)
+            self.assertEqual((self.src.own, len(lines)), ({}, 1), lines)
+            self.assertRegex(lines[0], "WARNING fx: kept.21 stays as in the recording.*" + why)
+
+
 class Processes(unittest.TestCase):
     """a real pool: a still ribbon as the PC's recorder writes it, ages 0 and no width"""
 
@@ -170,7 +218,7 @@ class Processes(unittest.TestCase):
             with open(p, "wb") as f:
                 f.write(b)
         one, binp = ppprec.one, os.path.join(t.name, "a.bin")
-        with mock.patch.object(ppprec, "one", lambda *a, widths=False: one(*a)), mock.patch.object(ppp.Player, "frame", changed(8, 0)):
+        with mock.patch.object(ppprec, "one", lambda *a, widths=False, whole=False: one(*a)), mock.patch.object(ppp.Player, "frame", changed(8, 0)):
             ppprec.record(t.name, binp, binp + ".json", {"made": "obj/made"}, {"elements": {"made": [21]}, "tails": {"made.21": list(range(1, 9))}}, jobs=1, log=lambda s: None)
         self.src = fxdata.Phf2(binp)
         self.path = mock.patch.object(sys, "path", [os.path.dirname(os.path.dirname(os.path.abspath(fxtrail.__file__)))] + sys.path)

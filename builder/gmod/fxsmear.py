@@ -5,8 +5,12 @@ them out of the packs), so Convert works them out of the player's own .a.us file
       numbers on top. It shows the picture from (0, -value, 0) turned by the particle's matrix.
   PPP 238 pppSnoMdlDttNorm (EXE): a model that shows the picture from further along its normals. Key = {u32 time, i32 model,
       f32 value, speed, accel, ..}. Only the round one (the Drive, P_EX100 1); the flat rings (Limit 33 / 34, Magnet) stay open.
+  PPP 145 pppKeMdlDtt (EXE): a model that shows the picture of the frame before ("setPrevFrameTex"), taken from
+      further out by value x its corner's way from the middle, 1 long; with key byte 0x15 also x how far that way leans to the eye. Its alpha
+      counts to 255. Key = {u32 time, i32 model, f32 value, speed, accel, u8, u8}. The one element that has it (Sephiroth's Flash, N_HB630 42) has
+      a flat disc that faces the camera, and the byte: nothing leans, so the picture stays in its place and only lags. Any other: left out.
 gen/fxsmear.lua: { el = { [recording's name] = { n = steps, d = { [step] = { x, y, z, right, up, radius, alpha, .. } }, b = { [step] = { x, y, z, radius,
-push, alpha } } } } }, cm in the packs' frame (fxdata.place), core/smear.lua draws them."""
+push, alpha } }, p = PPP 145's, as d } } }, cm in the packs' frame (fxdata.place), core/smear.lua draws them."""
 import os
 import struct
 
@@ -14,7 +18,7 @@ from boss import roster   # (builder/ is on sys.path: this package is found ther
 
 from . import combatdata, fxdata, ppp
 
-DISC, MODEL = 160, 238
+DISC, MODEL, AFTER = 160, 238, 145
 CALLS = 320     # ours: longer than any of them
 FILES = {"sora": "obj/P_EX100.a.us", "valor": "obj/P_EX100_BTLF.a.us", "wisdom": "obj/P_EX100_MAGF.a.us", "final": "obj/P_EX100_ULTF.a.us",
          "master": "obj/P_EX100_TRIF.a.us", "limit": "obj/P_EX100_KH1F.a.us", "anti": "obj/P_EX100_HTLF.a.us"}
@@ -34,15 +38,23 @@ def radius(model):
     return float(r.mean()) if r.min() > 0.9 * r.max() and (abs(v).max(0) > 0.5 * r.max()).all() else None
 
 
+def flat(model):
+    """(radius, its middle's alpha) of a flat disc in the model's own units; None = not flat"""
+    v = model.verts.astype(float)
+    if not len(v) or v[:, 2].any():
+        return None
+    return float((v ** 2).sum(1).max() ** 0.5), max(float(col[:, 3].max()) for _t, _i, _uv, col in model.parts) / 128.0
+
+
 def element(pax, ident):
-    """{n, d, b} of one element | None: it has no such pass"""
+    """{n, d, b, p} of one element | None: it has no such pass"""
     fx = pax.effect(ident)
-    if not {DISC, MODEL} & set(fx.uses):
+    if not {DISC, MODEL, AFTER} & set(fx.uses):
         return None
     row = pax.element(ident)
     flags, = struct.unpack_from("<I", row, 0x10)
     bound = bool(flags & 1) and not flags & 4
-    discs, balls, seen = {}, {}, set()
+    discs, balls, after, seen = {}, {}, {}, set()
 
     def at(v):
         return [round(c, 2) for c in fxdata.place([float(v[0]), float(v[1]), float(v[2])] + [0.0] * 5, bound)[:3]]
@@ -75,9 +87,19 @@ def element(pax, ident):
             if r:
                 balls[i] = at(p.draw[2]) + [round(r * float((p.draw[1][:, 0] ** 2).sum() ** 0.5), 2), round(st[0], 2), round(a, 3)]
 
-    keep, was = [], {i: ppp.DRAWN.get(i) for i in (DISC, MODEL)}
+    def run_after(pl, p, c, k, step, out):
+        i, m, a = pl.calls // 2 + 1, struct.unpack_from("<i", k, 4)[0], p.rgba(c.work[1])[3]
+        disc = flat(pl.dpd.model(m)) if m != 0xFFFF and k[0x15] and a and p.draw[0] == ppp.FRONT else None
+        if disc and (i, id(p), id(c)) not in seen:
+            seen.add((i, id(p), id(c)))
+            keep.append(p)
+            size = float((p.draw[1][:, 0] ** 2).sum() ** 0.5)
+            after.setdefault(i, []).extend(at(p.draw[2]) + [0, 0, round(disc[0] * size, 2), round(min(disc[1], 1.0) * a / 255.0, 3)])
+
+    hooks = {DISC: run, MODEL: run, AFTER: run_after}
+    keep, was = [], {i: ppp.DRAWN.get(i) for i in hooks}
     try:
-        ppp.DRAWN.update({DISC: run, MODEL: run})
+        ppp.DRAWN.update(hooks)
         pl = ppp.Player(fx, element=row)
         for _ in range(CALLS):
             if pl.frame() is None:
@@ -88,13 +110,15 @@ def element(pax, ident):
                 ppp.DRAWN.pop(i, None)
             else:
                 ppp.DRAWN[i] = f
-    if not discs and not balls:
+    if not discs and not balls and not after:
         return None
-    out = {"n": max(list(discs) + list(balls))}
+    out = {"n": max([*discs, *balls, *after])}
     if discs:
         out["d"] = discs
     if balls:
         out["b"] = balls
+    if after:
+        out["p"] = after
     return out
 
 

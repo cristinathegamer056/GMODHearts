@@ -24,7 +24,7 @@
 # one in which only a Keyblade's or a boss's own file failed (one WARNING each) replaces it: those effects are then missing, all others are there
 # (the KH2 install and the extract <Bake>.work\kh2 are only read). Needs the PC exe (the bake's `KH2 exe:` line). A PS2 bake (`source: PS2`)
 # needs none: builder\gmod\ppprec.py plays the disc's own effect files into the same two files. -NoFx leaves the step out. Same heavy lock.
-# Uses the copy's studiomdl.exe / vtex.exe with -game games\g<N>\garrysmod (never the real install), takes the heavy lock.
+# Uses the copy's studiomdl.exe with -game games\g<N>\garrysmod (never the real install), takes the heavy lock.
 # Output (derived from the user's KH2: gitignored): <Out>\models\kh2sora\*.mdl..., <Out>\materials\models\kh2sora\*.
 # Drive forms (drive task 2): a bake with out\forms\valor_*.bin (Build-KH2 step form_valor) also gives valor_body / valor_fingers /
 # valor_hair / valor_coat.mdl + gen\valor_{combat,rootmotion,scalekeys}.lua + gen\forms.lua (log `convert: forms: valor seq <n>`);
@@ -33,7 +33,7 @@
 # the 11 cast sequences m056..m067 in sora_body.mdl; without it `MAGIC gen: no params/magi.json` and no gen\magic.lua.
 # Keyblades (keyblades plan): gen\keyblades.lua (stats), gen\kbtrail.lua (trails), the shared models models\kh2sora\kb\* and each
 # blade's own sounds (sound\kh2sora\kb\se<bank>\*.wav, MS-ADPCM, + gen\kbsounds.lua); -NoKbSounds leaves the sounds out.
-# -GMod <install> instead of -N (release task 3, tools\Setup.ps1): a player's own Garry's Mod: its studiomdl / vtex, -Out defaults
+# -GMod <install> instead of -N (release task 3, tools\Setup.ps1): a player's own Garry's Mod: its studiomdl, -Out defaults
 # to its garrysmod\addons\kh2sora, kh2mot goes to <Work>\kh2mot. In a developer checkout only a games copy is accepted.
 # The recorder's shell is the kit's busybox (players have no Git bash).
 # Exit: 0 done, 1 failed or lock busy, 2 bad input.

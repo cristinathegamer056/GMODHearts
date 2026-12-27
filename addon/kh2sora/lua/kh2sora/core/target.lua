@@ -84,6 +84,16 @@ end
 
 -- range (master task 7): the form's autoRange (KH cm), nil = Params; time (wisdom task 5): the form's autoTime (GFR), nil = Params;
 -- down (formroot): the form's autoDown (KH cm), nil = Params
+-- Ours (D-GC-11): whom Retaliating Slash goes to with no lock and no auto target (a high throw leaves its height): the nearest in the carry's reach
+function Target.near(cands, sora)
+	local best, bd
+	for _, c in ipairs(cands) do
+		local dx, dy, dz = c.x - sora.x, c.y - sora.y, c.z - sora.z
+		local d = dx * dx + dy * dy + dz * dz
+		if ok(c) and not c.noauto and (best == nil or d < bd or d == bd and c.id < best.id) then best, bd = c, d end
+	end
+	return best -- (out of reach: Attack.carry says so)
+end
 function Target.auto(cands, sora, face, prev_id, hold, window, gfr, range, time, down)
 	hold = hold or 0
 	local prev = prev_id ~= nil and find(cands, prev_id) or nil

@@ -9,7 +9,7 @@
 -- When: the silhouettes are made before the see-through pass of the screen's own picture (everybody has been posed and drawn by then), and laid in that pass.
 -- On a boss's glass platform nothing here runs while it covers the town: the arena has its own (KH2Sora.ArenaCovers).
 -- Who (the skateboard under a rider is in his own silhouette, a parked one is a thing): players, NPCs, NextBots, bosses with their weapons, thrown Keyblades, a beaten Sora; then ragdolls, props, vehicles and dropped weapons (KH2 has none of those). As in the
--- arenas whoever is not drawn himself has none (first person). Not: what other addons make up as entities of their own.
+-- arenas whoever is not drawn himself has none (first person), nor a Shadow or a Neoshadow (KH2 gives them none: core/mobview.lua). Not: what other addons make up as entities of their own.
 -- After a reset of the graphics, or back by alt-tab, the page may be empty (cl_rtback.lua): all silhouettes are made anew at once. One that shows in nothing is over after a
 -- second, when resting things are made anew anyway.
 -- Hundreds of props: their places are asked every LOOK s, and in a picture only those that get a shadow are asked again (they may have been pushed).
@@ -17,7 +17,8 @@
 -- Setting: kh2sora_town_shadows 1 = shadows in the town, 0 = none (this client only). Log: "TOWN shadows faces=", "TOWN shadows: none in this build", "TOWN shadows: <class> left out: ..", "TOWN shadows off: error: .."
 -- kh2sora_debug_fx_cost 1: once a second "TOWN shadows n= mean= ..", as the arena's
 local T, Shadow, Actor = include("kh2sora/core/townshadow.lua"), include("kh2sora/core/arenashadow.lua"), include("kh2sora/core/actor.lua")
-assert(T and Shadow and Actor, "kh2sora: a core file of cl_townshadow.lua did not load")
+local MobView = include("kh2sora/core/mobview.lua")
+assert(T and Shadow and Actor and MobView, "kh2sora: a core file of cl_townshadow.lua did not load")
 
 local cv = CreateClientConVar("kh2sora_town_shadows", "1", true, false, "On the map gm_twilight_town: 1 = everybody has a shadow on the streets, 0 = none, which is faster (this client only)", 0, 1)
 local HOOK = "kh2sora_townshadow"
@@ -66,6 +67,7 @@ local function look()
 	for i = #close, 1, -1 do close[i] = nil end
 	for e, f in pairs(known) do
 		if e.kh2sora_boss and e.GetBossName then f.kind = e:GetBossName() end -- (his name may come later than he)
+		f.none = e.kh2sora_mob == true and not MobView.shadow(f.kind)
 		local at = e:GetPos()
 		f.d = math.sqrt((at.x - eye.x) ^ 2 + (at.y - eye.y) ^ 2 + (at.z - eye.z) ^ 2)
 		f.away = f.d > Shadow.FAR + AHEAD
@@ -182,7 +184,7 @@ local function take(A)
 	if RealTime() >= lookAt then look() end
 	for i = #list, 1, -1 do list[i] = nil end
 	for e, f in pairs(known) do
-		if not (f.thing or f.away or f.out) and IsValid(e) and shown(e, f) then ask(f, A) end
+		if not (f.thing or f.away or f.out or f.none) and IsValid(e) and shown(e, f) then ask(f, A) end
 	end
 	for i, b in ipairs(KH2Sora.LimitThrown and KH2Sora.LimitThrown() or {}) do
 		local f = blades[i] or { key = "blade" .. i, kind = "weapon", thing = false }

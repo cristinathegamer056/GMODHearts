@@ -11,6 +11,7 @@ ground.json (ground.py table): {v, key, body, attack, camera, light, entries, ex
   next           only where one can walk into another area: passage.py has the fields
   tram           only where one drives round: {step, way, lo, hi}, tram.py. Its model and sounds (<area>/tram.wav, jump.wav, jumpon.wav) belong to the picture
   boards, rails  KH2's parked skateboards and the rails one grinds on: skate.py has the fields
+  mobs           KH2's own groups of enemies: mobs.py has the fields. The converter gives them a file of their own (gmod/towndata.py)
 picture.json (picture.py table): the layers; <out>/pics/<sha1>.dds (the PC's own bigger pictures, as they are) or .png (out of the area file; a disc build has
 only these): a picture that two areas use lies there once. An area whose picture cannot be made keeps its ground.
 The PC's files and the disc's give the same ground.json (2026-12-24: all parts of the area files are the same).
@@ -26,7 +27,7 @@ from PIL import Image
 
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from town import areas, gaps, glow, ground, passage, picture, plate, safe, seam, side, skate, tram  # noqa: E402
+from town import areas, gaps, glow, ground, mobs, passage, picture, plate, safe, seam, side, skate, tram  # noqa: E402
 from town.picktown import TELL  # noqa: E402
 
 
@@ -85,6 +86,14 @@ def boards(a, ard, t, log):
         log("no skateboards, no rails: %s: %s" % (type(e).__name__, e))
 
 
+def enemies(a, ard, t, log):
+    """KH2's groups of enemies into the ground's table; without them the ground is whole"""
+    try:
+        t.update(mobs.table(a, ard, log))
+    except Exception as e:   # a changed file
+        log("no enemies: %s: %s" % (type(e).__name__, e))
+
+
 def _sounds(a, kh2, place, ps2, t, log):
     """<area>/<name>.wav: what it sounds like while it drives, and the two jumps onto it -> t = the picture's objects.tram says which are there, and how far they carry"""
     def read(rel):
@@ -133,6 +142,7 @@ def _area(a, kh2, out, ps2):
     if drives:
         t["tram"] = drives
     boards(a, ard, t, log)
+    enemies(a, ard, t, log)
     place, pics = os.path.join(out, a.key), os.path.join(out, "pics")
     os.makedirs(place, exist_ok=True)
     _write(os.path.join(place, "ground.json"), t)

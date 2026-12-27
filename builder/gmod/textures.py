@@ -1,4 +1,4 @@
-"""Textures: the bake's BGRA8 images -> TGA (for vtex) and VertexLitGeneric VMTs."""
+"""Textures: the bake's BGRA8 images -> TGA (for plainvtf.py) and VertexLitGeneric VMTs."""
 import struct
 
 
@@ -41,6 +41,6 @@ def vmt_costume(basetexture, way, envmap=None, mask=None):
 
 
 def vtex_txt(clamp_s=False, clamp_t=False):
-    """vtex options next to each TGA: no mipmap blur tricks, keep 8888 so KH2's palette art stays exact; the effect textures
+    """the options next to each TGA, in the words of the game's vtex: no mipmap blur tricks, keep 8888 so KH2's palette art stays exact; the effect textures
     (fxdata) add clamps / clampt where KH2's batch clamps that axis"""
     return '"nocompress" "1"\n"nolod" "1"\n' + ('"clamps" "1"\n' if clamp_s else '') + ('"clampt" "1"\n' if clamp_t else '')

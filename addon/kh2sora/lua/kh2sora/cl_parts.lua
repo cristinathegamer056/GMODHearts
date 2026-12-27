@@ -343,6 +343,9 @@ end
 local ALL, FEW = {}, { "chest", "back", "low", "belly" } -- FEW: all that front, sign, turn, lean and loose look at (clear: his hips and thighs too)
 for k in pairs(Hem.JOINTS) do ALL[#ALL + 1] = k end
 local HEMS = {} -- hemFix's matrices of the hem, as it set them
+local HUNG = {} -- hemClear: the nine at his own size, before any of them is lifted
+local NEAR = {} -- the same, false where a corner is let be: its neighbour does not have to make up for it
+for i = 1, #Hem.BONES do HUNG[i] = {} end
 local function hemJoints(ids, c, want, chest) -- his joints at his own size -> how large he is | nil; chest = its matrix if somebody asked already
 	for i = 1, #want do
 		local k = want[i]
@@ -384,9 +387,11 @@ local function hemFix(h, c, chest) -- -> how large he is, if hemClear can go on 
 		Hem.sign(M4, hemBody.chest, M4)
 		hemPut(c, ids.sign, sign, size)
 	end
+	local carry = 0
 	if c == h.moves then
-		if h.hemW <= 0 then return c == h.now and size or nil end
-		Hem.turn(M5, hemBody, h.hemQ, h.hemW)
+		carry = h.hang > 0 and h.hang * (h.hangQ[3] + (1 - h.hangQ[3]) * Hem.bent(hemBody)) or 0
+		if h.hemW <= 0 and carry <= 0 then return c == h.now and size or nil end
+		Hem.turn(M5, hemBody, h.hemQ, h.hemW * (1 - carry)) -- (both follow his back: never twice)
 	elseif hemRest then
 		Hem.tick(h.hemS, CurTime())
 		Hem.lean(M5, hemBody, h.hemS)
@@ -398,7 +403,12 @@ local function hemFix(h, c, chest) -- -> how large he is, if hemClear can go on 
 		if m then
 			read(M4, m)
 			if size ~= 1 then Hem.times(M4, M4, 1 / size) end
-			if c == h.moves then Hem.spin(M4, M5, M4) else Hem.loose(M4, M5, hemBody, hemRest[i], M4) end
+			if c == h.moves then
+				Hem.spin(M4, M5, M4)
+				if carry > 0 then Hem.carry(M4, hemBody, h.hangQ[Hem.part(i)], carry, M4) end
+			else
+				Hem.loose(M4, M5, hemBody, hemRest[i], M4)
+			end
 			hemPut(c, ids.hem[i], m, size)
 		end
 		HEMS[i] = m
@@ -407,7 +417,6 @@ local function hemFix(h, c, chest) -- -> how large he is, if hemClear can go on 
 end
 local function most(h, c, i) -- how far a corner of it may be lifted
 	if c ~= h.moves then return nil end
-	if h.sway then return 0 end -- the hover and the glides hang as they are (Character.air)
 	return Hem.most(h.name, i)
 end
 local function hemClear(h, c, size, known) -- size, known = hemFix's, just before with nothing in between; the hem out of him; after a fade, too: the mix of two moves lies between them, where he may be
@@ -416,13 +425,22 @@ local function hemClear(h, c, size, known) -- size, known = hemFix's, just befor
 	size = size or hemJoints(ids, c, ALL)
 	if not size then return end
 	Hem.tick(h.hemS, CurTime())
+	local all = c == h.moves and NEAR or nil -- (in Sora's moves and the forms the hem hangs by physics: there it would stand open)
 	for i = 1, #Hem.BONES do
 		local m = known and HEMS[i] or c:GetBoneMatrix(ids.hem[i])
+		HEMS[i] = m
 		if m then
-			read(M4, m)
-			if size ~= 1 then Hem.times(M4, M4, 1 / size) end
-			Hem.clear(M4, hemBody, M4, Hem.BONES[i][2], i, h.hemS, most(h, c, i))
-			hemPut(c, ids.hem[i], m, size)
+			read(HUNG[i], m)
+			if size ~= 1 then Hem.times(HUNG[i], HUNG[i], 1 / size) end
+			NEAR[i] = most(h, c, i) ~= 0 and HUNG[i]
+		else
+			all = nil
+		end
+	end
+	for i = 1, #Hem.BONES do
+		if HEMS[i] then
+			Hem.clear(M4, hemBody, HUNG[i], Hem.BONES[i][2], i, h.hemS, most(h, c, i), all)
+			hemPut(c, ids.hem[i], HEMS[i], size)
 		end
 	end
 end
@@ -442,7 +460,7 @@ local function hairSize(h, c) -- -> his chest's matrix; the engine's jigglebones
 	end
 	return chest
 end
--- h.hemW, h.hemQ: how much of the turn, and his body's bend; from one move of his to the next over 10 frames (the models' own blend is 8 to 16)
+-- h.hang: how much of Hem.carry; h.hemW, h.hemQ: how much of the turn, and his body's bend; from one move of his to the next over 10 frames (the models' own blend is 8 to 16)
 local function hemStep(h, name, t, fresh)
 	local q = not h.form and not h.air and h.has[name] and Hem.own(name) or nil
 	local a = fresh and 1 or math.min(math.max(t - (h.hemT or t), 0) * 6, 1)
@@ -451,6 +469,14 @@ local function hemStep(h, name, t, fresh)
 		local b = h.hemW <= 0 and 1 or a
 		for i = 1, 9 do h.hemQ[i] = h.hemQ[i] + (q[i] - h.hemQ[i]) * b end
 	end
+	-- his jumps, fall, landing and glides: the hem goes along with his low back, in the High Jump and the glides all the way, else as far as he bends (Hem.bent: that has no steps itself); in over 5 frames, out over 10
+	local hang = h.has[name] and Hem.hangs(name, h.form)
+	if hang then -- how it hangs, from one of them to the next over 10 frames as well
+		local b, q = h.hang <= 0 and 1 or a, h.hangQ
+		for p = 1, 2 do for i = 1, 12 do q[p][i] = (q[p][i] or 0) + (hang[p][i] - (q[p][i] or 0)) * b end end
+		q[3] = q[3] + (hang[3] - q[3]) * b
+	end
+	h.hang = fresh and (hang and 1 or 0) or hang and math.min(h.hang + a * 2, 1) or math.max(h.hang - a, 0)
 	h.hemW = fresh and (q and 1 or 0) or q and math.min(h.hemW + a, 1) or math.max(h.hemW - a, 0)
 end
 
@@ -492,7 +518,7 @@ local function hairBlend(h, c) -- BuildBonePositions: from the other model's bon
 	hemClear(h, c)
 end
 local function hairMake(swing, moves, form)
-	local h = { swing = swing, moves = moves, form = form, has = {}, still = {}, at = {}, bones = {}, f = 1, loose = 0, hemIds = {}, hemW = 0, hemS = Hem.state(), hemQ = { 1, 0, 0, 0, 1, 0, 0, 0, 1 } }
+	local h = { swing = swing, moves = moves, form = form, has = {}, still = {}, at = {}, bones = {}, f = 1, loose = 0, hemIds = {}, hemW = 0, hang = 0, hangQ = { {}, {}, 0 }, hemS = Hem.state(), hemQ = { 1, 0, 0, 0, 1, 0, 0, 0, 1 } }
 	if hemRest == nil and hemIds(swing) then hemLoad(moves:GetModel()) end
 	for i = 0, 127 do
 		local n = string.format("rx%02d", i)
@@ -931,6 +957,7 @@ function KH2Sora.FormEnsure(ply, k)
 	if f.body then
 		f.list[1] = f.body
 		if KH2Sora.SwimBody then KH2Sora.SwimBody(f.body, ply) end
+		if KH2Sora.FeetBody then KH2Sora.FeetBody(f.body, ply) end
 		local function parts(look)
 			local all, his = formParts(look, key), false
 			for _, p in ipairs(all) do

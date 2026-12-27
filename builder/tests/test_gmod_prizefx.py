@@ -1,4 +1,4 @@
-"""KH2's Drive orbs (gmod/prizefx.py): made-up effect files only, no KH2 bytes."""
+"""KH2's Drive, HP and MP orbs, and the rows of what an enemy drops (gmod/prizefx.py): made-up effect files only, no KH2 bytes."""
 import os
 import struct
 import sys
@@ -126,6 +126,131 @@ class Drive(unittest.TestCase):
         ks = prizefx.kinds(ppp.Pax(prize()))
         self.assertEqual((len(ks), ks[7], ks[8]), (9, (3, bytes((128,) * 4), 0.5), (3, bytes((128,) * 4), 2.0)))
 
+
+def two_pages():
+    """HP = shape 1 (0.5 / 1.5) on the first page as Drive, MP = shape 2 (0.25 / 0.75) on a page of its own"""
+    ks = [(1, 0.5), (1, 1.5), (0, 1.0), (0, 1.0), (0, 1.0), (2, 0.25), (2, 0.75), (3, 0.5), (3, 2.0)]
+    k = struct.pack("<I", 0) + b"".join(struct.pack("<i4Bf", s, 128, 128, 128, 128, z) for s, z in ks)
+    shapes = [made.shape(i, [(0x200, 0, BRIGHT, 0x44)] * (i + 1)) for i in range(4)]
+    old, new = struct.pack("<Q", made.TEX0), struct.pack("<Q", made.TEX0 + 32)
+    assert shapes[2].count(old) == 3
+    shapes[2] = shapes[2].replace(old, new)
+    page = bytearray(made.texture(red=9))
+    struct.pack_into("<h", page, 0, made.TBP + 32)
+    d = made.dpd([made.effect(10 * made.STEP, [made.program([(prizefx.COMMAND, [k], (0, 0))])], loops=1)], textures=[made.texture(), bytes(page)], shapes=shapes)
+    return made.pax(d, elements=((7, 0),))
+
+
+class Others(Drive):
+    """HP and MP orbs beside the Drive orb (whose own tests run here once more)"""
+
+    def test_each_kind_its_own_element(self):
+        els, lines, pics = self.build({prizefx.PRIZE: two_pages()})
+        got = {k: (els[k]["small"], els[k]["big"], len(els[k]["frames"])) for k in ("hporb", "mporb", "orb")}
+        self.assertEqual(got, {"hporb": (0.5, 1.5, 4), "mporb": (0.25, 0.75, 6), "orb": (0.5, 2, 8)})
+        tex = {k: els[k]["frames"][0]["batches"][0]["tex"] for k in got}
+        self.assertEqual(tex["hporb"], tex["orb"], "one page, one picture")
+        self.assertNotEqual(pics[tex["mporb"]], pics[tex["orb"]])
+        self.assertEqual([ln for ln in lines if "WARNING" in ln and "look for" in ln], [])
+
+    def test_the_hd_picture_of_its_own_page(self):
+        """-0.dds is the file's first page, -1.dds its second (checked on the PC's files): never the first one for all"""
+        plain = self.build({prizefx.PRIZE: two_pages()})[2]
+        els, _l, pics = self.build({prizefx.PRIZE: two_pages()}, hd=self.hd())
+        tex = {k: els[k]["frames"][0]["batches"][0]["tex"] for k in ("hporb", "mporb")}
+        self.assertNotIn(pics[tex["hporb"]], plain.values())
+        self.assertIn(pics[tex["mporb"]], plain.values(), "there is no -1.dds here: the file's own")
+
+    def test_one_kinds_failure_costs_only_that_kind(self):
+        real = prizefx.orb
+
+        def orb(src, pax, kh2, sort, *a):
+            if sort == "mporb":
+                raise ValueError("anything")
+            return real(src, pax, kh2, sort, *a)
+        with mock.patch.object(prizefx, "orb", side_effect=orb):
+            els, lines, _p = self.build({prizefx.PRIZE: two_pages()})
+        self.assertEqual({"orb", "hporb", "mporb"} & set(els), {"orb", "hporb"})
+        self.assertEqual(sum("WARNING" in ln and "MP orbs" in ln for ln in lines), 1, lines)
+
+    def test_no_file_is_one_line(self):
+        _e, lines, _p = self.build({})
+        self.assertEqual(sum("WARNING" in ln and "orbs" in ln for ln in lines), 1, lines)
+
+
+def battle(rows, name=b"przt", count=None):
+    body = struct.pack("<ii", 2, len(rows) if count is None else count)
+    for r in rows:
+        body += struct.pack("<H9Bx6H", *r)
+    return b"BAR\x01" + struct.pack("<i8x", 1) + struct.pack("<HH4sII", 2, 0, name, 32, len(body)) + body
+
+
+class Rows(unittest.TestCase):
+    ROWS = [(3, 1, 2, 9, 9, 9, 3, 4, 5, 6, 77, 50, 0, 0, 0, 0), (72, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)]
+
+    def write(self, raw, old=False):
+        with tempfile.TemporaryDirectory() as t:
+            kh2, out, lines = os.path.join(t, "kh2"), os.path.join(t, "out"), []
+            path = os.path.join(out, *prizefx.GEN)
+            if raw is not None:
+                os.makedirs(os.path.join(kh2, "kh2_first", "original"))
+                with open(os.path.join(kh2, "kh2_first", "original", "00battle.bin"), "wb") as f:
+                    f.write(raw)
+            if old:
+                os.makedirs(os.path.dirname(path))
+                with open(path, "w") as f:
+                    f.write("return {}")
+            r = prizefx.write_rows(kh2, out, lines.append)
+            return r, (rec.lua_dump(path) if os.path.isfile(path) else None), lines
+
+    def test_what_a_row_drops(self):
+        r, t, _l = self.write(battle(self.ROWS))
+        self.assertEqual(r, "ok")
+        rows = {int(k): v for k, v in t["rows"].items()}
+        self.assertEqual(rows, {3: [1, 2, 3, 4, 5, 6], 72: [0] * 6})     # no munny, no items; a row with nothing is a row
+
+    def test_a_failure_is_one_line_and_no_old_file(self):
+        for name, raw in (("no file", None), ("no table", battle(self.ROWS, name=b"xxxx")), ("too short", battle(self.ROWS, count=9)), ("no BAR", b"rubbish")):
+            with self.subTest(name):
+                r, t, lines = self.write(raw, old=True)
+                self.assertEqual((r, t), ("failed", None))
+                self.assertEqual(sum("WARNING" in ln for ln in lines), 1, lines)
+
+    def test_the_players_own_files(self):
+        kh2 = os.environ.get("KH2SORA_KH2")
+        if not kh2:
+            self.skipTest("KH2SORA_KH2 names no KH2 extract")
+        rows = prizefx.rows(kh2)
+        self.assertGreater(len(rows), 100)
+        self.assertIn(72, rows)
+
+
+class Sounds(unittest.TestCase):
+    def test_their_sounds_are_mined(self):
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sorabuild", "sounds", "mine", "mine_misc.py")
+        spec = importlib.util.spec_from_file_location("mine_misc_orbs", path)
+        mm = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mm)
+        want = {("hporb_land", 12), ("hporb_get", 16), ("mporb_land", 13), ("mporb_get", 17)}
+        self.assertLessEqual(want, set(mm.SYSTEM))
+        self.assertLessEqual({n for n, _i in want}, mm.OPTIONAL)
+
+
+
+class InTheConvert(unittest.TestCase):
+    def test_the_convert_writes_the_rows(self):
+        """builder/gmod/compile.py makes gen/prize.lua: after write_fx, from the KH2 files of this bake or the folder it is told"""
+        import inspect
+        from argparse import Namespace
+        from unittest import mock
+        from gmod import compile as conv
+        with mock.patch.object(conv.prizefx, "write_rows") as w:
+            conv.write_prizes(Namespace(kh2=None, bake="b", out="o"))
+            conv.write_prizes(Namespace(kh2="k", bake="b", out="o"))
+        self.assertEqual([c.args[:2] for c in w.call_args_list], [(os.path.join("b.work", "kh2"), "o"), ("k", "o")])
+        src = inspect.getsource(conv.build)
+        self.assertLess(src.index("    write_fx(args)\n"), src.index("    write_prizes(args)\n"))
 
 if __name__ == "__main__":
     unittest.main()

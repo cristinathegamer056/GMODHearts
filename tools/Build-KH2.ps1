@@ -25,7 +25,8 @@
 #   <Out>\out\forms\anti_{model,pose,motion}.bin, anti_bodyvol.json, params\body_anti.json (step form_anti: Anti Form, anti task 1b; the same rule)
 #   <Out>\out\boss\<b>\{<b>.json,ai.bdx,model.bin,skel.txt,motion.bin,pose.bin[,motion_2.bin,pose_2.bin][,capture_pose.bin][,ally_*]} (step boss_<b>: a boss of
 #                                                                              builder\boss\roster.py; built after the forms: a failure = one
-#                                                                              `WARNING boss <b>: ...` line, costs only him)
+#                                                                              `WARNING boss <b>: ...` line, costs only him). Heartless and Nobodies
+#                                                                              too (step mob_<b>, `WARNING enemy <b>: ...`)
 #   <Out>\out\floating_pose.bin                                                (step floating: KH2's Game Over motion, D-BOSS-89; a failure = one WARNING)
 #   <Out>\out\board\*                                                           (step board: KH2's skateboard, builder\deck; a failure = one WARNING)
 #   <Out>\out\leap_pose.bin                                                    (step leap: Sora's two motions onto the tram; only with Tram Common open; a failure = one WARNING)
@@ -75,7 +76,9 @@ function Get-OptFile($f, $k) { if ($k -like '*.*') { "${f}_$k" } else { "${f}_$k
 # each one's failure costs only that boss: one WARNING line, none of its files in <Out>. The names = builder\boss\roster.py names(); it also says
 # which files each of them has: --files = he needs them all, Axel also his capture motions on Sora's skeleton (without them nobody could beat him);
 # --extras = Roxas' capture motions (plan 4 Task 7), his weapons as models of their own (D-BOSS-55): none = a WARNING, the boss is kept
-$Bosses    = @('roxas', 'axel')
+$Bosses    = @('roxas', 'axel', 'sephiroth')
+# Heartless and Nobodies (builder\boss\mobs.py = roster.py MOBS), made the same way (step mob_<b>): no bosses, no fight of theirs is offered. One that fails costs only itself
+$Mobs      = @('shadow', 'dusk', 'soldier', 'neoshadow')
 # D-BOSS-89: small extras, a step each (its file: out\<step>_pose.bin): a failure is one WARNING line and costs only itself
 $OptSteps  = @('floating')
 # Sora's world costumes (costumes plan; builder\costume\roster.py KEYS / WORLDS): a step each, costume_<key> and costume_kb_<world>, files
@@ -249,6 +252,9 @@ try {
     $rc = Invoke-Logged $log @('-I', '-B', (Join-Path $Repo 'builder\kitmark.py'), $Kit, $Work)
     if ($rc -ne 0) { throw "kitmark failed (exit $rc), see $log" }
 
+    # The bosses' and the Heartless' and Nobodies' files: an own list, never a failure (one that a mod has changed costs only him); before the sounds are read. A disc has them in its main list
+    if (-not $IsPs2) { $null = Invoke-Logged $log @('-I', '-B', (Join-Path $Repo 'builder\boss\pickboss.py'), '--kit', $Kit, '--image', $img, '--work', $Work) }
+
     $sbpy = Join-Path $Repo 'builder\sorabuild\sorabuild.py'
     $rc = Invoke-Logged $log (@('-I', '-B', $sbpy, '--config', $cfgPath) + $Steps)
     if ($rc -ne 0) {
@@ -296,9 +302,9 @@ try {
     # plan 3: the bosses, after the forms (each optional: a failure is one WARNING line and costs only that boss)
     $bossHave = @()
     $bossFiles = @{}
-    foreach ($b in $Bosses) {
+    foreach ($b in $Bosses + $Mobs) {
         $why = ''
-        $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, "boss_$b")
+        $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, "$(if ($Mobs -contains $b) { 'mob' } else { 'boss' })_$b")
         if ($rc -ne 0) { $why = "its bake failed (exit $rc)" }
         $bossFiles[$b] = @(Get-BossFiles '--files' $b)
         if (-not $why -and -not $bossFiles[$b].Count) { $why = 'builder\boss\roster.py names no files of his' }
@@ -306,7 +312,9 @@ try {
             $bf = Join-Path $sbOut "boss\$b\$k"
             if (-not $why -and (-not (Test-Path -LiteralPath $bf) -or (Get-Item -LiteralPath $bf).Length -le 0)) { $why = "no $k" }
         }
-        if ($why) { Write-Output "Build-KH2: WARNING boss ${b}: $why; this build has no $b boss, see $log" } else { $bossHave += $b }
+        if (-not $why) { $bossHave += $b }
+        elseif ($Mobs -contains $b) { Write-Output "Build-KH2: WARNING enemy ${b}: $why; this build has no $b, see $log" }
+        else { Write-Output "Build-KH2: WARNING boss ${b}: $why; this build has no $b boss, see $log" }
     }
 
     # KH2's sharper pictures of the PC version (builder\hd\pickhd.py, own list, never a failure; Convert puts them in: builder\gmod\hdtex.py). A disc has none
@@ -471,6 +479,7 @@ try {
         foreach ($k in Get-BossFiles '--extras' $b) {   # fix M2: an extra missing costs only itself
             $bf = Join-Path $sbOut "boss\$b\$k"
             if (-not (Test-Path -LiteralPath $bf) -or (Get-Item -LiteralPath $bf).Length -le 0) {
+                if ($Mobs -contains $b) { Write-Output "Build-KH2: WARNING enemy ${b}: no $k (it is kept; Sora does not move in its reaction command), see $log"; continue }
                 Write-Output "Build-KH2: WARNING boss ${b}: no $k (the boss is kept; capture_*: Sora's models get no capture sequence, ally_*: his Keyblades do not fight for Sora), see $log"
                 continue
             }

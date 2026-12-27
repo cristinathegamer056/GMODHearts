@@ -12,7 +12,7 @@ Ring = require("lib.bossring") -- his places as every client gets them
 
 logs, chat, g2, cmds, hooks, cbs, nets = {}, {}, {}, {}, {}, {}, {}
 cv = {
-	kh2sora_feature_bosses = "0", kh2sora_boss_admins = "0", kh2sora_boss_level = "49", kh2sora_sora_level = "50", kh2sora_sora_level_data = "99", kh2sora_power_boosts = "0",
+	kh2sora_feature_bosses = "0", kh2sora_boss_admins = "0", kh2sora_boss_level = "49", kh2sora_sora_level = "50", kh2sora_sora_level_data = "99", kh2sora_power_boosts = "0", kh2sora_boss_difficulty = "1",
 	kh2sora_boss_ring = "900", kh2sora_boss_max = "8", kh2sora_debug_boss = "1", kh2sora_debug_tools = "1", kh2sora_hp_scale = "1", kh2sora_feature_propoverlap = "1",
 }
 function cvar(n)
@@ -142,11 +142,17 @@ do local F = require("kh2sora.core.bossfinish"); KH2Sora.BossScene = function(p)
 _G.ENT = {}
 assert(loadfile("addon/kh2sora/lua/entities/kh2sora_boss.lua"))()
 ENT = _G.ENT
+-- an enemy's: the boss's with its own file over it (ENT.Base), as GMod does it. tests/test_sv_mob.lua
+_G.ENT = {}
+for k, v in pairs(ENT) do _G.ENT[k] = v end
+assert(loadfile("addon/kh2sora/lua/entities/kh2sora_mob.lua"))()
+ENTS = { kh2sora_boss = ENT, kh2sora_mob = _G.ENT }
+_G.ENT = ENT
 made = {}
 _G.ents = { Create = function(class)
-	check.eq(class, "kh2sora_boss")
-	local e = { pos = Vector(), removed = false }
-	for k, f in pairs(ENT) do e[k] = f end
+	check.eq(ENTS[class] ~= nil, true, class)
+	local e = { pos = Vector(), removed = false, class = class }
+	for k, f in pairs(ENTS[class]) do e[k] = f end
 	function e:SetPos(v) self.pos = v end
 	function e:SetNW2Vector(k, v) self.nw2 = self.nw2 or {}; self.nw2[k] = v end
 	function e:SetNW2Float(k, v) self.nw2 = self.nw2 or {}; self.nw2[k] = v end

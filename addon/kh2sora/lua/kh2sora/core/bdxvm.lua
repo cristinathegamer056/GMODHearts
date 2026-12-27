@@ -268,14 +268,27 @@ BdxVM.poke = poke
 BdxVM.MAX_CTX = 64
 
 -- max_ctx: this VM's own cap (nil: MAX_CTX)
-function BdxVM.new(prog, calls, log, max_ctx)
+-- own = { n .. } | nil: work words that a thread with th.fighter (core/bossparty.lua) has for that fighter alone: KH2's script keeps "the player pressed" in one word, and there are several
+--   players here. A thread without a fighter has the common word, and a fighter who has written none yet reads that. Only where the script names the word itself (push.d.wp, pop.wp ..), not
+--   through an address it has kept
+--   BdxVM.peek_own(vm, fighter, a) -> what such a thread would read there
+function BdxVM.new(prog, calls, log, max_ctx, own)
+	local words
+	for _, n in ipairs(own or {}) do words = words or {}; words[BdxVM.WORK + n] = {} end
 	return {
+		own = words,
 		prog = prog, calls = calls or {}, log = log or function() end,
 		mem = {}, threads = {}, steps = 0, unknown = {},
 		free = {}, nctx = 0, entries = {}, cov = {}, nexec = 0, opn = {}, tagn = {},
 		count_coverage = true, -- set false to skip the per-step coverage counting (the live entity does)
 		max_ctx = max_ctx or BdxVM.MAX_CTX, refused = 0, budget = nil, budget_out = 0, calln = {}, call_log_all = false,
 	}
+end
+
+function BdxVM.peek_own(vm, who, a)
+	local w = vm.own and vm.own[a]
+	if w and w[who] ~= nil then return w[who] end
+	return peek(vm, a)
 end
 
 local function push(th, v) local s = th.stack; s[#s + 1] = tobit(v) end
@@ -353,6 +366,7 @@ local function run_(vm, th, max_steps)
 	local prog = vm.prog
 	local n = 0
 	local cov, opn, counting = vm.cov, vm.opn, vm.count_coverage
+	local own = th.fighter ~= nil and vm.own or nil
 	local budgeted = vm.budget ~= nil and not th.sync
 	while true do
 		if n >= max_steps then return "limit" end
@@ -380,6 +394,8 @@ local function run_(vm, th, max_steps)
 		local nextpc = th.pc + ins.size
 		local k = ADDR_KIND[name]
 		if name == "push" or name == "push.s" then push(th, a[1])
+		elseif own and k == "wp" and own[BdxVM.WORK + a[1]] and name == "push.d.wp" then push(th, BdxVM.peek_own(vm, th.fighter, BdxVM.WORK + a[1]))
+		elseif own and k == "wp" and own[BdxVM.WORK + a[1]] and name == "pop.wp" then own[BdxVM.WORK + a[1]][th.fighter] = pop(vm, th)
 		elseif k and name:sub(1, 7) == "push.d." then push(th, peek(vm, addr(vm, th, k, a[1])))
 		elseif k and name:sub(1, 5) == "push." then push(th, addr(vm, th, k, a[1]))
 		elseif k and name:sub(1, 4) == "pop." then poke(vm, addr(vm, th, k, a[1]), pop(vm, th))
@@ -529,13 +545,15 @@ end
 
 -- Starts trigger `key` as a NEW context and runs it now. A halted one stays in vm.threads (step_all goes on with it).
 -- Returns th, "done" | "yield" | "limit" | "budget"; no such trigger: nil, "done"; over the context cap: nil, "refused".
-function BdxVM.trigger(vm, key, args, max_steps)
+-- mark = { fighter =, only =, .. } | nil: what the new context has from its first instruction on (core/bossparty.lua)
+function BdxVM.trigger(vm, key, args, max_steps, mark)
 	local e = vm.prog.triggers[key]
 	if not e then return nil, "done" end
 	local nk = (vm.tagn[key] or 0) + 1
 	vm.tagn[key] = nk
 	local th = BdxVM.spawn(vm, e, args, "trigger" .. key .. "#" .. nk)
 	if not th then return nil, "refused" end
+	for k, v in pairs(mark or {}) do th[k] = v end
 	local r = run(vm, th, max_steps or 100000)
 	if r == "done" then reap(vm) end
 	return th, r

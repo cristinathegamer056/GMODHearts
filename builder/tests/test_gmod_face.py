@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import struct
 import sys
 import tempfile
@@ -117,7 +118,8 @@ class Bosses(unittest.TestCase):
         for n, has in bosses.items():
             obj = roster.BOSSES[n].obj
             # his mouth lies above his eyes on the skin (DATA B_EX110_LV99: v 18 and 68), the other way round than Sora's
-            files[f"obj/{obj}.mdlx"] = mdlx([texa(px=[20] * 32 + [60] * 32, v=20, **EYES), texa(px=[21] * 16 + [70] * 16, v=4, **MOUTH)] if has else [])
+            t = 0 if n == "sephiroth" else 1   # (DATA N_HB630: his face is on the first picture)
+            files[f"obj/{obj}.mdlx"] = mdlx([texa(px=[20] * 32 + [60] * 32, v=20, tex=t, **EYES), texa(px=[21] * 16 + [70] * 16, v=4, tex=t, **MOUTH)] if has else [])
             p = os.path.join(d, "bake", "out", "boss", n)
             os.makedirs(p, exist_ok=True)
             for f in roster.outputs(n):
@@ -133,13 +135,14 @@ class Bosses(unittest.TestCase):
             path = path.replace("\\", "/")
             if any(f"/boss/{n}/" in path for n in broken):
                 raise ValueError("a broken model")
-            skin = np.full((64, 64, 4), 200, np.uint8)
+            seph = "/boss/sephiroth/" in path
+            skin = np.full((64, 128 if seph else 64, 4), 200, np.uint8)
             if "/boss/" in path:
                 skin[20:24, :8], skin[4:8, :4] = 20, 21
             else:
                 skin[8:12, :8], skin[20:24, :4] = skins["sora"], 7
-            tx = types.SimpleNamespace(w=64, h=64, bgra=skin.tobytes())
-            return types.SimpleNamespace(textures=[None, tx])
+            tx = types.SimpleNamespace(w=skin.shape[1], h=64, bgra=skin.tobytes())
+            return types.SimpleNamespace(textures=[tx, None] if seph else [None, tx])
         out, log = os.path.join(d, "addon"), []
         with mock.patch.object(face.msetraw, "_kh2bin", lambda: kb), mock.patch.object(face.skrg, "read", model), \
                 mock.patch.object(face.forms, "available", lambda bake: []), mock.patch.object(face.floating, "faces", lambda bake: {}):
@@ -173,6 +176,16 @@ class Bosses(unittest.TestCase):
         self.assertIn("slot = { [30] = 0, [33] = 1 }", mouth)
         self.assertIn("motion = {\n[10] = { { 1, 22, 1 }, { 1, 22, 33 } },\n}", mouth, "his motions by their slot, only the ranges of a picture script")
         self.assertTrue(any("boss_axel" in x for x in log), log)
+
+    def test_a_boss_whose_face_is_on_another_picture(self):
+        """DATA N_HB630.mdlx: both blocks name texture 0, 512 x 256; the game has to know which material it is and how big. Axel's row says nothing of it, as ever"""
+        (text, _, _), (text2, mats2, log) = self.both({"axel": True, "sephiroth": True})
+        his = text2[text2.index("boss_sephiroth = {"):]
+        self.assertTrue(his.startswith("boss_sephiroth = { tex = 0, sw = 128, sh = 64,"), his[:80])
+        self.assertIn("eyes = { u = 0, v = 20, w = 8, h = 4,", his)
+        self.assertIn("boss_sephiroth.vtf", mats2)
+        self.assertIn("boss_axel = {\neyes = {", text2)
+        self.assertFalse([x for x in log if "no moving face" in x or "WARNING" in x], log)
 
     def test_a_broken_boss_costs_only_his_own_face(self):
         (text, mats, _), (text2, mats2, log) = self.both({"axel": True}, broken=("axel",))
@@ -288,6 +301,29 @@ class Real(unittest.TestCase):
         self.assertEqual(len(rows), 27)
         self.assertEqual({r[2] for rs in rows.values() for r in rs}, {10, 11, 32, 33, 35, 65, 66, 86, 95, 96})
         self.assertTrue(all(s in {**e["slot"], **m["slot"]} for rs in rows.values() for _, _, s in rs))
+
+    def test_sephiroth(self):
+        """KH2SORA_SEPH_FACE = a folder with his baked files (sephiroth.json, model.bin), KH2SORA_KH2 = a KH2 extract with his obj/N_HB630.mdlx"""
+        his, kh2 = os.environ.get("KH2SORA_SEPH_FACE"), os.environ.get("KH2SORA_KH2")
+        if not (his and kh2):
+            self.skipTest("KH2SORA_SEPH_FACE, KH2SORA_KH2 not set")
+        tex = face.boss_tex("sephiroth")
+        with open(os.path.join(kh2, "obj", "N_HB630.mdlx"), "rb") as f:
+            k = types.SimpleNamespace(read=lambda n, b=f.read(): b)
+        tab, atlas, err = face.body(k, "N_HB630", face.skin_of(os.path.join(his, "model.bin"), tex), tex)
+        e, m = tab["eyes"], tab["mouth"]
+        self.assertEqual([e[x] for x in ("u", "v", "w", "h", "n", "dfl")], [48, 16, 96, 48, 10, 8])
+        self.assertEqual([m[x] for x in ("u", "v", "w", "h", "n", "dfl")], [44, 96, 32, 32, 10, 0])
+        self.assertLess(err, 3)
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "out", "boss"))
+            shutil.copytree(his, os.path.join(d, "out", "boss", "sephiroth"))
+            rows, caps = face.boss_motions(d, "sephiroth"), face.captures(d)
+        self.assertEqual({r[2] for rs in rows.values() for r in rs}, {1, 7, 11, 35, 65, 67, 75, 77, 85, 86})
+        self.assertTrue(all(s in {**e["slot"], **m["slot"]} for rs in rows.values() for _, _, s in rs))
+        self.assertEqual({r[2] for r in caps["sephiroth_cap252"]}, {41, 88}, "Sora's own faces: Block")
+        self.assertIn((0, 74, 90), caps["sephiroth_cap253"])
+        self.assertEqual({r[2] for r in caps["sephiroth_cap254"]}, {87, 88}, "held")
 
 
 if __name__ == "__main__":

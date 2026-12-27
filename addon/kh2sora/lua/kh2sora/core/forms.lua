@@ -25,6 +25,9 @@
 --     { is = true } it IS Anti; no `anti` = neither. noMenu = KH2 never offers it (a request is refused "nomenu"; a player who wants it in his
 --     list pays pickCost, the host's switch is pickFeature: Forms.picks / Forms.pick_cost, D-AF-17), fixedBars = its form
 --     gauge has no level (Drive.enter), noKeyblade = no Keyblade is drawn or swung, ownAbilities = false: Sora's own combo abilities do not count
+--     squareCombo = Square in a swing's window asks the form's own rows (Combo.square): Anti's F310 (D-AF-11)
+--     squareBlow = Square in a blow asks his row Id 40 (Combo.retaliate); reflectRow = Attack in the Reflect asks his row Id 39 (Combo.press ctx.reflect).
+--     The three say that he has such a row, whatever his abilities (D-GC-5); a form without the word has none, or it is not built
 --     anti task 6: bodyHits = the file with the shapes on its body that hit (core/bodyvol.lua), hands 0: no Keyblade window is swept
 --     final task 3: moveIn = { [mode] = { a, b } } GFR (b excluded) of the take-off / Land in which the stick works (range 41; in such a take-off the
 --     speed is the stick's at once: no range 42), lockTurn = { [mode] = { a, b, deg } } he turns to his target there (range 28)
@@ -92,6 +95,8 @@ Forms.DEFS = {
 		hands = 2,
 		noMagic = true,
 		square = 11,
+		squareCombo = true,
+		squareBlow = true,
 		roll = false,
 		anti = { add = 1 },
 		src = {
@@ -105,6 +110,8 @@ Forms.DEFS = {
 			growth = "DATA 00battle fmlv form 1 Growth; base = Growth - 1 EXE; LV1-2 GUESS-light (form-get path not traced)",
 			noMagic = "DATA 03system cmd DisableForm bit 1",
 			square = "DATA 00battle ptya Id 11: B330, no Guard",
+			squareCombo = "DATA 00battle ptya pointer 2 Id 12 (B304), 38 (B332), Ability 0",
+			squareBlow = "DATA 00battle ptya pointer 2 Id 40 (B331), Ability 0",
 			roll = "DATA P_EX100_BTLF.mset: no slot 838 (drive task 1 pin)",
 		},
 	},
@@ -125,10 +132,12 @@ Forms.DEFS = {
 		shoots = true,
 		noMagic = false,
 		square = nil,
+		squareBlow = true,
 		roll = false,
 		anti = { add = 1 },
 		src = {
 			cost = "DATA 03system cmd Id 7 Cost",
+			squareBlow = "DATA 00battle ptya pointer 3 Id 40 (C330), Ability 0; no Id 12 / 38",
 			prty = "DATA 03system pref prty moveset 3 (row 2); takeoffGfr / takeoffNoIntent: P_EX100_MAGF.mset slot 14 frame trigger 0 @7, range 1 from 11",
 			plyr = "DATA 03system pref plyr, Wisdom's record via PHYS_REF 28.3, not re-read",
 			items = "DATA 00battle plrp Character 0x82 Id 0: no 162 / 163 (combo limits 3 / 3 / 1)",
@@ -155,6 +164,8 @@ Forms.DEFS = {
 		hands = 1,
 		noMagic = true,
 		square = 11,
+		squareCombo = true,
+		reflectRow = true,
 		guard = true,
 		roll = true,
 		ownRoot = true, -- gen/limit_rootmotion.lua: his swings, Limits and Roll move by his own tracks (Loco.set_root(t, 3))
@@ -170,6 +181,8 @@ Forms.DEFS = {
 			jump = "EXE: Sora's own High Jump does not count in a form; none of its own -> prty 285",
 			noMagic = "DATA 03system cmd 2 DisableForm bit 3",
 			square = "DATA 00battle ptya pointer 66 Id 11",
+			squareCombo = "DATA 00battle ptya pointer 66 Id 12 (K322, the Guard), Ability 0",
+			reflectRow = "DATA 00battle ptya pointer 66 Id 39 (K303), Ability 0; EXE",
 			roll = "DATA P_EX100_KH1F.mset slot 838",
 		},
 	},
@@ -225,6 +238,7 @@ Forms.DEFS = {
 		noKeyblade = true,
 		noMagic = true,
 		square = 11,
+		squareCombo = true,
 		roll = false,
 		noMenu = true,
 		pickCost = 3, -- ours (decided, 2026-12-26): the price when a player chooses it himself; KH2 has none
@@ -240,6 +254,7 @@ Forms.DEFS = {
 			noKeyblade = "DATA P_EX100_HTLF.mset: no weapon range",
 			noMagic = "DATA 03system cmd DisableForm bit 6",
 			square = "DATA 00battle ptya pointer 6 Id 11: F311, no Guard",
+			squareCombo = "DATA 00battle ptya pointer 6 Id 12: F310, Ability 0; the player's rows are his body's own (00objentry +0x4E, EXE)",
 			roll = "DATA P_EX100_HTLF.mset: no slot 838",
 			noMenu = "EXE: only the roll gives it",
 			fixedBars = "EXE: bars = AntiFormDriveCount - 2 + 3, no level",

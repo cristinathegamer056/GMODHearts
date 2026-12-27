@@ -6,6 +6,9 @@
 -- The map's fog and exposure are off for all of it.
 -- A boss whose table has a room of layers instead of a glass (Data Axel, builder/arena/roombake.py) gets that: floor and ceiling at KH2's own size,
 -- its plain colour behind them; all else is the same.
+-- Sephiroth's is a land with a sky (builder/arena/depthsbake.py): first the sky and all that is farther than 40 m, a tenth of its size round the eye (core/arena.lua near: every map's far
+-- clipping is nearer than KH2's castle), then the depth is cleared and floor and rock come at their own size. Nothing near stands behind anything far (looked at offline, 60 views). KH2 gives the
+-- figures the colour of the ground they are over there, and so do we (core/townsky.lua).
 -- With nobody fighting nothing here runs and no picture is loaded: KH2Sora.BossAdd (cl_boss.lua) wakes it, it ends with the last boss.
 --   KH2Sora.ArenaWake()                 a boss is here
 --   KH2Sora.ArenaWarm(add, boss)        cl_fxready.lua: add(key, fn) for the table and each picture
@@ -19,11 +22,15 @@
 -- could want to see (user's wish, D-TOWN-24); its plain floor (cl_townarena.lua) is for a build without the picture. Log: "ARENA on ..", "ARENA off why=..", "ARENA <what is missing>"
 local Arena = include("kh2sora/core/arena.lua")
 local ArenaData = include("kh2sora/core/arenadata.lua")
-assert(Arena and ArenaData, "kh2sora: a core file of cl_arena.lua did not load")
+local Sky = include("kh2sora/core/townsky.lua")
+assert(Arena and ArenaData and Sky, "kh2sora: a core file of cl_arena.lua did not load")
 if not KH2Sora.ArenaShadow then include("kh2sora/cl_arenashadow.lua") end
 local Shadow = KH2Sora.ArenaShadow
 
-local cv = CreateClientConVar("kh2sora_boss_arena", "1", true, false, "Boss fights: 1 = in KH2's own arena, 0 = on the normal map, but in Twilight Town's hidden arena always in KH2's own (this client only)", 0, 1)
+local cv = CreateClientConVar("kh2sora_boss_arena", "1", true, true, -- (told to the server: sv_ring.lua, does the rock stop attacks)
+	 "Boss fights: 1 = in KH2's own arena, 0 = on the normal map, but in Twilight Town's hidden arena always in KH2's own (this client only)", 0, 1)
+local cvRoom = CreateClientConVar("kh2sora_boss_room", "1", false, true, "set by the mod: 0 = this PC could not show the boss's own arena, the fight is on the normal map") -- (told to the server: sv_ring.lua)
+local function tellRoom(yes) if cvRoom:GetBool() ~= yes then RunConsoleCommand("kh2sora_boss_room", yes and "1" or "0") end end
 local HOOK = "kh2sora_arena"
 -- building: ms a frame, or half of a long frame up to MOST (a slow PC, a game that still loads), MOST in any case after LATE s and behind the black of KH2's start scene; corners between two looks at the clock
 local SLICE, MOST, LATE, PIECE = 4, 50, 1, 400
@@ -33,7 +40,7 @@ local SHADE = 160 -- u past the ring that the floor's heights are taken: a fight
 local LIGHT = 1 -- the fighters as their pictures are, from every side, whatever the map's light is (FOOTAGE, by one picture: hair and skin nearly as in the video, his black shorts lighter)
 local DRAWN_LATE = { "beam" } -- of the map's own things these are drawn after us: hidden while the glass is there
 
-local data = nil -- gen/arena.lua's | false = none; read at the first boss
+local data = {} -- [ArenaData.file(boss)] = that table | false = none; each is read at the first fight against a boss whose room it has
 local place = nil -- the fight he is or was in: { ent, name, x, y, z, r, yaw }
 local on = nil -- the glass on his screen now: { place, E, k, glass, glow, clouds, wall, floor, high = { { mat, mesh, layer } }, world }
 local bad = nil -- the boss entity whose glass did not work: his fight stays on the map
@@ -94,6 +101,7 @@ end
 
 local function fail(what)
 	bad = place and place.ent
+	tellRoom(false)
 	drop("error")
 	log("ARENA %s: this fight stays on the map", tostring(what))
 end
@@ -129,6 +137,35 @@ local function build(o, piece)
 	end
 	o.surf = Arena.surface(known, p.r + SHADE, p.r)
 	piece("ground")
+	if E.land then
+		o.parts, o.sky, o.flat = { sky = {}, far = {}, floor = {}, near = {} }, Matrix(), o.surf.flat
+		for _, l in ipairs(E.layers) do
+			local t = l.part == "floor" and Arena.lay(l.tris, k, known, piece, p.r) or l.part == "near" and Arena.raise(l.tris, k, o.surf) or Arena.lay(l.tris, k)
+			piece("table")
+			for i, v in ipairs(t) do
+				t[i] = { pos = Vector(v.x, v.y, v.z), u = v.u, v = v.v, color = Color(v.r, v.g, v.b, v.a) }
+				if i % PIECE == 0 then piece("corners") end
+			end
+			local mat = material(l.mat)
+			piece(l.mat)
+			local to = o.parts[l.part]
+			to[#to + 1] = { mat = mat, mesh = keep(meshOf(mat, t)), layer = l, move = Matrix() }
+			piece("mesh")
+		end
+		for _, line in ipairs(E.lacks) do log("ARENA %s", line) end
+		local cog = E.cogs
+		local mat = cog and Material(cog.mat)
+		if cog and mat:IsError() then log("ARENA the picture %s did not load: no cogs", cog.mat) cog = nil end
+		if cog then
+			piece(cog.mat)
+			local t = {}
+			for i, v in ipairs(Arena.lay(cog.tris, k)) do t[i] = { pos = Vector(v.x, v.y, v.z), u = v.u, v = v.v, color = Color(v.r, v.g, v.b, v.a) } end
+			o.cogs = { mat = mat, mesh = keep(meshOf(mat, t)), at = cog.at, move = Matrix() }
+		end
+		if E.light then o.light = { faces = Sky.faces(E.light.faces), colours = E.light.colours, c = c, s = s, of = setmetatable({}, { __mode = "k" }) } end
+		o.ready = true
+		return
+	end
 	if E.layers then -- a room: its floor and its ceiling, each in the table's order
 		o.floor, o.high, o.top, o.flat = {}, {}, math.huge, true
 		for _, l in ipairs(E.layers) do
@@ -278,8 +315,86 @@ local function room(o, r, g, b)
 	pop()
 end
 
+local function land(o, r, g, b)
+	local gfr, p, eye = CurTime() * 60, o.place, EyePos()
+	r, g, b = Arena.gain(r * FULL), Arena.gain(g * FULL), Arena.gain(b * FULL)
+	local function lay(list, solid, mark)
+		for _, l in ipairs(list) do
+			if solid == nil or l.layer.solid == solid then
+				SHIFT.x, SHIFT.y = ArenaData.shift(l.layer, gfr)
+				l.move:SetTranslation(SHIFT)
+				l.mat:SetMatrix("$basetexturetransform", l.move)
+				tint(l.mat, r, g, b)
+				render.SetMaterial(l.mat)
+				if mark then shaded(o, "mark", l.layer.shade == true) end
+				l.mesh:Draw()
+			end
+		end
+	end
+	local x, y, z, s = Arena.near(eye.x, eye.y, eye.z, p.x, p.y, p.z)
+	local function round(m, tx, ty, tz, roll, size)
+		m:Identity()
+		m:SetTranslation(Vector(tx, ty, tz))
+		m:SetAngles(Angle(0, p.yaw, roll))
+		m:Scale(Vector(size, size, size))
+		push(m)
+	end
+	round(o.sky, x, y, z, 0, s)
+	cam.IgnoreZ(true)
+	render.OverrideDepthEnable(true, false)
+	lay(o.parts.sky)
+	render.OverrideDepthEnable(false)
+	cam.IgnoreZ(false)
+	lay(o.parts.far, true)
+	pop()
+	if o.cogs then
+		tint(o.cogs.mat, r, g, b)
+		render.SetMaterial(o.cogs.mat)
+		for _, c in ipairs(o.cogs.at) do -- they turn in their own plane, which looks at the arena (depthsbake.py: about the way back)
+			local cx, cy, cz = Arena.fan(c.at, 0, o.k, p.yaw, 0)
+			round(o.cogs.move, x + cx * s, y + cy * s, z + cz * s, -math.deg(c.turn) * gfr % 360, s * c.size)
+			o.cogs.mesh:Draw()
+			pop()
+		end
+	end
+	push(o.sky)
+	lay(o.parts.far, false)
+	pop()
+	render.ClearDepth()
+	push(o.world)
+	lay(o.parts.floor, true, true)
+	shaded(o, "mark", false)
+	shaded(o, "lay", o, push, pop)
+	lay(o.parts.near, true)
+	lay(o.parts.near, false)
+	pop()
+end
+
+-- a land's colour for a figure: by the face under him, 16 a KH2 frame at most from one to the next (core/townsky.lua) -> { r, g, b, dark }, 128 = as he is | nil: no such colours
+local function colourOf(o, ent)
+	local L, p = o.light, o.place
+	if not L then return nil end
+	local at, now = ent:GetPos(), CurTime()
+	local dx, dy = (at.x - p.x) / o.k, (at.y - p.y) / o.k
+	local got = L.of[ent]
+	if got and got.t == now then return got end
+	local to = Sky.colour(L.colours, (Sky.number(L.faces, dx * L.c + dy * L.s, dy * L.c - dx * L.s, (at.z - p.z) / o.k)))
+	if got then Sky.ease(got, to, math.max(now - got.t, 0) * 60) else
+		got = { to[1], to[2], to[3], to[4] }
+		L.of[ent] = got
+	end
+	got.t = now
+	return got
+end
+local LINEAR = 2.2 -- (cl_townsky.lua GAMMA: the engine's light is linear, KH2's colours are not)
+local function lit(o, ent)
+	local c = ent and colourOf(o, ent) or o.light and o.light.colours[1]
+	if c then render.ResetModelLighting((c[1] / 128) ^ LINEAR, (c[2] / 128) ^ LINEAR, (c[3] / 128) ^ LINEAR) end
+end
+
 local function floor(o, light)
 	local r, g, b = shades(light)
+	if o.E.land then return land(o, r, g, b) end
 	if o.E.layers then return room(o, r, g, b) end
 	local p, eye, gfr = o.place, EyePos(), CurTime() * 60
 	if #o.clouds > 0 then
@@ -360,6 +475,7 @@ local function casters(o)
 	others(o, function(e)
 		if not (e.kh2sora_boss or e.kh2sora_ally) then list[#list + 1] = { ent = e, kind = "fighter", draw = function() other(e) end } end
 	end)
+	if o.light then for _, f in ipairs(list) do f.dark = (f.ent and colourOf(o, f.ent) or o.light.colours[1])[4] / 128 end end
 	return list
 end
 
@@ -395,11 +511,12 @@ local function all(o)
 	for i = 1, n do
 		local q = queue[i]
 		if type(q.key) == "string" or IsValid(q.key) then
+			lit(o, type(q.key) ~= "string" and q.key or nil)
 			q.fn(q.a, q.b)
 			if type(q.key) ~= "string" and q.key:IsPlayer() then weapon(q.key) end
 		end
 	end
-	others(o, other)
+	others(o, function(e) lit(o, e) other(e) end)
 	local me = LocalPlayer()
 	if me.Alive and not me:Alive() and up(me) then -- (as on the map after his death: his own body lies there, when he does not float)
 		local rag = me:GetRagdollEntity()
@@ -432,7 +549,7 @@ local function inFight(p)
 	return up(p) or KH2Sora.BossOf(p) == on.place.ent or KH2Sora.BossScene ~= nil and KH2Sora.BossScene(p) ~= nil or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(p) > 0
 end
 
-local function hides(p) return p:IsPlayer() and not inFight(p) end
+local function hides(p) return p.kh2sora_mob == true or p:IsPlayer() and not inFight(p) end -- (Heartless and Nobodies: outside, always)
 local function nameOff() -- GMod's name under the crosshair: true = not drawn
 	local e = LocalPlayer():GetEyeTrace().Entity
 	if IsValid(e) and hides(e) then return true end
@@ -484,7 +601,7 @@ local function show(o) -- it is all there: from here on this screen is the glass
 end
 
 local function start(p)
-	local E, why = ArenaData.entry(data or nil, p.name)
+	local E, why = ArenaData.entry(data[ArenaData.file(p.name)] or nil, p.name)
 	if not E then error(why, 0) end
 	local o = { place = p, E = E, k = ArenaData.scale(E, p.r), meshes = {}, clouds = {}, wall = {}, born = CurTime(), worst = 0, sum = 0, what = "-" }
 	o.co = coroutine.create(build)
@@ -524,9 +641,10 @@ local function look()
 	end
 end
 
-local function readData()
-	data = false
-	KH2Sora.GenLoad:when("kh2sora/gen/arena.lua", { mine = true, once = true }, function(t) data = t or false end)
+local function readData(boss)
+	local rel = ArenaData.file(boss)
+	data[rel] = false
+	KH2Sora.GenLoad:when(rel, { mine = true, once = true }, function(t) data[rel] = t or false end)
 end
 
 -- a fight may come (cl_fxready.lua: he has fought lately): the table, then each picture, as pieces of its list. Asked again and again:
@@ -534,9 +652,10 @@ end
 local warmed = nil
 function KH2Sora.ArenaWarm(add, boss)
 	if warmed == boss or not asked() then return end
-	if data == nil then return add("arena table", readData) end
+	local t = data[ArenaData.file(boss)]
+	if t == nil then return add("arena table", function() readData(boss) end) end
 	warmed = boss
-	local E = data and ArenaData.entry(data, boss)
+	local E = t and ArenaData.entry(t, boss)
 	if not E then return end
 	for _, name in ipairs(ArenaData.mats(E)) do add(name, function() Material(name) end) end
 end
@@ -555,12 +674,12 @@ local function think()
 		scene = KH2Sora.BossScene ~= nil and KH2Sora.BossScene(me) ~= nil, down = KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0 })
 	if on and (not want or on.place ~= place) then drop(not here and "boss gone" or not asked() and "setting" or "not fighting") end
 	if want and not on then
-		if data == nil then
-			readData()
+		if data[ArenaData.file(place.name)] == nil then
+			readData(place.name)
 			return -- (a frame of its own)
 		end
 		local ok, err = pcall(start, place)
-		if not ok then fail(err) end
+		if ok then tellRoom(true) else fail(err) end
 	end
 	if on and not on.ready then step() end
 	if on and on.ready then look() end
@@ -572,7 +691,9 @@ end
 
 function KH2Sora.ArenaLoads()
 	if on then return not on.ready end
-	return asked() and data ~= false and not (place and bad == place.ent)
+	local boss = KH2Sora.BossOf(LocalPlayer())
+	local name = place and place.name or boss and boss:GetBossName() or "" -- (it may be asked before the first Think of a fight)
+	return asked() and data[ArenaData.file(name)] ~= false and not (place and bad == place.ent)
 end
 
 function KH2Sora.ArenaWake() hook.Add("Think", HOOK, think) end

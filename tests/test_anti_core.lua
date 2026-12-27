@@ -64,3 +64,32 @@ check.run("bodyvol_two_sets", function()
 	for _, s in ipairs(BodyVol.step("a332", 0, 164, pos, 0, "anti")) do seen[s.win.atkp] = (seen[s.win.atkp] or 0) + 1 end
 	check.eq(seen[455], nil, "Power 0: the deflect row never hits"); check.eq(seen[454], nil); check.eq(seen[553], 132); check.eq(seen[554], 7)
 end)
+
+-- D-AF-11: Square in a combo = his row Id 12, F310 (EXE)
+local Abil = require("kh2sora.core.abil")
+local function sq(cs, t)
+	local c = { form = 6, own = true, air = false, motion = "a300", gfr = 30, connected = true, limits = Forms.limits(6, nil), stats = {} }
+	for k, v in pairs(t or {}) do c[k] = v end
+	return Combo.square(cs, c)
+end
+check.run("F310: his own table's row 12 without any ability, in a swing's window, and it counts as a swing", function()
+	Combo.set_data(ref, 6)
+	local cs = { d74 = 1, d75 = 1 }
+	local e, via = sq(cs)
+	check.eq(e and e.name, "A310"); check.eq(e.id, 12); check.eq(e.slot, 644); check.eq(e.air, false); check.eq(e.finisher, false); check.eq(via, "square"); check.eq(cs.d74, 2); check.eq(cs.d75, 1)
+	check.eq(sq(cs, { motion = "a310", gfr = 78 }).name, "A310", "KH2 has no rule against the same one again"); check.eq(cs.d74, 3)
+	local none, why = sq({ d74 = 1, d75 = 1 }, { gfr = 25 }); check.eq(none, nil); check.eq(why, "nowindow")
+	none, why = sq({ d74 = 1, d75 = 1 }, { motion = "a310", gfr = 77 }); check.eq(why, "nowindow")
+	none, why = sq({ d74 = 1, d75 = 1 }, { motion = "idle" }); check.eq(why, "free", "standing: the dash, as always")
+end)
+check.run("F310: never where a finisher is due (EXE asks EXE for a plain row), nor in the air, nor after a miss, Combo Master or not", function()
+	for _, d75 in ipairs({ 1, 2 }) do
+		local cs = { d74 = 3, d75 = d75 }
+		local e, why = sq(cs, { motion = "a302", gfr = 40 }); check.eq(e, nil); check.eq(why, "noeligible"); check.eq(cs.d74, 3, "lost, not counted")
+	end
+	local e, why = sq({ d74 = 2, d75 = 1 }, { motion = "a304", gfr = 56 }); check.eq(e, nil, "in a finisher's window"); check.eq(why, "noeligible")
+	e, why = sq({ d74 = 3, d75 = 1 }, { motion = "a302", gfr = 40, nofinish = true }); check.eq(e and e.name, "A310", "no finishers now (EXE): no limit")
+	e, why = sq({ d74 = 1, d75 = 1 }, { air = true }); check.eq(e, nil); check.eq(why, "noeligible")
+	local cs = { d74 = 1, d75 = 1 }
+	e, why = sq(cs, { connected = false, limits = Abil.limits({ combomaster = 1 }) }); check.eq(e, nil); check.eq(why, "refused"); check.eq(cs.d74, 1)
+end)

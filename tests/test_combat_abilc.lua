@@ -57,7 +57,7 @@ for k, v in pairs(ref.atkp) do atkp[k] = v end
 atkp[7] = { power = 100, react = 0, ks1 = 0, ks2 = 0 }
 atkp[8] = { power = 100, react = 0, ks1 = 0, ks2 = 0, revenge = 24 }
 atkp[1582] = { power = 100, react = 4, ks1 = 20, ks2 = 5, interval = 10, subs = { { power = 100, react = 4, ks1 = 20, ks2 = 5, interval = 10 },
-	{ power = 25, react = 4, ks1 = 5, ks2 = 5, interval = 10 } } }
+	{ power = 25, react = 4, ks1 = 5, ks2 = 5, interval = 0 } } } -- (DATA 00battle: the second row has none)
 atkp[1583] = { power = 65, react = 3, ks1 = 125, ks2 = 0 }
 local plans = {}
 _G.KH2Sora = {
@@ -179,6 +179,47 @@ check.run("abilc_twin_window_boss", function() -- the boss counts damage and kar
 	near = { b }; play("a301", 48)
 	check.eq(table.concat(got, " "), "100/0 100/24 100/24")
 	KH2Sora.BossCanHit, KH2Sora.BossTakeHit = nil, nil
+end)
+check.run("abilc_boss_away", function() -- EXE: nobody looks at him while his script has him out of reach, so no hit is used up
+	local b, got, away = npc(50), {}, true
+	b.kh2sora_boss = true
+	KH2Sora.BossCanHit = function() return true end
+	KH2Sora.BossAway = function() return away end
+	KH2Sora.BossTakeHit = function(_, _, row) if away then return true end got[#got + 1] = row.power end
+	near = { b }
+	n = n + 1
+	local prev = {}
+	for g = 0, 72, 2 do
+		away = g < 8
+		local s = { atk = "a321", swing = n, gfr = g, pos = V(0, 0, 0), yaw = 0 }
+		KH2Sora.CombatStep(ply, prev, s); hooks.FinishMove(ply); prev = s
+	end
+	check.eq(table.concat(got, " "), "100 25 65", "back at GFR 8: all three still there")
+	KH2Sora.BossCanHit, KH2Sora.BossTakeHit, KH2Sora.BossAway = nil, nil, nil
+end)
+check.run("abilc_slash_made_up", function() -- D-GC-11 (ours): a spin hit he was out of reach for lands with the slam; never more than the three
+	local function go(from, till)
+		local b, got, away = npc(50), {}, false
+		b.kh2sora_boss = true
+		KH2Sora.BossCanHit = function() return true end
+		KH2Sora.BossAway = function() return away end
+		KH2Sora.BossTakeHit = function(_, _, row) got[#got + 1] = row.power end
+		near = { b }
+		n = n + 1
+		local prev = {}
+		for g = 0, 72, 2 do
+			away = g >= from and g < till
+			local s = { atk = "a321", swing = n, gfr = g, pos = V(0, 0, 0), yaw = 0 }
+			KH2Sora.CombatStep(ply, prev, s); hooks.FinishMove(ply); prev = s
+		end
+		KH2Sora.BossCanHit, KH2Sora.BossTakeHit, KH2Sora.BossAway = nil, nil, nil
+		table.sort(got)
+		return table.concat(got, " ")
+	end
+	check.eq(go(99, 99), "25 65 100", "there all the time: the three, no fourth")
+	check.eq(go(4, 38), "25 65 100", "away for the second turn: the slam brings it")
+	check.eq(go(0, 36), "25 65 100", "away for the whole spin")
+	check.eq(go(4, 60), "100", "away to the end: nothing out of the air")
 end)
 check.run("abilc_off", function()
 	cv.kh2sora_feature_abilities_c = "0"

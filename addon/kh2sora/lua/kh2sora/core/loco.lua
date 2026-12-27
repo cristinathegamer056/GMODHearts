@@ -86,9 +86,9 @@
 --       Vicinity Break 180) reach Combo only with it. Task 3: a swing inside range 27 NO_HIT (Combo.motion_info(...).nohit:
 --       Explosion 32..64, DATA mset) holds s.iframes > 0 with it (A212's rule for every swing that has the range). A315 (root z 0, then 100 cm back) and A319 run on the existing paths.
 --     abilities_c task 3: input.abil_c = bool (kh2sora_feature_abilities_c), base Sora only (a form's own Id 12 / 38 / 39 / 40 rows are
---       not read here): the stage C stats reach Combo only with it. Square (input.roll_pressed) in a swing = Combo.square, after jump and
+--       not read here but by square_form / retaliate_form / reflect_c: no ability, whatever input.abil_c is): the stage C stats reach Combo only with it. Square (input.roll_pressed) in a swing = Combo.square, after jump and
 --       before Guard / roll ("free" goes on to them; any other no = the press is lost); in a blow past AerialRec's gate =
---       Combo.retaliate (jump = Aerial Recovery is asked first: GUESS, the order inside EXE); the attack press in Reflect
+--       Combo.retaliate (jump = Aerial Recovery is asked first, EXE); the attack press in Reflect
 --       from its free GFR 40 = Combo.press with ctx.reflect. s.ev.cabil = { via } at their start (also Magnet Burst's, via "pick"),
 --       s.ev.cabil_refused = { via, why }. Finishing Leap A316: its root y is his height while range 3 runs (1..63, DATA
 --       sora_motion.bin: 66 cm at 24, 0 at 32, 150 at 64), then Fall from there; s.ev.rooty = { gfr, y }, s.ev.rooty_blocked at a
@@ -891,6 +891,11 @@ local function collide(s, w)
 			s.ceiling_hit, s.last_drop = false, 0
 			return
 		end
+		if touched_down(w, got, req) and s.atk == "a321" and s.mode == "airattack" and formP == 0 and s.gfr < P("slashCarryEnd") then
+			arc_start(s, 0, s.y) -- (ours, Attack.carry: the floor does not take the slam from him)
+			s.vel.y = 0
+			return
+		end
 		if touched_down(w, got, req) then
 			s.ev.landed = true
 			set_mode(s, "land")
@@ -1202,26 +1207,56 @@ local function stats_of(input)
 	return o
 end
 -- abilities_c task 3 (Loco header): a stage C press. square_c -> true = it started a swing; retaliate_c the same
-local function start_c(s, input, c, entry, via)
+local function start_c(s, input, c, entry, via, own_row)
 	spin_rewind(s)
 	if not entry.air then
 		Attack.start_ground(s, entry, keeps_at(entry.name, 0))
 	elseif via == "blow" then
 		Attack.start_air(s, entry, c.aim)
+		if formP == 0 and Attack.carry(s, c.aim, 2) and c.aim.dx * c.aim.dx + c.aim.dz * c.aim.dz >= 1e-6 then -- (ours: he faces whom he is carried to)
+			s.yaw = atan2(c.aim.dx, c.aim.dz)
+			s.want_yaw = s.yaw
+		end
 		s.push.v, s.blow_air, s.adodge_ok = 0, false, false -- an airtime out of a blow: no Aerial Dodge (as A212, EXE)
 	else
 		swing_air(s, entry, c.aim)
 	end
 	snap_start(s, input, c)
-	s.ev.pick, s.ev.cabil = entry.idx, { via = via }
+	s.ev.pick, s.ev.cabil = entry.idx, not own_row and { via = via } or nil
 	return true
 end
+-- what Square's moves in a combo come out of: a swing, and the ground's wall rebound (motion 41, range 11 from GFR 16; it counts as a hit and takes
+-- one swing back, EXE). The one in the air (43) has no such range
+local SQUARE_FROM = { attack = true, airattack = true, wall = true }
+-- D-GC-5, D-AF-11: the same presses in a form whose own table has such a row (DEFS squareCombo, squareBlow, reflectRow): no ability, no feature of
+-- their own. Range 3 is "in the air" (EXE). A row can be his Guard (Limit's Id 12): it starts as any Guard, the stick is not asked
+local function square_form(s, input)
+	local d = formP ~= 0 and Forms.DEFS[formP] or nil
+	if not (d and d.squareCombo) or not SQUARE_FROM[s.mode] or s.cmd_lock > 0 then return false end
+	local motion = cur_motion(s)
+	local entry = Combo.square(s, { form = formP, own = own(), air = s.mode == "airattack" or MI(motion, s.gfr).no_gravity, guard = input.guard_on, motion = motion, gfr = s.gfr, connected = s.connected,
+		limits = limits_of(input), stats = stats_of(input), nofinish = input.nofinish })
+	if not entry then return false end
+	if entry.name ~= "guard" then return start_c(s, input, input.combo_ctx or {}, entry, "square", true) end
+	spin_rewind(s)
+	s.ev.swing_end = s.atk ~= nil or s.ev.swing_end
+	s.atk = nil
+	guard_start(s, input)
+	return true
+end
+local function retaliate_form(s, input)
+	local d = formP ~= 0 and Forms.DEFS[formP] or nil
+	if not (d and d.squareBlow) or s.mode ~= "blow" or not input.combo_ctx then return false end
+	if not AerialRec.gate(s.mode, s.gfr, true, P("aerialRecAfter")) then return false end -- EXE, as retaliate_c
+	local entry = Combo.retaliate(s, { form = formP, limits = limits_of(input), stats = stats_of(input) })
+	return entry ~= nil and start_c(s, input, input.combo_ctx, entry, "blow", true)
+end
 local function square_c(s, input)
-	if not cOn or s.mode ~= "attack" and s.mode ~= "airattack" then return false end
+	if not cOn or not SQUARE_FROM[s.mode] then return false end
 	local stats = stats_of(input)
 	if next(Abil.c_stats(stats)) == nil then return false end
 	local c = input.combo_ctx or {}
-	local entry, why = Combo.square(s, { air = s.mode == "airattack", motion = s.atk, gfr = s.gfr, connected = s.connected,
+	local entry, why = Combo.square(s, { air = s.mode == "airattack", motion = cur_motion(s), gfr = s.gfr, connected = s.connected,
 		limits = limits_of(input), stats = stats, nofinish = input.nofinish })
 	if entry then return start_c(s, input, c, entry, "square") end
 	if why ~= "free" then s.ev.cabil_refused = { via = "square", why = why } end
@@ -1239,7 +1274,10 @@ local function retaliate_c(s, input)
 	return false
 end
 -- the attack press that may be Counterguard (Combo.press ctx.reflect); cabil_of: a press started one of stage C's swings
-local function reflect_c(s) return cOn and s.mode == "reflect" or nil end
+local function reflect_c(s)
+	local d = formP ~= 0 and Forms.DEFS[formP] or nil
+	return (cOn or d and d.reflectRow) and s.mode == "reflect" or nil
+end
 local function cabil_of(s, via) if cswing(s.atk) then s.ev.cabil = { via = via } end end
 -- The helpers pre() calls, as fields of ONE table: LuaJIT allows a function 60 upvalues (outer locals it uses), one more and
 -- this file does not load: nobody can move as Sora. pre() had 43, 62 with all release branches merged; with this table 32.
@@ -1254,7 +1292,7 @@ local PRE = {
 	wall_combo = wall_combo, hurt_takes = hurt_takes,
 	guard_can_start = guard_can_start, guard_start = guard_start,
 	root_of = root_of, high_up = high_up, spin_rewind = spin_rewind, swing_air = swing_air, snap_start = snap_start,
-	square_c = square_c, retaliate_c = retaliate_c, reflect_c = reflect_c, cabil_of = cabil_of, cswing = cswing,
+	square_c = square_c, square_form = square_form, retaliate_form = retaliate_form, retaliate_c = retaliate_c, reflect_c = reflect_c, cabil_of = cabil_of, cswing = cswing,
 }
 
 -- Forms.jump with input.hjump_off (HUD H4: the player switched High Jump off on the ability screen) = level 0 in the base
@@ -1598,7 +1636,8 @@ local function pre(s, input, fresh, floor)
 	end
 	-- abilities_c task 3: Square's condition moves, before Quick Run / roll / Guard (EXE step 3; the Glide above never
 	-- starts in a swing or a blow)
-	if input.roll_pressed and not jumped and not swung and not rolled and (PRE.square_c(s, input) or PRE.retaliate_c(s, input)) then
+	if input.roll_pressed and not jumped and not swung and not rolled and (PRE.square_c(s, input) or PRE.square_form(s, input) or PRE.retaliate_c(s, input)
+		or PRE.retaliate_form(s, input)) then
 		swung, rolled = true, true -- a press is one command
 	end
 	-- wisdom task 6: KH2's Square order (core/qrun.lua). Only its third answer is taken here; "square" / "roll" are the blocks below
@@ -1976,7 +2015,7 @@ local function pre(s, input, fresh, floor)
 end
 
 -- ---------------------------------------------------------------- 5. the ACTION physics (kairiphys move)
-local function move(s, speed, dx, dz)
+local function move(s, speed, dx, dz, aim) -- aim: the target of now (Attack.carry)
 	local step = P("physStep")
 	if s.mode == "roll" then
 		-- root motion along the facing (+ the carry in the air); no floor -> the h = 0 fall arc under it (Ref 6.2)
@@ -2126,6 +2165,15 @@ local function move(s, speed, dx, dz)
 			end
 		end
 	end
+	if s.atk == "a321" and s.mode == "airattack" and formP == 0 then -- (ours: Attack.carry)
+		local x, y, z = Attack.carry(s, aim, step)
+		if x then
+			s.vel.x, s.vel.y, s.vel.z = 0, 0, 0 -- (nothing of it stays: a target that is gone, or the end, leaves him at rest)
+			arc_start(s, 0, s.y + y)
+			s.ev.hold = true
+			return { x = x, y = y, z = z }, true
+		end
+	end
 	return { x = s.vel.x * step + rx, y = dy, z = s.vel.z * step + rz }, true
 end
 
@@ -2244,7 +2292,7 @@ function Loco.step(s, input, world)
 	if formP ~= 0 and Forms.DEFS[formP].ownMotions and MI(cur_motion(s), s.gfr).nohit then
 		s.iframes = math.max(P("physStep"), s.iframes)
 	end
-	local mv, air = move(s, speed, dx, dz)
+	local mv, air = move(s, speed, dx, dz, input.combo_ctx and input.combo_ctx.aim)
 	-- range 29 NO_FALL_OFF: the ledge probe (EXE true in range 29; Ref 16.5): the mover stops him at the edge
 	local edge = no_fall_off(s) and P("edgeProbe") or nil
 	if s.push.v ~= 0 then -- the hit push (Ref 8.2): a flinch's whole move, an extra on any other mode

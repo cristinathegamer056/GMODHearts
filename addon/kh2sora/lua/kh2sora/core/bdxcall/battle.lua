@@ -133,7 +133,7 @@ local function t_pos(vm, ctx, t)
 	local fight = fight_of(ctx)
 	local o = not (fight and BossFight.id_of(fight, h)) and boss_of(ctx, h) or nil
 	if o then return BossObj.aim(o) end
-	return x, y, z
+	return x, fight and fight.aim_up and y - fight.aim_up or y, z
 end
 M.target_point = t_pos
 
@@ -267,7 +267,8 @@ local function new_attack(vm, ctx, owner_h, atkp, group, sub, th)
 		shape = { pos = nil, from = nil, line = false, r = 0, r2 = 0, set_r = 0, set_r2 = 0, time = nil }, -- set_*: attack_set_radius (+0x104, +0x108)
 		bone = nil, -- KH2 has no bone here: the attack moves only by set_pos / set_line
 		owner = owner_h, owner_fighter = id, pax = owner_h, flags = 0x100, callback = nil, reflecter = 0,
-		only = th and th.only or nil, -- the one fighter it may meet (core/bossparty.lua); nil = everybody
+		only = th and th.fighter and owner_h == 0 and 0 or th and th.only or nil, -- the one fighter it may meet (core/bossparty.lua); nil = everybody; 0 = nobody: it is a fighter's who is out
+		by = th,
 	}
 	if fight.attack_log ~= false then fight.log(("kh2sora: boss attack new %d atkp %d"):format(h, atkp)) end
 	return h

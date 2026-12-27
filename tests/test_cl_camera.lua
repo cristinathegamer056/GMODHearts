@@ -875,3 +875,31 @@ check.run("the engine's stick turn is taken out with the shoulder camera, the mo
 	KH2Sora.ShoulderCamOn, KH2Sora.ShoulderEye, KH2Sora.ShoulderAim, KH2Sora.EnginePadTurns, me.EyeAngles, me.SetEyeAngles, _G.GetConVarNumber = nil, nil, nil, nil, eye, nil, num
 	for _ = 1, 60 do view() end
 end)
+
+-- Sephiroth plan Task 6: a room that is not round has a line of its own for the camera
+check.run("a square room's camera wall: 5 cm before it, by the way the room lies; begun outside it closes in without a jump", function()
+	local Ring, U = require("kh2sora.core.ring"), require("kh2sora.core.units").khcm_to_u
+	local edge, cams = {}, {}
+	for k = 0, 71 do local a = k * math.pi / 36; local m = math.max(math.abs(math.sin(a)), math.abs(math.cos(a))); edge[k + 1], cams[k + 1] = 400 / m, 500 / m end
+	local text = Ring.edge_text(90, edge, cams)
+	local boss = { GetRingEdge = function() return text end, GetRingYaw = function() return 90 end }
+	local function out(v) return math.max(math.abs(v.origin.x), math.abs(v.origin.y)) end
+	roomed(function(put, lock)
+		lock(true)
+		local function round(from)
+			local most, step, last = 0, 0, nil
+			for i = from, from + 900 do
+				me.pos = Vector(U(300) * math.cos(i / 90), U(300) * math.sin(i / 90), 0)
+				local v = view()
+				if i > from + 100 then most = math.max(most, out(v)) end
+				if last then step = math.max(step, v.origin:Distance(last)) end
+				last = v.origin
+			end
+			return most, step
+		end
+		local free = round(1) check.eq(free > U(500) + 20, true, "without: " .. free)
+		put({ ent = boss, x = 0, y = 0, z = 0, r = 900, cam = 2000 })
+		local most, step = round(902)
+		check.eq(most <= U(500.6), true, "the eye at " .. most .. " of " .. U(495) .. " (in a corner the other wall may be nearer than 5 cm, as in KH2)"); check.eq(most > U(480), true); check.eq(step < 20, true, "no jump: " .. step)
+	end)
+end)

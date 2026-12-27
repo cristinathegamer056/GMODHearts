@@ -90,7 +90,8 @@ def plan(info, max_bones=MAX_BONES):
     every weightless bone but the root goes too, its children hang on the next bone above (parent_in): the bake holds every
     bone's model matrix per frame, so the pose at each frame stays exact. Still over: split. Model 2 takes the smallest whole
     subtree that brings model 1 to max_bones, plus its ancestors (and those of every body bone a seam triangle uses); it is
-    bonemerged on model 1. ValueError when no single subtree does it"""
+    bonemerged on model 1. No single subtree does it (Sephiroth: 223 bones; wing, hair and coat are each too small): several, one
+    after the other, each time the one after which the fewest bones are in both models. ValueError when that does not do either"""
     parents, name = info["parents"], info["name"]
     keep = set()
     for b, w in enumerate(info["weights"]):
@@ -117,7 +118,28 @@ def plan(info, max_bones=MAX_BONES):
                     second.update(_chain(parents, b))
         if len(second) <= max_bones:
             return [{"model": name, "bones": sorted(keep - own)}, {"model": f"{name}_2", "bones": sorted(second)}]
-    raise ValueError(f"{name}: {len(keep)} bones fit no split into two models of {max_bones}")
+    touch = {b: set() for b in keep}
+    for t in info.get("tri_bones", ()):
+        for b in t:
+            touch[b].update(t)
+    full = lambda own: own | {a for b in own for a in _chain(parents, b)} | {a for b in own for c in touch[b] for a in _chain(parents, c)}   # noqa: E731
+    own = set()
+    while len(keep) - len(own) > max_bones:
+        best = None
+        for r in sorted(keep):
+            new = own | sub[r]
+            if new == own or parents[r] < 0:
+                continue
+            second = full(new)
+            if len(second) <= max_bones:
+                gain, cost = len(new) - len(own), len(second) - len(new)
+                k = (cost / len(new), -gain, r)
+                if best is None or k < best[0]:
+                    best = (k, new)
+        if best is None:
+            raise ValueError(f"{name}: {len(keep)} bones fit no split into two models of {max_bones} ({len(keep) - len(own)} + {len(full(own))} at best)")
+        own = best[1]
+    return [{"model": name, "bones": sorted(keep - own)}, {"model": f"{name}_2", "bones": sorted(full(own))}]
 
 
 def bind_pose(bake_dir, name, n_bones, kh2=None):

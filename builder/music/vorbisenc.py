@@ -6,6 +6,11 @@ From the PUBLIC Vorbis I specification (xiph.org): block sizes 256 / 2048, floor
 coupling (lossless on the integers), and code books made for each file from its own counts (two passes), so no tables
 of any other encoder are needed. Ours: the choice of the noise level (_threshold: a bark-band spreading model) and of
 short blocks (_transients). `quality`: dB less noise than the default, + = larger files.
+
+The same sound gives the same file on every PC: no matrix product of numpy's in here. OpenBLAS adds in an order of its
+own (another one per kind of processor), and in float32 that moved values lying half way between two steps to the other
+side: a few of a song's millions. A disc's songs could differ from PC to PC that way (seen with OpenBLAS told to work as on
+other processors). Now the transform is an FFT in float64, the bands are summed one addition at a time, and _transients sums whole numbers.
 """
 import math
 
@@ -34,10 +39,18 @@ PART = {LONG: 32, SHORT: 16}
 
 # --- transform ---
 
-def _matrix(n):
-    """forward MDCT as a matrix (n/2 x n): the decoder's inverse, windowed and overlapped, gives the input back"""
+def _turns(n):
+    """the factors before and behind the FFT that make it an MDCT"""
     i, k = np.arange(n), np.arange(n // 2)
-    return (4 / n * np.cos(2 * np.pi / n * (i[None, :] + 0.5 + n / 4) * (k[:, None] + 0.5))).astype(np.float32)
+    return np.exp(-1j * np.pi / n * i), 4 / n * np.exp(-2j * np.pi / n * (0.5 + n / 4) * (k + 0.5))
+
+
+def _lines(kind, x):
+    """forward MDCT of windowed blocks (2, frames, n) -> spectral lines (2, frames, m): the sum over i of
+    4 / n * x[i] * cos(2 pi / n * (i + 0.5 + n / 4) * (k + 0.5)). The decoder's inverse, windowed and overlapped, gives the
+    input back"""
+    before, behind = kind.turns
+    return np.stack([(np.fft.fft(c * before)[:, :kind.m] * behind).real for c in x])
 
 
 def _slope(n):
@@ -56,7 +69,7 @@ def _window(n, prev, nxt):
             w[n // 2:] = s[::-1]
         else:
             w[:n // 2] = s
-    return w.astype(np.float32)
+    return w
 
 
 # --- what may be heard ---
@@ -75,8 +88,7 @@ class _Model:
         _, b = np.unique(b, return_inverse=True)
         bands = b.max() + 1
         self.width = np.bincount(b)
-        self.sum = np.zeros((m, bands), dtype=np.float32)
-        self.sum[np.arange(m), b] = 1
+        self.band = b
         c = np.array([z[b == i].mean() for i in range(bands)])
         d = c[:, None] - c[None, :]                             # to band i from band j
         self.spread = (10 ** (np.where(d >= 0, -12 * d, 25 * d) / 10)).astype(np.float32)
@@ -90,8 +102,14 @@ class _Model:
 
     def threshold_db(self, power, offset):
         """power per line (frames, m) -> noise power per line in dB for each band"""
-        e = power @ self.sum
-        mean = 10 * np.log10(np.maximum(e @ self.spread.T / self.width, 1e-12))
+        e = np.zeros((len(self.width), len(power)))             # (bands, frames); no matrix product, see the top
+        for b, line in zip(self.band, power.T):
+            e[b] += line
+        heard = np.zeros((len(power), len(self.width)))
+        for b, row in enumerate(e):
+            heard += row[:, None] * self.spread[:, b]
+        e = e.T
+        mean = 10 * np.log10(np.maximum(heard / self.width, 1e-12))
         near = 10 * np.log10(np.maximum(e / self.width, 1e-12))
         t = np.maximum(mean, near - 3) - offset - self.more
         # full scale is taken as 96 dB SPL; a sine of amplitude 1 has a line power of about 1/4 here
@@ -263,7 +281,8 @@ def _put_book(b, dims, lengths, lattice=None):
 # --- the encoder ---
 
 def _transients(mono, blocks):
-    """which long blocks become a run of short ones: a jump of 10 dB between 2.7 ms pieces of the upper band"""
+    """which long blocks become a run of short ones: a jump of 10 dB between 2.7 ms pieces of the upper band. mono: float64,
+    multiples of 1/2, so the sums are exact"""
     d = np.diff(mono, prepend=mono[:1])
     d = np.diff(d, prepend=d[:1])
     hop = 128
@@ -293,14 +312,14 @@ class _Kind:
 
     def __init__(self, n, rate):
         self.n, self.m = n, n // 2
-        self.matrix, self.model = _matrix(n), _Model(n, rate)
+        self.turns, self.model = _turns(n), _Model(n, rate)
         self.floor = _Floor(XLONG if n == LONG else XSHORT, self.m)
         self.part, self.parts = PART[n], self.m // PART[n]
 
 
 def _analyse(kind, x, offset):
     """x: windowed blocks (2, frames, n) -> (floor values (frames, posts), residue (2, frames, m) int, silent (frames))"""
-    spec = np.stack([c @ kind.matrix.T for c in x])
+    spec = _lines(kind, x)
     p = (spec ** 2).mean(0)
     t = kind.model.threshold_db(p, offset)
     xs = np.array(kind.floor.x, dtype=float)
@@ -319,11 +338,11 @@ def _analyse(kind, x, offset):
 
 
 def encode(pcm, rate, quality=0.0, tags=()):
-    pcm = np.asarray(pcm, dtype=np.float32) / 32768
+    pcm = np.clip(np.round(np.asarray(pcm, dtype=np.float64)), -32768, 32767) / 32768
     n, half = len(pcm), LONG // 2
     blocks = (n + half - 1) // half + 1                         # block k is centred on sample k x 1024
-    pad = np.concatenate([np.zeros((LONG, 2), np.float32), pcm, np.zeros((2 * LONG, 2), np.float32)])
-    short = _transients(pcm.mean(1) * 32768, blocks)
+    pad = np.concatenate([np.zeros((LONG, 2)), pcm, np.zeros((2 * LONG, 2))])
+    short = _transients(pcm.sum(1) * 16384, blocks)
     offset = OFFSET_DB + quality
     kinds = {LONG: _Kind(LONG, rate), SHORT: _Kind(SHORT, rate)}
 
@@ -343,7 +362,7 @@ def encode(pcm, rate, quality=0.0, tags=()):
     for s in (LONG, SHORT):
         kind, idx = kinds[s], np.nonzero(size == s)[0]
         for part in np.array_split(idx, len(idx) // 1500 + 1) if len(idx) else ():
-            x = np.empty((2, len(part), s), np.float32)
+            x = np.empty((2, len(part), s))
             at = LONG + centre[part] - s // 2
             g = at[:, None] + np.arange(s)
             x[0], x[1] = pad[g, 0], pad[g, 1]

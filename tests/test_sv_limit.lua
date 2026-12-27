@@ -422,3 +422,28 @@ check.run("Strike Raid hits a boss on his balls, not on his box; the ball's numb
 		check.eq(#r.took, c[2]); check.eq(rel and rel[2], c[2] == 1 and 1 or nil)
 	end
 end)
+
+check.run("a Shadow Flare orb (a health of 0): the thrown Keyblade and Ragnarok's shots send it away through the Limit's own way, once", function()
+	for _, c in ipairs({ { "strike_raid", V(200, 20, 36) }, { "ragnarok", V(270, 50, 56) } }) do
+		local r = world()
+		local o = require("lib.orb_real")(r)(c[2])
+		local p = r.players[1]
+		tick(r, 5); enter(r, p)
+		if c[1] == "ragnarok" then ragnarok(r, p, 686, o) else check.eq(ask(r, p, c[1]), true) end
+		tick(r, 400)
+		check.eq(o.n, 1, c[1]); check.eq(#o.hits, 0); check.eq(#logs(r, "ERROR"), 0)
+	end
+end)
+
+check.run("Ragnarok's shots seek an orb in their reach too, whether or not the engine's sphere has it (it is not solid); no farther than that", function()
+	local r = world()
+	local put = require("lib.orb_real")(r)
+	local o, far = put(V(100, 0, 36), 70), put(V(9000, 0, 36), 71)
+	r.near = {}
+	for _, e in ipairs({ o, far }) do r.K.Orbs[e] = true end
+	r.K.TargetRow = function(_, e) return { id = e:EntIndex(), x = 0, y = 0, z = 0, alive = true } end
+	local shot = { { kind = "shot", pos = { x = 0, y = 90, z = 0 } } }
+	local c = r.K.LimitCtx(r.players[1], "limit", 3, nil, 1, shot)
+	check.eq(#c.cands, 1); check.eq(c.cands[1].key, 70)
+	r.near = { o }; check.eq(#r.K.LimitCtx(r.players[1], "limit", 3, nil, 1, shot).cands, 1, "once")
+end)

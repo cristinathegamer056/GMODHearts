@@ -30,7 +30,7 @@ end
 local function side(e) -- nil: a thing in the air up there may be anybody's
 	if e:IsPlayer() then return KH2Sora.TownArenaUp(e) end
 	if not KH2Sora.TownArenaIn(e:GetPos()) then return false end
-	if e.kh2sora_boss or e.kh2sora_ally then return true end
+	if e.kh2sora_boss and not e.kh2sora_mob or e.kh2sora_ally then return true end
 	return nil
 end
 function KH2Sora.TownArenaApart(a, b)

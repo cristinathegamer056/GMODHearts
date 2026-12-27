@@ -5,8 +5,9 @@
 --       S.KEEP = the share of the old picture ; S.STEP = s between two pictures (GUESS by the FOOTAGE data_crit 56.2 .. 56.7 s: 30 a second)
 -- (2) Screen passes of effects (PPP 160 pppKeShpDtt, 238 pppSnoMdlDttNorm; EXE): the picture as it is, drawn
 --     again a little shifted. Build data (builder/gmod/fxsmear.py): e = { n = steps, d = { [step] = { x, y, z, right, up, radius, alpha, .. } },
---     b = { [step] = { x, y, z, radius, push, alpha } } }, steps of 1/30 s from 0, cm.
---       S.at(e, gfr) -> discs | nil, balls | nil ; S.over(e, gfr) -> bool ; S.round(e, gfr) -> gfr
+--     b = { [step] = { x, y, z, radius, push, alpha } }, p = as d, right = up = 0 }, steps of 1/30 s from 0, cm.
+--     p = the afterimage (PPP 145, EXE; D-BOSS-270): its discs show the picture of the KH2 step before, in its own place
+--       S.at(e, gfr) -> discs | nil, balls | nil, afterimages | nil ; S.over(e, gfr) -> bool ; S.round(e, gfr) -> gfr
 --       S.disc(buf, pos, R, U, right, up, r, a[, from]) -> n   n points of 7 numbers (behind the `from` that are there): place, where to take the
 --         picture from, strength. pos .. r in units. POINTS a disc: the middle, eight on the rim; QUADS = which of them each corner of its quads is
 --       S.ball(buf, pos, r, push, a, R, U, F) -> n   (EXE) a corner with the outward way n (camera axes) shows the picture at itself +
@@ -38,7 +39,7 @@ end
 function S.at(e, gfr)
 	local i = floor(gfr / 2 + 1e-6) + 1
 	if gfr < 0 or i > e.n then return nil end
-	return e.d and e.d[i], e.b and e.b[i]
+	return e.d and e.d[i], e.b and e.b[i], e.p and e.p[i]
 end
 -- one that goes on: the frame of its recording at gfr; the first third is its beginning
 function S.round(e, gfr)

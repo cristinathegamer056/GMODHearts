@@ -407,3 +407,26 @@ check.run("flag 0 on a map's ground that rises and falls: up to 40 cm over the r
 	for _ = 1, 80 do local x, y, z = w.move(o, 0, 0, 8); o.pos = { x = x, y = y, z = z }; local gx, _, gz = Ring.to_gmod(ring, x, y, z); check.eq(gz >= hill(gx) - 0.01, true, "not below: " .. gz .. " at " .. gx) end
 	o.pos.y = -350; for _ = 1, 30 do local x, y, z = w.move(o, 0, 0, 0); o.pos = { x = x, y = y, z = z } end check.near(o.pos.y, -350, 1e-6)
 end)
+
+-- Sephiroth after a Heartless Angel on a fighter 13 m up (a long combo in the air with Valor Form): 1893 cm over the floor. It was no floor for him (GROUND_DOWN):
+-- he stood on the air and fought there until his next warp
+check.run("ground_from_high_up", function()
+	local ring = { x = 5100, y = -2000, z = -12800, r = 600 }
+	local function trace(ax, ay, az, bx, by, bz)
+		if az < ring.z then return true, ax, ay, az, 0, 0, 1, true end
+		if bz >= ring.z then return false end
+		return true, ax, ay, ring.z, 0, 0, 1
+	end
+	local w = Ring.world(ring, trace)
+	for _, up in ipairs({ 0, 400, 1190, 1210, 1893, 5000 }) do
+		check.near(w.ground(100, -up, 50, true) or 999, 0, 1e-6, "in the air at " .. up)
+		check.near(w.ground(100, -up, 50) or 999, 0, 1e-6, "his feet at " .. up)
+	end
+	-- a pit: as far under the ring's floor as ever, no further
+	local pit = Ring.world(ring, function(ax, ay, az, bx, by, bz)
+		local z = Ring.to_gmod(ring, 0, 0, 0) and select(3, Ring.to_gmod(ring, 0, 1300, 0))
+		if bz >= z then return false end
+		return true, ax, ay, z, 0, 0, 1
+	end)
+	check.eq(pit.ground(0, 0, 0, true), nil); check.eq(pit.ground(0, -1893, 0, true), nil)
+end)

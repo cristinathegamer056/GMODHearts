@@ -69,6 +69,35 @@ check.run("the Drive's lens shows the last KH2 step's picture, with the ball in 
 	KH2Sora.Smear("sora.1", now, at); draw(); check.eq(used.name, "kh2sora_smear", "the next Drive does not show the last one's"); frame(12)
 end)
 
+-- D-BOSS-270: PPP 145, the dash of Sephiroth's Flash: a soft disc that shows the picture of the step before where it is (EXE, setPrevFrameTex)
+check.run("the afterimage: the step before's picture, unshifted; none in its first step, and it waits for a lens", function()
+	loose = true; gen.el["made.42"] = { n = 4, p = {} }; for i = 1, 4 do gen.el["made.42"].p[i] = { 0, 0, 100, 0, 0, 40, 1 } end
+	kept = {}; KH2Sora.Smear("made.42", now, at)
+	draw(); check.eq(#drawn, 0, "no picture from before it: nothing"); check.eq(copies, 0)
+	hooks.RenderScreenspaceEffects(); check.eq(#kept, 1); hooks.RenderScreenspaceEffects(); check.eq(#kept, 1, "one a step")
+	frame(2); draw(); check.eq(#drawn, 1); check.eq(drawn[1], 4, "eight triangles"); check.eq(used.name, "kh2sora_smear_last"); check.eq(used.tex, kept[1]); check.eq(copies, 0)
+	local same, outside, was, pos = true, false, { mesh.Position, mesh.TexCoord }, nil
+	mesh.Position = function(v) pos = { v.y, v.z } end
+	mesh.TexCoord = function(_, u, v) same, outside = same and math.abs(u - pos[1] / 1000) < 1e-9 and math.abs(v - pos[2] / 500) < 1e-9, outside or pos[1] < 0 end
+	draw(); mesh.Position, mesh.TexCoord = was[1], was[2]; check.eq(outside, true, "the disc goes over the screen's edge")
+	check.eq(same, true, "every corner shows its own place, one off the screen too: the rest of the disc would be stretched")
+	hooks.RenderScreenspaceEffects(); local mine = kept[2]
+	KH2Sora.Smear("sora.1", now, at); draw(); check.eq(#drawn, 1, "the player's own lens has the kept pictures"); check.eq(used.name, "kh2sora_smear")
+	hooks.RenderScreenspaceEffects(); check.eq(#kept, 3); check.eq(mine ~= nil, true)
+	conv = 0; frame(1); draw(); check.eq(#drawn, 0, "the switch"); conv = 1; frame(10)
+	KH2Sora.Smear("made.42", now, at); frame(9); kept = {}; draw(); hooks.RenderScreenspaceEffects(); check.eq(#drawn + #kept, 0, "over: no copy any more"); check.eq(#logs, 0, tostring(logs[1])); loose = false
+end)
+
+check.run("the afterimage costs nothing for who is far off or looks away, and an old picture never comes back", function()
+	local x = 5000; loose = true
+	KH2Sora.Smear("made.42", now, function() return Vector(x, 0, 0), nil, 0 end); kept = {}
+	draw(); hooks.RenderScreenspaceEffects(); check.eq(#drawn + #kept, 0, "far off")
+	x = -300; frame(1); draw(); hooks.RenderScreenspaceEffects(); check.eq(#drawn + #kept, 0, "behind the eye")
+	x = 0; draw(); hooks.RenderScreenspaceEffects(); check.eq(#kept, 1); frame(1); draw(); check.eq(#drawn, 1)
+	x = 5000; draw(); hooks.RenderScreenspaceEffects(); check.eq(#drawn + #kept, 1); x = 0; frame(2); draw(); check.eq(#drawn, 0, "the picture from before he was far off is forgotten"); frame(10)
+	check.eq(#logs, 0, tostring(logs[1])); loose = false
+end)
+
 check.run("a disc is KH2's eight triangles as four quads, and each of its nine points is asked for on the screen once", function()
 	local asked, was, old, got, at_ = 0, VM.ToScreen, {}, {}, nil
 	for k, f in pairs(mesh) do old[k] = f end

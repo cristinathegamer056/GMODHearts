@@ -259,7 +259,8 @@ check.run("the glue: only who is drawn swimming, his Drive Form's body too, from
 		local e = { cb = nil, m = nil }
 		e.GetModel = function() return "x" end
 		e.GetBoneCount, e.GetBoneName, e.GetBoneParent = function() return #BONES end, function(_, i) return name(i) end, function(_, i) return parent(i) end
-		e.AddCallback = function(_, n, f) check.eq(n, "BuildBonePositions"); check.eq(e.cb, nil, "once"); e.cb = f end
+		e.AddCallback = function(_, n, f) check.eq(n, "BuildBonePositions"); check.eq(e.cb, nil, "once"); e.cb = f return 7 end
+		e.RemoveCallback = function(_, n, id) check.eq(id, 7); e.cb = nil end
 		e.GetPos = function() return { x = 0, y = 0, z = 0, DistToSqr = function() return e.far or 0 end } end
 		e.GetRenderAngles = function() return { y = 0 } end
 		e.GetBoneMatrix = function(_, i) return { Unpack = function() return unpack(e.B, i * 12 + 1, i * 12 + 12) end, SetUnpacked = function(m, ...) m.v = { ... } end } end
@@ -285,6 +286,9 @@ check.run("the glue: only who is drawn swimming, his Drive Form's body too, from
 	check.eq(sets > 60, true); for i = 1, #a do check.eq(a[i], b[i]) end
 	check.eq(select(1, pos(a, "b140")) > 12, true, "he lies")
 	sets = 0; p.far = 1e9; hooks.Think(); p.build(); check.eq(sets, 0, "too far to see"); p.far = 0
+	-- a full network update: the player is made anew on this screen, his callback is gone
+	hooks.EntityRemoved(p); check.eq(p.cb, nil, "never two of them"); for _ = 1, 60 do hooks.Think() end
+	sets = 0; p.build(); check.eq(sets > 30, true, "he swims on after it")
 	pick.swim = nil; hooks.Think(); check.eq(K.Swimming(p), false, "ashore: the Keyblade is back at once"); p.build(); check.eq(sets > 0, true, "the pose fades")
 	way = nil; for _ = 1, 60 do hooks.Think() end
 	sets = 0; p.build(); check.eq(sets, 0)

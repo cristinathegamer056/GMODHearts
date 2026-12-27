@@ -233,3 +233,32 @@ check.run("the PC version's sharper face: as big as the screen shows him", funct
 	p = first(); check.eq(p[1]:match("^%S+ %S+"), "models/kh2sora/boss_axel_t1 0,0+1024x1024"); check.eq(p[2]:match("^%S+ %S+"), "kh2sora/face/boss_axel_4 0,272+384x128")
 	check.eq(b ~= nil, true)
 end)
+
+-- DATA N_HB630.mdlx: his face is on the first picture of the body, 512 x 256; gen/face.lua says so (tex, sw, sh)
+local function seph() local b = data(); b.tex, b.sw, b.sh = 0, 512, 256; return b end
+local function sephBoss(S)
+	local e = S.boss("sephiroth")
+	e.GetMaterials = function() return { "models/kh2sora/boss_sephiroth_t1", "models/kh2sora/boss_sephiroth_t0_a", "models/kh2sora/boss_sephiroth_t0" } end
+	return e
+end
+check.run("a face on another picture and of another size (Sephiroth): that material is changed, the whole skin is painted; Axel's beside him as ever", function()
+	local S = rig({ gen = { boss_axel = data(), boss_sephiroth = seph() } }); local e = sephBoss(S)
+	local rts, make = {}, _G.GetRenderTargetEx
+	_G.GetRenderTargetEx = function(n, w, h) rts[#rts + 1] = w .. "x" .. h; return make(n) end
+	local p = S.frame(100)
+	check.eq(e.sub[2], "!kh2sora_bossface_1_m"); check.eq(e.sub[0], nil); check.eq(e.sub[1], nil, "his hair's see-through edge keeps its own")
+	check.eq(p[1], "models/kh2sora/boss_sephiroth_t0 0,0+512x256 @0,0"); check.eq(p[2]:match("^%S+ %S+"), "kh2sora/face/boss_sephiroth 0,68+96x32")
+	check.eq(rts[1], "512x256")
+	-- he goes, Axel comes: a copy of another shape is not for him
+	S.list = {}; e.gone = true; S.frame(100.1); local a = S.boss(); p = S.frame(100.2)
+	check.eq(rts[2], "256x256"); check.eq(p[1], SKIN); check.eq(a.sub[1], "!kh2sora_bossface_2_m")
+end)
+check.run("the same with the PC version's sharper pictures", function()
+	local gen = { boss_sephiroth = seph() }
+	gen.boss_sephiroth.hd, gen.boss_sephiroth.sk, gen.boss_sephiroth.pic = 4, "boss_sephiroth", "boss_sephiroth"
+	local S = rig({ gen = gen }); sephBoss(S)
+	KH2Sora.FacePixels = function() return 60 end
+	local p = S.frame(100); check.eq(p[1]:match("^%S+ %S+"), "models/kh2sora/boss_sephiroth_t0 0,0+2048x1024"); check.eq(p[2]:match("^%S+ %S+"), "kh2sora/face/boss_sephiroth_4 0,272+384x128")
+	KH2Sora.FacePixels = function() return 6 end
+	p = S.frame(100.1); check.eq(p[1]:match("^%S+ %S+"), "kh2sora/face/boss_sephiroth_skin1 0,0+512x256")
+end)

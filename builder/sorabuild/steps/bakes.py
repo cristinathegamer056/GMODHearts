@@ -783,6 +783,8 @@ def _boss(name):
         slots1 = sorted(int(s) for s in t["motions"])
         env = {"SORABAKE_MODEL": base + b.obj + ".mdlx", "SORABAKE_MSET": base + b.obj + ".mset",
                "SORABAKE_KB_NOMESH": "1", "SORABAKE_FORM": "boss" + name}
+        if roster.is_mob(name):
+            env["SORABAKE_KB_JOINT"] = "0"   # sorabake hangs W_EX010 on a hand bone of the body (178 of Sora's): a Shadow has 74 (as _allies)
         w = wd(ctx, "boss_" + name)
         run_tool(ctx, "sorabake", "bake", [o("motion.bin"), os.path.join(w, "params.h")], env)
         run_tool(ctx, "sorabake", "model", [o("model.bin")], env)
@@ -803,25 +805,28 @@ def _boss(name):
         for f in (cap, o("capture_motion.bin")):
             if os.path.exists(f):
                 os.remove(f)   # never an older bake's next to this one
+        if roster.is_mob(name) and not caps:
+            return   # nobody holds Sora (the Shadow); the flattener would take 252 and 253
         try:
             ctx.py(os.path.join(BK, "flatten_summon_mset.py"), env["SORABAKE_MSET"], flat, *[str(s) for s in caps])
             env3 = {"SORABAKE_MSET": flat, "SORABAKE_FORM": "boss" + name + "cap"}
-            if b.blade:   # the Keyblade's own half of them (Axel: Sora throws it), in a copy of its motion file: sorabake needs its idle too
+            half = {**b.blade, **b.keyhalf}
+            if half:   # the Keyblade's own half of them (Axel: Sora throws it), in a copy of its motion file: sorabake needs its idle too
                 kb = os.path.join(w, "capture_blade.mset")
                 ctx.py(os.path.join(BK, "flatten_summon_mset.py"), env["SORABAKE_MSET"], kb, "--into",
-                       "%s/kh2_sixth/original/obj/W_EX010.mset" % ctx.kh2.replace("\\", "/"), *["%d:%d" % x for x in sorted(b.blade.items())])
+                       "%s/kh2_sixth/original/obj/W_EX010.mset" % ctx.kh2.replace("\\", "/"), *["%d:%d" % x for x in sorted(half.items())])
                 env3["SORABAKE_KB_MSET"] = kb
             run_tool(ctx, "sorabake", "pose", [cap], env3, extra=[str(s) for s in caps])
             _constraints(ctx, "boss " + name, cap, env3)
-            if roster.chain(b):   # where Sora's root goes in them
+            if roster.chain(b) or b.capture_roots:   # where Sora's root goes in them
                 run_tool(ctx, "sorabake", "bake", [o("capture_motion.bin"), os.path.join(w, "params_cap.h")], env3)
         except (Exception, SystemExit) as e:   # M2: costs only the capture motions
             if roster.chain(b):
                 raise   # nobody could beat him without them: no such boss in this build
-            for f in (cap, cap + ".tmp"):
+            for f in (cap, cap + ".tmp") + ((o("capture_motion.bin"), o("capture_motion.bin") + ".tmp") if roster.is_mob(name) else ()):
                 if os.path.exists(f):
                     os.remove(f)
-            ctx.log("WARNING boss %s: capture motions not baked (%s): Sora's models get no capture sequence" % (name, e))
+            ctx.log("WARNING %s %s: capture motions not baked (%s): Sora's models get no capture sequence" % ("enemy" if roster.is_mob(name) else "boss", name, e))
         _allies(ctx, name, t.get("ally", {}), o)
     return run
 
@@ -864,7 +869,7 @@ STEPS = [
     # KH2's skateboard (builder/deck)
     Step("board", _board, outputs=deck.outputs(), deps=["cs_build"]),
     # GMODHearts plan 3 Task 1: the bosses (builder/boss/roster.py: AI bytes, motion sets, tables, body)
-] + [Step("boss_" + n, _boss(n), outputs=boss_outputs(n), deps=["cs_build"]) for n in BOSSES
+] + [Step(("mob_" if roster.is_mob(n) else "boss_") + n, _boss(n), outputs=boss_outputs(n), deps=["cs_build"]) for n in BOSSES   # (mob_: tools/Setup.ps1 says "Data <name> ready" for boss_)
 ] + [Step("costume_" + k, _costume(k), outputs=costumes.outputs(k), deps=["cs_build"]) for k in costumes.KEYS
 ] + [Step("costume_kb_" + w, _costume_kb(w), outputs=costumes.kb_outputs(w), deps=["cs_build"]) for w in costumes.WORLDS
 ] + [Step("costume_voice_" + k, _costume_voice(k), outputs=costumes.voice_outputs(k), deps=["cs_build"]) for k in costumes.VOICE

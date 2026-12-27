@@ -48,7 +48,7 @@ local function widget(kind, label, form)
 		w.Label = { SetEnabled = function(_, v) w.words = v end, SetMouseInputEnabled = function() end }
 		function w:SetEnabled(v) self.on, self.words, self.number = v, v, v end -- GMod's own greys all of it
 	end
-	function w:AddChoice(_, d) self.data[#self.data + 1] = d; return #self.data end
+	function w:AddChoice(t, d) self.words_of = self.words_of or {}; self.words_of[#self.data + 1] = t; self.data[#self.data + 1] = d; return #self.data end
 	function w:GetSelected() return "", self.data[self.sel] end
 	function w:ChooseOptionID(i) self.sel = i; if self.OnSelect then self:OnSelect(i, "", self.data[i]) end end
 	all[#all + 1] = w
@@ -219,12 +219,34 @@ check.run("Bosses: two of them = two Data buttons; with the debug tools Roxas ha
 	check.eq(names(), "Data Roxas | Story Roxas | Data Axel")
 	g2.kh2sora_boss_list = "roxas=Roxas"; set({ kh2sora_feature_bosses = "1" }); open(); check.eq(names(), "Data Roxas")
 end)
+check.run("Bosses: the host's difficulty for all of them under the buttons: KH2's four with the table's numbers; it follows the server, asks for nothing by itself and sends a choice", function()
+	local D = require("kh2sora.core.difficulty")
+	g2.kh2sora_boss_list = "roxas=Roxas;axel=Axel"
+	set({ kh2sora_feature_bosses = "1", kh2sora_boss_difficulty = "1" }); open()
+	local w, i = get("Boss difficulty"); local _, b = get("Data Axel")
+	check.eq(w.kind, "combo"); check.eq(w.form.name, "Bosses"); check.eq(i > b, true); check.eq(w.cvar, nil, "a replicated setting: only the server's command sets it")
+	check.eq(table.concat(w.data, " "), "0 1 2 3"); check.eq(select(2, w:GetSelected()), "1"); check.eq(#ran, 0)
+	for k, d in ipairs(D.LIST) do check.eq(w.words_of[k], ("%s  (theirs %d %%, yours %d %%)"):format(d.label, d.taken, d.dealt)) end
+	w:ChooseOptionID(4); check.eq(ran[1], "kh2sora_set_boss_difficulty 3"); check.eq(logs[#logs], "MENU boss difficulty 3")
+	cv.kh2sora_boss_difficulty = "2"; w:Think(); check.eq(select(2, w:GetSelected()), "2", "another admin's"); check.eq(#ran, 1)
+	local said = false; for _, x in ipairs(all) do said = said or x.kind == "help" and x.text:find("next fight on", 1, true) ~= nil end; check.eq(said, true)
+	me.admin, me.super = false, false; page:Think(); check.eq(w.on, false); check.eq(reason("Boss difficulty"), "Only the host or an admin can change this."); check.eq(get("Data Axel").on, true)
+	me.admin, me.super = true, true; page:Think(); check.eq(w.on, true); check.eq(reason("Boss difficulty"), nil)
+end)
 check.run("Bosses: none in the server's build = one plain line, no buttons; a new list rebuilds the page", function()
 	g2.kh2sora_boss_list = nil
 	set({ kh2sora_feature_bosses = "1" }); open()
 	local _, i = get("Bosses")
-	check.eq(all[i + 1].kind, "help"); check.eq(all[i + 1].text, "No boss is in the server's build yet.")
+	check.eq(all[i + 1].kind, "help"); check.eq(all[i + 1].text, "No boss is in the server's build yet."); check.eq((pcall(get, "Boss difficulty")), false)
 	g2.kh2sora_boss_list = "test=Test boss"
 	all = {}; page:Think()
 	check.eq(get("Data Test boss").kind, "button", "rebuilt with the new list")
+end)
+check.run("Bosses: who has bright, flashing light is said right over his button, in the words of the settings; the others have no such line", function()
+	local BossPage = require("kh2sora.core.bosspage")
+	g2.kh2sora_boss_list = "roxas=Roxas;axel=Axel;sephiroth=Sephiroth"; set({ kh2sora_feature_bosses = "1" }); open()
+	for _, n in ipairs({ { "axel", "Data Axel" }, { "sephiroth", "Sephiroth" } }) do
+		local w, i = get(n[2]); check.eq(w.kind, "button"); check.eq(all[i - 1].kind, "help"); check.eq(all[i - 1].text, BossPage.warn(n[1], n[2]))
+	end
+	local _, i = get("Data Roxas"); check.eq(all[i - 1].kind, "group", "nothing over Roxas"); g2.kh2sora_boss_list = nil
 end)

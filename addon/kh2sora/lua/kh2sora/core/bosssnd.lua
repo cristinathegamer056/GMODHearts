@@ -54,6 +54,33 @@ BossSnd.SAME = 2 / 60 -- s (ours)
 BossSnd.NEAR = 64 -- u (ours): the same place
 BossSnd.CUT_FADE = 10 / 240 -- s: EXE stops with 10, EXE: n / 240 s
 BossSnd.FX_FADE = 120 / 240 -- s: an ended effect's sound (EXE: 0x78)
+-- the sounds KH2 plays as loud from everywhere: bit 4 of an SCD entry's attributes (its name "fixed volume" PUBLIC; the menu's sounds in se000 have it too). DATA se363,
+-- voice sephiroth. FOOTAGE: his fire wall's sound (19) stays within 1 dB in six acts of the PS2's at different distances. Roxas' and Axel's banks have such ones
+-- as well (se393: 34, 35, 36, 38, 56 to 59, 74, 81 to 84; Axel's line 28): left as they were heard and tried
+local function set(l) local s = {} for _, n in ipairs(l) do s[n] = true end return s end
+local SE, VOICE = "se/se363.win32.scd", "voice/us/battle/sephiroth.win32.scd"
+BossSnd.FIXED = { [SE] = set({ 19, 60 }), [VOICE] = set({ 11, 13, 15, 16, 18, 19, 20, 24, 27, 28, 29, 32 }) }
+function BossSnd.fixed(key)
+	local bank, n = string.match(key or "", "^(.-)#(%d+)$")
+	return bank ~= nil and BossSnd.FIXED[bank] ~= nil and BossSnd.FIXED[bank][tonumber(n)] == true
+end
+-- how loud his effects are against his lines. FOOTAGE (PS3's Final Mix, the loudness of 12 lines and 4 effects over the volume in their SCD entries): lines 0.69, effects 1.16.
+-- Source plays a sound without a distance at 0.45 of full and one close by at 0.70 (measured), so the fixed effects alone need the 1.68 (user on the fire: "Yes, like KH2"); all others keep
+-- their own volume, with KH2's differences between them. LEVEL: in KH2 a line is never under 0.7 of its loudest in the whole fight (at Source's 75 dB: a quarter); KH2's own rule
+-- for the distance was not read: 85 and 95 dB are GUESS, fitted to that. All of it only for who is in it: elsewhere on the map his sounds go down with the distance as any
+BossSnd.GAIN = { [SE] = 1.68 }
+BossSnd.LEVEL = { [SE] = 95, [VOICE] = 85 }
+-- a clip of his: its level (dB, 0: as loud from everywhere) and its volume. vol = with the player's own kh2sora_snd_gain in it, gain = that; near: he fights, or stands at the ring
+function BossSnd.mix(key, level, vol, gain, near)
+	local bank = string.match(key or "", "^(.-)#") or ""
+	if not near then return level, vol end
+	if not BossSnd.fixed(key) then return BossSnd.LEVEL[bank] or level, vol end
+	return 0, math.min(gain, vol * (BossSnd.GAIN[bank] or 1)) -- (at most full, and of that the player's share)
+end
+BossSnd.AROUND, BossSnd.OVER = 1.25, 400 -- so many times the ring's radius, u over or under its floor, is at the ring (ours)
+function BossSnd.near(x, y, z, rx, ry, rz, r)
+	return (x - rx) ^ 2 + (y - ry) ^ 2 <= (r * BossSnd.AROUND) ^ 2 and math.abs(z - rz) <= BossSnd.OVER
+end
 BossSnd.VOICE_GAP = 3 -- GFR (FOOTAGE: 10 comes 1.5 after 17's clip and is lost, twice 2.3 to 2.9 after it on a slow PC and is heard)
 local START = SndTrig.RESUME_START -- GFR: a start is seen this late at most when the frame says so
 local RECS = 8 -- as cl_boss.lua

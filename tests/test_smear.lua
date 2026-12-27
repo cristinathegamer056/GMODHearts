@@ -43,6 +43,11 @@ check.run("the lens: a ball that shows the picture from beside it", function()
 	end
 end)
 
+check.run("the picture of the step before, in its own place: a disc of its own kind", function()
+	local e = { p = { [1] = { 1, 2, 3, 0, 0, 149, 1 } }, n = 1 }
+	local D, B, P = S.at(e, 0); check.eq(D, nil); check.eq(B, nil); check.eq(#P, 7); check.eq(select(3, S.at(e, 2)), nil)
+end)
+
 check.run("which passes of an element a moment has: KH2 steps them 30 times a second", function()
 	local e = { d = { [2] = { 1, 2, 3, 4, 5, 6, 0.5, 7, 8, 9, 10, 11, 12, 0.25 } }, b = { [2] = { 0, 1, 0, 80, -60, 0.4 } }, n = 4 }
 	local D, B = S.at(e, 0.4); check.eq(D, nil); check.eq(B, nil)

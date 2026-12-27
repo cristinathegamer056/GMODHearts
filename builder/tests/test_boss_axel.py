@@ -38,7 +38,7 @@ class Files(unittest.TestCase):
 
     def test_pc(self):
         d = read_json(KIT, "kh2_files.json")
-        have = {r[0] for r in d["files"]}
+        have = {r[0] for r in read_json(made.BUILDER, "boss", "kh2_bosses.json")["files"]}
         self.assertEqual(({self.OBJ + e for e in ("mdlx", "mset", "a.us")} | {self.MISSION}) - have, set())
         self.assertEqual({"kh2_sixth/original/se/se262.win32.scd", "kh2_sixth/original/voice/us/battle/n_axel_re.win32.scd"} - have, set())
         hd = lambda e: {r for r in have if r.startswith("kh2_fifth/remastered/obj/B_EX110_LV99.%s/" % e)}   # noqa: E731
@@ -71,7 +71,7 @@ class Files(unittest.TestCase):
 
 class Row(unittest.TestCase):
     def test_his_row(self):
-        self.assertEqual(roster.names(), ("roxas", "axel"))
+        self.assertEqual(roster.names()[:2], ("roxas", "axel"))
         r = roster.BOSSES["axel"]
         self.assertEqual((r.obj, r.pkg, r.set2, r.hook, r.hands, r.ally_ids, r.fx_hands), ("B_EX110_LV99", "kh2_fifth", None, None, {}, {}, {}))
         self.assertEqual((r.sheets, r.voice, r.mission, r.fx), ({"data": 245}, "n_axel_re", "msn/us/TT20_MS603_RE.bar", "bex110"))
@@ -184,6 +184,20 @@ class Chain(unittest.TestCase):
         self.assertEqual(big["track"][6], [51.0, 118.0, 60.0], "the blade's place and Sora's own way up (18)")
         self.assertEqual(small["track"][6], [-89.0, 123.0, 60.0], "its height on top")
         self.assertNotIn("blade", got[254])
+
+    def test_the_half_of_a_keyblade_that_stays_in_his_hand(self):
+        """roster `keyhalf` (Sephiroth's Block): what it stops, in his own frame (the server moves and turns him), its trail and its sounds; it is no blade that hits"""
+        row = CHAIN._replace(blade={}, keyhalf={252: 2})
+        t = self.tables(row)
+        self.assertEqual((sorted(t["captures"][252]["key"]), t["atkp_ids"]), (["guard", "se", "trail"], [1839, 2033, 2034]))
+        with mock.patch.dict(roster.BOSSES, made=row):
+            got = bossdata.table(self.bake, "made")["captures"]
+        self.assertNotIn("blade", got[252])
+        self.assertNotIn("key", got[254])
+        w = got[252]["key"]["guard"][0]
+        self.assertEqual((w["start"], w["stop"], w["atkp"], w["shapes"][0]["r"], w["shapes"][0]["track"][6]), (4, 8, 2033, 140, [51.0, 100.0, 60.0]), "without his way up")
+        with self.assertRaisesRegex(bossbake.BossError, "no Keyblade's half"):
+            self.tables(row._replace(keyhalf={252: 5}))
 
     def test_a_row_his_script_hands_on(self):
         """his script writes the number into another thread's memory (B_EX110_LV99 L1543 -> L1670: 1989, the flat dive's trail of fire): no scan sees it"""

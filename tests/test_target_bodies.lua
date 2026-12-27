@@ -103,3 +103,16 @@ check.run("nobody near: the engine is not asked; a tick looks through the map on
 	for i = 1, 20 do W:tick(); if not at and #(W.K.TargetCands(p[1], p[1].pos)) == 1 then at = i end end
 	check.eq(at ~= nil and at <= 18, true, "one for another: after " .. tostring(at) .. " ticks"); m.valid = false
 end)
+
+check.run("a Heartless: everybody's target, but not of who is held or in a boss's fight; the same on both sides", function()
+	for _, server in ipairs({ true, false }) do
+		local W, p = world(server)
+		local m, b = W:boss({ pos = { 60, 0, 0 } }), W:boss({ pos = { 0, 60, 0 } })
+		m.kh2sora_mob, m.classname = true, "kh2sora_mob"
+		p[2].nw2.kh2sora_boss = b
+		p[3].nw2.kh2sora_cap = 253
+		W:tick()
+		local function kinds(i) local r = {}; for _, c in ipairs((W.K.TargetCands(p[i], p[i].pos))) do r[#r + 1] = (c.ent == m and "mob " or "boss ") .. c.kind end; return table.concat(r, ",") end
+		check.eq(kinds(1), "mob boss"); check.eq(kinds(2), "boss boss"); check.eq(kinds(3), "")
+	end
+end)

@@ -7,7 +7,7 @@
 --       One entry per volume and GFR: { shape = "ellip", c, r, h (half height), atkp, tier, g = the object's GFR, key }
 --       tier = the magi index = the atkp rows' SubId high byte: Rehit.row(atkp[v.atkp], n, v.tier); key = the attack inside the
 --       object (one hit mark per key and target). o.done with o.why = done | hit | wall | owner.
---   Spells.hits(vols, targets) -> { { vol, target[, ball] } }   (a target with balls = { { pos, r } .. }, a boss: those instead; ball = which)   targets = { pos (centre), r, h (half height), ... }: upright cylinders
+--   Spells.hits(vols, targets) -> { { vol, target[, ball] } }   (a target with balls = { { pos, r[, tall = half height] } .. }, a boss: those instead; ball = which)   targets = { pos (centre), r, h (half height), ... }: upright cylinders
 --   Spells.hit_taken(o)                 a hit landed: ends a shot that does not pierce (none in stage 1)
 --   Spells.reflected(o)                 a Type 3 attack met it (the Aerial Recovery bubble; stage 2: the Reflect spell;
 --       never a Guard, EXE): ends the Blizzard shard (DATA BLIZZARD_n.mag), nothing else and nothing flies back
@@ -466,7 +466,7 @@ function Spells.hits(vols, targets)
 		for _, t in ipairs(targets) do
 			if t.balls then -- a boss: the first of his balls it meets (EXE); radii and half heights added (EXE)
 				for i, b in ipairs(t.balls) do
-					local dx, dy, dz, w, h = b.pos.x - v.c.x, b.pos.y - v.c.y, b.pos.z - v.c.z, v.r + b.r, v.h + b.r
+					local dx, dy, dz, w, h = b.pos.x - v.c.x, b.pos.y - v.c.y, b.pos.z - v.c.z, v.r + b.r, v.h + (b.tall or b.r)
 					if (dx * dx + dz * dz) / (w * w) + dy * dy / (h * h) < 1 then
 						out[#out + 1] = { vol = v, target = t, ball = i }
 						break

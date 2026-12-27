@@ -23,9 +23,10 @@ local Magic = include("kh2sora/core/magic.lua")
 local Character = include("kh2sora/core/character.lua")
 local BossPage = include("kh2sora/core/bosspage.lua")
 local Town = include("kh2sora/core/town.lua")
+local MobPage = include("kh2sora/core/mobpage.lua")
 local Pack = include("kh2sora/core/loco_pack.lua")
 local NoBuild = include("kh2sora/core/nobuild.lua")
-assert(NoBuild and W and Gate and Btn and Glyph and Page and HudClip and Magic and Character and BossPage and Town and Pack, "kh2sora: a core file of cl_welcome.lua did not load")
+assert(MobPage and NoBuild and W and Gate and Btn and Glyph and Page and HudClip and Magic and Character and BossPage and Town and Pack, "kh2sora: a core file of cl_welcome.lua did not load")
 
 local WAS, MARK = "kh2sora/was_sora.txt", "kh2sora/welcome.txt"
 local HURT = { flinch = true, airflinch = true, blow = true, blowland = true } -- core/loco.lua HURT (as cl_cmenu.lua)
@@ -149,6 +150,8 @@ local function environment()
 		local may = game.SinglePlayer() or me:IsAdmin() or me.IsListenServerHost ~= nil and me:IsListenServerHost() -- (as cl_setmenu.lua)
 		e.boss_may = not BossPage.refused(g2("kh2sora_boss_who"), may)
 	end
+	local admin = game.SinglePlayer() or me:IsAdmin() or me.IsListenServerHost ~= nil and me:IsListenServerHost()
+	e.enemies = g2("kh2sora_enemy_list") ~= "" and not MobPage.refused(g2("kh2sora_enemy_who"), admin) -- (sv_mob.lua: empty while they are switched off)
 	local most = GetConVar("sbox_maxnpcs")
 	e.npcs = game.SinglePlayer() or not most or num("sbox_maxnpcs") > 0
 	if num("kh2sora_feature_town") ~= 0 and has("lua/" .. Town.rel("tt04")) then -- the Sandlot
@@ -612,7 +615,8 @@ function paint(w, h)
 	D.say(214, 212, card.title, WHITE, 1.08)
 	if card.pick then drawPick(card.pick) elseif card.sub then lines(card.sub, 214, 290, SOFT, 0.7, 1490, 1, 36) end
 	if card.tiles then drawTiles(card) else drawCells(card, ui.st.card == 1) end
-	if card.foot then D.say(214, 822, D.fit(card.foot, 0.66, 1490), SOFT, 0.66) end
+	if card.note then D.say(214, 786, D.fit(card.note, 0.7, 1490), YELLOW, 0.7) end
+	if card.foot then D.say(214, card.note and 836 or 822, D.fit(card.foot, 0.66, 1490), SOFT, 0.66) end
 
 	-- below: the two buttons and where he is
 	local R, y = Btn.roles(env.layout), 1024

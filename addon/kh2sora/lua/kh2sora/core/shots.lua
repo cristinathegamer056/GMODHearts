@@ -9,7 +9,7 @@
 --   Shots.live(b) -> bool   it can still hit: also while it fades (the attack goes with the effect); Shots.alpha(b) -> 1..0 for the picture
 --   Shots.stops(ent) -> bool   a solid thing that ends it like the map: brushes (func_door), props, prop_dynamic, prop doors; not players
 --     and NPCs (GUESS, ours: KH2 has only its map). One rule for the server's hits and every client's picture
---   Shots.hits(b, targets) -> index[, ball] | nil   (a target with balls = { { pos, r } .. }, a boss: those instead)   targets = { { pos = feet, r, h }, ... }: the first one its last GFR's way touched
+--   Shots.hits(b, targets) -> index[, ball] | nil   (a target with balls = { { pos, r[, tall = half height] } .. }, a boss: those instead)   targets = { { pos = feet, r, h }, ... }: the first one its last GFR's way touched
 --   Shots.budget(list, max) -> dropped   oldest first
 -- The flight is DATA: the script (BDX) of the object `wisd` in P_EX100_MAGF.mdlx, read 2026-12-15 (offsets in it as `wisd` 04f4 ...).
 -- Not here: `wisd` 034e..0408, a bullet whose attack was reflected starts again as a new one of whoever threw it back (D-WF-13).
@@ -132,7 +132,12 @@ function Shots.hits(b, targets)
 	local best, bu, ball = nil, 2, nil
 	local function try(i, t, k)
 		local r = P("shotRadius") + (t.r or 0)
-		local d2, u = way_dist2(b, t)
+		local d2, u
+		if t.tall and t.tall ~= t.r then -- an upright ellipsoid: heights squashed till the two together are round (EXE: radii added, half heights added)
+			local s = r / (P("shotRadius") + t.tall)
+			d2, u = way_dist2({ prev = { x = b.prev.x, y = t.pos.y + (b.prev.y - t.pos.y) * s, z = b.prev.z },
+				pos = { x = b.pos.x, y = t.pos.y + (b.pos.y - t.pos.y) * s, z = b.pos.z } }, t)
+		else d2, u = way_dist2(b, t) end
 		if d2 <= r * r and u < bu then best, bu, ball = i, u, k end
 	end
 	for i, t in ipairs(targets) do

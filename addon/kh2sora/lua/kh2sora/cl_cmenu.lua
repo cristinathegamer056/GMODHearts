@@ -239,6 +239,7 @@ end
 local tried, lookWhy = MenuStyle.DEFAULT, nil
 local cost = nil -- kh2sora_debug_hud 1: { key, ms of the read, when, longest frame since }
 local restart = false -- the running groups start again in the new look (HUDPaint); page and cursor stay
+function KH2Sora.CMenuAnew() restart = true end -- cl_hud.lua HudAnew
 local function followLook()
 	local key = string.lower(cvStyle:GetString())
 	if key == "" then key = MenuStyle.DEFAULT end

@@ -30,7 +30,7 @@ _G.ClientsideModel = function(path)
 	c.SetParent = function(_, p) c.sets = c.sets + 1 c.parent = IsValid(p) and p or nil end
 	c.GetParent = function() return c.says or c.parent or NULL end
 	c.AddEffects = function(_, e) c.fx = e end
-	c.LookupSequence = function(_, n) c.asked = n return (not path:find("sora_moves") or n:find("^idle") or n:find("^run") or n:find("^[bn]?walk") or n:find("^brun") or n:find("^fall")) and 1 or -1 end
+	c.LookupSequence = function(_, n) c.asked = n return (not path:find("sora_moves") or n:find("^idle") or n:find("^run") or n:find("^[bn]?walk") or n:find("^brun") or n:find("^fall") or n:find("^hjump")) and 1 or -1 end
 	c.SequenceDuration = function() return 0.5 end
 	c.LookupBone = function(_, n) return path:find("roxas/%w+_[om]") and ({ rx00 = 5, rx01 = HAIR and 6, b141 = 1, b068 = 0 })[n] or nil end
 	c.GetBoneParent = function(_, b) if c.drawn == 0 and not c.setups then return -1 end return b == 6 and 1 or b == 1 and 0 or b == 5 and 0 or -1 end -- rx00 = jacket (chest), rx01 = hair (head); a new model knows no parents yet (seen on g3)
@@ -648,8 +648,9 @@ check.run("the hem of Roxas' jacket (it stands out as he stands, goes through hi
 	name = "roll"; draw(p); now = now + 1; draw(p); v = rested(swing); check.eq(v ~= nil and math.sqrt(v[1] ^ 2 + v[3] ^ 2) > 0.2, true, "the roll: out of his belly")
 	-- seen live: a patch of his shirt through the jacket in the first pictures of a roll. The mix of the two moves is kept out of him as well
 	name = "run"; draw(p); now = now + 1; draw(p); name = "roll_b8"; draw(p); now = now + 1 / 60; draw(p); CLEARED = 0
-	local clear = Hem.clear; Hem.clear = function(...) CLEARED = CLEARED + 1 return clear(...) end
-	built(swing); check.eq(CLEARED, 9, "once a picture, after the fade"); now = now + 1; draw(p); CLEARED = 0; built(swing); check.eq(CLEARED, 9); Hem.clear, CLEARED = clear, nil
+	local clear, ALLNINE = Hem.clear; Hem.clear = function(...) CLEARED = CLEARED + 1; ALLNINE = select(8, ...) return clear(...) end
+	built(swing); check.eq(CLEARED, 9, "once a picture, after the fade"); now = now + 1; draw(p); CLEARED = 0; built(swing); check.eq(CLEARED, 9); check.eq(ALLNINE, nil, "by physics: the cloth between two corners is not looked at (it would stand open)")
+	name = "run"; draw(p); now = now + 1; draw(p); built(moves); check.eq(type(ALLNINE) == "table" and #ALLNINE, 9, "his own move: it is"); name = "roll"; draw(p); now = now + 1; draw(p); Hem.clear, CLEARED = clear, nil
 	-- review: after a SHORT move of his own the memory was old, so all of the lift came in one picture (up to 119 degrees). Now it is kept from move to move:
 	-- no corner turns by more than its own step into, during and out of any of them, however short
 	local function deg(x, y) return math.deg(math.acos(math.max(-1, math.min(1, x[1] * y[1] + x[2] * y[2] + x[3] * y[3])))) end
@@ -679,7 +680,18 @@ check.run("the hem of Roxas' jacket (it stands out as he stands, goes through hi
 		check.eq(off("walk", b) > 24, true, "the walk: as far as it takes")
 	end
 	local rb = {}; for _, b in ipairs({ "rx08", "rx15", "rx16", "rx45", "rx46" }) do rb[#rb + 1] = off("run", b) end; check.eq(math.max(unpack(rb)) > 24, true, "his back in the run: as far as it takes: " .. table.concat(rb, " "))
-	name = "hover"; draw(p); now = now + 1; draw(p); local hv, h0 = built(moves), moves[moves.bones.rx43]; check.eq(hv == nil or deg(hv, { h0[3], h0[7], h0[11] }) < 1e-3, true, "the hover the user likes: untouched")
+	name = "hover"; draw(p); now = now + 1; draw(p); local hv, h0 = built(moves), moves[moves.bones.rx43]; check.eq(hv == nil or deg(hv, { h0[3], h0[7], h0[11] }) < 1e-3, true, "the hover the user likes: untouched"); check.eq(Hem.most("hover_b16", 1), 0); check.eq(Hem.most("glide_b16", 1), 0, "the glides: fitted instead, no lift on top")
+	-- the High Jump and the glides: the hem hangs on his low back (Hem.carry), all of it after a few pictures; out of there it fades away again, and no other move has it
+	local function carried(n) name = n; draw(p); now = now + 1; draw(p); rested(moves); local i = moves.bones.rx08; local m, o = moves.set[i], moves[i]
+		local b = Hem.body(); for k in pairs(Hem.JOINTS) do b[k] = moves[moves.bones[Hem.JOINTS[k]]] end
+		local q = Hem.hangs("hjump")[1]; if n:find("glide") then q = Hem.hangs("glide")[1] end
+		local w = Hem.carry({}, b, q, 1, o); m = m or o; return math.abs(m[4] - w[4]) + math.abs(m[8] - w[8]) + math.abs(m[12] - w[12]), math.abs(m[4] - o[4]) + math.abs(m[8] - o[8]) + math.abs(m[12] - o[12]) end
+	for _, n in ipairs({ "hjump", "hjump_b4", "glide", "glide_r_b16" }) do local far, moved = carried(n); check.eq(far < 1e-3 and moved > 0.3, true, n .. ": " .. far .. " from its place on his back, moved by " .. moved) end
+	for _, n in ipairs({ "run", "hover", "idle" }) do local _, moved = carried(n); check.eq(moved < 1e-3, true, n .. ": hangs where it did: " .. moved) end
+	local _, whole = carried("hjump"); name = "run"; draw(p); now = now + 1; draw(p); rested(moves); name = "hjump"; local seen, was8, jump = 0, nil, 0
+	for f = 1, 24 do now = now + 1 / 60; if f == 13 then name = "run" end; draw(p); built(moves); local m = moves.set[moves.bones.rx08]; if was8 then jump = math.max(jump, math.abs(m[8] - was8) + math.abs(m[12] - (seen or m[12]))) end; was8, seen = m[8], m[12] end
+	check.eq(jump > 0 and jump < whole / 4, true, "it glides there and back, no step: " .. jump .. " a picture, " .. whole .. " in all")
+	name = "hover"; draw(p); now = now + 1; draw(p)
 	-- user, 2026-12-24: the trousers go through the bottom of the black shirt, hovering and walking. Its front edge hangs on the low back joint in every move
 	local function front(c, l)
 		c.set = {}; c.cb(c)

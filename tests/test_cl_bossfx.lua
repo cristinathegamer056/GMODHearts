@@ -395,6 +395,22 @@ check.run("bind_other: on the struck fighter; an entity this client does not hav
 	check.eq(yawOf(drawn[1]), 45, "as that Sora is drawn"); check.eq(yawOf(drawn[2]), 30, "one who is no Sora: his own angles")
 end)
 
+-- DATA N_HB630.a.us: Heartless Angel's halo hangs on bone 140 (Sora's head), its burst on 67 (his chest); FOOTAGE: over his head, at his chest
+check.run("bind_other on a bone: that bone of the struck Sora's body; one who has no such body: his middle, not his feet", function()
+	load()
+	local e = boss(1, "roxas")
+	for i = 11, 12 do
+		ents_[i] = { GetPos = function() return Vector(i, 0, 0) end, GetAngles = function() return Angle(0, 0, 0) end,
+			IsPlayer = function() return true end, IsDormant = function() return false end, sora = i == 11, i = i, drawyaw = 0, bones = i == 11 and { b067 = { 11, 1, 40 } } or nil }
+	end
+	frame(10)
+	KH2Sora.BossFxEvents(e, { rec("bind_other", 1, 11, { id = 73, ent = 11 }), rec("bind_other", 2, 11, { id = 73, ent = 12 }) })
+	frame(11.02)
+	check.eq(#drawn, 2)
+	check.near(drawn[1].pos.y, 1, 1e-6); check.near(drawn[1].pos.z, 40, 1e-6, "his chest")
+	check.near(drawn[2].pos.x, 12, 1e-6); check.eq(drawn[2].pos.z > 20, true, "the middle of him")
+end)
+
 check.run("a facing snap and a warp: an effect from just before stands at the old facing / place, from just after at the new", function()
 	load()
 	local e = boss(1, "roxas")
@@ -1305,6 +1321,26 @@ check.run("a weapon of his draws its own effects on its own bones, its ribbon, a
 	table.remove(KH2Sora.BossAllies)
 end)
 
+-- Sephiroth's Block (EXE): the blow a held one's own Keyblade stops is a deflect's spark, not an element of the boss
+check.run("a parried blow: the deflect's spark on that fighter, when it is drawn, once each; out of sight: none; the other records go on", function()
+	load()
+	local got = {}
+	KH2Sora.FX.deflect = function(p, at) got[#got + 1] = { p, at } end
+	local e = boss(1, "roxas")
+	IDX.boss.roxas.hit = { [3] = 71 }
+	local a, b = fighter(11, e), fighter(12, e); me = a
+	b.dorm = true
+	frame(10)
+	KH2Sora.BossFxEvents(e, { rec("hit", 0, 11, { id = 255, ent = 11, x = 5, y = -7, z = 40, yaw = 0 }), rec("hit", 0, 11, { id = 3, ent = 11, x = 5, y = 0, z = 40, yaw = 0 }),
+		rec("hit", 0, 11.1, { id = 255, ent = 11, x = 1, y = 2, z = 3, yaw = 0 }), rec("hit", 0, 11, { id = 255, ent = 12, x = 0, y = 0, z = 0, yaw = 0 }) })
+	frame(10.9); check.eq(#got, 0, "not before his blade is drawn there")
+	a.y = 100
+	frame(11.02); check.eq(#got, 1); check.eq(got[1][1], a); check.near(got[1][2].x, 16, 1e-6); check.near(got[1][2].y, 93, 1e-6); check.near(got[1][2].z, 40, 1e-6)
+	check.eq(names(), "bex390.71", "his own hit beside it")
+	frame(11.12); check.eq(#got, 2); frame(11.3); check.eq(#got, 2)
+	KH2Sora.FX.deflect = nil
+end)
+
 -- D-BOSS-46: gen/fxdrive.lua boss.<name>.hit = { [EffectOnHit] = element }
 check.run("his hits show on the struck fighter, on every client, where that one is drawn; each hit of a row its own", function()
 	load()
@@ -1323,6 +1359,12 @@ check.run("his hits show on the struck fighter, on every client, where that one 
 	frame(11.2 + 2 / 60); check.eq(names(), "bex390.1 bex390.71 bex390.71 bex390.9", "effect 5: this build has no picture of it")
 	check.near(drawn[1].pos.y, 100, 1e-6, "the first stays where he was struck")
 	check.near(drawn[2].pos.y, 300, 1e-6); check.near(drawn[2].pos.x, 17, 1e-6)
+	-- on the ball of his body as drawn, when it is; who is not Sora: as the server says
+	load(); e = boss(1, "roxas"); IDX.boss.roxas.hit = { [3] = 71 }; a, b = fighter(11, e), fighter(12, e); b.sora = false; frame(10)
+	KH2Sora.FX.struck = function(p, way) check.eq(p, a); check.near(way.z, 40, 1e-6); return Vector(7, 8, 9) end
+	KH2Sora.BossFxEvents(e, { rec("hit", 0, 11, { id = 3, ent = 11, x = 5, y = 0, z = 40, yaw = 0 }), rec("hit", 0, 11, { id = 3, ent = 12, x = 5, y = 0, z = 40, yaw = 0 }) })
+	frame(11.05); check.eq(#drawn, 2); table.sort(drawn, function(s, t) return s.pos.x < t.pos.x end)
+	check.near(drawn[1].pos.x, 7, 1e-6); check.near(drawn[1].pos.z, 9, 1e-6); check.near(drawn[2].pos.x, 17, 1e-6)
 	-- out of sight, or not here at all: nothing, no error
 	load(); e = boss(1, "roxas"); IDX.boss.roxas.hit = { [3] = 71 }; b = fighter(12, e); b.dorm = true; frame(10)
 	KH2Sora.BossFxEvents(e, { rec("hit", 0, 11, { id = 3, ent = 12, x = 0, y = 0, z = 0, yaw = 0 }), rec("hit", 0, 11, { id = 3, ent = 39, x = 0, y = 0, z = 0, yaw = 0 }) })
@@ -1401,6 +1443,18 @@ check.run("the ring's centre arrives after the first records: what still runs is
 	frame(11.1); check.eq(#drawn, 0)
 	e.space = Vector(700, 0, 0)
 	frame(11.5); check.eq(#drawn, 1); check.near(drawn[1].pos.x, 705, 1e-6); check.eq(drawn[1].frame, 30)
+end)
+
+check.run("the mark and the camera on a Shadow Flare orb go with its light as it is drawn; no light (the effects are off, it is gone): the orb's newest place", function()
+	load()
+	local e = boss(1, "roxas")
+	frame(10)
+	KH2Sora.BossFxEvents(e, { rec("start", 7, 11, { id = 14 }), rec("set_pos", 7, 11, { x = 0, y = -K, z = 5 * K }), rec("set_pos", 7, 12, { x = 0, y = -K, z = 9 * K }) })
+	local orb = { kh2sora_orb = true, GetBoss = function() return e end, GetFx = function(s) return s.fx or 7 end, GetNetworkOrigin = function() return Vector(1, 2, 3) end }
+	frame(11.5); local c = KH2Sora.BossCenter(orb); check.near(c.x, 1005, 1e-6); check.near(c.z, 1, 1e-6)
+	frame(12.1); check.near(KH2Sora.BossCenter(orb).x, 1009, 1e-6)
+	orb.fx = 8; check.eq(KH2Sora.BossCenter(orb).x, 1); orb.fx = 0; check.eq(KH2Sora.BossCenter(orb).x, 1)
+	orb.fx = 7; orb.GetBoss = function() return { removed = true } end; check.eq(KH2Sora.BossCenter(orb).x, 1)
 end)
 
 check.run("more than 64 at once: one line, also without debug, and 64 stay", function()
@@ -1668,4 +1722,42 @@ check.run("Task 15, fix round 1: the wall's near side is asked for after all his
 	e.nw.FloorT0 = 80; frame(100); order = {}; frame(100); check.eq(table.concat(order, " "), "his near"); order = {}
 	local hook_ = hooks["PostDrawTranslucentRenderables/kh2sora_bossfx"]
 	hook_(true, false, false); hook_(false, true, false); hook_(false, false, true); check.eq(#order, 0)
+end)
+
+check.run("an ordinary enemy's effects are not drawn while this screen shows KH2's arena of a boss; the boss's are", function()
+	load()
+	local e, m = boss(1, "roxas"), boss(2, "roxas")
+	m.kh2sora_mob = true
+	frame(10); KH2Sora.BossFxEvents(e, { rec("bind", 1, 11, { id = 1 }) }); KH2Sora.BossFxEvents(m, { rec("bind", 1, 11, { id = 1 }) })
+	frame(12); check.eq(#drawn, 2)
+	KH2Sora.ArenaSkip = function() return true end
+	frame(12.1); check.eq(#drawn, 1); check.eq(drawn[1].owner, e)
+	KH2Sora.ArenaSkip = nil
+	frame(12.2); check.eq(#drawn, 2)
+end)
+
+check.run("an enemy past the player's own number of effects (cl_mob MobShows) draws none; a boss is never asked", function()
+	load()
+	local e, m = boss(1, "roxas"), boss(2, "roxas")
+	m.kh2sora_mob = true
+	frame(10); KH2Sora.BossFxEvents(e, { rec("bind", 1, 11, { id = 1 }) }); KH2Sora.BossFxEvents(m, { rec("bind", 1, 11, { id = 1 }) })
+	local is, asked = false, {}
+	KH2Sora.MobShows = function(ent) asked[#asked + 1] = ent; return is end
+	frame(12); check.eq(#drawn, 1); check.eq(drawn[1].owner, e)
+	is = true; frame(12.1); check.eq(#drawn, 2, "he is near again: they go on")
+	for _, a in ipairs(asked) do check.eq(a, m) end
+	KH2Sora.MobShows = nil
+end)
+
+-- Sephiroth plan Task 19: black feathers of ours, from his own effects (cl_bossmood.lua BossMoodFeathers)
+check.run("feathers: his own element, begun when it is asked for, once, as old as it says, on his bone; in his end scene it stands", function()
+	load(); local e = boss(1, "roxas"); frame(10); check.eq(#drawn, 0)
+	local give, asked = nil, {}
+	KH2Sora.BossMoodFeathers = function(b, t, scene) asked[#asked + 1] = { b, scene }; local g = give; give = nil; if g then return 72, g end end
+	frame(11); check.eq(#drawn, 0); check.eq(asked[1][1], e); check.eq(asked[1][2], nil)
+	EL[72].bone = 120; give = 11.1; frame(11.1 + 6 / 60); check.eq(names(), "bex390.72"); check.eq(drawn[1].frame, 6); check.eq(drawn[1].pos.z, 121)
+	frame(12); check.eq(#drawn, 0, "over by itself")
+	-- his end scene, from 13 on: 20 GFR old already, and it stands
+	KH2Sora.BossFxEvents(e, { rec("death", 3, 13, { id = 0 }) }); give = 13 - 20 / 60; frame(13.01); check.eq(asked[#asked][2], 13)
+	frame(13 + 50 / 60); local d; for _, x in ipairs(drawn) do if x.elem == "bex390.72" then d = x end end; check.eq(d.frame, 20); EL[72].bone = 44
 end)

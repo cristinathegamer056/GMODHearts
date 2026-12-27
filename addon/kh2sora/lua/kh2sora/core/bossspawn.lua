@@ -12,7 +12,7 @@
 --   BossSpawn.try(slot, req, by) -> true | false, why
 --       req = { feature, admins, admin, name, mode, known, story, modes, off }; modes = the fights this boss has (core/bossgen.lua MODES) | nil = both; off = this boss's own
 --       switch is off; why = "off" | "admins" | "mode" | "story" | "bossoff" | "unknown" | "fight"
---       story: the Story fight may be called (kh2sora_debug_tools 1; user, 2026-12-22: only Data comes out now)
+--       story: the Story fight may be called (kh2sora_debug_tools 1; user, 2026-12-22: only Data comes out now; a boss KH2 has only once: always, core/bossgen.lua ONLY)
 --   BossSpawn.admins(value, dedicated) -> bool   only admins? value = kh2sora_boss_admins: -1 = on a dedicated server, 0 = no, 1 = yes
 --   BossSpawn.release(slot)
 --   BossSpawn.cooldown(slot, by, now) -> bool   one spawn request per player per COOLDOWN seconds (plan 3 Task 0: a
@@ -24,7 +24,7 @@
 --       Nobody is in a fight that is still on its way to the hidden arena: whoever asks then waits for it
 --   BossSpawn.ENDED = what the others read when a host or an admin has ended it
 --   BossSpawn.outside_line(was) -> what somebody put out of the ring is told; was = he was a fighter of this fight
---   BossSpawn.level(mode, host_level) -> the boss's level
+--   BossSpawn.level(mode, host_level[, own]) -> the boss's level; own = KH2's for this fight (core/bossgen.lua LEVEL): it counts, whatever the host has set
 --   BossSpawn.fighters(cands, inside, max[, caller]) -> fighter ids, push ids   cands = { { id, x, y, sora, alive, duel } }
 --       (GMod units; inside(p) -> bool, the ring's test). Fighters: sora and alive, not in a duel (D-BOSS-92) and inside, nearest to the ring's
 --       centre first (the cands' x, y are relative to it), at most max; caller (an id) has a place among them
@@ -98,7 +98,8 @@ function BossSpawn.outside_line(was)
 	return (was and "You are out of this fight." or "A boss fight is going on.") .. " You can join the next one."
 end
 
-function BossSpawn.level(mode, host_level)
+function BossSpawn.level(mode, host_level, own)
+	if own then return own end
 	if mode == "data" then return BossSpawn.DATA_LEVEL end
 	local n = math.floor(tonumber(host_level) or 49)
 	if n < 1 then n = 1 end

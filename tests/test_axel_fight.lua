@@ -377,3 +377,17 @@ check.run("late: Burst Frontier and Clear Light pressed in the last frame a play
 		end
 	end
 end)
+
+-- the dark of his storm (cl_bossdim.lua keeps it for the end scene and the game over: BossGen.LIGHT_STAYS): the record that puts it out has to come, or it would stay
+check.run("beaten in his storm: its light goes out in 30 GFR, told in the frame of the last blow", function()
+	local BossObj, BossFinish = require("kh2sora.core.bossobj"), require("kh2sora.core.bossfinish")
+	local s, lit = new(1, { damage = 0 }), nil
+	local function lights(evs) for _, e in ipairs(evs or {}) do if e[1] == "light" then if e[2] == "fade" then check.eq(e[3], 30); lit = nil else check.eq(e[2], 80); lit = e.n end end end end
+	for _ = 1, 400 do s:step() end
+	BossObj.act_engine(s.boss, "atk_disorder")
+	for _ = 1, 100 do s:step(); lights(s.events) end
+	check.eq(lit ~= nil, true, "his storm is on")
+	BossObj.drain(s.boss); s.run.dead_act = BossObj.act_engine(s.boss, BossRun.DEAD_ACT)
+	BossFinish.start(s.run, s.f / 60, { BossObj = BossObj, BossRun = BossRun }); lights(BossObj.drain(s.boss))
+	check.eq(lit, nil)
+end)

@@ -40,6 +40,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)     # sorabuild starts this with -P: the script's own folder is not in the path
 sys.path.insert(0, os.path.join(HERE, "..", "fx"))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import mkextra  # noqa: E402  (our own ADPCM decoder)
@@ -197,12 +198,63 @@ def _job(task):
     return len(items)
 
 
+def _tracks_job(task):
+    """some sounds of one bank: (its path, [(key, record)], out) -> their wavs (runs in a worker process). -> [(key, channels, gain, number of takes)]"""
+    import numpy as np
+
+    import scdtracks
+    scd, items, out = task
+    with open(scd, "rb") as f:
+        bank = f.read()
+    done = []
+    for key, v in items:
+        plays, gain = scdtracks.takes(bank, int(key.split("#")[1]), v.get("long", 0))
+        dst = os.path.join(out, "kh2_sfx", v["file"])
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        clear_takes(dst)
+        for k, x in enumerate(plays):
+            pcm = np.round(x * 32767).astype("<i2")
+            mkextra.write_wav(dst if k == 0 else "%s_v%d.wav" % (dst[:-4], k), x.shape[1], scdtracks.RATE, pcm.tobytes())
+        done.append((key, plays[0].shape[1], gain, len(plays)))
+    return done
+
+
+def play_tracks(kh2, sounds, out, snd, jobs=1):
+    """the sounds of codec "scdtracks" (mine_sounds.TRACK_BANKS) -> their wavs, their takes and volumes in the table snd; -> how many"""
+    by, tasks, n = {}, [], 0
+    for key, v in sounds.items():
+        if v["codec"] == "scdtracks":
+            by.setdefault(v["scd"], []).append((key, v))
+    for scd, items in sorted(by.items()):
+        tasks += [(os.path.join(kh2, scd), items[a:a + TRACKS_AT_ONCE], out) for a in range(0, len(items), TRACKS_AT_ONCE)]
+
+    def tell(done):
+        for key, channels, gain, plays in done:
+            v = sounds[key]
+            snd[key].update(channels=channels, volume=round(v["volume"] * gain, 4))
+            if plays > 1:
+                snd[key]["variants"] = ["%s_v%d.wav" % (v["file"][:-4], k) for k in range(1, plays)]
+        return len(done)
+    jobs = min(jobs, len(tasks))
+    if jobs > 1:
+        with multiprocessing.Pool(jobs) as pool:
+            for done in _answers(pool.imap_unordered(_tracks_job, tasks), len(tasks)):
+                n += tell(done)
+    else:
+        for t in tasks:
+            n += tell(_tracks_job(t))
+    return n
+
+
+TRACKS_AT_ONCE = 8     # sounds a worker process gets at a time
+
+
 def _ps2_job(task):
-    """one PS2 SE bank: [(key, id, dst, file)] -> wavs (runs in a worker process). -> [(key, info or None, error)]
+    """one PS2 SE bank: [(key, id, dst, file, s)] -> wavs (runs in a worker process). -> [(key, info or None, error)]
     A sound that draws from the driver random generator gets up to render.VARIANT_TAKES takes (follow-up project decision):
     take 0 at its own name, take k at <NNN>_v<k>.wav beside it (info["variants"] = those files, kh2_sfx-relative).
     kh2_sfx is never cleared, so every old <NNN>_v<k>.wav of a sound is removed before its takes are written (a rebuild
-    that makes fewer or no takes leaves no stale take behind)."""
+    that makes fewer or no takes leaves no stale take behind). s = mine_sounds.LONG's length of an endless sound, else 0."""
     kh2, rel, items = task
     _ps2_path()
     sys.path.insert(0, os.path.join(HERE, "mine"))
@@ -212,13 +264,13 @@ def _ps2_job(task):
     cache = ps2snd.Ps2Cache(kh2, log=lambda m: None)
     _, bank = cache.get(rel)
     out = []
-    for key, idx, dst, rf in items:
+    for key, idx, dst, rf, long in items:
         t0 = time.time()
         try:
-            takes = render.render_takes(bank.seb, cache.sound_wds(rel, idx), idx, key)
+            takes = render.render_takes(bank.seb, cache.sound_wds(rel, idx), idx, key, endless=long)
             r = takes[0]
             flag = ps2snd.loop_flag_from_render(bank.seb.raw(idx), key)
-            if flag != r.loops:
+            if flag != (r.loops or long > 0):
                 raise SebError("%s: loop flag %s but the render says %s" % (key, flag, r.loops))
         except SebError as e:
             out.append((key, None, str(e)))
@@ -272,7 +324,7 @@ def render_ps2seb(kh2, keys, recipe_sounds, out, jobs):
     for key in keys:
         rel, idx = key.split("#")
         f = recipe_sounds[key]["file"]
-        by_bank.setdefault(rel, []).append((key, int(idx), os.path.join(out, "kh2_sfx", f), f))
+        by_bank.setdefault(rel, []).append((key, int(idx), os.path.join(out, "kh2_sfx", f), f, recipe_sounds[key].get("long", 0)))
     tasks = sorted(((kh2, rel, items) for rel, items in by_bank.items()), key=lambda t: -len(t[2]))
     res = []
     jobs = max(1, min(jobs, len(tasks)))
@@ -342,7 +394,7 @@ def main():
     write_json(os.path.join(out, "kh2_hud.json"), {"font": {"widths": rc["hud"]["font_widths"]},
                                                    "icon_widths": {"widths": rc["hud"]["icon_widths"]}})
     # 2. the wavs
-    by_scd, vorbis, ps2vag, ps2seb = {}, [], [], []
+    by_scd, vorbis, ps2vag, ps2seb, tracks = {}, [], [], [], []
     for key, v in rc["sounds"].items():
         dst = os.path.join(out, "kh2_sfx", v["file"])
         if v["codec"] == "adpcm":
@@ -353,6 +405,8 @@ def main():
             ps2vag.append((v["scd"], v["stream"], dst, v["file"]))
         elif v["codec"] == "ps2seb":
             ps2seb.append(key)
+        elif v["codec"] == "scdtracks":
+            tracks.append(key)
         else:
             raise SystemExit("unknown codec %r for %s" % (v["codec"], key))
     tasks = []
@@ -371,6 +425,11 @@ def main():
         for t in tasks:
             n += _job(t)
     print("adpcm wavs decoded: %d (%.0f s)" % (n, time.time() - t0), flush=True)
+    if tracks:
+        t1 = time.time()
+        k = play_tracks(a.kh2, rc["sounds"], out, snd, a.jobs or max(1, (os.cpu_count() or 2) - 1))
+        write_json(os.path.join(out, "mined", "kh2_sounds.kh.json"), {"sounds": snd, "actors": rc["actors"], "effects": rc["effects"], "system": rc["system"]})
+        print("pc sounds by their tracks: %d (%.0f s)" % (k, time.time() - t1), flush=True)
     if a.only_adpcm:  # proof runs only: the tree is INCOMPLETE, so never report success
         print("--only-adpcm: %d vorbis voices skipped (incomplete tree, exit 3)" % len(vorbis))
         sys.exit(3)

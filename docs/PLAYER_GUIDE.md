@@ -6,7 +6,7 @@ GMODHearts is a free fan project. It is not affiliated with or endorsed by Squar
 Kingdom Hearts files**: your PC builds Sora from your own copy of the game.
 
 ## 1. What you need
-- A **Windows** PC (64-bit) with 17.5 GB of free space for the PC game, or 6.3 GB for the PS2 disc. Setup needs that much while it works; about 13 GB
+- A **Windows** PC (64-bit) with 18.2 GB of free space for the PC game, or 6.9 GB for the PS2 disc. Setup needs that much while it works; about 14 GB
   (disc: 5 GB) stay in use afterwards, until you delete the `build` folder (section 2).
 - **Garry's Mod** on Steam.
 - **Your own copy of Kingdom Hearts II Final Mix**, one of these two:
@@ -22,11 +22,11 @@ Start Garry's Mod once before you install, so that its folders exist.
 2. Unzip both into one folder, best `C:\Games\GMODHearts`: right-click each zip > **Extract All...**
    You should now see `Setup.cmd` and a folder named `kit` next to each other. If Windows asks about the folder `kit`
    that is there already, let it merge the two.
-   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 14 GB. Setup asks
+   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 15 GB. Setup asks
    first if you do.
 3. Close Garry's Mod.
 4. Double-click **`Setup.cmd`**. If Windows shows a blue warning, click **More info**, then **Run anyway**.
-5. A blue window opens and shows which games it found. Press **Make my Sora!** It took 30 to 45 minutes on our PC.
+5. A blue window opens and shows which games it found. Press **Make my Sora!** It took 50 to 65 minutes on our PC.
    Leave the window open: it shows what it is making. You can use the PC meanwhile, but keep Garry's Mod closed.
    (The small black window in the taskbar belongs to it. Leave it there too.)
 6. When it says **Sora is ready!**, start Garry's Mod.
@@ -39,15 +39,15 @@ comes from your disc.
 
 **If Setup stops**, it says why and what to do. You can start it again at any time; finished parts are kept. **Stop** or closing the window is safe too: Setup asks
 first, and only the copy at the very end, a few seconds, is always finished.
-Only one thing can cut off that copy: a PC that is shut down, a log-off, or the small black window being closed just then. Sora's files are then partly
+Only one thing can cut off that copy: a PC that is shut down or a log-off just then (and when Setup runs as text: closing its console, or Ctrl+C). Sora's files are then partly
 old and partly new. Start `Setup.cmd` again: that repairs it. The PC does not fall asleep by itself while Setup builds (closing a laptop's lid still
 does that; Setup goes on when it wakes up).
 
 **The sounds** of the window are Kingdom Hearts II's own, taken from your game. **Sound on / off** is at the top right.
 
-**No window, only text?** Then Windows could not open it, and Setup goes on as text by itself. `Setup.cmd -Console` always does that.
+**No window, only text?** Then Windows could not open it, and Setup goes on as text by itself. `Setup.cmd -Console` always does that. For an update it takes the same game as last time, and asks when it does not know it any more.
 
-**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 13 GB, from the PS2 disc 5 GB). The next Setup then
+**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 14 GB, from the PS2 disc 5 GB). The next Setup then
 starts from the beginning. Keep the folder `your-files-kept` if there is one: it holds your own versions of files that Setup
 replaced.
 
@@ -65,7 +65,7 @@ To find your Garry's Mod folder: in Steam, right-click **Garry's Mod > Manage > 
 **Controller (optional).** Setup installs the controller file for you (`gmcl_kh2pad_win64.dll` in `garrysmod\lua\bin`).
 It needs the 64-bit Garry's Mod. If Setup says **A controller needs the 64-bit Garry's Mod**: in Steam, right-click
 **Garry's Mod > Properties > Betas**, choose the **x86-64** branch and let Steam update.
-Without that file (Steam Deck, Linux) GMODHearts reads an Xbox-type pad through Garry's Mod itself. **We have not tested that on a Deck or on Linux**: see the row
+Without that file (Linux, and a Steam Deck without Proton) GMODHearts reads an Xbox-type pad through Garry's Mod itself. **We have not tested that on a Deck or on Linux**: see the row
 **I play on a Steam Deck** near the end of this guide.
 
 **To remove GMODHearts:** close Garry's Mod, then delete the `kh2sora` folder in `addons` and
@@ -85,14 +85,14 @@ page **Sora**, **Show the welcome**, or type `kh2sora_welcome` in the console. I
 
 To try a fight, open the spawn menu, go to **NPCs** and spawn an enemy such as a Zombie.
 
-### Boss battles: Data Roxas and Data Axel
+### Boss battles: Data Roxas, Data Axel and Sephiroth
 1. Become Sora and go to a large, flat, open place (gm_flatgrass, for example). Look at the ground where he should appear. In Twilight Town any place will do (see below).
 2. Open the GMODHearts settings (on a controller: hold OPTIONS, Xbox: Menu), go one page to the right to **Boss battles**, and choose
-   **Data Roxas** or **Data Axel**. The menu closes and he appears. Or use the spawn menu: **Utilities** > **GMODHearts** > **Bosses**.
+   **Data Roxas**, **Data Axel** or **Sephiroth**. The menu closes and he appears. Or use the spawn menu: **Utilities** > **GMODHearts** > **Bosses**.
 
 A ring forms around him. Every Sora and Roxas player inside it fights, up to eight; more fighters give him more health. Fighters
-cannot leave the ring. Everyone else is put outside and can join the next fight. There is one fight at a time on a server. Both bosses
-are as hard as in Kingdom Hearts II.
+cannot leave the ring. Everyone else is put outside and can join the next fight. There is one fight at a time on a server. At the
+start all of them are as hard as in Kingdom Hearts II.
 
 The fight begins with Kingdom Hearts II's own camera shots; any action button skips them. You see the boss's health bar during the whole
 fight. It is hidden only while Axel is inside the wall of fire, and in the short scenes in which a boss holds you.
@@ -105,7 +105,8 @@ On a dedicated server only admins can call a boss, unless the owner allows every
 The host's game or server needs the boss in its build. If your own build is from an older version, run Setup again, or you see a stand-in
 instead of him.
 
-**Too hard?** The host can give every Sora up to 100 **Power Boosts**, Kingdom Hearts II's item for more strength (settings, page
+**Too hard, or too easy?** The host can choose a **Boss difficulty** on the page **Boss battles**, under the bosses: Beginner, Standard, Proud or
+Critical, for every boss, from the next fight on. Standard is Kingdom Hearts II's normal one. The host can also give every Sora up to 100 **Power Boosts**, Kingdom Hearts II's item for more strength (settings, page
 **Gameplay**). They count only in boss fights. About 25 already give all they can. If your **Dodge Roll** does not work, see section 8.
 
 **Data Roxas.** Watch for **Reversal** (E, Triangle or Y): Sora swings around him. Choose **The End** in the command menu when he has you. With
@@ -116,6 +117,7 @@ friends, both go to the fighter he attacks, and count for the one who pressed. A
 > **Flashing lights:** this fight fills the whole picture with bright, flickering fire, and sometimes the screen turns fully white (at Clear Light). If that is
 > unpleasant for you, lower **Brightness of the light effects** (GMODHearts settings, page **Screen and controls**) before you call him. It
 > makes the fire softer, but it still flickers. If you are sensitive to flashing lights, please leave this fight out.
+> The settings and the spawn menu remind you of this before you call him, and the chat once in your first fight against him.
 
 *The floor burns.* Soon after the start the whole floor catches fire. While it burns, every fighter slowly loses health. The floor alone
 never takes your last bit of health, but any hit then defeats you. **And while it burns, Axel cannot be beaten**, even when his health bar
@@ -141,11 +143,40 @@ Good to know:
 - Heal with Cure or an item when he is away in the wall. At the usual level of a boss fight, Cure, Cura and Curaga all fill up your health, and that of the friends near you who fight with you. On the burning floor your health goes down again at once.
 - Axel's ring always has the size it has in Kingdom Hearts II, whatever the host has set.
 
+**Sephiroth** waits in The Dark Depths. Kingdom Hearts II has only one Sephiroth, so there is one button and no Data fight. He always has his level from there, 80, and
+the host's **Boss difficulty** counts for him too. His place is about 30 metres across, so he needs a large flat place.
+
+> **Flashing lights:** this fight has bright, flashing light. His pillars of fire and his meteors can make the whole screen white for some seconds, and his first attack
+> flashes white too. Lowering **Brightness of the light effects** (GMODHearts settings, page **Screen and controls**) makes only part of it softer. If you are sensitive to
+> flashing lights, please leave this fight out. The settings remind you of this before you call him, and the chat once in your first fight against him.
+
+What he does, and what helps:
+1. **Flash.** It is his first attack, and it comes back again and again. The screen gets dark and a big green sign appears on him: press **Block** (E, Triangle or Y) at once.
+   You have half a second. **Stay on the ground:** in the air you cannot use it. If you block, he stands open for a moment: attack. With friends, everyone near him gets their
+   own Block and must press it themselves.
+2. **Sword combo.** Seven blows. Guard or use Reflect, and hit back when he stops.
+3. **He vanishes and comes up right beside you.** Guard. If he throws you into the air, use Aerial Recovery.
+4. **Dark orbs** (from 70 % of his health). They circle you and then fly in. **Hit them back:** strike them, guard or use Reflect. They fly away from you and can hurt him.
+5. **Pillars of fire** (from 70 %). They stand around him and pull you in. Run straight away from him, or use Reflect.
+6. **Heartless Angel** (from 70 %). He flies far off and lifts his hand. **Run to him and hit him before the halo is over your head:** you have about three seconds. One good
+   hit by anyone stops it for all. If you are too late, everyone has 1 health and no magic left. Use a Potion at once, not Cure, and get ready for Block: the Flash comes next.
+7. **Meteor** (from 30 %). It gets dark, and nothing hurts him for about 12 seconds. Do not stand still.
+
+Good to know:
+- **Fire, Blizzard and Thunder do nothing to him.** Use your Keyblade.
+- When he vanishes, your lock-on ends, as in Kingdom Hearts II. Lock on again.
+- When his health bar is empty, only a finisher (the last blow of a combo) beats him.
+- Heartless Angel never beats you, but the next hit does.
+- **Extras of our own,** all off at the start: another camera for his entrance, more black feathers, and a darker room with a louder song near his end (page **Screen and
+  controls**). With **Sephiroth visits who hides** (host, page **Features on / off**), whoever stays more than 12 metres away from him for 10 seconds gets a visit; only with friends.
+- You can hear a song of your own in his fight: see "Your own song in a boss fight" in section 5.
+
 **The arenas.** When the fight begins, the map around you turns dark and the boss's own place from Kingdom Hearts II appears around you: the
-round stained-glass floor for Roxas, the room with the wall of fire for Axel. Setup makes them from your own Kingdom Hearts II.
+round stained-glass floor for Roxas, the room with the wall of fire for Axel, The Dark Depths with its rocks and the castle for Sephiroth. Setup makes them from your own Kingdom Hearts II.
 - Only the fighters see it, each on their own screen. Whoever watches sees the normal map. When the fight is over, or you are out of
   it, your map is back.
 - Axel's wall of fire is part of his fight: it is there on the normal map too, and those who watch see it as well.
+- The edge of Sephiroth's place is there on the normal map too, but you do not see it.
 - It is only a picture: the ground, the ring and the hits stay the same, so one player can fight in the arena and another on the map.
 - You would rather see the map? Open the GMODHearts settings, page **Screen and controls**, and set **Boss arena** to **Normal map**. It works at
   once, also in the middle of a fight. In Twilight Town's hidden arena you always see the boss's own arena.
@@ -153,6 +184,41 @@ round stained-glass floor for Roxas, the room with the wall of fire for Axel. Se
 - You fight on the map although **Boss's own arena** is chosen? Then the arena is not in your build. Run Setup again. If Setup says at its
   end that the arena **could not be made**, that fight stays on the map. Check your game's
   files (Epic: Manage > Verify; Steam: Properties > Installed Files) or your disc image, then run Setup once more.
+
+### Heartless and Nobodies
+
+The host can switch them off: GMODHearts settings, page **Features on / off**, **Heartless and Nobodies**. The host's game or
+server needs them in its build.
+
+There are four: **Shadow**, **Soldier** and **Neoshadow** (Heartless) and **Dusk** (Nobody).
+
+1. Hold **Q** for the spawn menu and go to **Utilities** > **GMODHearts** > **Heartless and Nobodies**.
+   With a controller: GMODHearts settings, page **Boss battles**, below the bosses.
+2. Look at a free place on the ground and click one of the pictures. One click calls one. If you look at a wall, it stands on the floor in front of it.
+
+- **Watch the command menu:** when a name lights up there, press E, Triangle or Y. It is **Reversal** for a Dusk, **Cyclone** for a Soldier and **Wind Dance** for a Neoshadow. Every Sora
+  near enough gets it, and the first press has it. A Shadow has none, as in Kingdom Hearts II.
+- **A Shadow can lie flat on the floor.** Nothing hurts it then: wait until it comes up again.
+- **They leave orbs** for health and magic. The nearest Sora gets them. Hitting them fills your Drive gauge.
+- **They attack every player**, Sora or not, except those who fight a boss right now. They stay out of a boss's ring.
+- **Props stop them.** Walls and crates keep them out, so you can build a fort. Leave only narrow gaps, or they get in. They can stand on what you build. Bosses walk through props.
+  Build high or give it a roof: a Dusk jumps five meters, just like in Kingdom Hearts II!
+- They are at level 1 at the start, a fair match for Sora outside boss fights. The host can choose a level up to 99, a difficulty, how many there can be at once and who can call them:
+  page **Gameplay**.
+- **It says that a limit is reached?** Kingdom Hearts II never has more than a few of them in one place, so neither have we at the start. The host can raise it. More of them
+  can make the game slow.
+- **To get rid of them**, press **Remove all** below the pictures: the host and admins send all of them away, everyone else those he called himself. Garry's Mod's undo key and
+  remover work too.
+- In a game that a player hosts everyone can call them, on a dedicated server only admins. The host changes that with **Who can call them** (section 5); bosses have a setting of their own.
+- **You see a plain figure instead of a Heartless?** Then your own build has none yet: get the newest GMODHearts, run Setup and restart Garry's Mod.
+- Guns and explosions hurt them too, so friends who are not Sora can help.
+
+**In Twilight Town.** The host can also switch on **Enemies in Twilight Town**, right below the first switch. Then Kingdom Hearts II's own groups of these four wait where they are
+in the game: in the Sandlot (on a normal day, not on the day of the Struggle), the Back Alley, Station Heights, Tram Common, The Woods, The Old Mansion and its Foyer, the Tunnelway, the Underground Concourse and the
+Mysterious Tower.
+- A group appears when somebody walks into its place. Go there again another time, and it can be a different one.
+- Beaten ones stay away until three other places in the town have been entered. Those you left standing are there again the next time.
+- They do not follow you into another place.
 
 ### The skateboard
 
@@ -223,7 +289,7 @@ Setup builds the town from your own Kingdom Hearts II. The map that comes with G
 
 What you can do there:
 - Everything Sora can do elsewhere: run, climb, glide, cast spells, change into a Drive Form. Normal Garry's Mod players can walk around too.
-- **Fight.** Duel a friend, or call Data Roxas or Data Axel, anywhere in the town. You see the boss's own arena as always; to see the fight in the town, set **Boss arena**
+- **Fight.** Duel a friend, or call a boss, anywhere in the town. The host can also let Heartless and Nobodies stand there (see above). You see the boss's own arena as always; to see the fight in the town, set **Boss arena**
   to **Normal map** (page **Screen and controls**).
 - **No room for a boss?** Then the screen goes dark, and you fight in a hidden arena. Friends who are Sora or Roxas and stand near you come along. After the fight, or when you are
   beaten, you are back where you were. In the hidden arena you always see the boss's own arena.
@@ -314,6 +380,20 @@ Everything here is on from the start, except Garry's Mod weapons.
 
 Circle and the left mouse button attack only while **Attack** is chosen in the command menu.
 
+**Square (Xbox: X, keyboard: Shift) during a combo, in each form.** Your last swing must have hit.
+
+| Who | What Square does | Ability needed |
+|---|---|---|
+| **Sora, Roxas** | On the ground **Upper Slash**, or **Finishing Leap** when the next hit would be the last of the combo. In the air **Horizontal Slash**. While you are sent flying: **Retaliating Slash** | Yes, each its own |
+| **Valor Form** | An extra attack with both Keyblades, on the ground and in the air. While you are sent flying: an attack that ends it | No |
+| **Wisdom Form** | Only while you are sent flying: three shots back | No |
+| **Limit Form** | On the ground: Guard, also while you move. After Reflect has stopped a hit, **Attack** is a strong blow forward | No |
+| **Anti Form** | On the ground: a whirl of many small hits and a strong last one | No |
+| **Master Form, Final Form** | Nothing of their own, as in Kingdom Hearts II | - |
+
+**Combo Master** does not help here: after a swing that missed, none of the attacks in a combo comes, as in Kingdom Hearts II. When Upper Slash or Horizontal Slash was already in the place of the
+combo's last hit, a second one does not follow it: go on with Attack.
+
 **Other features**
 
 | What | Keyboard and mouse | PS5 pad | Xbox pad (**untested**) |
@@ -379,6 +459,7 @@ without one it has a plain look.
 | **Roxas's Drive Form clothes** | Roxas has clothes of his own in each Drive Form, with signs that shine softly. In Anti Form he is all dark, with yellow eyes. They are GMODHearts' own idea: in Kingdom Hearts II he has no Drive Forms. Off: he keeps his normal clothes. Everyone sees it. It starts on. It needs a build made with this version: run Setup again. |
 | **Keyblade** (list) | Your Keyblade, one of 24. Each has its own strength, reach, sounds and ability. |
 | **Wear the crown** | The crown on Sora's head. It starts off. |
+| **Feet on stairs and slopes** (list) | How every Sora and Roxas you see stands there: the foot on the higher step is raised and the knee bends. **Our softer way** (how it starts): gentler, and the whole shoe lies on the step or slope. **Exactly as in Kingdom Hearts II**: the shoe stays level, and its tip may go into the ground. Or **Off**. Only on your own screen. |
 | **Sora floats when beaten** | When Sora is beaten he floats in the air where it happened, as on Kingdom Hearts II's Game Over screen. Everyone sees it. Off: he falls as a ragdoll. It needs a build made with this version: run Setup again. |
 | **Faces move** | Sora, Roxas and Axel blink, and their mouths move when they speak. It starts on. A build from the PC game has the sharper faces, clothes and Keyblades of that version, one from the PS2 disc the disc's own, softer ones. |
 | **Welcome** (button) | **Show the welcome**: the three cards for new players again (section 3). |
@@ -391,8 +472,14 @@ One row for each boss the server has. Choose one: the menu closes and the boss a
 call one right now, the rows are grey and the line at the bottom says why: a fight is already on, only admins may call a boss on this
 server, you are not Sora or Roxas, you are down or in a duel, or the host has switched the bosses off.
 
+Under the bosses is **Boss difficulty**, for the host and admins: the same setting as on the page **Gameplay**.
+
 While a fight is on, there is more above these rows: **Leave the fight**, if you are in it, and for the host and admins **End the fight for
 everyone**, when others are in it. The search finds both, for example with "quit".
+
+**Your own music**, below the fights when Sephiroth is in the host's build: **Song in Sephiroth's fight** is Kingdom Hearts II's own or a song
+of yours, **Try your song** plays 15 seconds of it, and **The folder for your songs** tells you where to put them. Only you hear it. See "Your own
+song in a boss fight" below.
 
 **Abilities, items and magic**
 
@@ -417,12 +504,13 @@ everyone**, when others are in it. The search finds both, for example with "quit
 | **Smeared picture as in KH2** | At a Drive, a Quick Run and some of the fight's moves the picture smears for a moment. Turn it off if it makes you dizzy. Only on your own screen. |
 | **Darker map during a Limit or Drive** | Kingdom Hearts II darkens the place while one of Limit Form's attacks runs and while you change into a form. Only on your own screen. |
 | **Smoother KH2 effects** | Draws Kingdom Hearts II's effects between their own 30 steps a second. Off is how the game looks. |
-| **Brightness of the light effects** | 100 is as in Kingdom Hearts II. Lower it, down to 40, if bright maps or Data Axel's fire blind you: flashes and glows get softer, solid things like Curaga's flower stay. Only on your own screen. |
+| **Brightness of the light effects** | 100 is as in Kingdom Hearts II. Lower it, down to 40, if bright maps, Data Axel's fire or Sephiroth's pillars and meteors blind you: flashes and glows get softer, solid things like Curaga's flower stay. Only on your own screen. |
+| **Enemies with effects at once** (0 to 60) | Only for you, and only there while Heartless and Nobodies are switched on. Of how many you see the effects, the nearest first. It starts at 24. Lower it if many of them make your PC slow. |
 | **More room for fast code** | Makes Kingdom Hearts II's effects run much faster (on one PC, a boss fight went from 102 to 139 pictures a second). It gives Lua, the language addons are written in, more room for its fast code, so it counts for all your addons, uses a little more memory, and replaces what another addon has set for this earlier. It starts on. Switch it off if another addon has trouble; that counts at once. It does nothing in the 32-bit Garry's Mod. |
 | **Model for Soras without a build** (list) | The model you see for Sora if you have no build of your own. |
 | **Control scheme** (list) | **Japanese**: Circle (Xbox: B) attacks and chooses, Cross (Xbox: A) jumps and goes back. **American**: the two buttons change places, in the fight and in all menus. It starts on Japanese, on a Steam Deck or Linux on American. |
 | **Camera follows by itself** | The camera turns behind Sora while you run. It starts on. |
-| **Boss arena** (list) | Where you see a boss fight: **Boss's own arena** (Roxas: Kingdom Hearts II's stained glass in the dark; Axel: his room with the wall of fire) or **Normal map**. In the hidden arena you always see the boss's own arena. Only on your own screen. It starts with the arena. |
+| **Boss arena** (list) | Where you see a boss fight: **Boss's own arena** (Roxas: Kingdom Hearts II's stained glass in the dark; Axel: his room with the wall of fire; Sephiroth: The Dark Depths) or **Normal map**. In the hidden arena you always see the boss's own arena. Only on your own screen. It starts with the arena. |
 | **Dark around Data Axel's fire** | When you fight Data Axel with **Boss arena** on **Normal map**: what lies behind his wall of fire gets dark, much like the black room behind it in Kingdom Hearts II. Off: your map stays as bright as it is. It works at once, also during a fight, and only on your own screen. It starts on. |
 | **Shadows in the boss arena** | The shadows of Sora, his friends and the boss on the arena's floor. Off makes boss fights faster on a slow PC, most with many players. It works at once, also during a fight, and only on your own screen. It starts on. |
 | **Shadows in Twilight Town** | Only on the map gm_twilight_town: the shadows of players, characters, bosses and things on its streets. Off makes the map faster on a slow PC, most with many players. It works at once, and only on your own screen. It starts on. |
@@ -430,6 +518,9 @@ everyone**, when others are in it. The search finds both, for example with "quit
 | **Sun and smoke in Twilight Town** | Only on the map gm_twilight_town: the bright sun, the smoke from the chimneys, the splashing water and the sparks in the mansion's cellar, as in Kingdom Hearts II. Off can help on a slow PC. It works at once, and only on your own screen. It starts on. |
 | **Names of places in Twilight Town** (list) | Only on the map gm_twilight_town: when you come into a place, its name shows for about 2 seconds, also when you are not Sora. **KH2's own picture** (how it starts): the one from your game, in English from the PC game, in Japanese with English below from the PS2 disc. **Our Japanese picture**: drawn by us, Japanese with English below, for everybody. **Plain English text**, or **Off**. **KH2's own picture** needs a new Setup: until then you see the text. Not during a boss fight or a duel. Only on your own screen. |
 | **Camera shot when a boss fight starts** | KH2's own camera shots before he attacks; every fighter is put in front of him for them, and nobody is hurt, the boss neither, until they are over (5 seconds). You cannot move while you watch; any action button skips the shots, then you can. With this off you are still put in front of him, and the boss takes no damage for the first 5 seconds. The HUD is hidden during it, also the HUD of other addons. It starts on. |
+| **Sephiroth's entrance** (list) | The camera when his fight starts: **KH2's own** (how it starts) or **Along his sword**, ours, which goes up along the blade to his face. Only on your own screen. This row and the next two are only there while the host has Sephiroth switched on. |
+| **More feathers for Sephiroth** | Black feathers also fall when his fight starts and when he is beaten. Our own idea. Only on your own screen. It starts off. |
+| **Sephiroth's last moments** (list) | When he has little health left, his song gets a little louder, up to your own music volume, and the room a little darker: **Song and room**, **Only the song**, **Only the room** or **Off** (how it starts). Our own idea. Only on your own screen. |
 | **Hints in a boss fight** | When your hits no longer beat the boss (Axel's floor burns, or only the last blow of a combo is missing), a message says once in the fight what to do. Only for you. It starts on. |
 
 **Music and sound**
@@ -460,10 +551,15 @@ The host's own changes are remembered (on a dedicated server: a superadmin's); a
 | **First Keyblade** (list) | The Keyblade new Soras start with. It starts with the Kingdom Key. |
 | **Everyone holds that Keyblade** | Nobody can pick their own. |
 | **Who can call a boss** (list) | **Automatic**: everyone in a game that a player hosts, only admins on a dedicated server. Or **Everyone**, or **Only admins**. Whoever is in the ring fights, no matter who called him. It starts with Automatic. |
-| **Sora's level in Data fights** (1 to 99) | Sora's own strength, defense and health from Kingdom Hearts II for that level. It starts at 99. |
+| **Boss difficulty** (list) | How hard every boss hits you, and how hard you hit him: Beginner (his 50 %, yours 150 %), Standard (100 %, 100 %), Proud (200 %, 100 %), Critical (400 %, 125 %). It starts with Standard. A change counts from the next fight on, never in the middle of one. The boss's health and moves stay the same. Kingdom Hearts II's own Critical is 200 %, but there Sora also has only about half the health. Also on the page **Boss battles** and in the spawn menu, under the bosses. |
+| **Sora's level in Data fights** (1 to 99) | Sora's own strength, defense and health from Kingdom Hearts II for that level. It starts at 99. It counts against Sephiroth too. |
 | **Power Boosts** (0 to 100) | Kingdom Hearts II's item that makes Sora stronger: +1 strength each, for every Sora, only in boss fights. It starts at 0, a Sora who used none. At level 99 the first few (5 with the Kingdom Key) change nothing against a Data boss, and more than about 25 do nothing more. |
-| **Size of the boss ring** (200 to 3000) | Its radius. It starts at 500, as large as Roxas' place in Kingdom Hearts II. Data Axel's ring always has KH2's size. |
+| **Size of the boss ring** (200 to 3000) | Its radius. It starts at 500, as large as Roxas' place in Kingdom Hearts II. Data Axel's and Sephiroth's rings always have KH2's size. |
 | **Most fighters in one ring** (1 to 8) | The player who calls the boss and those nearest the boss fight, the others watch. It starts at 8. |
+| **Level of the enemies** (1 to 99) | The Heartless' and Nobodies' own health, strength and defense from Kingdom Hearts II for that level. It starts at 1. It counts for those who come from now on. This row and the next three are only there while they are switched on. |
+| **Enemy difficulty** (list) | How hard Heartless and Nobodies hit you, and how hard you hit them: Beginner (theirs 50 %, yours 150 %), Standard (100 %, 100 %), Proud (200 %, 100 %), Critical (400 %, 125 %). It starts with Standard and works at once. Bosses, duels and guns stay as they are. Kingdom Hearts II's own Critical is 200 %, but there Sora also has only about half the health. Ours keeps all of his, so they hit harder instead. |
+| **How many at once** (list) | **Like KH2 (50)**, **100** or **200**. Strong enemies take more room than weak ones, as in Kingdom Hearts II: 50 is 3 to 6 of them. There are never more than 60 enemies. More can make the game slow. |
+| **Who can call them** (list) | **Automatic**: everyone in a game that a player hosts, only admins on a dedicated server. Or **Everyone**, or **Only admins**. It starts with Automatic. |
 | **The Sandlot** (list) | Only on the map gm_twilight_town: **Normal day** or **Day of the Struggle**, with the stage in the middle. Only the Sandlot changes, not the rest of the town. For everyone on the server, after a short dark: whoever stands where the stage comes up is put on top of it. Not during a boss fight or a duel. What was welded or tied to the ground is loose afterwards. |
 | **Bars of the Drive gauge** (3 to 9) | How much Drive you can save up. It starts at 9. |
 | **Every Sora's gauge** (button) | Fills the Drive gauge of every Sora, once. |
@@ -475,6 +571,9 @@ The host's own changes are remembered (on a dedicated server: a superadmin's); a
 host of the game or a superadmin can change them. They count for everyone and work at once. The host's choices are remembered for
 the next map and the next time; on a dedicated server, a superadmin's too. If a switch is also in `server.cfg` (section 6), `server.cfg` wins.
 **Twilight Town map** (under **Screen and music**) puts up the town on the map gm_twilight_town; off, there is only a plain floor.
+**Enemies in Twilight Town** is off at the start. It needs **Heartless and Nobodies** and puts Kingdom Hearts II's own
+groups of them on the map gm_twilight_town (section 3).
+**Sephiroth** and **Sephiroth visits who hides** are there too. The second one is our own idea and starts off.
 The last one, **More room for fast code on the server**, does for the server what **More room for fast code** does for your own game: it
 counts for all the server's addons, so switch it off if another addon has trouble there.
 
@@ -495,6 +594,24 @@ folder (Steam: right-click Garry's Mod > **Manage > Browse local files**), then 
   picture is named in the console, with the reason.
 - Use only pictures you may use. Nothing is sent to other players.
 
+### Your own song in a boss fight
+
+You can hear a song of your own in Sephiroth's fight, in place of Kingdom Hearts II's.
+
+1. In the settings, page **Boss battles**, press **Show where it is**. That makes the folder `garrysmod\data\kh2sora\music`.
+2. Put an `.mp3`, `.ogg` or `.wav` file into it. Name it with plain letters and numbers (on Linux best small letters only). At most 30 minutes and 100 MB.
+3. Pick it under **Song in Sephiroth's fight**. You can also change it during the fight.
+
+- **Use music you own. Please don't share the files with the mod.**
+- Only you hear it, on your own PC. Friends hear Kingdom Hearts II's song, or their own choice. Nothing is sent to other players.
+- **Do you stream or upload videos?** Songs can be claimed, and the video muted or blocked. That counts for Kingdom Hearts II's music too.
+- It starts, stops and gets quieter where Kingdom Hearts II's song does, and follows **Music volume**. **KH2 music** must not be **Off**.
+- The whole file repeats. To repeat only a part, put a text file with the same name beside it (`mysong.ogg`: `mysong.txt`) with two lines, in
+  seconds: `start 12.5` and `end 95.25`. An `.ogg` or `.wav` hits these places best; an `.mp3` can be a little off.
+  The start must be in the first 3 minutes: the later it is, the more the game can stutter for a moment each time the song goes back (a `.wav` the least).
+- If the file is missing or cannot be played, you hear Kingdom Hearts II's song, and one message says why.
+- Setup and updates do not touch the folder.
+
 ## 6. Console settings
 Type the name, a space and the number. The host types the server settings; a dedicated server can keep them in
 `server.cfg`.
@@ -502,7 +619,7 @@ Type the name, a space and the number. The host types the server settings; a ded
 **A typed setting counts only until the map changes.** Then it goes back to the start, or to what the host chose in the GMODHearts
 menu. Use the menu (section 5) for what should stay.
 
-**Features.** All of these are on at the start, except the last two. 0 after the name turns one off, 1 turns it on. The host can also
+**Features.** All of these are on at the start, except the last two and those that say so. 0 after the name turns one off, 1 turns it on. The host can also
 switch them in the GMODHearts settings (section 5).
 
 | Type this | What you get |
@@ -537,8 +654,17 @@ switch them in the GMODHearts settings (section 5).
 | `kh2sora_feature_formclothes 1` | Roxas has clothes of his own in each Drive Form. `0`: everybody sees his normal clothes. |
 | `kh2sora_feature_nametags 1` | Players see each other's name and health. `0`: nobody does, for example for hide and seek. |
 | `kh2sora_feature_bosses 1` | Players can call a boss and fight him (section 3). `0` switches the bosses off. |
-| `kh2sora_feature_axel 1` | Data Axel can be called too. `0` leaves only Data Roxas. |
+| `kh2sora_feature_axel 1` | Data Axel can be called too. `0`: nobody can call him. |
+| `kh2sora_feature_sephiroth 1` | Sephiroth can be called too; the host's build must have him. `0`: nobody can call him. His fight has bright, flashing light: if you are sensitive to that, please leave it out. |
+| `kh2sora_boss_visit 1` | Sephiroth visits whoever hides: with two or more fighters, a player who stays more than 12 metres away from him for 10 seconds is the target of his next move, the launcher. Our own idea, not Kingdom Hearts II's, so it is off at the start. |
 | `kh2sora_boss_admins` -1, 0 or 1 | Who can call a boss. `-1` is normal: everyone in a game that a player hosts, only admins on a dedicated server. `0`: everyone. `1`: only admins. |
+| `kh2sora_boss_difficulty` 0 to 3 | For every boss, from the next fight on. `0`: Beginner. `1` is normal: Standard. `2`: Proud. `3`: Critical. |
+| `kh2sora_feature_enemies 1` | Players can call Heartless and Nobodies (section 3). `0` sends all of them away. |
+| `kh2sora_town_enemies 1` | Kingdom Hearts II's own groups of them stand on the map gm_twilight_town. Off at the start. Needs the one above on as well. |
+| `kh2sora_enemy_level` 1 to 99 | Their level. `1` is normal. |
+| `kh2sora_enemy_difficulty` 0 to 3 | `0`: Beginner. `1` is normal: Standard. `2`: Proud. `3`: Critical. |
+| `kh2sora_enemy_limit` 1 to 500 | How many of them at once. `50` is normal, as in Kingdom Hearts II, and room for 3 to 6 of them. |
+| `kh2sora_enemy_admins` -1, 0 or 1 | Who can call them. `-1` is normal: everyone in a game that a player hosts, only admins on a dedicated server. `0`: everyone. `1`: only admins. |
 | `kh2sora_feature_weapons 1` | Sora can hold and use Garry's Mod weapons. |
 | `kh2sora_pvp 1` | Soras can hit other players without a duel. Players who fight a boss together never hurt each other. |
 
@@ -597,8 +723,12 @@ finishers. The rest is off until the player picks it.
 | `kh2sora_town_effects 0` | No sun, smoke, splashing water and sparks on the map gm_twilight_town. `1` is normal. |
 | `kh2sora_town_music 0` | The map gm_twilight_town does not play its music by itself. `1` is normal. |
 | `kh2sora_town_names` 0 to 3 | The names of the places on the map gm_twilight_town: `1` is normal, Kingdom Hearts II's own picture. `2`: our Japanese picture, `3`: plain English text, `0`: none. |
+| `kh2sora_feet` 0 to 3 | How every Sora stands on stairs and slopes, only on your screen. The higher foot is raised and the knee bends. `1` is normal, our softer way: the whole shoe lies on the step or slope. `2`: exactly as in Kingdom Hearts II, where the shoe stays level and its tip may go into the ground. `3`: as `1`, and both feet on the ground when he stands still. `0`: off. |
 | `kh2sora_board_tilt 0` | Riders on the skateboard stand level on a hill, as in Kingdom Hearts II. `1` is normal: they lie along the ground. |
 | `kh2sora_boss_intro 0` | No camera shots at the start of a boss fight; you are still put in front of him, and he takes no damage for the first 5 seconds. `1` is normal. |
+| `kh2sora_boss_entrance own` | Sephiroth's fight starts with our camera, which goes up along his sword to his face. `kh2` is normal: Kingdom Hearts II's own. |
+| `kh2sora_boss_feathers 1` | Black feathers also fall when Sephiroth's fight starts and when he is beaten. `0` is normal, as in Kingdom Hearts II. |
+| `kh2sora_boss_mood` 0 to 3 | When Sephiroth has little health left: `1`: his song gets a little louder and the room a little darker, `2`: only the song, `3`: only the room. `0` is normal, as in Kingdom Hearts II. |
 | `kh2sora_boss_hints 0` | No message in a boss fight about what to do when your hits no longer beat him. `1` is normal. |
 | `kh2sora_snd_voice 0` | No voice for Sora. `1` is normal. |
 | `kh2sora_snd_gain 0.5` | Volume of Sora's sounds, from 0 to 1. |
@@ -625,8 +755,12 @@ console. If its build has no Twilight Town, everyone stands on a plain floor, an
 let every player call one, set **Who can call a boss** to **Everyone** (settings, page Gameplay; a superadmin's choice is remembered) or put
 `kh2sora_boss_admins 0` into `server.cfg`. For no bosses at all: `kh2sora_feature_bosses 0`.
 
+**Heartless and Nobodies on a dedicated server:** only admins can call them there too. To let every player, set **Who can call them** to **Everyone** (settings, page Gameplay) or put
+`kh2sora_enemy_admins 0` into `server.cfg`.
+
 **Bosses in a game you host:** everyone who joins can call a boss, and the ring puts everyone who does not fight outside. If you want
-to decide that yourself, set **Who can call a boss** to **Only admins** (settings, page Gameplay).
+to decide that yourself, set **Who can call a boss** to **Only admins** (settings, page Gameplay). Everyone who joins can call Heartless and
+Nobodies too: for those it is **Who can call them**.
 
 **If you host (a game for friends or a dedicated server),** also switch off downloads straight from your PC or server: put
 `sv_allowdownload 0` into `garrysmod\cfg\listenserver.cfg` (your own game) or `server.cfg` (dedicated server). GMODHearts never
@@ -703,12 +837,22 @@ when that box cannot be shown. Missed one? Look for `kh2sora: MESSAGE` in the co
 | A setting in the GMODHearts settings is grey | The help at the bottom says why. The host switches features on and off on the page **Features on / off**. |
 | Another addon behaves strangely, or Garry's Mod got unstable, since GMODHearts is installed | Switch off **More room for fast code** (GMODHearts settings > Screen and controls); the host also **More room for fast code on the server** (Features on / off). If that helps, please tell us which addon it was. |
 | It lags, or boss fights and big effects stutter | First switch your other addons off to test (main menu > **Addons**); if it runs well then, switch them on again a few at a time. Next, use the 64-bit Garry's Mod (Steam > Garry's Mod > Properties > Betas > `x86-64`), and check that **More room for fast code** is on (settings, page **Screen and controls**). In boss fights, switch off **Shadows in the boss arena** (same page); it helps most with many players. Then close Garry's Mod and start it again: now and then one start is slower than the next. |
-| I play on a Steam Deck | We have not tested it, and Setup needs Windows. One player told us that it runs there, sometimes well and sometimes slowly. Try the tips for lag in the row above, first of all a new start of the game. **Controls** (also not tested by us): in Steam's controller settings for Garry's Mod choose a **Gamepad** layout; with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. A attacks and B jumps; for the other way round set **Control scheme** to **Japanese** (settings, page **Screen and controls**) or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest; put those keys on the back buttons in Steam. The Menu button always opens Garry's Mod's menu. For the GMODHearts settings hold **L1** and press **View**; **Abilities** is in there too. View alone is the item menu. (Elsewhere in this guide that is "hold OPTIONS".) If a button is wrong: type `kh2sora_debug_pad 1`, hold it for a second and send us the lines with `PAD raw`. |
+| I play on a Steam Deck | We have not tested it, and Setup needs Windows. **To take your Sora there:** run Setup on a Windows PC, then press **Copy for my Steam Deck** in its window and choose a USB stick or SD card (as text: `Setup.cmd -Deck "E:\"`). On the Deck, in Desktop Mode, open the folder `GMODHearts-for-my-Steam-Deck` and double-click **Copy GMODHearts to this Deck**. It finds Garry's Mod, copies, and checks every file; `READ-ME-FIRST.txt` there has each step. The copy is made from your own game, for your own Deck: please do not share it. One player told us that GMODHearts runs there, sometimes well and sometimes slowly. Try the tips for lag in the row above, first of all a new start of the game. **Controls** (also not tested by us): in Steam's controller settings for Garry's Mod choose a **Gamepad** layout; with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. A attacks and B jumps; for the other way round set **Control scheme** to **Japanese** (settings, page **Screen and controls**) or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest; put those keys on the back buttons in Steam. The Menu button always opens Garry's Mod's menu. For the GMODHearts settings hold **L1** and press **View**; **Abilities** is in there too. View alone is the item menu. (Elsewhere in this guide that is "hold OPTIONS".) **With Proton** (your choice, not tested by us; one player told us that the controls feel better): the copy brings our controller file along if your PC has it. In Steam, for Garry's Mod: **Properties > Compatibility**, choose a Proton version; **Properties > Betas**, choose **x86-64**; and a **Gamepad** layout. Then B attacks and A jumps at first (**Control scheme** changes it). Without Proton that file does nothing. If a button is wrong: type `kh2sora_debug_pad 1`, hold it for a second and send us the lines with `PAD raw`. |
 | A Potion was used up at full health | That is how it works in Kingdom Hearts II. |
 | I cannot cast a spell | Wait until MP Charge is over, and hold the Keyblade. |
 | I change into a Drive Form, but Sora keeps his normal clothes | Another addon can stop GMODHearts from drawing the form. Switch your other addons off to test (main menu > **Addons** > **Disable All**) and start the game again. If the form looks right then, switch them on again a few at a time to find the one. If it still looks wrong, run Setup again. |
 | I picked a form and became a black Sora | That is Anti Form. In it nothing heals you, and you take more damage. |
 | Anti Form is not in the Drive list | That is how it starts, as in Kingdom Hearts II. Switch on **Choose Anti Form yourself** (settings, page **Abilities, items and magic**). If that is grey, the line at the bottom says why. |
+| There is no **Heartless and Nobodies** in the spawn menu | The host's or the server's build does not have them: run Setup there again. Or the host has switched them off (page **Features on / off**). |
+| A message says `This enemy is not in the server's build` | The host's or the server's build is older than this enemy. Run Setup there again. |
+| Sephiroth is not on the page **Boss battles** | The host's build is from an older version: the host runs Setup again. Or the host has switched **Sephiroth** off (Features on / off). |
+| I cannot press **Block** in Sephiroth's fight | It works only on the ground, and only for half a second. Press E, Triangle or Y when the green sign appears on him. |
+| My magic does nothing to Sephiroth | Fire, Blizzard and Thunder never hurt him, as in Kingdom Hearts II. |
+| My health was suddenly gone in Sephiroth's fight | That is Heartless Angel. Hit him before the halo is over your head (section 3). |
+| Sephiroth's fight is too bright | Lower **Brightness of the light effects** (GMODHearts settings > Screen and controls). The white of his Flash stays. If flashing light can harm you, please leave this fight out. |
+| I hear Kingdom Hearts II's song in Sephiroth's fight, not mine | One message says why: the file is missing, has a name with special letters, or is too long. See "Your own song in a boss fight" (section 5). |
+| **Upper Slash** does not come | Your last swing must have hit, also with **Combo Master**. When the next hit would be the last of the combo, **Finishing Leap** comes instead, if you have it on (section 4). |
+| No enemies stand in Twilight Town | They are off at the start: the host switches on **Enemies in Twilight Town** (page **Features on / off**; **Heartless and Nobodies** must be on too). Beaten ones come back only after you have been in three other places. |
 | A setting says `refused` or `admin only` | Only the host or an admin can change it; the switches for the features only the host or a superadmin. |
 | Valor Form or Master Form has no Keyblades in his hands | Your build is older than the addon, or you and the server have different GMODHearts versions. Run Setup again; everyone on a server should use the same version. |
 | Master Form is not in the Drive list | The host switches on **Drive Forms** and **Master Form** in the GMODHearts settings (section 5). |
@@ -718,7 +862,7 @@ when that box cannot be shown. Missed one? Look for `kh2sora: MESSAGE` in the co
 | Left mouse button or Circle does not attack | With Kingdom Hearts II's screen on, choose **Attack** in the command menu first (mouse wheel or D-pad). |
 | The Kingdom Hearts gauges do not show | The host switches on **Kingdom Hearts II's screen** in the GMODHearts settings (section 5). If the console says `no hud bake`, build again. |
 
-**Not in GMODHearts yet:** summons, enemies from Kingdom Hearts II and the reaction commands against them.
+**Not in GMODHearts yet:** summons, and most of the enemies from Kingdom Hearts II.
 
 **Not supported yet:** riding lifts and moving platforms (the tram in Twilight Town works), conveyor belts, crawling under low openings, and pushing
 loose objects by walking into them.

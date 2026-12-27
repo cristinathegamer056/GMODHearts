@@ -284,6 +284,16 @@ local Params = {
 	-- the next input is GUESS-light (ref 14).
 	cmdLockAfterSwing = { value = 8, unit = "GFR", src = "DATA P_EX100.mset A300-A302 trigger 16 @ last frame (survival GUESS-light, ref 14)" },
 	-- Turn near a target, and the turn step multiplier (see Task 4 Step 0 for the per-GFR vs per-step reading).
+	slashReach = { value = 550, unit = "cm", src = "GUESS (ours, D-GC-11, user): Retaliating Slash's carry (Attack.carry): how far to the side" },
+	slashReachUp = { value = 600, unit = "cm", src = "GUESS (ours, D-GC-11): the same up and down (Sephiroth's highest throw: 573)" },
+	slashGap = { value = 40, unit = "cm", src = "GUESS (ours, D-GC-11): the carry stops this far from the target's edge" },
+	slashSpinUp = { value = 100, unit = "cm", src = "GUESS (ours, D-GC-11): the target's middle over his soles in the spin" },
+	slashSlamUp = { value = 65, unit = "cm", src = "GUESS (ours, D-GC-11): the same in the slam" },
+	slashMakeUp = { value = 35, unit = "GFR", src = "GUESS (ours, D-GC-11): the spin's window stays open to here (DATA: 22) for a hit that is missing" },
+	slashSlam = { value = 24, unit = "GFR", src = "GUESS (ours, D-GC-11): from here on he goes to the slam's height" },
+	slashCarryEnd = { value = 50, unit = "GFR", src = "DATA P_EX100.mset slot 688: the slam's window ends" },
+	slashEase = { value = 0.45, unit = "", src = "GUESS (ours, D-GC-11): the share of the way left that he goes in 2 GFR" },
+	slashStep = { value = 120, unit = "cm", src = "GUESS (ours, D-GC-11): at most this far in 2 GFR" },
 	turnNear = { value = 50, unit = "cm", src = "EXE" },
 	-- Task 4 Step 0: the 2 (EXE = 2.0f) multiplies the window's deg x pi/180 ONCE PER GFR: EXE is reached from the
 	-- motion clock's range handler (EXE case 22 / 28 -> EXE),

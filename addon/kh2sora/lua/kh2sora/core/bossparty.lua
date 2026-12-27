@@ -22,6 +22,8 @@ local BossParty = {}
 function BossParty.new(each) return { each = each, new = {} } end
 
 function BossParty.started(st, th, entry, arg, by)
+	th.by, th.arg = by, arg -- (core/bossorb.lua)
+	if by then by.by = nil end -- (one step back is all it asks: a line of threads that start each other keeps no more than that)
 	if by and by.fighter then th.fighter, th.only = by.fighter, by.only; return end
 	local e = st.each and st.each[entry]
 	if e then st.new[#st.new + 1] = { th = th, entry = entry, rec = arg, size = e.size, own = e.own } end

@@ -7,12 +7,12 @@
 --   W.cut(st) -> bool                closed so: does it come back (W.BREAKS)
 --   W.key(bind) -> id | nil          a key as Garry's Mod names it ("MOUSE1", "SPACE", "q") -> a button's id
 --   W.cell(id, buttons, pc, dev) -> cell of KH2's icon sheet | nil    pc = the PC version's sheet; the disc's build has only some (DATA fontimage.bar 'icon', read off both sheets)
---   W.cards(env) -> { card, card, card }      card = { title, sub, foot, pick = { q, on, options = { { "jp", words }, { "west", words } } }, cells = { { keys = { id .. }, title, sub } .. },
+--   W.cards(env) -> { card, card, card }      card = { title, sub, foot, note, pick = { q, on, options = { { "jp", words }, { "west", words } } }, cells = { { keys = { id .. }, title, sub } .. },
 --                                             tiles = { { pic, title, text } .. } }
 --     env = { dev "ps" | "xbox" | "kb", pad (one is connected), engine (it comes through Garry's Mod), layout, who, bind(command) -> its key | nil,
 --             menu (KH2's command menu), attack, lock, guard, roll, magic, spell, spell_at (a shortcut: its name, its button 1..4), abil (his ability screen), items, blades (how many) | nil,
 --             blades_locked, roxas, costumes, music, drive, drive_full, bosses = { "Data Roxas" .. }, boss_may (he may call one), friends (others are here),
---             town "here" | "map" | nil, tram, board, npcs (he may call some) }
+--             town "here" | "map" | nil, tram, board, npcs (he may call some), enemies (the server has Heartless and Nobodies, and he may call them) }
 --   W.new() -> st ; W.route(st, cards, ev) -> { layout, sound, close = "done" | "skip" }   ev: left right prev next confirm skip, pick = "jp" | "west", go = a card
 --   W.skip(st, down, dt) -> bool     the skip button must be held (decided, 2026-12-26: who knows the American buttons presses Cross to go on): true = W.SKIP s long. st.skip = 0 .. 1.
 --                                    Let go before: W.hinted(st) for W.HINT s ; W.tap(st) = pressed and let go between two frames
@@ -150,6 +150,7 @@ end
 
 local function try(env, P, bind)
 	local c = { title = "What to try first", tiles = {}, foot = 'See this again: settings, page Sora, "Show the welcome".' }
+	if env.enemies then c.note = "New enemies: Heartless and Nobodies. Settings, page Boss battles." end
 	local function add(pic, title, text) if #c.tiles < 3 then c.tiles[#c.tiles + 1] = { pic = pic, title = title, text = text } end end
 	local key = bind("kh2sora_drive_menu")
 	local drive = env.menu and "choose Drive in the command menu." or P and "open the Drive list with D-pad Up." or key and "press " .. key:upper() .. " for the Drive list."

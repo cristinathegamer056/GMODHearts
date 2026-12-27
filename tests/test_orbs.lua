@@ -226,6 +226,48 @@ check.run("test_orbs_walk_onto_after_combo", function()
 	check.eq(Orbs.taker(orb, { stood }), 1, "a Sora standing at the kill spot takes it")
 end)
 
+-- KH2's other orbs (mobs T6): kinds, what each gives, the rows of a build's gen/prize.lua. Made-up rows
+check.run("test_orbs_kinds", function()
+	check.eq(Orbs.points(false), 1); check.eq(Orbs.points(true, Orbs.DRIVE), 3)
+	check.eq(Orbs.points(false, Orbs.HP), 1); check.eq(Orbs.points(true, Orbs.HP), 5)
+	check.eq(Orbs.points(false, Orbs.MP), 1); check.eq(Orbs.points(true, Orbs.MP), 3)
+	check.eq(Orbs.radius(false), 14.4); check.eq(Orbs.radius(true, Orbs.DRIVE), 27.2)
+	check.eq(Orbs.radius(false, Orbs.HP), 12.6); check.eq(Orbs.radius(true, Orbs.HP), 27)
+	check.eq(Orbs.radius(false, Orbs.MP), 16); check.eq(Orbs.radius(true, Orbs.MP), 28.8)
+	local seen = {}
+	for _, k in ipairs({ Orbs.DRIVE, Orbs.HP, Orbs.MP }) do
+		local r = Orbs.SORTS[k]
+		for _, n in ipairs({ r.elem, r.land, r.get }) do check.eq(seen[n], nil, n .. " twice"); seen[n] = true end
+	end
+end)
+
+check.run("test_orbs_prizes_of_a_row", function()
+	local rows = { [7] = { 1, 2, 0, 3, 4, 0 }, [9] = { 0, 0, 0, 0, 0, 0 }, [72] = { 0, 0, 5, 0, 0, 0 } }
+	local out = {}
+	for _, l in ipairs(Orbs.prizes(rows, 7)) do out[#out + 1] = ("%d%s%d"):format(l.sort, l.big and "b" or "s", l.n) end
+	check.eq(table.concat(out, " "), ("%ds1 %db2 %db3 %ds4"):format(Orbs.HP, Orbs.HP, Orbs.MP, Orbs.DRIVE), "KH2's order, nothing for a 0")
+	check.eq(#Orbs.prizes(rows, 9), 0, "a row with nothing")
+	check.eq(Orbs.prizes(rows, 8)[1].n, 5, "a row it does not know: KH2 takes 72")
+	check.eq(#Orbs.prizes({}, 8), 0)
+end)
+
+check.run("test_orbs_who_takes_hp", function() -- Anti Form's Sora walks over HP orbs (EXE): the next one gets it
+	local anti, ok = { x = 10, y = 0, z = 0, nohp = true }, { x = 60, y = 0, z = 0 }
+	local at = { x = 0, y = 0, z = 0 }
+	at.sort = Orbs.HP
+	check.eq(Orbs.taker(at, { anti }), nil); check.eq(Orbs.taker(at, { anti, ok }), 2)
+	at.sort = Orbs.MP; check.eq(Orbs.taker(at, { anti, ok }), 1)
+	at.sort = nil; check.eq(Orbs.taker(at, { anti, ok }), 1, "Drive")
+end)
+
+check.run("test_orbs_eight_round_one", function()
+	local soras = {}
+	for i = 1, 8 do local a = i * math.pi / 4; soras[i] = { x = math.cos(a) * (40 + i), y = 0, z = math.sin(a) * (40 + i) } end
+	check.eq(Orbs.taker({ x = 0, y = 0, z = 0, sort = Orbs.HP }, soras), 1, "the nearest")
+	for i = 1, 4 do soras[i].nohp = true end
+	check.eq(Orbs.taker({ x = 0, y = 0, z = 0, sort = Orbs.HP }, soras), 5)
+end)
+
 -- master task 7: Draw (item 405) adds 125 cm of horizontal reach per copy (EXE via Kairi); Master carries two
 check.run("test_orbs_draw_reach", function()
 	check.eq(Orbs.in_reach(120, 0, 0, 0), true); check.eq(Orbs.in_reach(121, 0, 0, 0), false)

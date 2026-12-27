@@ -436,12 +436,55 @@ local function drawKept(mat, m)
 	render.SetMaterial(mat)
 	m:Draw()
 end
+C.Share = need("kh2sora/core/fxshare.lua") -- many copies of one element from the same meshes
+C.shared = C.Share.store()
 local function sweepKept(now, all)
-	if all then Lean.clear(kept, freeMesh) return end
+	if all then Lean.clear(kept, freeMesh) C.Share.clear(C.shared, freeMesh) return end
 	if now >= sweepAt or now < sweepAt - 2 then
 		sweepAt = now + 1
 		Lean.sweep(kept, now, freeMesh)
+		C.Share.sweep(C.shared, now, freeMesh)
 	end
+end
+-- a shared mesh where this copy of the element is (core/fxshare.lua)
+do
+local Share, M4, A0, AX = C.Share, nil, FX.axes({}, 0), {}
+function C.drawShared(mat, m)
+	render.SetMaterial(mat)
+	cam.PushModelMatrix(M4)
+	local ok, err = pcall(m.Draw, m)
+	cam.PopModelMatrix()
+	if not ok then error(err, 0) end
+end
+function C.sharedAt(f, b, basis, behind)
+	local pos, way = FX.lay(f, b, basis)
+	local k = 1
+	if b.push and not behind then
+		C.fwd = C.fwd or C.ang:Forward()
+		k = Share.near(pos, C.eye, C.fwd, type(b.push) == "table" and FX.toward(b.push, f.yaw or 0, basis, C.fwd) or b.push)
+	end
+	local a, b1, c, d, e, g, h, i, j, l, m, o = Share.matrix(FX.axes(AX, f.yaw or 0, way), A0, pos, f.scale or 1, k, C.eye)
+	M4 = M4 or Matrix()
+	M4:SetUnpacked(a, b1, c, d, e, g, h, i, j, l, m, o, 0, 0, 0, 1)
+end
+-- the shared mesh of batch b, filled when it is asked for the first time | nil: drawn as any other
+function C.share(f, b, mat)
+	if not Share.fits(b, f.alpha) then return nil end
+	local s = Share.get(C.shared, b, mat, C.now)
+	if s and s.want then
+		local own = Mesh(mat)
+		if not own then return Share.fail(C.shared, s, freeMesh) end
+		local n = FX.build_batch(C.buf, b, C.origin, 0, C.right, C.up)
+		local prims, per = Lean.pick(C.buf, n, nil, idx)
+		s.mesh, s.want = own, nil
+		local ok, err = pcall(C.hand, C.buf, prims, per, own)
+		if not ok then
+			Share.fail(C.shared, s, freeMesh)
+			error(err, 0)
+		end
+	end
+	return s and s.mesh or nil
+end
 end
 hook.Add("OnScreenSizeChanged", "kh2sora_fx", function() sweepKept(0, true) end) -- the screen was made anew: so are the meshes (as cl_hud.lua)
 hook.Add("ShutDown", "kh2sora_fx", function() sweepKept(0, true) end)
@@ -496,6 +539,7 @@ local function depthOnly(fn, ...) -- (FX.mask)
 	if not ok then error(err, 0) end
 end
 local ORIGIN = { x = 0, y = 0, z = 0 }
+C.origin, C.buf, C.hand = ORIGIN, vbuf, hand
 -- Sora's effects KH2 draws with its depth test off (OVER; the boss's: cl_bossfx.lua inSight): over the floor and him, but not through a wall
 -- of the map between the camera and the effect (ours: KH2 has none there)
 local OVER_UP = 16 -- u: his place at his feet lies on the floor (ours)
@@ -503,7 +547,8 @@ local function sight(live)
 	local eye
 	for _, f in ipairs(live) do
 		local inst = f.inst
-		if inst and inst.e and inst.e.over then
+		if inst and inst.view then inst.over = true
+		elseif inst and inst.e and inst.e.over then
 			eye = eye or EyePos()
 			local p = f.pos
 			inst.over = not KH2Sora.MapLine({ start = eye, endpos = Vector(p.x, p.y, p.z + OVER_UP) }).Hit or nil
@@ -586,24 +631,26 @@ local function drawOne(f)
 			local front = math.floor((b.flags or 0) / FRONT) % 2 == 1
 			if f.inst and f.inst.e and FX.grounded(f.inst.e, b) then groundOf(f, b) end
 			if b.push and behind == nil then behind = hidden(f) end
-			local k, m, n = all and not front and Lean.steady(all, f.frame, bi, b), nil, nil
+			local s = all and rec.shared and not front and not grey and C.share(f, b, mat) or nil
+			if s then C.sharedAt(f, b, basis, behind) end
+			local k, m, n = not s and all and not front and Lean.steady(all, f.frame, bi, b), nil, nil
 			if k then
 				local pos, way = FX.lay(f, b, basis)
 				k = Lean.keep(kept, b, mat, pos, f.yaw or 0, f.scale or 1, f.alpha or 1, way, C.frameNo, C.now)
 				m = k and k.mesh
 			end
-			if not m then
+			if not m and not s then
 				local t0 = SysTime()
 				n = FX.draw_batch(vbuf, b, f, right, up, e and true)
 				C.took, C.built = C.took + SysTime() - t0, C.built + n
 			end
 			if front then n = FX.front(vbuf, n, C.eye) end
-			if b.push and not behind then
+			if b.push and not behind and not s then
 				C.fwd = C.fwd or C.ang:Forward()
 				FX.nearer(vbuf, n, C.eye, C.fwd, type(b.push) == "table" and FX.toward(b.push, f.yaw or 0, basis, C.fwd) or b.push)
 			end
 			if grey and not m then Pub.uncolour(vbuf, n, b.tex) end
-			if half and b.tex and C.old then FX.cut_full(vbuf, n) end
+			if half and b.tex and C.old and not s then FX.cut_full(vbuf, n) end
 			if k and k.want then
 				m = Mesh(mat)
 				if m then
@@ -620,8 +667,10 @@ local function drawOne(f)
 					KH2Sora.Log("FX meshes: Mesh() gave nothing, every effect is handed over again from now on")
 				end
 			end
+			local way = s and C.drawShared or drawKept
+			m = s or m
 			if m then
-				if mask then depthOnly(drawKept, mat, m) elseif b.blend == 2 then minus(drawKept, mat, m) else drawKept(mat, m) end
+				if mask then depthOnly(way, mat, m) elseif b.blend == 2 then minus(way, mat, m) else way(mat, m) end
 			else
 				local t0 = SysTime()
 				if mask then depthOnly(draw, mat, vbuf, n, view) elseif b.blend == 2 then minus(draw, mat, vbuf, n, view) else draw(mat, vbuf, n, view) end
@@ -851,7 +900,7 @@ local TRAIL_BONE_L = "kc02" -- the left Keyblade's W_EX010 bone 2 (builder/gmod/
 -- trail bone; base = true allows the base Keyblade's b178 + blade line fallback
 local function handStep(ply, s, now, pick, data, kb, bone, base)
 	local m = data[pick.base]
-	local window = type(m) == "table" and m.trail or nil
+	local window = type(m) == "table" and m.trail or not m and KH2Sora.BossHoldTrail and KH2Sora.BossHoldTrail(pick.base) or nil -- (held: the boss's file has it)
 	if not window then return trailStop(ply, s, pick.base, pick.frame) end
 	-- KH2's basis: the Keyblade part's kb02 (W_EX010 bone 2), its local -y (KH -X). Without kb02: the part's b178 + the
 	-- measured blade line (the body's b178 has no bone matrix here, measured s7; the body is the last fallback)
@@ -1021,6 +1070,22 @@ function Pub.body(ent, elem, up)
 	if not on() or not check() then return false end
 	local p = at(ent)
 	return FX.spawn(fxp, elem, FX.raise({ x = p.x, y = p.y, z = p.z }, up), yawOf(ent), UnPredictedCurTime(), ent, { up = up, by = ent, owner = ent, pool = "orb", cap = 2 })
+end
+
+-- his Keyblade stopped a blow of a boss who holds him (cl_bossfx.lua; EXE): system.13 there, with its sound. A pool of his own: a dozen
+-- of them shine at once in Sephiroth's Block. Its sound comes at most once in CLANG_GAP (FOOTAGE: two Blocks of the PS3's Final Mix, 0.13 to 0.2 s
+-- apart, 4 and 5 of them for 13 blows; which rule of KH2's does that was not read: GUESS)
+local CLANG_GAP = 10 / 60
+function Pub.deflect(ply, pos)
+	if on() and check() then
+		FX.spawn(fxp, SPARK_ELEM, { x = pos.x, y = pos.y, z = pos.z }, yawOf(ply), UnPredictedCurTime(), nil, { by = ply, owner = ply, pool = "parry", cap = 14 })
+	end
+	local s, now, key = stOf(ply), UnPredictedCurTime(), nil
+	if not s.clang or now - s.clang >= CLANG_GAP - 1e-3 or now < s.clang then
+		s.clang = now
+		key = KH2Sora.Sound and KH2Sora.Sound.play_effect and KH2Sora.Sound.play_effect(pos, SPARK_ELEM) or nil
+	end
+	dbg("FX parry ply=%d pos=%.0f,%.0f,%.0f snd=%s", ply:EntIndex(), pos.x, pos.y, pos.z, key and tostring(key) or "none")
 end
 
 local keySpark -- (below: it needs the packs)
@@ -1339,6 +1404,36 @@ local function stand(inst, ply, bone)
 	return true
 end
 
+-- a boss or a Heartless has hit this Sora (D-BOSS-46): way = the server's place from his own, on a ball of his body in his stance (Blade.on_body) -> the
+-- same on that ball as he is drawn now | nil: not drawn here
+Pub.blade = need("kh2sora/core/blade.lua")
+function Pub.struck(ply, way)
+	local Blade = Pub.blade
+	local i, w = Blade.on_which(Blade.body(ply.GetKS_form and ply:GetKS_form() or 0, { x = 0, y = 0, z = 0 }, yawOf(ply)), way)
+	local b = Blade.BODY[i]
+	local p, axes = boneAt(ply, ("b%03d"):format(b.bone))
+	if not (p and axes) then return nil end
+	local x, l = b.x / Units.KHCM_PER_UNIT, (b.r / Units.KHCM_PER_UNIT) / math.max(1e-6, math.sqrt(w.x * w.x + w.y * w.y + w.z * w.z))
+	return Vector(p.x + axes.x.x * x + w.x * l, p.y + axes.x.y * x + w.y * l, p.z + axes.x.z * x + w.z * l)
+end
+
+-- what hangs on the camera (FxBind.on_view): stands before the eye of this pass; not in another view (the water, a camera entity, a small view of an addon)
+function Pub.other_view()
+	local rt = render.GetRenderTarget and render.GetRenderTarget()
+	if not rt then return false end
+	local n = string.lower(rt:GetName() or "")
+	return n:sub(1, 9) == "_rt_water" or n:sub(1, 10) == "_rt_camera" or rt:Width() < ScrW() or rt:Height() < ScrH()
+end
+function Pub.fov() -- of the picture from side to side, degrees
+	local s = render.GetViewSetup and render.GetViewSetup()
+	return s and s.fov or 90
+end
+function Pub.before_eye(inst, f)
+	local a = EyeAngles()
+	inst.pos, inst.basis = EyePos(), FxBind.view(a:Right(), a:Up(), a:Forward(), FxBind.widen(inst.elem, Pub.fov()))
+	f.pos = inst.pos
+end
+
 -- at (fx hookup task 3) = a point, or a function giving one (task 4): the effect stays there, its bone word is not used
 local function drivePlace(ply, name, e, t0, tag, at)
 	if KH2Sora.Smear and ply == LocalPlayer() and not at then -- (its pass over the picture has no recording: cl_smear.lua)
@@ -1352,6 +1447,13 @@ local function drivePlace(ply, name, e, t0, tag, at)
 	end
 	if not FxDrive.visible(e) then -- review Minor 6: recorded-invisible (valor.100-102 ..): no slot, no build
 		dbg("FX drive skip elem=%s why=invisible", name)
+		return
+	end
+	if FxBind.on_view(name) and not at then
+		if ply ~= LocalPlayer() then return end
+		FX.spawn(fxp, name, EyePos(), 0, t0, ply, { e = e, owner = ply, tag = tag, noturn = true, cap = DRIVE_CAP })
+		fxp.live[#fxp.live].view = true
+		dbg("FX drive spawn ply=%d elem=%s bone=camera tag=%s", ply:EntIndex(), name, tostring(tag))
 		return
 	end
 	local bone = e.boneName or FxBind.offset(name) and "@root" or nil
@@ -2033,10 +2135,13 @@ local function drawPass()
 	local live = FX.frames(fxp, now)
 	Pub.light.show(live)
 	local smooth = cvSmooth:GetBool()
-	for _, f in ipairs(live) do
+	for i = #live, 1, -1 do
 		-- fxhook: a bound Drive element follows its bone as drawn this frame
+		local f = live[i]
 		local inst = f.inst
-		if inst and inst.kb then
+		if inst and inst.view then
+			if Pub.other_view() then table.remove(live, i) else Pub.before_eye(inst, f) end
+		elseif inst and inst.kb then
 			local m = IsValid(inst.kb) and per[inst.kb] and per[inst.kb].kbM
 			if m then
 				inst.pos, inst.basis = m:GetTranslation(), boneBasis(m)

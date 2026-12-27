@@ -28,11 +28,12 @@ KH2Sora = KH2Sora or {}
 
 local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
 local BossCmd = include("kh2sora/core/bosscmd.lua")
+local BossGen = include("kh2sora/core/bossgen.lua")
 local Actor = include("kh2sora/core/actor.lua")
 local Glyph = include("kh2sora/core/glyph.lua")
 local Units = include("kh2sora/core/units.lua")
 
-local cvOn = GetConVar("kh2sora_feature_bosses")
+local cvOn, cvEnemies = GetConVar("kh2sora_feature_bosses"), GetConVar("kh2sora_feature_enemies")
 local cvDebug = GetConVar("kh2sora_debug_boss")
 local NW = "kh2sora_boss"
 local RESEND = 0.2 -- s between two presses (ours)
@@ -42,13 +43,14 @@ local off = { rc = 0, t = { 0, 0, 0, 0 } }
 local names = { "", "", "", "" }
 local sent, sentCmd, sentSlot = -1, 0, 0
 local shownCmd, shownSlot, shownUsed, shownDim = 0, 0, false, nil
-local lit = { cmd = 0, t = -1 } -- the command used last: in the slot until t (RealTime)
+local lit = { cmd = 0, t = -1 } -- the command used last: in the slot until t (RealTime); held: with the motion it put him in (BossCmd.LIT_HELD)
 
-local function boss()
-	if not (cvOn and cvOn:GetBool()) then return nil end
+-- mob: the enemy whose command or hold he has too (NW2Entity "kh2sora_mob", sv_mob.lua), when no boss is his
+local function boss(mob)
 	local me = LocalPlayer()
 	if not IsValid(me) or not me.GetNW2Entity then return nil end
-	local b = me:GetNW2Entity(NW, NULL)
+	local b = cvOn and cvOn:GetBool() and me:GetNW2Entity(NW, NULL) or nil
+	if not IsValid(b) and mob then b = cvEnemies and cvEnemies:GetBool() and me:GetNW2Entity("kh2sora_mob", NULL) or nil end
 	if not IsValid(b) then return nil end
 	return b
 end
@@ -56,7 +58,7 @@ end
 -- he is attached to this player (clash, The End, the take-back until the press): nobody is a target then (EXE), so KH2 shows no
 -- gauge and no lock-on mark (cl_lockmark.lua)
 function KH2Sora.BossGrip()
-	local b, me = boss(), LocalPlayer()
+	local b, me = boss(true), LocalPlayer()
 	return b ~= nil and me.GetNW2Int ~= nil and me:GetNW2Int("kh2sora_cap", 0) > 0 and Actor.attached(b)
 end
 
@@ -75,13 +77,13 @@ function KH2Sora.BossBar()
 end
 
 function KH2Sora.BossTop()
-	if off.t[1] == 0 or not boss() then return nil end
+	if off.t[1] == 0 or not boss(true) then return nil end
 	for i = 1, 4 do names[i] = BossCmd.NAME[off.t[i]] or tostring(off.t[i]) end
 	return off.t, names
 end
 
 function KH2Sora.BossCmdPress(cmd, slot, src)
-	if not cmd or cmd <= 0 or not boss() then return false end
+	if not cmd or cmd <= 0 or not boss(true) then return false end
 	slot = slot or 0
 	if cmd == sentCmd and slot == sentSlot and RealTime() - sent < RESEND and RealTime() >= sent then return false end
 	sent, sentCmd, sentSlot = RealTime(), cmd, slot
@@ -91,7 +93,7 @@ function KH2Sora.BossCmdPress(cmd, slot, src)
 	NetEnd.server()
 	local free = slot == 0 and not off.dim -- (dark: sent, for he may be down by now on the server, but nothing says "used")
 	if free and KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed() end -- KH2's slot flashes
-	if free then lit.cmd, lit.t = cmd, RealTime() + (BossCmd.LIT_OF[cmd] or BossCmd.LIT) end
+	if free then lit.held, lit.cmd, lit.t = nil, cmd, RealTime() + (BossCmd.LIT_OF[cmd] or BossCmd.LIT) end
 	KH2Sora.Log("BOSS press cmd=%d slot=%d (%s)", cmd, slot, tostring(src))
 	return true
 end
@@ -127,7 +129,7 @@ net.Receive("kh2sora_boss_hint", function()
 	local kind, b = net.ReadUInt(2), boss()
 	if not cvHints:GetBool() or not b then return end
 	local dev = Glyph.device(KH2Sora.InputDevice, KH2Sora.PadName and KH2Sora.PadName())
-	local line = BossCmd.hint_text(kind, b.GetBossName and b:GetBossName() == "roxas" and "Roxas" or "Axel", BossCmd.BUTTON[dev] or string.upper(input.LookupBinding("+use") or "E"))
+	local line = BossCmd.hint_text(kind, b.GetBossName and BossGen.LABELS[b:GetBossName()] or "the boss", BossCmd.BUTTON[dev] or string.upper(input.LookupBinding("+use") or "E"))
 	if not line then return end
 	KH2Sora.OwnLine(line, nil, 2) -- (2: to be done now, core/ownlines.lua SOON_MARK)
 	KH2Sora.Log("BOSS hint %d", kind)
@@ -138,9 +140,14 @@ local function slotEntry()
 	local RS = KH2Sora.ReactionSlot
 	if not RS then return end
 	local cmd, slot = 0, 0
+	local slots = BossCmd.LIT_HELD[lit.cmd]
+	if slots and KH2Sora.BossHold then
+		local h = KH2Sora.BossHold(LocalPlayer())
+		if h and slots[h.slot] then lit.held, lit.t = true, math.huge elseif lit.held then lit.held, lit.t = nil, 0 end
+	end
 	if waits and (made or RealTime() - waitsAt > HANG) then take(waits) end
 	made = false
-	if boss() then
+	if boss(true) then
 		if off.rc ~= 0 then
 			cmd = off.rc
 		elseif off.t[1] ~= 0 and not (KH2Sora.CMenuActive and KH2Sora.CMenuActive()) then
@@ -151,14 +158,14 @@ local function slotEntry()
 	else
 		off.rc, off.t[1], off.t[2], off.t[3], off.t[4], waits = 0, 0, 0, 0, 0, nil -- out / the fight is over: nothing stays
 	end
-	local used = cmd == 0 and lit.cmd ~= 0 and boss() ~= nil
+	local used = cmd == 0 and lit.cmd ~= 0 and boss(true) ~= nil
 	if used and RealTime() < lit.t then cmd = lit.cmd elseif used then lit.cmd, used = 0, false end
 	local dim = off.dim and not used and slot == 0 or nil
 	if cmd == shownCmd and slot == shownSlot and used == shownUsed and dim == shownDim then return end
 	shownCmd, shownSlot, shownUsed, shownDim = cmd, slot, used, dim
 	if cmd == 0 then RS.clear(RC); return end
 	RS.set(RC, { text = BossCmd.NAME[cmd] or tostring(cmd), action = not used and "boss" or nil, cmd = cmd, slot = slot, keys = { use = true },
-		glyph = slot == 0, dim = dim, combo = slot == 0 and KH2Sora.BossCmdRow and BossCmd.combo(KH2Sora.BossCmdRow(boss(), cmd)) or nil })
+		glyph = slot == 0, dim = dim, combo = slot == 0 and KH2Sora.BossCmdRow and BossCmd.combo(KH2Sora.BossCmdRow(boss(true), cmd)) or nil })
 end
 KH2Sora.BossSlotEntry = slotEntry -- tests
 hook.Add("Think", "kh2sora_bosshud", slotEntry)
@@ -170,18 +177,19 @@ local HALF = include("kh2sora/core/lockmark.lua").SCALE -- the marks' size; "PUS
 local HudData = include("kh2sora/core/huddata.lua")
 local mark = { mode = nil, seq = HudSeq.new(0), art = nil } -- mode "on" | "off"; art = the build's HUD data, ready = the signs made ready in it
 hook.Add("HUDPaint", "kh2sora_boss_rcmark", function()
-	local b, D = boss(), BossCmd.MARK[off.rc]
+	local b, D = boss(true), BossCmd.MARK[off.rc]
 	if not b or not (KH2Sora.HudOn and KH2Sora.HudOn() and KH2Sora.Hud.mark) or KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then
 		mark.mode = nil
 		return
 	end
 	if mark.art ~= KH2Sora.Hud.data then mark.art, mark.ready = KH2Sora.Hud.data, {} end
-	if D and D.push and mark.art and not mark.ready[D] then -- (a PS2-disc build's burst has a button and "PUSH!" of its own: D-HUD-56)
+	if D and mark.art and not mark.ready[D] then
 		mark.ready[D] = true
-		HudData.split_prompt(mark.art, "mark", D, HALF)
+		if D.push then HudData.split_prompt(mark.art, "mark", D, HALF) end -- (a PS2-disc build's burst has a button and "PUSH!" of its own: D-HUD-56)
+		if D.curve then for _, k in ipairs({ "on", "off", "push" }) do if D[k] then HudSeq.exact(mark.art, "mark", D[k]) end end end
 	end
-	if D and (mark.mode ~= "on" or mark.def ~= D) then -- (another command's sign: EXE ends the old one and starts the new one)
-		mark.mode, mark.def = "on", D
+	if D and (mark.mode ~= "on" or mark.def ~= D or mark.ent ~= b) then -- (another command's sign, or another enemy's: EXE ends the old one and starts the new one)
+		mark.mode, mark.def, mark.ent = "on", D, b
 		HudSeq.restart(mark.seq, D.on)
 	elseif not D and mark.mode == "on" then
 		mark.mode = "off"
@@ -190,6 +198,7 @@ hook.Add("HUDPaint", "kh2sora_boss_rcmark", function()
 		HudSeq.advance(mark.seq, FrameTime())
 	end
 	if not mark.mode then return end
+	if IsValid(mark.ent) then b = mark.ent end -- (it goes where it was)
 	local d = KH2Sora.Hud.data
 	local f = HudSeq.frame(d, "mark", mark.seq)
 	if mark.mode == "off" and mark.seq.done then mark.mode = nil; return end

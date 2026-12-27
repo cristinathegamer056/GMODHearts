@@ -30,11 +30,15 @@ lua/kh2sora/gen/boss_<name>.lua (KH2-derived, git-ignored; read by the server: s
                                                             <obj>.mdlx type 3) from GFR 0, axes as hurt's (core/bossobj.lua aim)
     hurt = {{bone = "b178", r = 25, arg = 0}, ..},          (bossodd work round 3) the balls he is hit on, file order (<name>.json
                                                             "hurt", DATA <obj>.mdlx type 2; EXE);
-                                                            arg = which flinch (bossbake.py hurt_rows; core/bossobj.lua hurt)
+                                                            arg = which flinch (bossbake.py hurt_rows; core/bossobj.lua hurt);
+                                                            shape = 0, h = 25 too: no ball but an upright ellipsoid, h up and down (Dusk; EXE,
+                                                            EXE, core/bossbody.lua)
     captures = {[slot] = {len =, loop_top =, name =, rg =, ft =}},   (plan 3 Task 5) another object's motions in his file
                                                             (DATA his mset's nested AR entries 252..256: Sora's halves of
                                                             his reaction commands); his script captures the player into
                                                             them (core/bossobj.lua BossObj.capture: their ranges / triggers)
+        key = {trail = {{start, stop}, ..}, guard = {{start, stop, atkp, shapes}, ..}}   the Keyblade's own half while it stays in his hand (roster keyhalf):
+                                                            its trail of light and what it stops there (atkp type 2), balls in his own frame by GFR
         blade = [{start, stop, atkp, group, shapes}]        (Data Axel plan Task 4) the Keyblade Sora throws in it: the windows of its own
                                                             half; shapes = its attack rows (W_EX010.mdlx) as in hits, tracks in Sora's
                                                             frame from where the capture began, his root's move in them
@@ -273,18 +277,56 @@ def _blades(captures, cols, pose, roots):
         r["blade"] = out
 
 
-def _captures(captures, src, row, d):
+def _key_halves(captures, cols, pose):
+    """captures[slot]["key"] (roster `keyhalf`): the guard windows of a Keyblade that stays in his hand -> [{start, stop, atkp, shapes}], each ball a
+    track in his own frame (his root's move and turn are the server's: it turns him itself). trail and se stay as they are"""
+    from .combatdata import bone_point
+    from .forms import CHAIN_LEN
+    for slot, r in captures.items():
+        if "key" not in r:
+            continue
+        mats, out = pose.slot(slot), []
+        first = pose.n_bones - CHAIN_LEN
+        for _ty, a, b, p in r["key"]["guard"]:
+            shapes = []
+            for _g, _t, sh, bone, x, y, z, ph, rad, _h in (c for c in cols if c[0] == p[1]):
+                if sh != 3 or not 0 <= bone < CHAIN_LEN:
+                    raise ValueError("capture %d part %d: shape %d on bone %d is not handled" % (slot, p[1], sh, bone))
+                tr = {}
+                for f in range(a, len(mats) if b < 0 else min(b, len(mats))):
+                    q = bone_point(mats, f, first + bone, (x, y, z))
+                    tr[f] = [round(q[0], 1), round(q[1] + ph, 1), round(q[2], 1)]
+                shapes.append({"kind": sh, "r": rad, "track": tr})
+            if not shapes:
+                raise ValueError("capture %d: guard part %d has no attack row" % (slot, p[1]))
+            out.append({"start": a, "stop": b, "atkp": p[0], "shapes": shapes})
+        r["key"] = {"trail": r["key"]["trail"], "guard": out}
+
+
+def _captures(captures, src, row, d, name="", log=print):
     """what a boss's row asks for beside Sora's halves themselves (roster `blade`, `capture_roots`): without one of these files he could not be
-    beaten, so a missing one raises"""
-    if not roster.chain(row):
-        return captures
+    beaten, so a missing one raises. A Heartless or a Nobody can: one line, and its captures without them"""
+    if roster.is_mob(name):
+        plain = {s: {k: v for k, v in r.items() if k != "blade"} for s, r in captures.items()}
+        if not row.capture_roots:
+            return plain
+        try:
+            return _held(captures, src, row, d)
+        except Exception as e:   # noqa: BLE001 (whatever it is: only this)
+            log("WARNING enemy %s: %s: its reaction command moves nobody and its Keyblade hits nothing" % (name, e or type(e).__name__))
+            return plain
+    return _held(captures, src, row, d) if roster.chain(row) else captures
+
+
+def _held(captures, src, row, d):
     for f in roster.CAPTURE_FILES:
         if not os.path.isfile(os.path.join(d, f)):
             raise ValueError("no %s in this bake: nobody could beat him (rebuild)" % f)
     pose, motion = (os.path.join(d, f) for f in roster.CAPTURE_FILES)
     roots = _roots(motion)
     _blades(captures, src.get("blade_cols") or [], skrp.Pose(pose), roots)
-    if row.blade and not any("blade" in r for r in captures.values()):
+    _key_halves(captures, src.get("blade_cols") or [], skrp.Pose(pose))
+    if row.blade and not any("blade" in r for r in captures.values()) and roster.chain(row):
         raise ValueError("captures %s: no blade half has an attack window: nobody could beat him" % sorted(row.blade))
     lack = [s for s in row.capture_roots if s not in captures or s not in roots]
     if lack:
@@ -294,13 +336,13 @@ def _captures(captures, src, row, d):
 
 
 def _hurt_rows(cols):
-    """the type 2 rows -> the gen's top `hurt`; anything but a ball in group 0 (never switched: no range 4 / 5 names it) = ValueError"""
+    """the type 2 rows -> the gen's top `hurt`; anything but a ball or an upright ellipsoid in group 0 (never switched: no range 4 / 5 names it) = ValueError"""
     for g, _ty, sh, _b, _x, _y, _z, _ph, _r, _h, _arg in cols:
-        if sh != 3:
+        if sh not in SHAPES:
             raise ValueError("being-hit row: shape %d is not handled" % sh)
         if g != 0:
             raise ValueError("being-hit row: group %d is not handled" % g)
-    return [{"bone": "b%03d" % c[3], "r": c[8], "arg": c[10]} for c in cols]
+    return [dict({"bone": "b%03d" % c[3], "r": c[8], "arg": c[10]}, **({"shape": 0, "h": c[9]} if c[2] == 0 else {})) for c in cols]
 
 
 def _hurts(rows, cols, pose, fallback=None, key="hurt"):
@@ -431,7 +473,7 @@ def table(bake, name, log=print):
         log("WARNING boss %s: no attack windows (rebuild)" % name)
     if src.get("hurt") is None:   # bossodd work round 3: a bake made before his body balls
         log("WARNING boss %s: no body balls, he is hit on a hull (rebuild)" % name)
-    if src.get("cams") is not None and not src.get("finish"):   # D-BOSS-70
+    if src.get("cams") is not None and not src.get("finish") and roster.BOSSES[name].mission:   # D-BOSS-70
         log("WARNING boss %s: no cameras of his defeat (rebuild)" % name)
     if src.get("cams") is not None and not src.get("gameover"):   # D-BOSS-80
         log("WARNING boss %s: no camera of Sora's defeat (rebuild)" % name)
@@ -482,7 +524,7 @@ def table(bake, name, log=print):
                     _hits(rows, src["cols"], pz2 or pz1, pz1)
                 _hurts(rows, hurt, pz2, pz1)
                 _hurts(rows, aim, pz2, pz1, key="aim")
-    captures = _captures(_motions(src.get("captures") or {}), src, roster.BOSSES[name], d)
+    captures = _captures(_motions(src.get("captures") or {}), src, roster.BOSSES[name], d, name, log)
     out = {
         "v": 1, "name": name, "obj": src["obj"],
         "ai": bdx.decode("latin-1"),

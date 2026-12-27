@@ -11,6 +11,7 @@
 --                                 layers on one and the same surface (cut along a grid, so that no line sinks into the floor). height nil = as it is
 --                                 (the ceiling). piece() is called now and then. ring = its radius: past it the ground at its edge counts (outside is anything)
 --                                 height may be a surface, made before
+--   Arena.raise(tris, k, S) -> list               what stands by the floor (rock): the same corners, each as much higher as the ground S under it; past the net as at its edge
 --   Arena.surface(height, reach, ring) -> S       that ground as far as reach: S.z(x, y) = its height, S.flat
 --   Arena.patch(S, x, y, half, put)               a square of the floor round (x, y): put(x, y, z, u, v) for each corner of its triangles, u, v = 0 .. 1 as it
 --                                 is seen from above with the arena's forward (x) up and its left (y) left. Uneven: the floor's own triangles that the
@@ -182,6 +183,12 @@ function Arena.lay(tris, k, height, piece, ring)
 	local g = type(height) == "table" and height or Arena.surface(height, reach, ring)
 	drape(all, g, put, piece)
 	return out, g.flat
+end
+
+function Arena.raise(tris, k, S)
+	local out = Arena.lay(tris, k)
+	for _, q in ipairs(out) do q.z = q.z + S.z(q.x, q.y) end
+	return out
 end
 
 -- triangles (corners in threes) laid on the ground g; put(corner, its height)

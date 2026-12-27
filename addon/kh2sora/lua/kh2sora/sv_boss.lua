@@ -45,7 +45,7 @@
 --
 -- Log lines (all "kh2sora: BOSS ..."): off | spawn <name> <mode> level=<n> by=<userid> | fight fighters=<ids> hp=<n> |
 --   out <id> <dead|left|model|ring|quit> | hit by=<id> dmg=<kh2> hp=<n> karma=<f> (kh2sora_debug_boss 1) | atk <id> row=<n>
---   sub=<n> kh2=<n> gmod=<n> [blocked=<window|reflect|deflect|invuln|barrier|leaf|aerial> [reflected]] (debug) | won by=<id> | lost | left | quit | ring open | calls missing=<n> | soralevel level=<n> str=<n> def=<n> hp=<kh2> max=<gmod> |
+--   sub=<n> kh2=<n> gmod=<n> [blocked=<window|reflect|deflect|invuln|barrier|leaf|aerial> [reflected]] (debug) | difficulty <name> (not Standard) | won by=<id> | lost | left | quit | ring open | calls missing=<n> | soralevel level=<n> str=<n> def=<n> hp=<kh2> max=<gmod> |
 --   sorahp back <id> max=<n> (debug) |
 --   no soralevel | removed (switch off) | rc <id> cmd=<n> slot=<n> (plan 3 Task 5; more in its block below)
 -- Debug (kh2sora_debug_tools 1, host): kh2sora_dbg_boss_testscript (registers the hand-made "test" boss,
@@ -72,7 +72,9 @@ local cvLevel = GetConVar("kh2sora_boss_level")
 local cvSora = GetConVar("kh2sora_sora_level")
 local cvSoraData = GetConVar("kh2sora_sora_level_data") -- Data fights (D-BOSS-13)
 local cvBoosts = GetConVar("kh2sora_power_boosts")
+local cvDiff = GetConVar("kh2sora_boss_difficulty")
 local cvMax = GetConVar("kh2sora_boss_max")
+local cvVisit = GetConVar("kh2sora_boss_visit") -- (core/bossvisit.lua)
 local cvDebug = GetConVar("kh2sora_debug_boss")
 local cvTools = GetConVar("kh2sora_debug_tools")
 local cvScale = GetConVar("kh2sora_hp_scale")
@@ -162,13 +164,16 @@ function loadAll()
 	need("kh2sora/core/bdxcall/battle.lua").install(m.BdxCall)
 	m.World = need("kh2sora/core/bdxcall/world.lua")
 	m.World.install(m.BdxCall)
+	need("kh2sora/core/bdxcall/seph.lua").install(m.BdxCall)
 	m.BdxVM = need("kh2sora/core/bdxvm.lua")
+	if KH2Sora.MobModules then KH2Sora.MobModules(m, need) end -- (sv_mob.lua: Heartless and Nobodies run on these)
 	m.BossRun = need("kh2sora/core/bossrun.lua")
 	m.BossFight = need("kh2sora/core/bossfight.lua")
 	m.Ring = need("kh2sora/core/ring.lua")
 	m.Units = need("kh2sora/core/units.lua")
 	m.Clock = need("kh2sora/core/clock.lua")
 	m.Damage = need("kh2sora/core/damage.lua")
+	m.Difficulty = need("kh2sora/core/difficulty.lua")
 	m.Blade = need("kh2sora/core/blade.lua") -- where a hit shows (D-BOSS-46)
 	m.Params = need("kh2sora/core/params.lua")
 	m.MoveMath = need("kh2sora/core/movemath.lua") -- what is a loose prop
@@ -186,6 +191,7 @@ function loadAll()
 	m.BossIntro = need("kh2sora/core/bossintro.lua") -- how long the start scene is (star)
 	m.BossFxNet = need("kh2sora/core/bossfxnet.lua") -- plan 5 Task 4: his effect / sound events' net message
 	m.BossAlly = need("kh2sora/core/bossally.lua") -- D-BOSS-55
+	m.BossOrb = need("kh2sora/core/bossorb.lua")
 	m.SoraDown = need("kh2sora/core/soradown.lua") -- D-BOSS-83
 	m.BossFloor = need("kh2sora/core/bossfloor.lua") -- Data Axel plan Task 10: what the fire takes
 	m.MpAbil = need("kh2sora/core/mpabil.lua")
@@ -238,7 +244,8 @@ end
 local function uid(ply) return IsValid(ply) and ply:UserID() or 0 end
 local function isAdmin(ply) return not IsValid(ply) or ply:IsAdmin() or ply:IsListenServerHost() or game.SinglePlayer() end
 
-local function soraStats(mode) -- mode = the fight's: "data" has its own Sora level (Data Roxas: Defense 51)
+local function soraStats(mode, name) -- mode = the fight's: "data" has its own Sora level (Data Roxas: Defense 51); name = the boss (BossGen.SORA)
+	mode = BossGen.sora(name, mode)
 	local boosts = cvBoosts and cvBoosts:GetInt() or 0
 	if mode == "data" then return M.SoraLevel.boosted(M.SoraLevel.stats(cvSoraData and cvSoraData:GetInt() or M.SoraLevel.DATA_DEFAULT), boosts) end
 	return M.SoraLevel.boosted(M.SoraLevel.stats(cvSora and cvSora:GetInt() or M.SoraLevel.DEFAULT, M.SoraLevel.STORY_AT), boosts) -- (HP: what he has by that fight)
@@ -288,6 +295,8 @@ local function queueFx(ent, run, evs, t, fx0)
 end
 local function flushFx(ent)
 	local q = fxq[ent]
+	local to = q and #q > 0 and ent.kh2sora_mob and KH2Sora.MobHears(ent) or nil -- (an ordinary enemy's: only to who is near)
+	if to and not to[1] then fxq[ent], q = nil, nil end
 	if q and #q > 0 then
 		fxq[ent] = nil
 		fxWriter = fxWriter or { UInt = net.WriteUInt, Float = net.WriteFloat, Bool = net.WriteBool }
@@ -296,7 +305,7 @@ local function flushFx(ent)
 			local bits
 			net.Start("kh2sora_boss_fx")
 			from, bits = M.BossFxNet.write(fxWriter, ent:EntIndex(), q, from)
-			NetEnd.all()
+			if to then NetEnd.to(to) else NetEnd.all() end
 			fxStat.msgs, fxStat.bits = fxStat.msgs + 1, fxStat.bits + math.ceil(bits / 8) * 8
 		end
 		fxStat.recs = fxStat.recs + #q
@@ -359,12 +368,16 @@ local function sendPlace(ent, send, hist, t, p, was, cut) -- (p[5], p[6], cut: a
 		warped, snapped = d > WARP_U, M.BossDraw.yaw_snap(was[4], p[4])
 	end
 	warped, snapped = warped or cut or false, snapped or cut or false
-	local n, i = M.BossClock.put(send, t)
-	if ent.SetPN then
-		ent["SetPP" .. i](ent, Vector(p[1], p[2], p[3]))
-		ent["SetPA" .. i](ent, M.BossClock.pack(p[4], warped, snapped, p[6], p[5]))
-		if send.told ~= send.t0 then send.told = send.t0; ent:SetPT(send.t0) end
-		ent:SetPN(n)
+	if not send.off and M.BossClock.due(send, warped or snapped) then -- (a boss: always; send.off: sv_mob.lua)
+		local n, i = M.BossClock.put(send, t)
+		if ent.SetPN then
+			ent["SetPP" .. i](ent, Vector(p[1], p[2], p[3]))
+			ent["SetPA" .. i](ent, M.BossClock.pack(p[4], warped, snapped, p[6], p[5]))
+			if send.told ~= send.t0 then send.told = send.t0; ent:SetPT(send.t0) end
+			local ps = M.BossClock.pstep(send)
+			if ps and send.ps ~= ps then send.ps = ps; ent:SetPStep(ps) end
+			ent:SetPN(n)
+		end
 	end
 	if debug() then
 		if warped and not cut then KH2Sora.Log("ACTOR warp ent=%d t=%.3f d=%d", ent:EntIndex(), t, math.floor(d + 0.5)) end
@@ -530,6 +543,13 @@ local ally -- sv_bossally.lua's parts (D-BOSS-55) | nil until a fight with them
 function allies()
 	ally = ally or include("kh2sora/sv_bossally.lua")(M, { sendPlace = sendPlace, setRec = setRec, queueFx = queueFx, flushFx = flushFx })
 	return ally
+end
+local orbParts, seenAt -- sv_bossorb.lua's parts | nil until an orb is in the air; (below)
+local function orbs(f)
+	if not orbParts and f.run and f.run.orbs.n > 0 then
+		orbParts = include("kh2sora/sv_bossorb.lua")(M, { seenAt = function(p, tick) return seenAt(p, tick) end, fight = function() return fight end, log = L, debug = debug })
+	end
+	return orbParts
 end
 -- D-BOSS-47, he won: the fight is over for everybody (slot free, ring open, no lock-on, no bar, no hits either way), he stays until KH2's game
 -- over screen would come (BossRun.leave, GAMEOVER) or one of his fighters is back (and none is still down, D-BOSS-83), whichever is first. A new boss, the switch, a cleanup: at once.
@@ -697,6 +717,35 @@ local function kh2Max(f, p)
 	local max = p:GetMaxHealth()
 	return max == f.maxHp and f.maxKh2 or max / hpScale()
 end
+local function lower(p, to) -- a loss that is no hit; his own client hears that (cl_hud.lua)
+	local hp = p:Health()
+	p:SetHealth(to)
+	if p.SetBurnt then p:SetBurnt(Vector((p:GetBurnt().x + hp - to) % 4096, 0, 0)) end
+end
+-- What his script takes from a fighter himself (Sephiroth's Heartless Angel; core/bdxcall/obj.lua obj_add_hp "hp", core/bdxcall/seph.lua "mpdrive"): a loss like the floor's, no hit, never his last
+-- KH2 HP; then no MP, and MP Charge from its beginning. After this frame's hits: its own strike comes first (EXE order of his script's calls). Log: "BOSS angel <id> hp=<health>"
+local function kh2Hp(f, p) -- as his script reads it
+	local hp = p:Health()
+	if hp <= M.BossFloor.one(hpScale()) then return math.min(hp, 1) end
+	return math.ceil(hp / p:GetMaxHealth() * kh2Max(f, p) - 1e-6)
+end
+local function fated(f, evs)
+	for _, e in ipairs(evs or {}) do
+		local id = e[1] == "hp" and M.BossFight.id_of(f.run.fight, e[2]) or e[1] == "mpdrive" and e[2] or nil
+		local p = id and M.BossFight.is_in(f.run.fight, id) and f.ply[id] or nil
+		if IsValid(p) and p:Alive() and mayBurn(f, p) and not (KH2Sora.TownPassing and KH2Sora.TownPassing(p)) then
+			if e[1] == "hp" and e[3] < 0 then
+				local one = M.BossFloor.one(hpScale())
+				local to = kh2Hp(f, p) + e[3] <= 1 and one or M.BossFloor.take(p:Health(), -e[3], hpScale(), 0)
+				if to < p:Health() then lower(p, to) end
+				L("angel %d hp=%d", id, p:Health())
+			elseif e[1] == "mpdrive" and KH2Sora.MPOf and KH2Sora.MPOf(p) then
+				KH2Sora.MPFill(p, "boss") -- (it ends a charge that runs: KH2 sets the whole time anew, EXE)
+				KH2Sora.MPSpend(p, KH2Sora.MPOf(p).max + 1, "boss")
+			end
+		end
+	end
+end
 local function burn(f, id, n)
 	local p = f.ply[id]
 	if not (IsValid(p) and p:Alive() and mayBurn(f, p)) or KH2Sora.TownPassing and KH2Sora.TownPassing(p) then return end -- (TownPassing: he is leaving)
@@ -704,16 +753,30 @@ local function burn(f, id, n)
 	local hp = p:Health()
 	local to, rest, lost = M.BossFloor.take(hp, n, hpScale(), f.burnt[id])
 	f.burnt[id] = rest
-	if to ~= hp then
-		p:SetHealth(to)
-		if p.SetBurnt then p:SetBurnt(Vector((p:GetBurnt().x + hp - to) % 4096, 0, 0)) end
-	end
+	if to ~= hp then lower(p, to) end
 	local copies = lost > 0 and KH2Sora.AbilSet and KH2Sora.AbilSet(p).mprage or 0
 	if copies > 0 and KH2Sora.MPGain then KH2Sora.MPGain(p, M.MpAbil.rage(lost / hpScale(), kh2Max(f, p), copies)) end
 end
 local function floorFrame(f, t) -- after each KH2 frame of his, t = its server time
 	floorLit(f, f.run.floor_on, t)
 	for id, n in pairs(f.run.floor_due or {}) do burn(f, id, n) end
+end
+
+-- The pull of his pillars (BossRun.pull_due, core/pull.lua): NetworkVars PullT0, PullPos on him, set once before it begins, so that every player's own machine and
+-- the server begin it with the same command; sh_move.lua does the rest. t = this KH2 frame's server time. Log: "BOSS pull on" / "BOSS pull off"
+local PULL_MOVED = 1 -- u: he was pushed since it was told (ours)
+local function pullFrame(f, t, ONE)
+	local ent, x, z, n = f.ent, nil, nil, nil
+	if f.run and t then x, z, n = M.BossRun.pull_due(f.run) end
+	if not (IsValid(ent) and ent.SetPullT0) then return end
+	if not x then
+		if f.pull then f.pull = nil; ent:SetPullT0(0); L("pull off") end
+		return
+	end
+	local at = Vector(M.Ring.to_gmod(f.ring, x, 0, z))
+	if not f.pull or n == 0 and at:DistToSqr(f.pull) > PULL_MOVED ^ 2 then ent:SetPullPos(at) end
+	if not f.pull then ent:SetPullT0(t + math.max(n, 0) * ONE); L("pull on") end
+	f.pull = at
 end
 
 -- plan 4 Task 7: the fighter held in his capture motion (core/bossrun.lua BossRun.holds, core/bosscmd.lua hold_sync /
@@ -832,7 +895,12 @@ local function release(f, id, p)
 	if not (IsValid(p) and p:Alive()) then return end
 	local q, high = p:GetPos(), 0
 	local l = f.run and M.BossRun.left(f.run, id)
-	if l then -- the motion has taken him somewhere (Clear Light: 2.8 m back): there, on the floor, then up to its height, and he falls from it
+	if l and l.high then -- an enemy's: the way there is walked already (BossObj.root_walk): down onto the floor there, not once more from where he stands
+		high = math.max(0, M.Units.khcm_to_u(l.high))
+		local to = Vector(M.Ring.to_gmod(f.ring, l.x, l.y, l.z)) - vz(high)
+		q = goTo(f, p, to, to, FLOOR_DOWN)
+		if p.SetYaw then p:SetYaw(normYaw(M.BossRun.gmod_yaw(l.yaw))) end
+	elseif l then -- the motion has taken him somewhere (Clear Light: 2.8 m back): there, on the floor, then up to its height, and he falls from it
 		local to = Vector(M.Ring.to_gmod(f.ring, l.x, l.y, l.z))
 		high = math.max(0, to.z - q.z)
 		local c = M.Ring.clamp(f.room or f.ring, q, Vector(to.x, to.y, q.z))
@@ -882,7 +950,7 @@ local function holdScreen(f, hs, was)
 		local k = WHITE[w[1]]
 		local out = w[1] == "whiteout"
 		for id, p in pairs(f.ply) do
-			if k and (hs[id] or was[id] or (not out and f.whiteOpen[id])) and IsValid(p) then
+			if k and (not w.who or w.who == id) and (hs[id] or was[id] or (not out and f.whiteOpen[id])) and IsValid(p) then
 				if out then whiteClear(p) end -- a new pair
 				p:SetNW2Float(k[1], w[2]); p:SetNW2Int(k[2], w[3])
 				f.whiteOn = f.whiteOn or {}
@@ -1000,6 +1068,12 @@ local function holds(f)
 			if h.place and h.place.walk and p:GetNW2Int("kh2sora_capwalk", 0) == 0 then p:SetNW2Int("kh2sora_capwalk", 1) end
 			watchSend(f, id, p, f.watch and f.watch[id] or 0)
 			local q, at, yaw = p:GetPos(), f.at[id], p.GetYaw and p:GetYaw() or 0
+			local o = h.off
+			if o and (o.x ~= 0 or o.y ~= 0 or o.z ~= 0) then -- (an enemy's hold: a wall, a slope or a turn on the motion's way; he himself stands where he stood)
+				local x, y, z = M.Ring.from_gmod(f.ring, q.x, q.y, q.z)
+				q = Vector(M.Ring.to_gmod(f.ring, x + o.x, y + o.y, z + o.z))
+				if p:GetNW2Int("kh2sora_capwalk", 0) == 0 then p:SetNW2Int("kh2sora_capwalk", 1) end
+			end
 			if not at or at.yaw ~= yaw then p:SetNW2Float("kh2sora_capyaw", yaw) end
 			if not at or at.x ~= q.x or at.y ~= q.y or at.z ~= q.z then p:SetNW2Vector("kh2sora_capat", q) end
 			f.at[id] = { x = q.x, y = q.y, z = q.z, yaw = yaw }
@@ -1015,19 +1089,22 @@ end
 -- fix round 1 (M1): the stuck-player net. sh_move.lua's server side lets a held player go when no live fight holds him (this
 -- file refreshed mid-hold: the new copy has no fight), and a spawn clears a hold left on him (the NW2 vars outlive death).
 function KH2Sora.BossHolding(p)
+	if not IsValid(p) then return false end
+	if KH2Sora.MobHolding and KH2Sora.MobHolding(p) then return true end
 	local f = fight
-	if not f or not f.hold or not IsValid(p) then return false end
+	if not f or not f.hold then return false end
 	for id, q in pairs(f.ply or {}) do
 		if q == p then return f.hold[id] ~= nil end
 	end
 	return false
 end
+local function holder(p) return KH2Sora.BossFighter(p) and fight or KH2Sora.MobHolding and KH2Sora.MobHolding(p) or fight end -- the fight, or the enemy, that holds him
 -- sv_hurt.lua: a hit meets p. nil = no fight holds him; "refused" = his capture motion cannot be hit now (range 27: whoever hits him);
 -- "free" = this one plays a hurt motion (stays = false), so he is let go at once, before it (as KH2: the blow is seen, not the rest of the
 -- hold); "held" = a push without a motion: he is held on
 function KH2Sora.BossHitHeld(p, stays)
 	if not KH2Sora.BossHolding(p) then return nil end
-	local f, id = fight, p:UserID()
+	local f, id = holder(p), p:UserID()
 	if M.BossRun.untouchable(f.run, id) then return "refused" end
 	if stays then return "held" end
 	if not M.BossRun.let_go(f.run, id) then return "held" end
@@ -1051,13 +1128,30 @@ hook.Add("PlayerSpawn", "kh2sora_boss_hold", function(p)
 	if not KH2Sora.BossHolding(p) then KH2Sora.BossUnhold(p, "spawn") end
 end)
 
+-- what he was offered is gone, and he is told: his slot empties by itself only with nobody else near who may offer something (cl_bosshud.lua slotEntry: a Heartless beside him
+-- kept the boss's command in it). Who had nothing is told nothing
+local function noOffer(f, id)
+	local p, k = f.ply[id], f.offer and f.offer[id]
+	if not k or k == "0,0,0,0,0" then return end
+	f.offer[id] = nil
+	if not IsValid(p) then return end
+	net.Start("kh2sora_boss_offer")
+	for _ = 1, 5 do net.WriteUInt(0, 16) end
+	net.WriteBool(false)
+	NetEnd.to(p)
+	if debug() then L("offer %d 0,0,0,0,0", id) end
+end
+
 local function finish(why, extra)
 	local f = fight
 	if not f then return end
+	for id in pairs(f.ply) do noOffer(f, id) end
 	if f.ally and why ~= "won" then alliesGone(f) end -- (won: they stay for his end scene)
 	fight = nil
 	BossSpawn.release(slot)
 	floorLit(f, false) -- however it ends: no fire stays
+	pullFrame(f) -- nor a pull
+	if f.orbs then orbs(f).gone(f) end -- nor an orb
 	if why == "won" and IsValid(f.ent) then
 		for _, id in ipairs(M.BossFinish.who(f.run.fight)) do if IsValid(f.ply[id]) then hpLater[f.ply[id]] = { f = f, id = id } end end
 	end
@@ -1105,6 +1199,7 @@ local function outOne(id, why)
 	local run = fight.run
 	if not M.BossFight.is_in(run.fight, id) then return end
 	if M.BossRun.out(run, id, why) then L("out %d %s", id, why); fight.lastid, fight.lastout = id, why end
+	noOffer(fight, id)
 	holds(fight) -- plan 4 Task 7: an out fighter is let go at once
 	if fight.whiteOn and fight.whiteOn[id] then -- plan 4 Task 7b fix round 1: no white left on an out fighter's screen
 		fight.whiteOn[id] = nil
@@ -1173,12 +1268,12 @@ local function weakHints(ply, f, ids, st, def, label)
 	local function held(p) return KH2Sora.HeldRow and IsValid(p) and KH2Sora.HeldRow(p) or nil end
 	local mine = held(ply)
 	if M.SoraLevel.advice(st, mine and mine.str, def, nil, lo, hi) == "level" then
-		return say(ply, string.format(isAdmin(ply) and "Data %s needs a stronger Sora: raise Sora's level for Data fights in the settings."
-			or "Data %s needs a stronger Sora. Ask the host to raise Sora's level for Data fights.", label))
+		return say(ply, string.format(isAdmin(ply) and "%s needs a stronger Sora: raise Sora's level for Data fights in the settings."
+			or "%s needs a stronger Sora. Ask the host to raise Sora's level for Data fights.", label))
 	end
 	local top = M.SoraLevel.stats(M.SoraLevel.HI)
-	if M.BossHits.frail({ str = sheetWord(f.run, 0x188), max = sheetWord(f.run, 0x198), min = sheetWord(f.run, 0x19C) }, f.mode, st, top) then
-		say(ply, string.format("Sora is only level %d in Data fights, with little health and Defense: Data %s beats him with a few hits. %s", st.level, label,
+	if M.BossHits.frail({ str = sheetWord(f.run, 0x188), max = sheetWord(f.run, 0x198), min = sheetWord(f.run, 0x19C) }, BossGen.sora(f.name, f.mode), st, top) then
+		say(ply, string.format("Sora is only level %d in Data fights, with little health and Defense: %s beats him with a few hits. %s", st.level, label,
 			isAdmin(ply) and "You can raise the level in the settings." or "The host can raise the level."))
 	end
 	for _, id in ipairs(ids) do
@@ -1187,7 +1282,7 @@ local function weakHints(ply, f, ids, st, def, label)
 		if r then what, k = M.SoraLevel.advice(st, r.str, def, pick.str, lo, hi) end
 		if what == "keyblade" then
 			k = math.floor(k * 10 + 0.5) / 10
-			say(f.ply[id], string.format("Data %s has a high Defense: your %s (Strength +%d) does little to him. %s (+%d) does about %s as much.", label,
+			say(f.ply[id], string.format("%s has a high Defense: your %s (Strength +%d) does little to him. %s (+%d) does about %s as much.", label,
 				r.name, r.str, pick.name, pick.str, k == 2 and "twice" or k .. " times"))
 		end
 	end
@@ -1197,7 +1292,7 @@ local function trySpawn(ply, name, mode)
 	local def = defs[name or ""]
 	local ok, why = BossSpawn.try(slot, {
 		feature = on(), admins = adminsOnly(cvAdmins and cvAdmins:GetString()), admin = isAdmin(ply), name = name, mode = mode,
-		known = def ~= nil, story = cvTools and cvTools:GetBool(), modes = BossGen.MODES[name or ""], off = switched[name or ""] == false,
+		known = def ~= nil, story = BossGen.ONLY[name or ""] == "story" or cvTools and cvTools:GetBool(), modes = BossGen.MODES[name or ""], off = switched[name or ""] == false,
 	}, uid(ply))
 	if not ok then
 		say(ply, BossSpawn.refuse_line(why))
@@ -1268,6 +1363,7 @@ local function elsewhere(ply, name, mode, def, r, why)
 	for _, id in ipairs(push) do if KH2Sora.IsSora(byId[id]) or byId[id] == ply then say(byId[id], byId[id] == ply and KH2Sora.TownArena.LINES.other or BossSpawn.outside_line(false)) end end
 end
 
+local GRACE_MORE, GRACE_MAX = 2, 20 -- KH2 frames (ours): for the ticks and packets between; at most a third of a second
 function spawnBody(ply, name, mode, def, pending, arena) -- arena: { ring, lead = who stands before him } he is called in the hidden arena, and they are there | nil
 	local clock = debug() and SysTime -- where the time of a spawn goes (kh2sora_debug_boss 1)
 	local t0 = clock and clock()
@@ -1288,7 +1384,7 @@ function spawnBody(ply, name, mode, def, pending, arena) -- arena: { ring, lead 
 	local ids, push, byId = whoFights(ring.x, ring.y, function(p) return M.Ring.inside(ring, p) end, arena and arena.lead or ply)
 	if #ids == 0 then return nobody(ply) end
 	leave.clear("spawn") -- the one who won the last fight
-	local level = BossSpawn.level(mode, cvLevel and cvLevel:GetInt() or 49)
+	local level = BossSpawn.level(mode, cvLevel and cvLevel:GetInt() or 49, BossGen.level(name, mode))
 	local ent = ents.Create("kh2sora_boss")
 	pending.ent = ent
 	if not IsValid(ent) then
@@ -1306,10 +1402,10 @@ function spawnBody(ply, name, mode, def, pending, arena) -- arena: { ring, lead 
 	end
 	local dir = from and math.atan2(-(from.y - ring.y), from.x - ring.x) or 0
 	local far = def.start_at and def.start_at[1] or 0
-	ent:SetPos(Vector(M.Ring.to_gmod(ring, -far * math.sin(dir), 0, -far * math.cos(dir))))
+	ent:SetPos(Vector(M.Ring.to_gmod(ring, M.Ring.turned(dir, def.start_at and def.start_at.x or 0, 0, far))))
 	ent:SetAngles(Angle(0, M.BossRun.gmod_yaw(dir), 0))
 	M.Ring.put(ent, ring) -- boss space starts here (his effects at a point, cl_bossfx.lua); its radius: sh_move.lua stops his fighters at the edge (KH2Sora.BossRing)
-	if from then ent:SetRingYaw(math.deg(math.atan2(ring.y - from.y, ring.x - from.x))) end -- from Sora to him: KH2's glass lies that way (cl_arena.lua)
+	ent:SetRingYaw(math.deg(from and math.atan2(ring.y - from.y, ring.x - from.x) or math.pi)) -- from Sora to him, also when nobody called him: KH2's glass lies that way (cl_arena.lua)
 	ent:SetModel(def.model or "models/player/combine_super_soldier.mdl")
 	ent:Spawn()
 	local t2 = clock and clock()
@@ -1317,7 +1413,9 @@ function spawnBody(ply, name, mode, def, pending, arena) -- arena: { ring, lead 
 	stop = stop and M.Units.khcm_to_u(stop)
 	ring.stop = BossGen.STOP_SELF[name] and stop or nil -- (his own steps: core/ring.lua Ring.world)
 	ring.leap = def.leap and M.Units.khcm_to_u(def.leap) or nil
-	local f = { ent = ent, ring = ring, room = stop and { x = ring.x, y = ring.y, z = ring.z, r = math.min(stop, ring.r) } or ring, name = name, mode = mode, ply = {}, clock = M.Clock.new(), since = {}, at = {},
+	local edged = KH2Sora.RingRoom(ring, ent, name) -- a room that is not round: its cliffs, for him and for every client (sv_ring.lua)
+	local f = { ent = ent, ring = ring, room = edged or stop and { x = ring.x, y = ring.y, z = ring.z, r = math.min(stop, ring.r) } or ring, name = name, mode = mode, ply = {}, clock = M.Clock.new(), since = {}, at = {},
+		diff = M.Difficulty.clean(cvDiff and cvDiff:GetInt()), -- the host's, read once: a change counts from the next fight on (D-BOSS-303)
 		send = M.BossClock.sender(), hist = M.BossClock.history(), balls = M.BossBody.new(def.hurt), introAt = CurTime(),
 		-- the start scene: the KH2 frame he is in (from 0) and the scene's length. While it is KH2's own nothing of his hurts anybody (hurt), whoever
 		-- skipped its pictures; his script hears of either (star)
@@ -1357,12 +1455,19 @@ function spawnBody(ply, name, mode, def, pending, arena) -- arena: { ring, lead 
 			local p = f.ply[id]
 			return IsValid(p) and KH2Sora.InAir ~= nil and KH2Sora.InAir(p)
 		end,
+		hp = function(id) local p = f.ply[id]; return IsValid(p) and p:Alive() and kh2Hp(f, p) or 0 end,
 		pos = posOf, world = KH2Sora.RingWorld(ring), registry = M.BdxCall, log = coreLog, debug = debug(),
 		face = function(id) -- plan 4 Task 7b: his own facing for his proxy (NetworkVar Yaw, GMod degrees)
 			local p = f.ply[id]
 			if not (IsValid(p) and p.GetYaw) then return nil end
 			return -math.rad(p:GetYaw())
 		end,
+		grace = function(id) -- a Block pressed in time may still be on its way: as long as his line takes there and back (a listen host, a bot: 0)
+			local p = f.ply[id]
+			local ping = IsValid(p) and not p:IsBot() and p:Ping() or 0
+			return ping > 0 and math.min(math.ceil(ping / 1000 * M.Clock.GFR_PER_SECOND) + GRACE_MORE, GRACE_MAX) or 0
+		end,
+		visit = function() return cvVisit ~= nil and cvVisit:GetBool() end,
 		held_step = function(id, ...) return heldStep(f, id, ...) end,
 		turn = function(id)
 			local p = f.ply[id]
@@ -1382,6 +1487,9 @@ function spawnBody(ply, name, mode, def, pending, arena) -- arena: { ring, lead 
 		return L("ERROR spawn: %s", tostring(run))
 	end
 	f.run = run
+	for at, p in pairs(def.room_pos or {}) do -- his script's own places of KH2's room, as this fight lies (core/bossgen.lua ROOM_POS)
+		for i, v in ipairs({ M.Ring.turned(dir, p[1], p[2], p[3]) }) do M.BdxVM.poke(run.vm, M.BdxVM.WORK + at + 4 * (i - 1), M.BdxVM.f2b(v)) end
+	end
 	if clock then L("spawn ms modules=%.1f ring+entity+model=%.1f script=%.1f", (t1 - t0) * 1000, (t2 - t1) * 1000, (clock() - t2) * 1000) end
 	ent.kh2sora_boss = true
 	fight = f
@@ -1407,13 +1515,14 @@ function spawnBody(ply, name, mode, def, pending, arena) -- arena: { ring, lead 
 	local miss = M.BdxCall.missing(run.prog)
 	L("calls missing=%d%s", #miss, #miss > 0 and (" (" .. table.concat(miss, ", ") .. ": they answer 0)") or "")
 	L("fight fighters=%s hp=%d", table.concat(ids, ","), bossHp(run))
-	local st = soraStats(mode)
+	if f.diff ~= M.Difficulty.STANDARD then L("difficulty %s", M.Difficulty.LIST[f.diff + 1].label) end
+	local st = soraStats(mode, name)
 	if st then
 		local max = hpApply(f, ids, st)
 		L("soralevel level=%d str=%d def=%d hp=%d max=%d", st.level, st.str, st.def, st.hp, max)
-		local worn = M.BossHits.armour_line(mode, st.def) -- (only for his hits on them)
+		local worn = M.BossHits.armour_line(BossGen.sora(name, mode), st.def) -- (only for his hits on them)
 		if worn then L("%s", worn) end
-		if mode == "data" then weakHints(ply, f, ids, st, sheetWord(run, 0x18C), tostring(def.label or name)) end -- once per spawn
+		if BossGen.sora(name, mode) == "data" then weakHints(ply, f, ids, st, sheetWord(run, 0x18C), BossGen.fight_label(name, mode, tostring(def.label or name))) end -- once per spawn
 	end
 	for _, id in ipairs(push) do
 		local p = byId[id]
@@ -1440,7 +1549,13 @@ function KH2Sora.BossOpening(p)
 	return f ~= nil and opening(f) and IsValid(p) and p:IsPlayer() and f.ply[p:UserID()] == p and M.BossFight.is_in(f.run.fight, p:UserID()) or false
 end
 hook.Add("EntityTakeDamage", "kh2sora_boss_opening", function(e) if KH2Sora.BossOpening(e) then return true end end)
+-- his script has him out of reach (flag 3: Sephiroth in his warps), or the fight's opening: no attack looks at him (EXE, asked by
+-- EXE before the attack is marked used), so what is still there when he is back hits him. An ordinary enemy: MobCanHit
+function KH2Sora.BossAway(ent)
+	return fight ~= nil and ent == fight.ent and (opening(fight) or M.BossObj.check_flag(fight.run.boss, 3)) or false
+end
 function KH2Sora.BossCanHit(ply, ent)
+	if ent.kh2sora_mob then return KH2Sora.MobCanHit(ply, ent) end
 	return fight ~= nil and ent == fight.ent and IsValid(ply) and M.BossFight.is_in(fight.run.fight, ply:UserID()) and
 		M.BossFight.alive(fight.run.fight, ply:UserID())
 end
@@ -1449,7 +1564,7 @@ end
 -- ring's wall (EXE -> obj+0xA48). -> bool: he is the boss of the fight
 function KH2Sora.BossShove(ent, dx, dy, by)
 	local fin = finishing[ent]
-	local f = fin and fin.players[by] and fin or not fin and fight and ent == fight.ent and fight or nil
+	local f = fin and fin.players[by] and fin or not fin and fight and ent == fight.ent and fight or ent.kh2sora_mob and KH2Sora.MobFight(ent) or nil
 	if not (f and f.run and f.ring) then return false end
 	if f == fight and opening(f) then return true end -- (he stands where the pictures want him)
 	local x0, _, z0 = M.Ring.from_gmod(f.ring, 0, 0, 0)
@@ -1459,9 +1574,9 @@ function KH2Sora.BossShove(ent, dx, dy, by)
 end
 
 local function takeHit(ent, ply, row, attack, kh2, boost, ball, atkp)
-	if opening(fight) then return true end -- as one who is immune: no spark and no sound of a hit
 	local run = fight.run
-	local st = soraStats(fight.mode)
+	if opening(fight) or M.BossObj.check_flag(run.boss, 3) then return true end -- as one who is immune: no spark and no sound of a hit. Flag 3: his script has him out of reach (Sephiroth in his warps; EXE)
+	local st = soraStats(fight.mode, fight.name)
 	-- task 10 fix 3: his element bytes (DATA enmp, sheet +0x1A8 + atkp Element, +0x1AE; EXE): Data Roxas takes
 	-- 25 % of fire / blizzard / thunder and elements 4 / 5 (Story 50 % for 1..4). Fix round 1 (I1): res_el = the row's raw atkp
 	-- Element (combatdata.py; element stays 1..3, the Boost's); a gen made before it has element only: 4 / 5 then read byte 0
@@ -1471,6 +1586,7 @@ local function takeHit(ent, ply, row, attack, kh2, boost, ball, atkp)
 	local resB = a and M.BossFight.peek8(run.vm, a + 0x1AE) or nil
 	local dmg = M.SoraLevel.to_boss(row.power or 0, st, attack, sheetWord(run, 0x18C), row.stat == 1, resA, resB, row.str_add,
 		M.BossFight.bounds(run.fight)) -- his own floor and cap: every fighter's hit comes through here
+	dmg = M.Difficulty.on_enemy(dmg, fight.diff)
 	-- bossboost work: the attacker's element Boost and Combo Boost after the resistance (sv_combat.lua's closure, Strike.boosts;
 	-- EXE); str_add above = his Berserk Charge
 	local immune = (resA or 100) * (resB or 100) == 0 or nil -- EXE: record flag 4 (BossRun.hit_boss)
@@ -1502,6 +1618,7 @@ local function takeHit(ent, ply, row, attack, kh2, boost, ball, atkp)
 	return immune
 end
 function KH2Sora.BossTakeHit(ent, ply, row, attack, kh2, boost, ball, atkp)
+	if ent.kh2sora_mob then return KH2Sora.MobTakeHit(ent, ply, row, attack, kh2, boost, ball, atkp) end
 	if not fight or ent ~= fight.ent then return end
 	local f = fight
 	local ok, err = pcall(takeHit, ent, ply, row, attack, kh2, boost, ball, atkp)
@@ -1521,7 +1638,7 @@ net.Receive("kh2sora_boss_lag", function(_, p)
 	if IsValid(p) then p.kh2sora_bosslag = s end
 end)
 -- the time ply's client drew him at in its command of that tick | nil
-local function seenAt(ply, tick)
+function seenAt(ply, tick)
 	if not IsValid(ply) or ply:IsBot() then return nil end
 	local T, now = engine.TickInterval(), engine.TickCount()
 	tick = math.min(tick, now)
@@ -1534,11 +1651,13 @@ local function seenAt(ply, tick)
 	if now * T - t > math.min(ply:Ping() / 1000 + SEEN_SLACK, unlag and unlag:GetFloat() or 1) then return nil end
 	return t
 end
+local function recordOf(ent) return ent.kh2sora_mob and KH2Sora.MobFight(ent) or fight end
 function KH2Sora.BossSeen(ply, ent, tick)
-	local f = fight
+	local f = recordOf(ent)
 	if not f or ent ~= f.ent or not f.hist[1] then return nil end
 	local t = seenAt(ply, tick)
 	if not t then return nil end
+	t = t - M.BossClock.lag(f.send.step)
 	local x, y, z, _, e = M.BossClock.at(f.hist, t)
 	local p, b, o = ent:GetPos(), e.body or { 0, 0, 0 }, f.body or { 0, 0, 0 }
 	if ent.OBBMins and ent.HULL_MIN then -- where the box is on him now, as the caller sees it (the engine's lag compensation may have moved both)
@@ -1549,10 +1668,11 @@ function KH2Sora.BossSeen(ply, ent, tick)
 end
 -- where he is hit: the balls on his bones (core/bossbody.lua place; .place = his own place then). Now, or with ply and tick as ply's client
 -- drew him in that command. nil = his box is all there is (not the fight's, an old build, a motion without them)
+local function seenBack(f, ply, tick) local t = seenAt(ply, tick); return t and t - M.BossClock.lag(f.send.step) end
 function KH2Sora.BossBalls(ent, ply, tick)
-	local f = fight
+	local f = recordOf(ent)
 	if not f or ent ~= f.ent or not f.balls or not f.hist[1] then return nil end
-	local x, y, z, yaw, e = M.BossClock.at(f.hist, ply and tick and seenAt(ply, tick) or engine.TickCount() * engine.TickInterval())
+	local x, y, z, yaw, e = M.BossClock.at(f.hist, ply and tick and seenBack(f, ply, tick) or engine.TickCount() * engine.TickInterval())
 	if not e.hurt then return nil end
 	local l = M.BossBody.place(f.balls, e.hurt, x, y, z, yaw)
 	l.place = Vector(x, y, z)
@@ -1564,13 +1684,15 @@ function KH2Sora.BossTarget(t, kh)
 	local l = KH2Sora.BossBalls(t.ent)
 	if not l then return t end
 	t.balls, t.at = {}, l
-	for i, b in ipairs(l) do t.balls[i] = { pos = kh(b), r = M.BossBody.khcm(b.r) } end
+	for i, b in ipairs(l) do t.balls[i] = { pos = kh(b), r = M.BossBody.khcm(b.r), tall = b.h and M.BossBody.khcm(b.h) or nil } end
 	return t
 end
--- the entities a sweep of ply's found, with the boss he fights among them
+-- the entities a sweep of ply's found, with the boss he fights among them (sv_mob.lua MobNear: the enemies whose body is off their place)
 function KH2Sora.BossNear(ply, list)
+	if KH2Sora.MobNear then list = KH2Sora.MobNear(ply, list) end
 	local b = fight and fight.ent
 	if not IsValid(b) or not KH2Sora.BossCanHit(ply, b) then return list end
+	if fight.orbs then orbs(fight).add(fight, list) end -- (Shadow Flare's)
 	for _, e in ipairs(list) do if e == b then return list end end
 	list[#list + 1] = b
 	return list
@@ -1583,14 +1705,23 @@ end
 -- goes through the Guard; the attack's place is the Guard's front test). A fighter who stopped it (Guard, Reflect, Leaf
 -- Bracer, invulnerable frames: .blocked / .refused) is done with that attack (invulnerable frames: a hit for the script, its callback runs, EXE); a stop by a
 -- Guard / Reflect / deflect window, the barrier or the bubble reflects a script attack (plan 4 Task 6, report_block).
--- D-BOSS-46: what the struck one shows (EXE): on his own round shape, on the side of the attack, turned from the boss to him, as
+-- D-BOSS-46: what the struck one shows (EXE): on the ball of his body that was hit (Blade.on_body; who is not Sora: in his box), on the side of the attack, turned from the boss to him, as
 -- Sora's own sparks (sv_combat.lua contact). Sent from his feet: each client puts it on him where it draws him
 -- off = his invulnerable frames refused it: KH2 asks for the element of a target that takes no hurt (his file has one for EffectOnHit 2)
 local function showHit(f, h, p, row, at, off)
 	if (row.effect or 0) < 1 then return end
 	local o, c = p:GetPos(), at or p:WorldSpaceCenter()
-	local q, yaw = M.Blade.contact(c, o + p:OBBMins(), o + p:OBBMaxs(), f.ent:GetPos())
+	local q, yaw
+	if KH2Sora.IsSora(p) and p.GetYaw then
+		local balls = M.Blade.body(p.GetKS_form and p:GetKS_form() or 0, o, p:GetYaw())
+		q, yaw = M.Blade.on_body(balls, c, M.Units.khcm_to_u(h.rad or h.r and h.r.shape and h.r.shape.r or 0), f.ent:GetPos(), o)
+	else q, yaw = M.Blade.contact(c, o + p:OBBMins(), o + p:OBBMaxs(), f.ent:GetPos()) end
 	queueFx(f.ent, f.run, { { "hit", row.effect, M.BossFight.handle(f.run.fight, h.id), q.x - o.x, q.y - o.y, q.z - o.z, yaw, off } }, f.stamp or CurTime())
+end
+-- the spark of a parry on fighter id's Keyblade (BossRun.parry's place, boss space), on every client
+local function parried(f, id, p, at)
+	local o, c = p:GetPos(), Vector(M.Ring.to_gmod(f.ring, at[1], at[2], at[3]))
+	queueFx(f.ent, f.run, { { "hit", M.BossFxNet.PARRY, M.BossFight.handle(f.run.fight, id), c.x - o.x, c.y - o.y, c.z - o.z, 0 } }, f.stamp or CurTime())
 end
 local function hurt(f, h)
 	local p = f.ply[h.id]
@@ -1598,9 +1729,10 @@ local function hurt(f, h)
 	local tbl = f.run and defs[f.name] and defs[f.name].tables or {}
 	local sub = h.sub or (h.r and h.r.sub) or 0 -- a motion window's n-th hit has its own SubId (BossRun.hits)
 	local row = M.BossHits.row(tbl.atkp, h.row, sub) or {}
-	local st = soraStats(f.mode)
+	local st = soraStats(f.mode, f.name)
 	local kh2 = M.BossHits.damage(row.power or 0, { str = sheetWord(f.run, 0x188), max = sheetWord(f.run, 0x198),
-		min = sheetWord(f.run, 0x19C) }, M.BossHits.worn(f.mode, st and st.def or M.Params.soraDef.value)) -- D-BOSS-38: Defense, general resistance
+		min = sheetWord(f.run, 0x19C) }, M.BossHits.worn(BossGen.sora(f.name, f.mode), st and st.def or M.Params.soraDef.value)) -- D-BOSS-38: Defense, general resistance
+	kh2 = M.Difficulty.on_player(kh2, f.diff)
 	local gmod = M.Damage.to_gmod(kh2, cvScale and cvScale:GetFloat() or 1)
 	local sp = h.pos or (h.r and h.r.shape and h.r.shape.pos) -- the touching shape (a motion window has several)
 	local at = sp and Vector(M.Ring.to_gmod(f.ring, sp[1], sp[2], sp[3])) or nil
@@ -1610,7 +1742,7 @@ local function hurt(f, h)
 	dmg:SetDamage(gmod)
 	dmg:SetDamagePosition(at or p:WorldSpaceCenter())
 	local ba = M.BossHits.bracket(f.ent, row, at)
-	if opening(f) or KH2Sora.TownPassing and KH2Sora.TownPassing(p) then ba.refused = true -- as any hit on one whom nothing can hurt now
+	if opening(f) or h.refused or KH2Sora.TownPassing and KH2Sora.TownPassing(p) then ba.refused = true -- as any hit on one whom nothing can hurt now
 	else
 		KH2Sora.BossAtk = ba
 		local ok, err = pcall(p.TakeDamageInfo, p, dmg)
@@ -1618,7 +1750,9 @@ local function hurt(f, h)
 		if not ok then L("ERROR hurt: %s", tostring(err)) end
 	end
 	local stopped = ba.blocked or (ba.refused and "invuln") or nil
-	if not ba.blocked then showHit(f, h, p, row, at, ba.refused == true) end
+	local spark = h.refused and M.BossRun.parry(f.run, h.id, sp) or nil -- his Keyblade's own guard in Sephiroth's Block: the spark of a deflect, no hit's
+	if spark then parried(f, h.id, p, spark)
+	elseif not ba.blocked then showHit(f, h, p, row, at, ba.refused == true) end
 	-- a stop (roll invulnerable frames included) marks the attack on him (EXE before the refuse test
 	-- EXE: plan 4 Task 6); a Guard / Reflect / deflect / barrier / bubble stop of a script attack reflects it
 	-- (EXE, unless the row's RefactSelf is 2: core/bossrun.lua report_block)
@@ -1672,7 +1806,7 @@ local function offers(f)
 end
 -- the fighter's Reaction Boost on a reaction command's attack (its row says so), after the boss's resistance as sv_combat.lua's closure | nil
 local function reactionBoost(f, row)
-	local up = M.SoraLevel.reaction_up(soraStats(f.mode))
+	local up = M.SoraLevel.reaction_up(soraStats(f.mode, f.name))
 	return up > 0 and function(k) return (M.Support.boost(k, row.boost, 0, { comboUp = 0, airComboUp = 0, reactionUp = up })) end or nil
 end
 local function strikeBoss(f, s)
@@ -1710,6 +1844,16 @@ local function allyHit(f, h, balls)
 		KH2Sora.SoundSrv.hit(c, row, true, p, h.row, at, nil, yaw, rel, ball)
 	end
 end
+-- a Shadow Flare orb that this fighter hit or guarded away meets him (BossRun.thrown_hits): that player's hit, with what the row shows from HIS effects (his script: attack_set_obj_pax)
+local function throwHit(f, h)
+	local p, ent = f.ply[h.id], f.ent
+	if not IsValid(p) then return end
+	local row = M.BossHits.row(defs[f.name] and defs[f.name].tables.atkp, h.row, h.sub) or {}
+	if takeHit(ent, p, row, KH2Sora.HeldAttack and KH2Sora.HeldAttack(p) or nil, "orb", nil, h.ball, h.row) or (row.effect or 0) < 1 then return end
+	local o, c = ent:GetPos(), Vector(M.Ring.to_gmod(f.ring, h.pos[1], h.pos[2], h.pos[3]))
+	local from = p:GetPos()
+	queueFx(ent, f.run, { { "hit", row.effect, f.run.boss.handle, c.x - o.x, c.y - o.y, c.z - o.z, math.deg(math.atan2(o.y - from.y, o.x - from.x)), false } }, f.stamp or CurTime())
+end
 -- where he is hit in this KH2 frame, boss space (KH2 cm)
 local function ballsKH(f, pose)
 	if not (f.balls and pose) then return nil end
@@ -1732,6 +1876,7 @@ local function hpVars(f)
 end
 net.Receive("kh2sora_boss_cmd", function(_, p)
 	local cmd, sl = net.ReadUInt(16), net.ReadUInt(3)
+	if KH2Sora.MobPress and IsValid(p) and not KH2Sora.BossFighter(p) then return KH2Sora.MobPress(p, cmd, sl) end -- (an ordinary enemy's)
 	local f = fight
 	if not (on() and f and M and IsValid(p)) then return end
 	local id = p:UserID()
@@ -1831,10 +1976,12 @@ local function think(ent, f)
 		f.gfr = run.frames
 		local evs = steady(f, M.BossRun.frame, run)
 		floorFrame(f, ft)
+		pullFrame(f, ft, ONE)
+		if run.orbs.n > 0 then orbs(f).frame(f, ft) end
 		for _, e in ipairs(evs or {}) do -- plan 4 Task 7b: the screen fades of this frame, for the held fighter's screen
 			if e[1] == "screen" then
 				f.white = f.white or {}
-				f.white[#f.white + 1] = { e[2], ft, e[3] or 0 }
+				f.white[#f.white + 1] = { e[2], ft, e[3] or 0, who = e.who } -- (who: that fighter's alone)
 			elseif e[1] == "camera" and M.BossCmd.CAM_WHITE[e[2]] then -- (his camera motion's own)
 				local w = M.BossCmd.CAM_WHITE[e[2]]
 				f.white = f.white or {}
@@ -1863,12 +2010,19 @@ local function think(ent, f)
 		if rec then f.drawrec, f.drawnew = rec, true end
 		if f.pose then f.drawrec, f.drawnew = f.pose, f.pose.sent ~= true end
 		for _, h in ipairs(steady(f, M.BossRun.hits, run)) do hurt(f, h) end
+		for _, s in ipairs(M.BossRun.sparks(run)) do
+			local p = f.ply[s.id]
+			if IsValid(p) then parried(f, s.id, p, s.at) end
+		end
+		fated(f, evs)
 		for _, s in ipairs(M.BossRun.boss_strikes(run)) do strikeBoss(f, s) end -- plan 3 Task 5
 		local blade = M.BossRun.blade_held(run)
 		local swings = f.ally and M.BossRun.ally_swings(run) -- his Keyblades fight for somebody now (core/bossally.lua)
-		local balls = (swings or blade) and ballsKH(f, f.pose3) or nil -- (one table for both)
+		local thrown = M.BossRun.thrown(run) -- an orb that a fighter sent back
+		local balls = (swings or blade or thrown) and ballsKH(f, f.pose3) or nil -- (one table for all)
 		if f.ally then for _, h in ipairs(allies().frame(f, ft, balls)) do allyHit(f, h) end end
 		if blade then for _, h in ipairs(M.BossRun.capture_hits(run, balls)) do allyHit(f, h, balls) end end
+		if thrown then for _, h in ipairs(M.BossRun.thrown_hits(run, balls)) do throwHit(f, h) end end
 		M.BossRun.end_frame(run)
 		-- the live context count now and then (Task 7 watch-list: a wait loop must not grow the threads; debug only)
 		f.frames = (f.frames or 0) + 1
@@ -1887,6 +2041,7 @@ local function think(ent, f)
 	if f.dbgAct and not M.BossObj.is_air(run.boss) then dbgAct(f, f.dbgAct); f.dbgAct = nil end
 	flushEvents(ent)
 	if f.ally then allies().tick(f) end
+	if f.orbs then orbs(f).tick(f) end
 	offers(f)
 	holds(f) -- plan 4 Task 7
 	hpVars(f)
@@ -1972,7 +2127,7 @@ function KH2Sora.BossFighter(p)
 end
 -- sv_magic.lua: a fighter's own Magic at the fight's level, for what his Cure heals | nil: no fighter, or a build without the levels
 function KH2Sora.BossMagic(p)
-	local st = KH2Sora.BossFighter(p) and soraStats(fight.mode)
+	local st = KH2Sora.BossFighter(p) and soraStats(fight.mode, fight.name)
 	return st and st.mag or nil
 end
 -- sv_hurt.lua: the health that is KH2's 1 HP for a fighter still in a fight with a burning floor, which leaves him that much | nil: everybody else
@@ -2208,3 +2363,19 @@ do
 		end)
 	end)
 end
+
+-- ------------------------------------------------------------------ for sv_mob.lua
+-- What an ordinary enemy does as a boss does, by the same functions. f = its record (KH2Sora.MobFight), which has the fields of a fight that these read.
+-- load() -> the cores (M); has(name), gen(name) -> the build's table | nil, why: the one place that reads gen/boss_<name>.lua on the server
+KH2Sora.BossShare = {
+	load = load, HURT_MODES = HURT_MODES,
+	queueFx = queueFx, sendEvents = sendEvents, flushEvents = flushEvents, sendPlace = sendPlace, placeOf = placeOf, sendFade = sendFade, setRec = setRec,
+	whiteClear = whiteClear, ring = function() return fight and fight.ring or nil end, -- (ring: of the boss fight that is on)
+	showHit = showHit, offers = offers, holds = holds, holdsClear = holdsClear, holdMarks = holdMarks, camMarks = camMarks, heldStep = heldStep,
+	has = function(name) return file ~= nil and file.Exists("kh2sora/gen/boss_" .. name .. ".lua", "LUA") end,
+	gen = function(name)
+		if not KH2Sora.BossShare.has(name) then return nil, "not in this server's build (run Setup again)" end
+		local ok, t = pcall(include, "kh2sora/gen/boss_" .. name .. ".lua")
+		return ok and t or nil, not ok and tostring(t) or nil
+	end,
+}

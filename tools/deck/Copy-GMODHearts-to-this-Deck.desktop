@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Copy GMODHearts to this Deck
+Comment=Puts your own Sora into Garry's Mod on this Steam Deck and checks every file
+Exec=bash -c "cd \\"\\$(dirname \\"\\${1#file://}\\")\\" && exec bash ./copy-to-deck.sh; echo Its folder was not found. Please see READ-ME-FIRST.txt, way 2.; read x" deck %k
+Icon=edit-copy
+Terminal=true
+Categories=Utility;

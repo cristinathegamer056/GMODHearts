@@ -811,12 +811,18 @@ check.run("sq_upper", function()
 	local e, via = sq(cs, "A300", 30, { upperslash = 1 })
 	check.eq(e.name, "A310"); check.eq(e.idx, 32); check.eq(e.slot, 644); check.eq(via, "square"); check.eq(e.air, false); same(cs, 2, 1, "counted")
 end)
-check.run("sq_upper_at_max", function() -- EXE's normal rule: refused at the limit only when a finisher was used (d75 > 1)
+check.run("sq_upper_at_max", function() -- EXE asks EXE besides EXE: a plain row is refused wherever a finisher is due
 	local cs = { d74 = 3, d75 = 2 }
 	local e, why = sq(cs, "A302", 50, { upperslash = 1 })
 	check.eq(e, nil); check.eq(why, "noeligible"); same(cs, 3, 2, "lost")
 	cs = { d74 = 3, d75 = 1 }
-	check.eq(sq(cs, "A302", 50, { upperslash = 1 }).name, "A310", "d75 1: still taken"); same(cs, 4, 1, "counted")
+	e, why = sq(cs, "A302", 50, { upperslash = 1 }); check.eq(e, nil, "d75 1 too"); check.eq(why, "noeligible"); same(cs, 3, 1, "lost")
+	cs = { d74 = 3, d75 = 1 }
+	check.eq(sq(cs, "A302", 50, { upperslash = 1 }, { limits = Abil.limits{ comboplus = 1 } }).name, "A310", "Combo Plus: the 3rd swing is not the last"); same(cs, 4, 1, "counted")
+	e, why = sq({ d74 = 2, d75 = 1 }, "A303", 40, { upperslash = 1 }); check.eq(e, nil, "in a finisher's window"); check.eq(why, "noeligible")
+	check.eq(sq({ d74 = 3, d75 = 1 }, "A302", 50, { upperslash = 1, finishingleap = 1 }).name, "A316", "Finishing Leap is a finisher: its place")
+	e, why = sq({ d74 = 3, d75 = 1 }, "A330", 30, { horizontalslash = 1 }, { air = true }); check.eq(e, nil, "Horizontal Slash the same"); check.eq(why, "noeligible")
+	check.eq(sq({ d74 = 3, d75 = 1 }, "A302", 50, { upperslash = 1 }, { nofinish = true }).name, "A310", "no finishers now (Berserk Charge): no limit")
 end)
 check.run("sq_finleap_finisher_step", function()
 	local both = { finishingleap = 1, upperslash = 1 }
@@ -844,8 +850,11 @@ check.run("sq_connected", function()
 	local cs = { d74 = 1, d75 = 1 }
 	local e, why = sq(cs, "A300", 30, { upperslash = 1 }, { connected = false })
 	check.eq(e, nil); check.eq(why, "refused"); same(cs, 1, 1, "lost")
-	e = sq(cs, "A300", 30, { upperslash = 1 }, { connected = false, limits = Abil.limits{ combomaster = 1 } })
-	check.eq(e.name, "A310", "Combo Master")
+	for _, st in ipairs({ { upperslash = 1 }, { finishingleap = 1 } }) do -- EXE gives EXE the hit alone; Combo Master (+0x1E4 bit 13) is asked in EXE, for Attack
+		cs = { d74 = 2, d75 = 1 }
+		e, why = sq(cs, "A300", 30, st, { connected = false, limits = Abil.limits{ combomaster = 1 } })
+		check.eq(e, nil, "Combo Master is not asked here"); check.eq(why, "refused"); same(cs, 2, 1, "lost")
+	end
 end)
 check.run("sq_windows", function()
 	local e, why = sq({ d74 = 1, d75 = 1 }, "A300", 10, { upperslash = 1 }); check.eq(e, nil); check.eq(why, "nowindow")

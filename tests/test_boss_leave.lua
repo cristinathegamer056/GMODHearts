@@ -15,7 +15,7 @@ end
 local function shown() local o = {} for i, r in ipairs(M.list(st, rows, env)) do o[i] = r.label end return table.concat(o, " | ") end
 local function ev(e) return M.route(st, rows, env, e or {}) end
 local function cmd(o) return o.run and table.concat(o.run[1], " ") or nil end
-local LEAVE, END, REST = "Leave the fight", "End the fight for everyone", "Data Roxas | Data Axel"
+local LEAVE, END, REST = "Leave the fight", "End the fight for everyone", "Data Roxas | Data Axel | Boss difficulty"
 
 check.run("the rows: a fighter's own way out first, the host's under it; neither while no fight is on, nor for who has nothing to end", function()
 	menu({ boss_in = true }) check.eq(shown(), LEAVE .. " | " .. REST)

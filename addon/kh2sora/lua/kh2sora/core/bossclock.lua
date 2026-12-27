@@ -9,11 +9,16 @@
 -- A snapshot carries the slots that changed since the last one this client confirmed, so a lost one loses nothing, one who joins or sees
 -- him again has the last KEEP frames at once, and a boss who stands still costs only PN.
 --   BossClock.pack(yaw, warped, snapped[, with, pitch]) -> int;  unpack(int) -> the same   (yaw in 1 / 65536 turns)
+-- An ordinary enemy far away may be sent less often (s.step; a boss never): place n's time is PT + n x step / 60 then, and PStep = step + 8 x first tells the
+-- clients the step and the first n that has it (0 = every frame, all of them).
+--   BossClock.due(s, now_) -> bool     once a KH2 frame, before put: is this one sent? s.step = 1 | 2 | 4 (nil: 1). now_ = send it whatever the step (a warp, a snap)
+--   BossClock.pstep(s) -> int          PStep's value | nil: never had a step
+--   BossClock.lag(step) -> s           so much later such an enemy is drawn (and its hits looked for), to have a place on either side
 --   BossClock.sender() -> s { n, t0 };  put(s, t) -> n, slot   the next frame, at server time t (t0 moves only for a hitch)
 -- The history (a client's, and the server's own for the hits):
 --   BossClock.history() -> h   { { t, x, y, z, yaw, cp, cy } .. } oldest first, HOLD s of it
 --   BossClock.add(h, t, x, y, z, yaw, cp, cy[, with, pitch]) -> the entry   cp / cy: he came to this place / facing in no time (a warp, a snap)
---   BossClock.take(h, n, t0, read) -> how many were new   read(slot) -> x, y, z, packed. More missing than the ring holds: starts again
+--   BossClock.take(h, n, t0, read[, step, first]) -> how many were new   read(slot) -> x, y, z, packed. More missing than the ring holds: starts again
 --   BossClock.at(h, t) -> x, y, z, yaw, entry, pitch | nil   straight between two frames, as the whole frames' places between two ticks; held
 --       up to a warp / snap; never past the newest, never before the oldest. entry = the newest one reached
 --   BossClock.cut(h, t) -> the time of the newest warp / snap at or before t | 0
@@ -53,9 +58,24 @@ function BossClock.unpack(v)
 end
 
 function BossClock.sender() return { n = 0 } end
+function BossClock.due(s, now_)
+	local step, was = s.step or 1, s.was or 1
+	if step <= 1 and was <= 1 then return true end
+	s.since = (s.since or 0) + 1
+	if now_ or step ~= was or s.since >= step then
+		if step ~= was or s.since ~= step then s.fresh = true end -- (off the beat: a new count begins with it)
+		s.since, s.was = 0, step
+		return true
+	end
+	return false
+end
+function BossClock.pstep(s) return s.first and (s.step or 1) + 8 * s.first or nil end
+function BossClock.lag(step) return (math.max(1, step or 1) - 1) / GFR end
 function BossClock.put(s, t)
 	s.n = s.n + 1
-	if not s.t0 or math.abs(s.t0 + s.n / GFR - t) > 1e-3 then s.t0 = t - s.n / GFR end
+	if s.fresh then s.fresh, s.first = nil, s.n end
+	local at = s.n * (s.step or 1) / GFR
+	if not s.t0 or math.abs(s.t0 + at - t) > 1e-3 then s.t0 = t - at end
 	return s.n, s.n % BossClock.KEEP
 end
 
@@ -67,16 +87,18 @@ function BossClock.add(h, t, x, y, z, yaw, cp, cy, with, pitch)
 	while h[1].t < t - BossClock.HOLD do table.remove(h, 1) end
 	return e
 end
-function BossClock.take(h, n, t0, read)
+function BossClock.take(h, n, t0, read, step, first)
 	local last = h.n
 	if n == last then return 0 end
 	if not last or n < last or n - last > BossClock.KEEP then
 		for i = #h, 1, -1 do h[i] = nil end
 		last = math.max(0, n - BossClock.KEEP)
 	end
+	step = math.max(1, step or 1)
+	if first and first > last + 1 then last = first - 1 end -- (those before it had another step: not to be told any more)
 	for i = last + 1, n do
 		local x, y, z, a = read(i % BossClock.KEEP)
-		BossClock.add(h, t0 + i / GFR, x, y, z, BossClock.unpack(a))
+		BossClock.add(h, t0 + i * step / GFR, x, y, z, BossClock.unpack(a))
 	end
 	h.n = n
 	return n - last

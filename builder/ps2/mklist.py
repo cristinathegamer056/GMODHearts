@@ -116,6 +116,8 @@ def main(argv):
         used = [x.strip() for x in f if x.strip()]
     with open(os.path.join(os.path.dirname(HERE), "costume", "kh2_costumes.json"), encoding="utf-8") as f:   # the costumes' bodies: optional on the PC, here
         kitlist["files"] += [r for r in json.load(f)["files"] if r[0].endswith(".mdlx") and "/P_EX100_" in r[0]]   # in the main list
+    with open(os.path.join(os.path.dirname(HERE), "boss", "kh2_bosses.json"), encoding="utf-8") as f:   # optional on the PC, in the disc's main list
+        kitlist["files"] += json.load(f)["files"]
     files = build(a.iso, kitlist, cmp_rows, used)
     doc = {
         "what": "PS2 KH2 FM files (names, sizes, sha256 of the PS2 bytes) read by sorabuild: the PS2 counterparts of "

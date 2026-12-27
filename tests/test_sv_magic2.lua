@@ -821,3 +821,12 @@ check.run("Reflect's bursts and Fire's ring hit a boss on his balls, not on his 
 		check.eq(#r.took > 0, c[2], "Fire, " .. #r.took)
 	end
 end)
+
+check.run("Magnet sends a Shadow Flare orb away and does not hold it", function()
+	local r = world()
+	local o = require("lib.orb_real")(r)(V(60, 0, 60))
+	tick(r, 5)
+	press(r.players[1], MAGNET)
+	for _ = 1, 150 do tick(r) end
+	check.eq(o.n, 1); check.eq(#logs(r, "MAGNET hold"), 0); check.eq(#o.hits, 0)
+end)

@@ -25,8 +25,11 @@ Write-Output "[progress] 1/4 a 3 s"; Write-Output "a line with $KH2"
 Start-Sleep -Milliseconds (1000 * [double]"0$env:UITEST_BUILD")
 if ($env:UITEST_FAIL -and (Test-Path $env:UITEST_FAIL)) { Write-Output "Build-KH2: FAILED: boom"; Write-Output "OSError: [Errno 28] no room"; exit 1 }
 Write-Output "[progress] 4/4 b 3 s"; Write-Output "[progress] 1/1 form 3 s"
+if (Test-Path "$PSScriptRoot\progress.txt") { Get-Content "$PSScriptRoot\progress.txt" }
 [void][IO.Directory]::CreateDirectory($Out); [IO.File]::WriteAllText("$Out\skel.txt","s"); [IO.File]::WriteAllText("$Out\build-info.txt","source: PC x y"); [IO.File]::WriteAllText("$PSScriptRoot\args.txt","KH2=$KH2|ISO=$PS2Iso|music=$Music"); exit 0
 $OptForms = @('wisdom')
+$Bosses    = @('roxas', 'axel', 'sephiroth')
+$Mobs      = @('shadow', 'dusk')
 '@
     Put "$pl\tools\Convert-Sora.ps1" @'
 param($GMod,$Bake,$Kit,$Work,$KH2,$Out)
@@ -46,6 +49,6 @@ Write-Output "convert: fx: ok"; Write-Output "convert: run `"C:\Games\GMODHearts
 }
 function Remove-Pc { foreach ($v in $testEnv) { [Environment]::SetEnvironmentVariable($v, $saved[$v]) }; Start-Sleep -Milliseconds 300; Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
 function Get-Tree([string]$Dir) { return @(Get-ChildItem -LiteralPath $Dir -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName.Substring($Dir.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)" } | Sort-Object) -join "`n" }
-# every process that has this test's folder in its command line, besides the test itself
+# every process that has this test's folder in its command line, besides the test itself. Count them as @(Get-Left).Count: a single one has no .Count in PowerShell 5.1
 function Get-Left { return @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)".Contains((Split-Path $root -Leaf)) }) }
 function Wait-For([scriptblock]$What, [double]$Seconds = 20, [int]$Every = 100) { $end = [DateTime]::UtcNow.AddSeconds($Seconds); while ([DateTime]::UtcNow -lt $end) { $x = & $What; if ($x) { return $x }; Start-Sleep -Milliseconds $Every }; return $null }

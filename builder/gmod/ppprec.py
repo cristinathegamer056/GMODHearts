@@ -10,7 +10,7 @@ has no PC exe. record() plays the same keep list with ppp.Player and writes the 
 A draw without a picture: the recordings give it the number of the last page bound (DATA: every such draw of the kept elements
 but limit.58's first frame), and in an effect with a pass over the screen the screen itself (number 0xFFFE, the addon then draws
 plain colour). last_page() does the same, so both builds look alike. In KH2 it is plain colour (Roxas' white sky): fxdata.boss_frames knows it by its texture point.
-Draws marked ppp.LEFT_OUT and Player.unshown are in neither build.
+Draws marked ppp.LEFT_OUT and Player.unshown are in neither build, but the ribbons of the elements a boss's row names (boss/roster.py `whole`).
 """
 import json
 import multiprocessing
@@ -19,6 +19,8 @@ import struct
 import zlib
 
 import numpy as np
+
+from boss import roster   # (builder/ is on sys.path: this package is found there)
 
 from . import fxdata, ppp
 
@@ -132,12 +134,12 @@ def pack(frames):
     return table([zlib.compress(b, 6) for b in frames])
 
 
-def one(pax, numbers, ident, tail=None, most=MOST, widths=False):
+def one(pax, numbers, ident, tail=None, most=MOST, widths=False, whole=False):
     """play one element: (body of the recording, its frame count, unpacked size, True when it did not end by itself).
     tail = the frame its loop is told to end at: the frames before are empty, as loopend.py's recordings have them.
-    widths: a trail tied to an owner who stands still here keeps its width (ppp.Player.widths); every build's frames are made so"""
+    widths: a trail tied to an owner who stands still here keeps its width (ppp.Player.widths); every build's frames are made so. whole: ppp.Player.whole"""
     player = ppp.Player(pax.effect(ident), element=pax.element(ident))
-    player.widths = widths
+    player.widths, player.whole = widths, whole
     screen = bool(ppp.SCREEN_COPY & set(player.fx.uses))
     chunks, raw, last = [], 0, None
     while len(chunks) < most:
@@ -185,6 +187,29 @@ def own(src, name, pax, ident, tail=None, make=None):
     return body
 
 
+def whole(src, name, pax, ident, tail=None):
+    """the body of an element of a boss's `whole`, on the picture the recording numbered: its scraps tell the one picture it has. ValueError: no
+    scrap, more than one picture (there, or in what our player draws: they could not be told apart), or other frames"""
+    want = src.frames(name)
+    pages = {b[0] for f in want for b, vs in f if len(vs)}
+    if len(pages) != 1:
+        raise ValueError("%s: %s in the recording" % (name, "%d pictures" % len(pages) if pages else "no picture"))
+    page, = pages
+    player, used = ppp.Player(pax.effect(ident), element=pax.element(ident)), set()
+    with np.errstate(over="ignore", invalid="ignore"):
+        for _ in range(MOST):
+            f = player.frame()
+            if f is None:
+                break
+            used |= {ppp.tex_key(s[0]) for s, rows in f if s[0] is not None and len(rows)}
+    if len(used) != 1:
+        raise ValueError("%s: %d pictures of its own, the recording's one number fits one" % (name, len(used)))
+    body, frames, _raw, _cut = one(pax, dict.fromkeys(keys_of(pax.effect(ident).dpd), page), ident, tail, widths=True, whole=True)
+    if frames != len(want):
+        raise ValueError("%s: %d frames, the recording has %d" % (name, frames, len(want)))
+    return body
+
+
 W = {}
 
 
@@ -199,7 +224,7 @@ def _job(job):
             W["pax"] = {rel: ppp.Pax(read(W["kh2"], rel))}
         pax = W["pax"][rel]
         with np.errstate(over="ignore", invalid="ignore"):      # some sizes run over in KH2 too: its numbers, not our build's worry
-            return one(pax, W["numbers"][rel][pax.rows[pax.elements[ident]][0]], ident, tail, widths=True)
+            return one(pax, W["numbers"][rel][pax.rows[pax.elements[ident]][0]], ident, tail, widths=True, whole=ident in roster.whole(rel))
     except (ValueError, KeyError, struct.error, IndexError) as e:
         return "%s: %s" % (type(e).__name__, e)
 

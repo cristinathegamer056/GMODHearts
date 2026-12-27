@@ -4,7 +4,7 @@
          [--work build\\gmod] [--scale <units per KH cm>] [--no-compile] [--no-phys]
 
 Writes <out>/models/kh2sora/sora_body.mdl, sora_<part>.mdl (split.plan), keyblade_kingdomkey.mdl and
-<out>/materials/models/kh2sora/*.vtf|vmt. SMD / QC / TGA sources go to --work. studiomdl / vtex are the game copy's
+<out>/materials/models/kh2sora/*.vtf|vmt. SMD / QC / TGA sources go to --work. The .vtf are our own (plainvtf.py, arena/dxt.py); studiomdl is the game copy's
 (<game>/../bin/win64), run with -game <game>; studiomdl writes into <game>/models, the files are then MOVED to <out>.
 Every model has the sequences of slots.json (idle walk run jump fall land + roll, flinch_*, airflinch_*, blow_*, a300-a304 / a330-a333 attacks) at 60 fps (GFR), root motion stripped
 (sora_pose.bin has it taken out already). Source bones carry no scale: each bone matrix is made orthonormal; the
@@ -52,7 +52,8 @@ import devpaths  # noqa: E402
 
 from arena import dxt, wallfx  # noqa: E402
 from boss import roster  # noqa: E402
-from . import actor, arenadata, board, bosscap, bossdata, combatdata, costumes, face, floating, forms, fxdata, fxgrey, hdtex, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, leap, magicdata, msetraw, musicdata, phys, qc, rootmotion, roxas, roxasforms, scalekeys, skel, skrg, skrp, smd, soralevel, sounddata, soundfiles, split, textures
+from . import actor, arenadata, board, bosscap, bossdata, combatdata, costumes, face, floating, forms, fxdata, fxgrey, hdtex, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, leap, magicdata, msetraw, musicdata, phys, plainvtf, qc, rootmotion, roxas, roxasforms, scalekeys, skel, skrg, skrp, smd, soralevel, sounddata, soundfiles, split, textures
+from . import prizefx  # noqa: E402
 from . import towndata  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -333,18 +334,17 @@ def write_keyblades(args, gen):
     return rows
 
 
+def write_prizes(args):
+    """what a Heartless or Nobody leaves (00battle przt) -> gen/prize.lua; a failure is one line"""
+    prizefx.write_rows(args.kh2 or os.path.join(args.bake + ".work", "kh2"), args.out, log)
+
+
 def write_fx(args):
     """gen/fx.lua + materials/kh2sora/fx/*.vtf from <bake>/fx/kh2_fx.bin (fx plan Task 2). Effects are optional: no recording =
-    one log line ("no fx", an older fx.lua is removed); a failure here (bad recording, vtex) is one WARNING, the convert goes on"""
+    one log line ("no fx", an older fx.lua is removed); a failure here (bad recording) is one WARNING, the convert goes on"""
     kh2 = args.kh2 or os.path.join(args.bake + ".work", "kh2")
-    bindir = args.bin or os.path.join(os.path.dirname(os.path.abspath(args.game)), "bin", "win64")
-
-    def vtex(txts, outdir):
-        for t in txts:
-            run([os.path.join(bindir, "vtex.exe"), "-nopause", "-mkdir", "-game", args.game, "-outdir", outdir, t], cwd=os.path.dirname(t))
-
     try:
-        r = fxdata.build(args.bake, args.out, args.work, kh2=kh2, vtex=None if args.no_compile else vtex, log=log)
+        r = fxdata.build(args.bake, args.out, args.work, kh2=kh2, vtfs=not args.no_compile, log=log)
     except (Exception, SystemExit) as e:
         fxdata.clear_output(args.out)
         log(f"WARNING fx: {e}: no Keyblade effects")
@@ -561,7 +561,7 @@ def signed_volume(pos, tris):
 
 
 def write_texture(work, stem, tx):
-    """one texture's TGA + vtex txt in the materialsrc folder; one of the PC version's sharper ones (hdtex.py) as the finished .vtf"""
+    """one texture's TGA + txt (plainvtf.py) in the materialsrc folder; one of the PC version's sharper ones (hdtex.py) as the finished .vtf"""
     src = os.path.join(work, "materialsrc", "models", "kh2sora")
     os.makedirs(src, exist_ok=True)
     for x in (".tga", ".txt", ".vtf"):   # none of an earlier convert's
@@ -573,7 +573,7 @@ def write_texture(work, stem, tx):
         return
     with open(os.path.join(src, f"{stem}.tga"), "wb") as f:
         f.write(textures.tga(tx.w, tx.h, tx.bgra))
-    with open(os.path.join(src, f"{stem}.txt"), "w", encoding="ascii") as f:
+    with open(os.path.join(src, f"{stem}.txt"), "w", encoding="ascii", newline="\r\n") as f:   # (on every PC: its number is in the .vtf)
         f.write(textures.vtex_txt())
 
 
@@ -582,7 +582,7 @@ def blade_mat_dir(out):
 
 
 def clear_old(out, tex, names=()):
-    """the Keyblade files of an earlier convert, just before this one's are moved in (compile_jobs: every vtex / studiomdl run is
+    """the Keyblade files of an earlier convert, just before this one's are moved in (compile_jobs: every picture and studiomdl run is
     done, so a convert that stops leaves the old build whole): all of models/kh2sora/kb (a blade left out this time must not be
     found, Forms.kb_mesh), <form>_kb_* (before keyblades task 10), and the kb_* / <form>_t* materials this convert has no
     texture for. tex = its texture stems, names = the forms it built"""
@@ -1247,14 +1247,14 @@ def build_form(args, name, sk, gen, all_slots, base, sets):
     return jobs, row, picked, [b["set"] for b in blades[-1]["blades"]] if "l" in kbshared.BODIES[name] else []
 
 
-def compile_blades(job, built, vtex1, studiomdl1, check, bad):
-    """vtex + studiomdl of a prepare_blades job into <built>: a texture, blade or animation model that fails takes only the blades
+def compile_blades(job, built, vtf1, studiomdl1, check, bad):
+    """the pictures + studiomdl of a prepare_blades job into <built>: a texture, blade or animation model that fails takes only the blades
     that need it with it (one WARNING each); a job's required model stops the convert -> the models made. bad = {texture stem:
     error}, kept over the jobs of one convert (a form's blades use the base blades' textures)"""
     own_tex, required = bool(job["tex"]), job.get("required", ())
     for stem in job["tex"]:
         try:
-            vtex1(stem)
+            vtf1(stem)
         except (Exception, SystemExit) as e:
             bad[stem] = e
     noanim = {}
@@ -1290,7 +1290,7 @@ def compile_blades(job, built, vtex1, studiomdl1, check, bad):
 
 
 def compile_jobs(args, jobs, names=(), failed=None, only_bosses=False):
-    """vtex + studiomdl for every job (prepare_models / prepare_blades) and the bone count check -> (model files moved, models
+    """the pictures + studiomdl for every job (prepare_models / prepare_blades) and the bone count check -> (model files moved, models
     dir). A failure stops the convert, but in a prepare_blades job (not strict) only its Keyblade is left out, and a failure of an
     optional form's job (forms.FORMS optional; failed = {form: error}, filled here) leaves out that whole form. Nothing of the
     addon changes before every run is done: textures wait in <work>/vtf, models in the game copy; then clear_old (names = the
@@ -1298,7 +1298,6 @@ def compile_jobs(args, jobs, names=(), failed=None, only_bosses=False):
     matdir = os.path.join(args.out, "materials", "models", "kh2sora")
     src = os.path.join(args.work, "materialsrc", "models", "kh2sora")
     bindir = args.bin or os.path.join(os.path.dirname(os.path.abspath(args.game)), "bin", "win64")
-    vtex = os.path.join(bindir, "vtex.exe")
     stage = os.path.join(args.work, "vtf")
     shutil.rmtree(stage, ignore_errors=True)
     os.makedirs(stage)
@@ -1319,17 +1318,17 @@ def compile_jobs(args, jobs, names=(), failed=None, only_bosses=False):
                     raise
                 failed[j["form"]] = e
 
-    def vtex1(stem):
+    def vtf1(stem):
         if os.path.isfile(os.path.join(src, f"{stem}.vtf")):   # (write_texture has made it)
             shutil.copyfile(os.path.join(src, f"{stem}.vtf"), os.path.join(stage, f"{stem}.vtf"))
             return
-        run([vtex, "-nopause", "-mkdir", "-game", args.game, "-outdir", stage,
-             os.path.join(src, f"{stem}.txt")], cwd=src)
-        if not os.path.isfile(os.path.join(stage, f"{stem}.vtf")):
-            raise SystemExit(f"convert: vtex made no {stem}.vtf")
+        try:
+            plainvtf.make(os.path.join(src, f"{stem}.txt"), stage)
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"convert: no {stem}.vtf: {e}")
 
     def studiomdl1(qcp):
-        run([studiomdl, "-nop4", "-game", args.game, qcp], cwd=args.work)
+        run([studiomdl, "-game", args.game, qcp], cwd=args.work)
 
     def check(root, mname, bones):
         mp = os.path.join(root, *f"{mname}.mdl".split("/"))
@@ -1341,7 +1340,7 @@ def compile_jobs(args, jobs, names=(), failed=None, only_bosses=False):
         if h["numbones"] != n_smd:
             raise SystemExit(f"convert: {mname}.mdl has {h['numbones']} bones, the SMD {n_smd} (studiomdl dropped some)")
 
-    each(lambda j: [vtex1(stem) for stem in j["tex"]], hard)
+    each(lambda j: [vtf1(stem) for stem in j["tex"]], hard)
     each(lambda j: [shutil.copyfile(p, os.path.join(stage, f"{stem}.vtf")) for stem, p in j.get("made", {}).items()], hard)
     studiomdl = os.path.join(bindir, "studiomdl.exe")
     built = os.path.join(args.game, "models", "kh2sora")
@@ -1356,7 +1355,7 @@ def compile_jobs(args, jobs, names=(), failed=None, only_bosses=False):
     try:   # studiomdl can only write into <game>/models: never leave a (partial) models/kh2sora in the copy
         each(lambda j: [studiomdl1(qcp) for qcp in j["qcs"]], hard)
         bad = {}
-        each(lambda j: compile_blades(j, built, vtex1, studiomdl1, check, bad), soft)
+        each(lambda j: compile_blades(j, built, vtf1, studiomdl1, check, bad), soft)
         # the Sora / form models too, before an old file goes
         each(lambda j: [check(built, mname, bones) for mname, bones in j["models"]], hard)
         for n_ in failed:   # nothing of a failed form is moved
@@ -1563,6 +1562,7 @@ def build(args):
     log(f"generic: {len(gr)} existing motion change(s)")
     log(f"scale keys: {sorted({b for k in keys.values() for b in k})} -> {gen}\\scalekeys.lua")
     write_fx(args)
+    write_prizes(args)
     write_hud(args)
     write_music(args)
     write_arena(args)
@@ -1702,10 +1702,10 @@ def run(cmd, cwd):
 def arg_parser():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--bake", required=True, help="Build-KH2 output folder (skel.txt, out/sora_*.bin)")
-    ap.add_argument("--game", required=True, help="a game COPY's garrysmod folder (studiomdl/vtex -game)")
+    ap.add_argument("--game", required=True, help="a game COPY's garrysmod folder (studiomdl -game)")
     ap.add_argument("--out", required=True, help="addon folder: models/ and materials/ go here")
     ap.add_argument("--work", default="", help="SMD/QC/TGA folder (default <bake>/../gmod)")
-    ap.add_argument("--bin", default="", help="folder of studiomdl.exe / vtex.exe (default <game>/../bin/win64)")
+    ap.add_argument("--bin", default="", help="folder of studiomdl.exe (default <game>/../bin/win64)")
     ap.add_argument("--kh2", default="", help="the KH2 extract (default <bake>.work/kh2): W_EX010.a.us for the fx step")
     ap.add_argument("--kh2mot", default="", help="sora_kh2mot.skkm (kit tool kh2mot on P_EX100; default <bake>/out/sora_kh2mot.skkm)")
     ap.add_argument("--scale", type=float, default=KH_CM_TO_UNITS, help="GMod units per KH cm")

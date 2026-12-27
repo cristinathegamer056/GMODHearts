@@ -81,7 +81,7 @@ end
 local function hooks(W) local t = {} for ev, l in pairs(W.hooks) do for id in pairs(l) do t[#t + 1] = ev .. "/" .. id end end table.sort(t) return table.concat(t, " ") end
 
 check.run("the loader names every file of the town, each realm in a working order", function()
-	check.eq(table.concat(Stub.files(true), " "), "kh2sora/sh_mapask.lua kh2sora/sh_town.lua kh2sora/sh_towntram.lua kh2sora/sv_townnav.lua kh2sora/sv_townarena.lua kh2sora/sv_townload.lua kh2sora/sv_towntram.lua kh2sora/sv_town.lua")
+	check.eq(table.concat(Stub.files(true), " "), "kh2sora/sh_mapask.lua kh2sora/sh_town.lua kh2sora/sh_towntram.lua kh2sora/sv_townnav.lua kh2sora/sv_townarena.lua kh2sora/sv_townload.lua kh2sora/sv_towntram.lua kh2sora/sv_town.lua kh2sora/sv_mobtown.lua")
 	check.eq(table.concat(Stub.files(false), " "), "kh2sora/sh_mapask.lua kh2sora/sh_town.lua kh2sora/sh_towntram.lua kh2sora/cl_towntram.lua kh2sora/cl_townobj.lua kh2sora/cl_town.lua kh2sora/cl_townsky.lua kh2sora/cl_townshadow.lua kh2sora/cl_townglow.lua kh2sora/cl_townfx.lua kh2sora/cl_townorder.lua kh2sora/cl_townarena.lua kh2sora/cl_townload.lua kh2sora/cl_towndoor.lua kh2sora/cl_townexit.lua kh2sora/cl_townname.lua")
 	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")) local src = f:read("*a") f:close()
 	local h, n = io.popen('dir /s /b "addon\\kh2sora\\lua\\kh2sora\\*town*.lua"'), 0
@@ -93,7 +93,7 @@ check.run("the loader names every file of the town, each realm in a working orde
 		end
 	end
 	h:close()
-	check.eq(n, 38)
+	check.eq(n, 40)
 end)
 
 check.run("the whole town: ground on both sides, houses, sky, haze, trains, cloths, figures, exits, NextBots; off: nothing is left", function()
@@ -368,5 +368,5 @@ check.run("docs/SETTINGS.md names every setting of the town", function()
 			if not name:find("^kh2sora_test_") then n = n + 1 check.eq(doc:find("`" .. name .. "`", 1, true) ~= nil, true, name) end -- (a developer's)
 		end
 	end
-	check.eq(n, 6)
+	check.eq(n, 7)
 end)

@@ -122,6 +122,30 @@ local function set_of(key)
 	return st.data, st.last
 end
 
+-- Ours (the user's wish, D-GC-11): a spin hit of Retaliating Slash that found nobody (a boss whose script had him out of reach just then) is made up for.
+-- Blade.make_up(d, stop), before set_data: the spin's window stays open to `stop`; it must end before the slam's starts, or Rehit.twins makes the
+-- slam land twice. Blade.make_up_slam(name, ks): from there to the slam the blade is behind his back, so the slam's spheres in ks (Blade.step) count
+-- for the spin too: the same spheres once more with its window. Never more hits: atkp 1582 lands twice at most, 10 GFR apart (core/rehit.lua)
+function Blade.make_up(d, stop)
+	for _, w in ipairs(d and d.a321 and d.a321.win or {}) do
+		if w[3] == 1582 and w[2] < stop then w[2] = stop end
+	end
+end
+function Blade.make_up_slam(name, ks)
+	local w = name == "a321" and Blade.window(name, 2) or nil
+	if not w or w.atkp ~= 1582 then return ks end
+	for i = 1, #ks do
+		local s = ks[i]
+		if s.win.atkp == 1583 then
+			local c = {}
+			for k, v in pairs(s) do c[k] = v end
+			c.win = w
+			ks[#ks + 1] = c
+		end
+	end
+	return ks
+end
+
 -- lines = gen/hitlines.lua's rows of one hand: motion -> gfr -> {grip, tip}; a motion or GFR d lacks is left out
 function Blade.lay(d, lines)
 	local n = 0
@@ -360,6 +384,55 @@ function Blade.contact(c, mins, maxs, from)
 	k = e > 1e-9 and sqrt(k > 0 and k or 0) / e or 0
 	local tx, ty = mx - from.x, my - from.y
 	return { x = mx + dx * k, y = my + dy * k, z = mz + dz }, tx * tx + ty * ty > 1e-6 and math.deg(math.atan2(ty, tx)) or nil
+end
+
+-- Where Sora himself is hit (D-BOSS-46): five balls on his bones, the type 2 rows of his body (DATA P_EX100.mdlx and all six forms', rows 4 to 8, the same
+-- everywhere: x cm along the bone, r cm). The first one in the file's order that the attack meets is the one (EXE). The server has no
+-- skeleton of him, so there they stand as in his battle stance: { left, up, ahead } cm, the mean of motion 0 (DATA, by form id). A client that
+-- draws him puts it on the same ball as drawn (cl_fx.lua struck)
+--   Blade.body(form, pos, yaw) -> balls { x, y, z, r } (GMod) ; Blade.on_body(balls, c, rad, from, pos) -> the point, the yaw, which ball
+--     c, rad = the attack's ball ; from, pos = the attacker's and his place ; Blade.on_which(balls, q) -> which ball a point of on_body's is on, its way from the middle
+local KHCM = (include and include("kh2sora/core/units.lua") or require("kh2sora.core.units")).KHCM_PER_UNIT
+Blade.BODY = { { bone = 140, x = 8, r = 16 }, { bone = 12, x = 6, r = 18 }, { bone = 41, x = 6, r = 18 }, { bone = 2, x = 12, r = 18 }, { bone = 67, x = 8, r = 18 } }
+Blade.STANCE = {
+	[0] = { { -10.3, 117.5, 19.5 }, { 9.0, 46.7, 24.2 }, { -21.5, 48.2, -24.0 }, { 5.3, 71.7, -6.0 }, { 0.8, 98.2, 4.3 } },
+	{ { -5.4, 108.9, 28.3 }, { 11.3, 47.9, 27.6 }, { -29.4, 41.2, -17.4 }, { 0.0, 65.2, -4.3 }, { 0.0, 90.6, 9.1 } },
+	{ { -4.9, 137.3, 13.5 }, { 18.2, 50.2, 16.8 }, { -23.4, 51.9, -11.6 }, { 1.8, 82.5, -3.4 }, { -0.3, 111.2, 3.0 } },
+	{ { -10.3, 117.5, 19.5 }, { 9.0, 46.7, 24.2 }, { -21.5, 48.2, -24.0 }, { 5.3, 71.7, -6.0 }, { 0.8, 98.2, 4.3 } },
+	{ { -6.0, 141.0, 6.3 }, { 11.2, 49.6, 21.2 }, { -26.5, 51.4, -10.1 }, { -3.4, 82.9, 1.4 }, { -2.8, 112.8, 1.4 } },
+	{ { -4.8, 160.6, 16.6 }, { 26.7, 78.1, -3.4 }, { -3.5, 71.0, 27.0 }, { 3.7, 105.9, 7.8 }, { -4.5, 134.6, 6.0 } },
+	{ { -3.2, 81.4, 24.1 }, { 20.1, 46.1, -2.7 }, { -27.2, 45.8, -1.9 }, { -4.3, 62.5, -8.4 }, { -5.4, 73.5, 6.7 } },
+}
+function Blade.body(form, pos, yaw)
+	local a, out = math.rad(yaw or 0), {}
+	local s, c = math.sin(a), math.cos(a)
+	for i, p in ipairs(Blade.STANCE[form] or Blade.STANCE[0]) do
+		local l, u, f = p[1] / KHCM, p[2] / KHCM, p[3] / KHCM
+		out[i] = { x = pos.x + c * f - s * l, y = pos.y + s * f + c * l, z = pos.z + u, r = Blade.BODY[i].r / KHCM }
+	end
+	return out
+end
+local function on_ball(b, c, from)
+	return Blade.contact(c, { x = b.x - b.r, y = b.y - b.r, z = b.z - b.r }, { x = b.x + b.r, y = b.y + b.r, z = b.z + b.r }, from)
+end
+function Blade.on_body(balls, c, rad, from, pos)
+	local at, gap = nil, nil
+	for i, b in ipairs(balls) do
+		local d = sqrt((c.x - b.x) ^ 2 + (c.y - b.y) ^ 2 + (c.z - b.z) ^ 2) - b.r
+		if d <= (rad or 0) then at = i break end
+		if not gap or d < gap then at, gap = i, d end -- (it met our rounder body only: the nearest)
+	end
+	local tx, ty = pos.x - from.x, pos.y - from.y
+	return on_ball(balls[at], c, from), tx * tx + ty * ty > 1e-6 and math.deg(math.atan2(ty, tx)) or nil, at
+end
+function Blade.on_which(balls, q)
+	local at, off, way = nil, nil, nil
+	for i, b in ipairs(balls) do
+		local w = { x = q.x - b.x, y = q.y - b.y, z = q.z - b.z }
+		local d = math.abs(sqrt(w.x * w.x + w.y * w.y + w.z * w.z) - b.r)
+		if not off or d < off then at, off, way = i, d, w end
+	end
+	return at, way
 end
 
 local Hits = {}

@@ -57,7 +57,7 @@ class _Pictures:
     """the costume's pictures, equal ones once, and the materials made of them"""
     def __init__(self, key):
         self.key, self.at, self.layers = key, {}, {}
-        self.tex = {}       # texture stem -> skrg.Texture (vtex makes it)
+        self.tex = {}       # texture stem -> skrg.Texture (uncompressed: plainvtf.py)
         self.made = {}      # stem -> a whole VTF
         self.mats = {}      # material -> textures.vmt_costume's arguments
         self.glow = {}      # a glowing material -> the one with the glow painted in

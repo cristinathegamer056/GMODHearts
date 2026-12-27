@@ -550,3 +550,14 @@ check.run("the held Keyblade's Magic", function()
 	local d3, h3 = dmg(6)
 	check.eq(d3 > d1, true, d1 .. " -> " .. d3); check.eq(h3 > h1, true)
 end)
+
+check.run("a Shadow Flare orb (no NPC, a health of 0): Fire, Blizzard and Thunder send it away through the spells' own way, once; no damage of GMod's", function()
+	for _, c in ipairs({ { FIRE, V(60, 0, 36) }, { BLIZZARD, V(200 * CM, 0, 100 * CM) }, { THUNDER, V(60, 0, 36) } }) do
+		local r = world()
+		r.K.SoundSrv.hit = nil
+		local o = require("lib.orb_real")(r)(c[2])
+		tick(r, 5)
+		cast(r, r.players[1], c[1], 110)
+		check.eq(o.n, 1, "spell " .. c[1]); check.eq(#o.hits, 0); check.eq(#logs(r, "ERROR"), 0)
+	end
+end)

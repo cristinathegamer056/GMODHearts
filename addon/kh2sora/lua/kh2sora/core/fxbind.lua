@@ -65,6 +65,21 @@ function FxBind.mode(elem)
 	return m or nil
 end
 
+-- Row flag 0x20000: it hangs on the camera, not on his bone (EXE; the bosses' own: core/bossfxplay.lua on_view), so only the one who does
+-- it sees it. DATA, every file of Sora, the forms, the Keyblades, the spells, the bosses and the Heartless: of what cl_fx.lua draws only this one, the
+-- red round the edges of the screen and the sparks of Limit Form's last blow on the ground (A304). = how far its plane goes to the side for each cm ahead
+--   FxBind.on_view(elem) -> number | nil ; FxBind.view(right, up, forward[, k]) -> basis   (x, -y, -z) of KH2's camera, as a tied element's recording has them;
+--       k = so much wider and higher ; FxBind.widen(elem, fov) -> k   1, or what a screen wider than its plane needs (ours: 119 degrees and more)
+local VIEW = {
+	["limit.58"] = 355.2 / 208.6,
+}
+function FxBind.on_view(elem) return VIEW[elem or ""] end
+function FxBind.view(r, u, f, k)
+	k = k or 1
+	return { x = { x = r.x * k, y = r.y * k, z = r.z * k }, y = { x = u.x * k, y = u.y * k, z = u.z * k }, z = { x = -f.x, y = -f.y, z = -f.z } }
+end
+function FxBind.widen(elem, fov) return math.max(1, math.tan(math.rad(math.min(fov, 170) / 2)) / VIEW[elem] * 1.02) end
+
 function FxBind.world(elem, bound) return not bound and FxBind.mode(elem) ~= nil end
 function FxBind.offset(elem) return OFFSET[elem] end
 

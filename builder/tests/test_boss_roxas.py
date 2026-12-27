@@ -1026,7 +1026,7 @@ class Gen(unittest.TestCase):
 
     def test_gen_hurt_bad_rows(self):
         """a row that is no ball, not in group 0 (a range would switch it) or on a bone he has not: the boss is refused, not guessed"""
-        for row, why in (([0, 2, 0, 1, 0, 0, 0, 0, 25, 60, 0], "shape 0"), ([3, 2, 3, 1, 0, 0, 0, 0, 25, 0, 0], "group 3"),
+        for row, why in (([0, 2, 1, 1, 0, 0, 0, 0, 25, 60, 0], "shape 1"), ([3, 2, 3, 1, 0, 0, 0, 0, 25, 0, 0], "group 3"),
                          ([0, 2, 3, 77, 0, 0, 0, 0, 25, 0, 0], "bone 77")):
             with self.subTest(why):
                 self.tearDown()
@@ -1088,8 +1088,8 @@ class Gen(unittest.TestCase):
             r = gcompile.write_bosses(type("A", (), {"bake": self.bake, "out": self.out})())
         finally:
             gcompile.log = old
-        self.assertEqual(r, {"roxas": "failed", "axel": "none"})   # (no Axel in this made-up bake)
-        lines = [ln for ln in lines if "BOSS axel none" not in ln]
+        self.assertEqual(r, {"roxas": "failed", "axel": "none", "sephiroth": "none", **dict.fromkeys(roster.MOBS, "none")})   # (no Axel in this made-up bake)
+        lines = [ln for ln in lines if not re.search("BOSS (?!roxas)\\w+ none", ln)]
         self.assertEqual([ln for ln in lines if "WARNING" in ln], lines)
         self.assertEqual(len(lines), 1)
         self.assertRegex(lines[0], r"^WARNING boss roxas: ")
@@ -1269,7 +1269,7 @@ class Step(unittest.TestCase):
         with open(os.path.join(REPO, "tools", "Build-KH2.ps1"), encoding="utf-8") as f:
             src = f.read()
         lst = lambda n: re.findall(r"'([^']+)'", re.search(r"^\$" + n + r"\s*=\s*@\(([^)]*)\)", src, re.M).group(1))   # noqa: E731
-        self.assertEqual(lst("Bosses"), ["roxas", "axel"])
+        self.assertEqual(lst("Bosses"), ["roxas", "axel", "sephiroth"])
         self.assertNotIn("boss_roxas", lst("Steps"))
         self.assertIn("WARNING boss ${b}:", src)
         # every file of the step is checked and copied; his extra files are copied when there, a WARNING of their own when not (the boss is kept):
@@ -1279,7 +1279,7 @@ class Step(unittest.TestCase):
         self.assertIn("WARNING boss ${b}: no $k", src)
 
     def test_file_lists(self):
-        with open(os.path.join(BUILDER, "sorabuild", "kit", "kh2_files.json"), encoding="utf-8") as f:
+        with open(os.path.join(BUILDER, "boss", "kh2_bosses.json"), encoding="utf-8") as f:
             pc = {r[0] for r in json.load(f)["files"]}
         want = {"kh2_fifth/original/obj/B_EX390." + e for e in ("mdlx", "mset", "a.us")} | {"kh2_fifth/original/obj/B_EX390_2.mset"}
         want |= {"kh2_sixth/original/obj/W_EX010_ROXAS_%s.%s" % (k, e) for k in ("LIGHT", "DARK") for e in ("mdlx", "mset", "a.us")}

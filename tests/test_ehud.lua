@@ -11,6 +11,7 @@ end
 
 check.run("test_ehud_kind", function()
 	local function ent(p, n, nb) return { IsPlayer = function() return p end, IsNPC = function() return n end, IsNextBot = nb ~= nil and function() return nb end or nil } end
+	local m = ent(false, false, false); m.kh2sora_boss, m.kh2sora_mob = true, true; check.eq(Ehud.kind(m), "npc", "a Heartless has the enemy bar")
 	check.eq(Ehud.kind(ent(true, false)), "player"); check.eq(Ehud.kind(ent(false, true)), "npc")
 	check.eq(Ehud.kind(ent(false, false, true)), "nextbot"); check.eq(Ehud.kind(ent(false, false, false)), "other"); check.eq(Ehud.kind(ent(false, false)), "other")
 end)

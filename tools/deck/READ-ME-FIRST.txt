@@ -1,0 +1,68 @@
+GMODHearts for your own Steam Deck
+==================================
+
+This folder holds the Sora that your PC made from your own copy of Kingdom
+Hearts II. It is for your own Steam Deck only. Please do not share it, do not
+upload it, and do not pass the stick on.
+
+We could not try this on a Steam Deck ourselves. If something does not work,
+please tell us what the window said.
+
+
+What to do on the Steam Deck
+----------------------------
+1. Install Garry's Mod from Steam and start it once. Then close it.
+2. Go to Desktop Mode: Steam button > Power > Switch to Desktop.
+3. Plug in the stick or card and open it. If the Deck wants to format it, say
+   no: that would delete everything on it.
+4. Open this folder and double-click "Copy GMODHearts to this Deck". If the Deck
+   asks whether it may run it, choose Continue or Execute.
+5. A window opens. It finds Garry's Mod by itself, also on an SD card, copies
+   the files and checks every one. Wait for "Done".
+6. Back in Gaming Mode, start Garry's Mod and start a game. Open the spawn menu
+   and choose Utilities > GMODHearts > Become Sora.
+
+In Steam's controller settings for Garry's Mod choose a Gamepad layout.
+
+
+The controller: with or without Proton
+--------------------------------------
+Without Proton you need to do nothing more: A attacks, B jumps, and L1 + View
+opens the GMODHearts settings.
+
+You can also run Garry's Mod with Proton. Then our own controller file is used,
+if your PC had it (the window at step 5 says so). One player told us that the
+controls feel better that way. We could not try it on a Steam Deck ourselves.
+In Steam, for Garry's Mod:
+1. Properties > Compatibility: tick the box and choose a Proton version.
+2. Properties > Betas: choose x86-64. Let Steam update.
+3. Controller settings: a Gamepad layout.
+Then start the game as always. With this file B attacks and A jumps at first,
+as in Japan: the setting Control scheme changes that. To open the GMODHearts
+settings, hold the Menu button for half a second.
+To go back, untick the box under Compatibility. You need not delete anything.
+
+
+Way 2: the double-click does nothing
+------------------------------------
+Copy this whole folder to the Deck's desktop and double-click it there. If that
+does not help: right-click an empty place in this folder, choose "Open Terminal
+Here", type this and press Enter:
+
+  bash copy-to-deck.sh
+
+Is Garry's Mod in an unusual place? Then type its folder too:
+
+  bash copy-to-deck.sh "/the/folder/of/GarrysMod"
+
+
+Good to know
+------------
+- It needs no password and no internet.
+- You can stop it at any time. Your Garry's Mod then stays as it was, or the
+  next start puts it right.
+- Your own files in the addon folder stay. If you changed one of ours, your
+  version goes to the folder GMODHearts-your-files-kept in your home folder.
+- A controller file of that name that is not ours stays, and the window names it.
+- For a new version of GMODHearts: run Setup on the PC, make this copy again,
+  and do the same steps on the Deck.

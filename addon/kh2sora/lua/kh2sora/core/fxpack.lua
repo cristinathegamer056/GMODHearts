@@ -19,7 +19,7 @@
 --       turned); a pack from before has none and is drawn as before
 --       f = 2 bytes a vertex (i16, in the offsets' step): how far a plain billboard's corner goes away from the camera (FX.draw_batch, D-BOSS-87) | nil
 --       a (batch flag 128) = 1 byte a vertex: how long it has been left behind, in quarters of a 60 Hz frame (core/fxplay.lua left_behind); E.aged =
---       some batch has it. A ribbon (batch flag 8): x,y,z = its line, ox = the width across its way (signed), oy = 0 (FX.draw_batch)
+--       some batch has it. b.per = 2: these are halves (element flag 64, D-BOSS-271) | nil. A ribbon (batch flag 8): x,y,z = its line, ox = the width across its way (signed), oy = 0 (FX.draw_batch)
 --   FxPack.verts(b) -> { x,y,z, ox,oy, u,v, r,g,b,a, ... }   a packed batch as gen/fx.lua's flat table (tests, tools)
 --   FxPack.decode(p, pause, every): pause() is called about every `every` values (SLICE) so a coroutine can stop in the
 --       middle (master review I5: master.20 alone holds about 0.8 M vertices); nil = in one go
@@ -249,6 +249,7 @@ function FxPack.decode(p, pause, every, more)
 	if flags % 2 == 1 then E.bound = true end
 	if floor(flags / 2) % 2 == 1 then E.loop = true end
 	if floor(flags / 8) % 2 == 1 then E.aged = true end
+	local per = floor(flags / 64) % 2 == 1 and 2 or nil
 	if floor(flags / 32) % 2 == 1 then E.half = true end -- KH2's own colours, 128 = full (cl_fx.lua matFor)
 	if floor(flags / 4) % 2 == 1 then
 		E.recorded = u16(p, q)
@@ -357,7 +358,7 @@ function FxPack.decode(p, pause, every, more)
 			end
 			e.f = deeper
 			if floor(fl / 16) % 2 == 1 then E.over = true end
-			batches[j] = { tex = ti ~= 255 and texs[ti + 1] or nil, blend = bl, flags = fl, n = n, p = e.p, c = e.c, a = a, f = deeper, q = scale, push = push }
+			batches[j] = { tex = ti ~= 255 and texs[ti + 1] or nil, blend = bl, flags = fl, n = n, p = e.p, c = e.c, a = a, per = a and per, f = deeper, q = scale, push = push }
 		end
 		for j = nb + 1, #st do st[j].n = nil end -- not in this frame: no delta may follow it
 		E.frames[f] = { batches = batches }

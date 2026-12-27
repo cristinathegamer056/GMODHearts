@@ -220,6 +220,7 @@ function KH2Sora.MagnetCatch(ply, o, ent, kind, row)
 		o.props[ent] = true
 		return "prop"
 	end
+	if ent.kh2sora_mob then return "own" end -- (KH2's own reaction to it: sv_mobhit.lua MobCatch, after the hit)
 	if kind ~= "npc" then return nil end
 	if not held[ent] then
 		local d = ent:OBBMaxs() - ent:OBBMins()
@@ -288,7 +289,7 @@ function KH2Sora.MagnetPull(ply, o, gfr)
 end
 
 function KH2Sora.MagnetEnd(o, why)
-	o.props = nil
+	o.props, o.over = nil, true
 	if next(book) == nil then return end
 	for _, x in ipairs(Magnet.release_owner(book, o)) do free(x.id, x.state, why) end
 end

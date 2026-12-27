@@ -57,15 +57,24 @@ Server (host / admin; replicated):
 | `kh2sora_feature_formclothes` | 1 | Roxas has clothes of his own in each Drive Form. 0 = everybody sees his normal clothes |
 | `kh2sora_feature_nametags` | 1 | Players see each other's names and health over their heads. 0 = nobody does |
 | `kh2sora_feature_bosses` | 1 | Players can call a boss (settings page **Boss battles**, or the spawn menu) and fight him, one fight per server |
-| `kh2sora_feature_axel` | 1 | Data Axel can be called too. 0 = only Data Roxas |
+| `kh2sora_feature_axel` | 1 | Data Axel can be called too. 0 = nobody can call him |
+| `kh2sora_feature_sephiroth` | 1 | 1 = Sephiroth can be called too (the server's build must have him). His fight has bright, flashing light. 0 = nobody can call him |
+| `kh2sora_boss_visit` | 0 | 1 = with two or more fighters Sephiroth visits whoever stays more than 12 m away from him for 10 seconds: his next move is his launcher, beside that player. Our own idea, KH2 does not have it. It works at once, also in a running fight |
 | `kh2sora_boss_admins` | -1 | Who can call a boss: -1 = everyone, but only admins on a dedicated server; 0 = everyone; 1 = only admins |
+| `kh2sora_boss_difficulty` | 1 | How hard every boss hits a player, and how hard a player hits him: 0 = Beginner (his 50 %, yours 150 %), 1 = Standard (100 %, 100 %), 2 = Proud (200 %, 100 %), 3 = Critical (400 %, 125 %). A change counts from the next fight on. His health stays the same. Not for Heartless and Nobodies |
 | `kh2sora_sora_level_data` | 99 | Sora's KH2 level in a boss fight, 1-99 |
 | `kh2sora_power_boosts` | 0 | Power Boosts every Sora has used, 0-100: +1 Strength each, only in boss fights |
 | `kh2sora_fast_code_server` | 1 | More room for fast code on the server: boss fights cost it less. It counts for all the server's addons; 0 if another addon has trouble |
-| `kh2sora_boss_ring`, `kh2sora_boss_max` | 500, 8 | Radius of the ring in units, 200-3000 (Data Axel's ring always has KH2's size); most fighters in it, 1-8 |
+| `kh2sora_boss_ring`, `kh2sora_boss_max` | 500, 8 | Radius of the ring in units, 200-3000 (Data Axel's and Sephiroth's rings always have KH2's size); most fighters in it, 1-8 |
 | `kh2sora_feature_town` | 1 | 1 = on the map gm_twilight_town KH2's Twilight Town stands, made on each PC from the player's own KH2. 0 = only a plain floor there. Other maps do not change |
 | `kh2sora_feature_townareas` | 1 | 1 = the whole town stands on the map gm_twilight_town, all 32 places as far as the server's build has them: the streets, the stations, the mansion, the Tower and Roxas's Room. 0 = only the Sandlot, with its ways out closed |
 | `kh2sora_town_day` | 0 | On the map gm_twilight_town: 0 = the Sandlot on a normal day, 1 = on the day of the Struggle, with the stage in the middle; the rest of the town does not change. The screens go dark for a moment while it changes. Not during a boss fight or a duel. The console command `kh2sora_set_town_day 0` or `1` (host / admin) does the same and is remembered |
+| `kh2sora_feature_enemies` | 1 | 1 = players can call Heartless and Nobodies from the spawn menu or the settings (page **Boss battles**), on any map (the server's build must have them). 0 = nobody can, and those that are there go away |
+| `kh2sora_enemy_level` | 1 | KH2 level of the Heartless and Nobodies who come from now on, 1-99: their health, strength and defense |
+| `kh2sora_enemy_difficulty` | 1 | How hard Heartless and Nobodies hit a player, and how hard a player hits them: 0 = Beginner (theirs 50 %, yours 150 %), 1 = Standard (100 %, 100 %), 2 = Proud (200 %, 100 %), 3 = Critical (400 %, 125 %). It counts at once. Not for bosses, not between players, not for guns and explosions |
+| `kh2sora_enemy_limit` | 50 | How many of them at once, 1-500. Each kind takes up as much of it as in KH2; 50 is KH2's own and room for 3 to 6 of them. Never more than 60 enemies |
+| `kh2sora_enemy_admins` | -1 | Who can call them: -1 = everyone, but only admins on a dedicated server; 0 = everyone; 1 = only admins |
+| `kh2sora_town_enemies` | 0 | 1 = on the map gm_twilight_town KH2's own groups of Heartless and Nobodies stand where they are in the game (needs `kh2sora_feature_enemies 1`). 0 = the town is quiet |
 | `kh2sora_feature_board` | 1 | 1 = players can ride Kingdom Hearts II's skateboard: from their settings on any map, and from the parked boards on the map gm_twilight_town. 0 = nobody can, and whoever rides gets off |
 | `kh2sora_feature_weapons` | 0 | Sora holds Garry's Mod weapons (in testing) |
 | `kh2sora_pvp` | 0 | Soras can target and hit other players |
@@ -89,10 +98,12 @@ Your own (client; saved, where nothing else is said):
 | `kh2sora_form_clothes` | 1 | 1 = your Roxas has clothes of his own in each Drive Form, and in Anti Form he is all dark; 0 = his normal clothes in all of them. Everybody sees it (needs a build with them) |
 | `kh2sora_anti_pick` | 0 | 1 = Anti Form stands last in your Drive list, for 3 bars, and when you chose it yourself you can go back at any time, in a fight too. It still comes by surprise as well. 0 = as in Kingdom Hearts II: you cannot choose it |
 | `kh2sora_board_deck` | auto | Your skateboard's look, everybody sees it: `auto` = by your clothes, `sora` or `roxas` = Twilight Town's two, `he` = Olympus Coliseum, `al` = Agrabah, `ca` = Port Royal, `nm` = Halloween Town, `wi` = Timeless River, `tr` = Space Paranoids |
+| `kh2sora_feet` | 1 | How every Sora stands on stairs and slopes on your screen; the higher foot is raised and the knee bends. 1 = our softer way (gentler, and the whole shoe lies on the step or slope), 2 = exactly as in Kingdom Hearts II (the shoe stays level, its tip may go into the ground), 3 = as 1, and both feet on the ground when he stands still (console only), 0 = off |
 | `kh2sora_board_tilt` | 1 | 1 = on a hill you see riders and their skateboards lie along the ground, 0 = always level, as in Kingdom Hearts II |
 | `kh2sora_nametags` | 1 | The names over other players on your screen |
 | `kh2sora_nametag_look` | plate | Their look: `letters`, `plate`, `ring` or `glass` |
 | `kh2sora_fx_bright` | 100 | Brightness of KH2's light effects on your screen, 40-100: lower it if flashes and fire are too bright |
+| `kh2sora_enemy_effects` | 24 | Of how many Heartless and Nobodies you see the effects at once, the nearest first, 0-60. Lower it if many of them make your PC slow |
 | `kh2sora_fx_smooth` | 0 | 1 = KH2's effects are drawn smoother than KH2's own 30 steps a second |
 | `kh2sora_screen_smear` | 1 | The picture smears for a moment as in KH2, for example at a Drive. 0 if it makes you dizzy |
 | `kh2sora_limit_dim` | 1 | The map gets darker during a Limit and while you change into a form, as in KH2 |
@@ -101,10 +112,13 @@ Your own (client; saved, where nothing else is said):
 | `kh2sora_layout` | jp | Control scheme: `jp` = Japanese, Circle attacks, Cross jumps; `west` = American, the other way round |
 | `kh2sora_layout_gmod` | west | The same without our controller module (Steam Deck, Linux), where it takes the place of `kh2sora_layout`: `west` = A attacks, B jumps; `jp` = the other way round |
 | `kh2sora_camera_auto` | 1 | The KH2 camera swings behind Sora by itself |
-| `kh2sora_boss_arena` | 1 | 1 = you see a boss fight in the boss's own arena (Roxas: the glass platform, Axel: his room), 0 = on the normal map (in Twilight Town's hidden arena always the boss's own) |
+| `kh2sora_boss_arena` | 1 | 1 = you see a boss fight in the boss's own arena (Roxas: the glass platform, Axel: his room, Sephiroth: The Dark Depths), 0 = on the normal map (in Twilight Town's hidden arena always the boss's own) |
 | `kh2sora_boss_dark` | 1 | 1 = when you fight Data Axel on the normal map (`kh2sora_boss_arena 0`), what lies behind his wall of fire is dark, 0 = the map stays as bright as it is |
 | `kh2sora_boss_shadows` | 1 | 1 = the fighters have shadows in the boss's own arena, 0 = none: boss fights run faster on a slow PC, most with many players |
 | `kh2sora_boss_intro` | 1 | KH2's camera shots when a boss fight starts |
+| `kh2sora_boss_entrance` | kh2 | Sephiroth's start scene: `kh2` = KH2's own camera, `own` = ours, along his sword up to his face (needs `kh2sora_boss_intro 1`) |
+| `kh2sora_boss_feathers` | 0 | 1 = black feathers also fall when Sephiroth's fight starts and when he is beaten (not from KH2) |
+| `kh2sora_boss_mood` | 0 | When Sephiroth has little health left (from 15 %): 1 = his song gets a little louder and the room a little darker, 2 = only the song, 3 = only the room, 0 = neither (not from KH2). With 1 and 2 the song is a little softer before, so it is never louder than `kh2sora_music_volume` |
 | `kh2sora_boss_hints` | 1 | A message in a boss fight says what to do when your hits no longer beat him |
 | `kh2sora_snd_gain` | 1 | Volume of Sora's sounds, 0-1 |
 | `kh2sora_snd_voice` | 1 | Sora's voice lines |
@@ -122,6 +136,7 @@ Your own (client; saved, where nothing else is said):
 | `kh2sora_gmod_effects` | 0 | 1 = Garry's Mod's own screen effects (red damage flash, bloom and so on) stay on while you are Sora |
 | `kh2sora_chat_up` | 1 | GMODHearts' own messages are shown in a box above the command menu, not in the chat; 0 = in the chat. Where the box cannot be shown they come in the chat. Always also in the console (`kh2sora: MESSAGE ...`) |
 | `kh2sora_own_portraits` | 1 | Your own pictures of Sora and Roxas at the health bar, if there are any in the folder `data/kh2sora/portrait` |
+| `kh2sora_song_sephiroth` | - | Your own song in Sephiroth's fight: the name of a file in `data/kh2sora/music` (pick it on the page Boss battles; empty = Kingdom Hearts II's own). `kh2sora_song_folder` makes the folder and says where it is, `kh2sora_song_test sephiroth` plays 15 seconds |
 | `kh2sora_crown` | 0 | 1 = Sora wears the crown |
 | `kh2sora_float` | 1 | You float in the air when you are beaten as Sora, as on KH2's Game Over screen, and everyone sees it. 0 = you fall as a ragdoll |
 | `kh2sora_face` | 1 | Faces move: Sora, Roxas and Axel blink and speak |
@@ -134,9 +149,16 @@ Console commands for a boss fight (also in the GMODHearts settings, page **Boss 
 
 | Command | Who | What it does |
 |---|---|---|
-| `kh2sora_boss_spawn roxas` or `axel` | everyone, or only admins (`kh2sora_boss_admins`) | Calls the boss where you are looking |
+| `kh2sora_boss_spawn roxas`, `axel` or `sephiroth` | everyone, or only admins (`kh2sora_boss_admins`) | Calls the boss where you are looking |
 | `kh2sora_boss_leave` | a fighter | You leave the fight, without winning or losing. Your friends fight on; if you were the last one, the fight is over |
 | `kh2sora_boss_leave all` | the host, admins | Ends the fight for everyone |
+
+Console commands for Heartless and Nobodies (the menus do the same; `kh2sora_feature_enemies` must be 1):
+
+| Command | Who | What it does |
+|---|---|---|
+| `kh2sora_enemy <kind>`, for example `kh2sora_enemy shadow` | everyone, or only admins (`kh2sora_enemy_admins`) | Calls one where you are looking |
+| `kh2sora_enemy_clear` | everyone | The host and admins send all of them away, everyone else those he called himself |
 
 `kh2sora_welcome` shows the three cards for new players again, and closes them (also in the GMODHearts settings, page **Sora**: **Show the welcome**).
 

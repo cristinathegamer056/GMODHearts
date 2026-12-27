@@ -19,6 +19,7 @@
 --   NoBuild.TOWN, NoBuild.town_chat(why) -> line     his own build has no Twilight Town, or another one than the server ("differ"): on the sign, in the chat (cl_town.lua)
 --   NoBuild.boss_label(list, name)          the boss's name for players, from the server's list ("roxas=Roxas;axel=Axel"); not in it: name
 --   NoBuild.boss_chat(label) -> line        a fighter whose own build lacks this boss (cl_buildtell.lua)
+--   NoBuild.mob_chat() -> line              he sees Heartless or Nobodies that his own build lacks
 local NoBuild = {}
 
 NoBuild.MODEL = "models/kh2sora/sora_body.mdl"
@@ -178,6 +179,11 @@ end
 -- "the newest": the new Lua comes from the host by itself, but an old version's Setup cannot build a boss it does not know
 function NoBuild.boss_chat(label)
 	return "Your GMODHearts build has no " .. label .. ", so you see a stand-in, and you can't see or hear the attacks that hurt you. "
+		.. "To fix it, get the newest GMODHearts, run Setup on your PC and restart Garry's Mod."
+end
+
+function NoBuild.mob_chat()
+	return "Your GMODHearts build has no Heartless and Nobodies, or not all of them, so you see a stand-in, and you can't see or hear its attacks. "
 		.. "To fix it, get the newest GMODHearts, run Setup on your PC and restart Garry's Mod."
 end
 

@@ -263,3 +263,48 @@ check.run("a boss's weapon (D-BOSS-55): it stands with its player, or flies with
 	local x, _, _, _, e = BC.at(h, 1.09); check.eq(x, 0); check.eq(e.with, true, "with him until it goes")
 	local p; x, _, _, _, e, p = BC.at(h, 1.15); check.near(x, 15, 1e-6); check.eq(e.with, nil); check.near(p, 20, 1e-6)
 end)
+
+-- an ordinary enemy far away is sent less often (sv_mob.lua, D-MOB-41 on): step = KH2 frames between two sent places
+local function relay(steps, frames, warp, lost)
+	local s, h, ring, sent = BC.sender(), BC.history(), {}, 0
+	for f = 1, frames do
+		s.step = steps(f)
+		local t = 50 + f / 60
+		if BC.due(s, warp == f) then
+			local n, i = BC.put(s, t)
+			ring[i] = { f, 0, 0, BC.pack(0, warp == f, false) }
+			sent = sent + 1
+			if not (lost and lost(f)) then
+				local last = h[#h] and h[#h].t or 0
+				BC.take(h, n, s.t0, function(k) return unpack(ring[k]) end, s.step, s.first)
+				check.eq(h[#h].t >= last, true, "never backwards")
+			end
+		end
+	end
+	return h, sent, s
+end
+check.run("step: every 2nd or 4th frame is sent, and each place has its own frame's time", function()
+	for _, k in ipairs({ 1, 2, 4 }) do
+		local h, sent = relay(function() return k end, 64)
+		check.eq(sent, math.ceil(64 / k), "step " .. k)
+		for _, e in ipairs(h) do check.near(e.t, 50 + e.x / 60, 1e-6) end
+		check.near((BC.at(h, 50 + 32.5 / 60)), 32.5, 1e-4, "a straight line between")
+	end
+end)
+check.run("step: a change of it, and snapshots that got lost on the way", function()
+	local h = relay(function(f) return f < 20 and 1 or f < 45 and 4 or 2 end, 80, nil, function(f) return f % 9 < 4 end)
+	for _, e in ipairs(h) do check.near(e.t, 50 + e.x / 60, 1e-6, "place " .. e.x) end
+	check.eq(h[#h].x >= 76, true)
+end)
+check.run("step: a warp is sent at once, whatever the step", function()
+	local h = relay(function() return 4 end, 40, 22)
+	local at
+	for _, e in ipairs(h) do if e.cp then at = e.x end end
+	check.eq(at, 22)
+end)
+check.run("step: a boss has none: each frame, the numbers as ever; how much later a stepped one is drawn", function()
+	local s = BC.sender()
+	for i = 1, 40 do check.eq(BC.due(s, i == 7), true); local n, slot = BC.put(s, 9 + i / 60); check.eq(n, i); check.eq(slot, i % BC.KEEP) end
+	check.near(s.t0, 9, 1e-9)
+	check.eq(BC.lag(nil), 0); check.eq(BC.lag(0), 0); check.eq(BC.lag(1), 0); check.near(BC.lag(4), 3 / 60, 1e-9)
+end)

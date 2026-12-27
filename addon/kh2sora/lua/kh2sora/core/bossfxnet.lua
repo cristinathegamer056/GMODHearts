@@ -137,4 +137,7 @@ function BossFxNet.read(r)
 	return ent_index, out
 end
 
+-- `hit` with this id is no EffectOnHit: the held Sora's own Keyblade stopped the blow (Sephiroth's Block; core/bossrun.lua parry): KH2's system.13
+BossFxNet.PARRY = 255
+
 return BossFxNet

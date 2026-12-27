@@ -16,11 +16,25 @@ local BossGen = {}
 
 -- the bosses a build can have, in the menu's order (builder/gmod/compile.py BOSSES); every other table here is by these names, and a boss
 -- without a row in one has nothing of it
-BossGen.LIST = { "roxas", "axel" }
-BossGen.FEATURE = { axel = "kh2sora_feature_axel" } -- the switch of one boss (autorun/kh2sora_init.lua); no row = always there
-BossGen.MODES = { axel = { data = true } } -- the fights he has (def.modes); no row = Story and Data
+BossGen.LIST = { "roxas", "axel", "sephiroth" }
+BossGen.FEATURE = { axel = "kh2sora_feature_axel", sephiroth = "kh2sora_feature_sephiroth" } -- the switch of one boss (autorun/kh2sora_init.lua); no row = always there
+BossGen.MODES = { axel = { data = true }, sephiroth = { story = true } } -- the fights he has (def.modes); no row = Story and Data
+-- a boss KH2 has only once: his one fight has no word before his name and is for everybody (a Story fight else only with the debug tools)
+BossGen.ONLY = { sephiroth = "story" }
+-- a fight whose level is KH2's own, not the host's: by boss and mode. Sephiroth: DATA ard/us/hb01.ard, program 0x4B, BattleLevel 80
+BossGen.LEVEL = { sephiroth = { story = 80 } }
+-- whose level and armour Sora has in it (kh2sora_sora_level | .._data, core/bosshits.lua ARMOUR), where that is not the mode's own: ours, GUESS as a fair fight
+BossGen.SORA = { sephiroth = { story = "data" } }
+function BossGen.level(name, mode) return BossGen.LEVEL[name] and BossGen.LEVEL[name][mode] or nil end
+function BossGen.sora(name, mode) return BossGen.SORA[name] and BossGen.SORA[name][mode] or mode end
+-- what the menu and the chat call a fight: "Data Axel", "Sephiroth"
+function BossGen.fight_label(name, mode, label)
+	if BossGen.ONLY[name] == mode then return label end
+	return (mode == "data" and "Data " or "Story ") .. label
+end
 -- his own ring (def.ring, cm), whatever kh2sora_boss_ring says; no row = that setting. Axel: DATA map/tt20.map, the wall of his room (wish: KH2's size always)
-BossGen.RING = { axel = 700 }
+-- Sephiroth: DATA map/hb01.map, the farthest point of the open floor from its middle (-200, 550) is 1522
+BossGen.RING = { axel = 700, sephiroth = 1525 }
 -- how far from the middle of his room a fighter's middle goes (cm; BossGen.stop); no row = to the ring's edge. Axel's room: 32 upright faces 696.6 cm from the middle
 -- (DATA map/tt20.map type 6, flags 0x172), and KH2 keeps the player's body, a ball of r 90 (DATA P_EX100.mdlx row 0, every form's the same; EXE,
 -- EXE), wholly inside the faces with flag 0x10 (EXE, the player's kind 0: EXE): 606.6 at a side's middle, 609.6 in a corner.
@@ -29,16 +43,18 @@ BossGen.RING = { axel = 700 }
 -- his dives, his places, who joins, who is kept out
 -- Roxas' room: the glass has a wall of 32 upright faces 1245.6 cm from the middle (DATA map/eh21.map type 6; user, 2026-12-23: "Like KH2"), so 1156 of 1270: 114 cm
 -- before the edge. A host's own ring (kh2sora_boss_ring) keeps those 114 cm whatever its size: neither the body nor the wall grows with the room. ROOM = KH2's own size
-BossGen.STOP = { axel = 607, roxas = 1156 }
+-- Sephiroth's is not round (EDGE below): this is the largest circle in it, 1165, for a server whose build has not his room
+BossGen.STOP = { axel = 607, roxas = 1156, sephiroth = 1075 }
 BossGen.ROOM = { roxas = 1270 }
 BossGen.STOP_MIN = 390 -- cm (ours): never nearer to the middle than this: the start scene's places lie up to 389.1 out. The smallest ring a host can set, 508, gives 394
 -- how far he may go while his script has him out of the map's collision (flag 0; EXE: KH2 has no limit): Axel leaps through his flames (748)
 -- to 1004 .. 1025 before it puts him at 700, unseen, for the way in the wall. Ours: a map may end there
-BossGen.LEAP = { axel = 1100 }
+-- Sephiroth: his script puts him over the cliff for his meteors, 1787 from the middle, without that flag (core/ring.lua Ring.world: beyond the walls he is free anyway)
+BossGen.LEAP = { axel = 1100, sephiroth = 1900 }
 -- .. and he himself stops there on his own steps, leaps and pushes: both bosses' bodies are r 90 too (DATA B_EX390.mdlx, B_EX110_LV99.mdlx row 0) and their mover's kind, 1, meets
 -- the same faces (EXE: 1 + bit 3 of objentry +0x48; EXE: bit 0x20 of their flags 0x172). Not while he hangs on a held Sora, nor where his
 -- script puts him, nor with his flag 0, which Roxas' script never sets. No row = he goes to the ring's edge
-BossGen.STOP_SELF = { axel = true, roxas = true }
+BossGen.STOP_SELF = { axel = true, roxas = true, sephiroth = true }
 -- r = the fight's ring, cm -> how far his fighters go, cm | nil
 function BossGen.stop(name, r)
 	local s, room = BossGen.STOP[name], BossGen.ROOM[name]
@@ -47,14 +63,15 @@ function BossGen.stop(name, r)
 end
 -- where the player's camera stops in his room (cm from the middle); no row = nowhere. Axel's: a mesh for the camera alone, 32 sides, corners at 680
 -- (DATA map/tt20.map type 11; EXE), the eye 5 before it (EXE). Roxas' room has no upright face in it (DATA map/eh21.map)
-BossGen.CAMERA = { axel = 675 }
-BossGen.LABELS = { roxas = "Roxas", axel = "Axel" } -- the spawn menu's names (ours)
+-- Sephiroth: the farthest place of his room's mesh for the camera, less 5 (DATA map/hb01.map type 11): its true line, 72 distances, comes with his edge (cl_camera.lua)
+BossGen.CAMERA = { axel = 675, sephiroth = 2835 }
+BossGen.LABELS = { roxas = "Roxas", axel = "Axel", sephiroth = "Sephiroth" } -- the spawn menu's names (ours)
 -- his song (plan 3 Task 6, spec rule 11): the track number his fight's room plays, field and battle the same (a fight
 -- changes nothing). Roxas: DATA ard/eh21.ard spawn script "btl", programs 0x41 (Story, spawn b_40) and 0x63 (Data,
 -- b_80, BattleLevel 99): "Bgm 66 66" (both spawn B_EX390, objentry 0x951) = 066 The Other Promise. No other area file
 -- spawns objentry 0x951 (fix wave A2 scan of every ard/us/*.ard). eh21 = his stained glass platform (D-BOSS-11)
--- Axel: 151 (DATA ard/tt20.ard)
-BossGen.SONGS = { roxas = "066", axel = "151" }
+-- Axel: 151 (DATA ard/tt20.ard). Sephiroth: 188 One-Winged Angel (DATA ard/hb01.ard, evt program 0x4B "Bgm 188 188")
+BossGen.SONGS = { roxas = "066", axel = "151", sephiroth = "188" }
 -- the clash motion whose player hits skip the reaction (final fix wave item 4): EXE tests obj+0x180 == 0xF1
 -- (241) after EXE, which is true only for the object named 'B_EX390' (string at EXE) = Roxas
 BossGen.CLASH_SLOTS = { roxas = 241 }
@@ -74,7 +91,14 @@ BossGen.REFLECT = { roxas = { [1820] = { push = -1, act = "mode_revenge" }, [182
 
 -- where the start scene has them, cm from the room's middle on the line through it: he on one side, Sora on the other, face to face (DATA TT20_MS603_RE.bar, EH21_MS101.bar
 -- and their rooms' spawns; the shots of re_13 are made for the 350 cm between them). Only with the scene in the build (gen `start`): else he begins in the middle, as before
-BossGen.START = { axel = { 165, 185 }, roxas = { 170, 180 } }
+-- Sephiroth: DATA ard/us/hb01.ard b_60: he (-325, 1533), Sora (-325, 783), so both ahead of the middle (-200, 550); x = so far to the right of that line both of them are
+BossGen.START = { axel = { 165, 185 }, roxas = { 170, 180 }, sephiroth = { 983, -233, x = -125 } }
+-- a room that is not round: its edge is 72 distances from its middle (builder/arena/depthsbake.py -> gen/arena.lua, sv_ring.lua RingRoom), and a body stops so far before it, cm: the
+-- fighters' ball r 90 (as in the other rooms), his own r 150 (DATA N_HB630.mdlx, the row of type 0)
+BossGen.EDGE = { sephiroth = { fighter = 90, self = 150 } }
+-- places of KH2's room in his script's work memory: address -> x right, y down, z ahead, cm, from the room's middle (Ring.turned -> the fight's own space).
+-- DATA N_HB630.bdx: W16 (-750, -600, 2250) where he calls the meteors, W32 (-150, 0, 350) where he comes down again
+BossGen.ROOM_POS = { sephiroth = { [16] = { -550, -600, 1700 }, [32] = { 50, 0, -200 } } }
 
 -- the burning floor (core/bossfloor.lua, cl_bossfx.lua). DATA his script: word = the work word that holds the fire's record; loops = the elements that play while it
 -- burns, the disc first. step = KH2 HP a GFR: the file's 0.2, which KH2 halves at 60 steps a second (EXE)
@@ -83,10 +107,15 @@ BossGen.FLOOR = { axel = { word = 404, step = 0.1, loops = { 11, 12 } } }
 -- the threads of his script that do something for "the player", each run once per fighter (core/bossparty.lua). DATA his script: entry -> size = bytes of the
 -- record it is started with, own = its attack meets only its own fighter. 13653 = the fire columns' watcher (a column itself hits everybody), 1964 = the
 -- landing ring of the high dive (it strikes "the player" when its edge passes him)
-BossGen.EACH = { axel = { [13653] = { size = 76 }, [1964] = { size = 68, own = true } } }
+-- Sephiroth: 5513 = Heartless Angel from its halo on: 60 frames later it strikes "the player", takes all his HP but 1 and starts his MP Charge (decided, 2026-12-26: everybody)
+BossGen.EACH = { axel = { [13653] = { size = 76 }, [1964] = { size = 68, own = true } }, sephiroth = { [5513] = { size = 64, own = true } } }
+-- his script asks for a fighter's HP and gets it (core/bossrun.lua o.hp). No row = it hears 0, as Axel's floor must: ours takes the HP itself (core/bossfloor.lua)
+BossGen.FIGHTER_HP = { sephiroth = true }
 -- of an effect that EACH starts for every fighter in turn each viewer has the nearest n of a round drawn (ours, D-BOSS-180; it hits with all).
 -- 47 = the fire column at the wall
 BossGen.FEW = { axel = { [47] = 3 } }
+-- the elements that come many at once and are drawn from shared meshes (core/fxshare.lua): Sephiroth's meteors (33 the stone, 34 the blast) and fire pillars (4)
+BossGen.SHARE = { sephiroth = { [4] = true, [33] = true, [34] = true } }
 -- the elements the lists of a client never let go for want of room (core/bossfxplay.lua keep): his burning floor -> { [element] = true } | nil
 function BossGen.lasting(name)
 	local out
@@ -94,7 +123,15 @@ function BossGen.lasting(name)
 	return out
 end
 -- the live threads his script may have at once (ours); no row = BdxVM.MAX_CTX. Axel: his own 16, eight watchers, four columns for each fighter at the wall
-BossGen.MAX_CTX = { axel = 160 }
+-- Sephiroth: his own 37 with ten orbs in the air (counted offline), and up to four for each held fighter
+BossGen.MAX_CTX = { axel = 160, sephiroth = 160 }
+-- the attack rows of his script that the map stops (core/bossrun.lua attack_map). KH2: each row whose Flags have bit 0 (EXE); ours only where a script asks for it, a line of
+-- the map a frame each. Sephiroth: DATA 00battle atkp +0x12: his orbs, thrown back ones too, and the meteors
+BossGen.BG_ROWS = { sephiroth = { [1170] = true, [1635] = true, [1636] = true } }
+-- the pull of a boss's attack (core/pull.lua). DATA his script: speed (cm a GFR), near, rate, reach; slot = the motion that leads to it, at = how many frames after that begins the pull does, len = how
+-- long it lasts (both counted in his script run offline: tests/test_pull.lua REAL). A cut one ends when the server says so
+BossGen.PULL = { sephiroth = { slot = 207, at = 35, len = 359, speed = 6, near = 250, rate = 0.01, reach = 2000 } }
+BossGen.AIM_UP = { sephiroth = 70 } -- cm over a fighter's feet: where his script's targets on him are (EXE: the collision row of type 3; DATA P_EX100.mdlx row 3: ph 70). No row = his feet (ours, as Roxas' and Axel's fights were made)
 
 -- the chain of reaction commands that puts his fire out, one fighter's from the first to the end (core/bosschain.lua). DATA his script: 444 begins it, group 20
 -- is Overtaker's row (490), on in the motions of a blow 16, 18, 20, 21 (B_EX110_LV99.mset range 4), acts = what follows 490 and 443
@@ -106,6 +143,35 @@ BossGen.CHAIN = { axel = { first = 444, group = 20, blows = { [16] = true, [18] 
 -- on); part = the object number he looks himself up by (4014, DATA 00objentry B_EX390)
 BossGen.ALLY = { roxas = { entry = 35823, off = 30901, word = 16400 } }
 BossGen.PART = { roxas = 4014 }
+
+-- The Flash with several players (decided, 2026-12-26: everybody in its way gets their own Block; core/bossrun.lua). DATA his script:
+-- OWN_WORDS: the work words of his script that are one fighter's each (core/bdxvm.lua): 72 = "Block was pressed". With it his reaction and hit triggers run for the fighter they are about
+BossGen.OWN_WORDS = { sephiroth = { 72 } }
+-- RC_ALL: the reaction commands offered to every fighter in reach, not only to the one he aims at: 664 = Block
+BossGen.RC_ALL = { sephiroth = { [664] = true } }
+-- BLOCKED: what a friend who blocked as well gets, for himself, while the blow that came first decides what he does: row = the blow, word = his own, cap = Sora's motion
+-- blows = the row of the 13 that follow: those after a Block meet only who blocked (each other one has 13 of his own)
+BossGen.BLOCKED = { sephiroth = { row = 1353, word = 72, cap = 253, blows = 1354 } }
+-- HELD_MET: his blows meet one who is held where nothing can hit him (range 27), as KH2's do: no harm, but his script hears of it (EXE runs trigger 15 before the refusal), and
+-- that is how a Block bounces him; and his script's attacks hit again after their row's Interval. No row = such a one is passed over, an attack hits once: Roxas' and Axel's fights were made so
+BossGen.HELD_MET = { sephiroth = true }
+-- WHITE_OVER: the white of his holds lies over the HUD too (FOOTAGE: Final Mix PS3 and the PS2's; Roxas' and Axel's were made under it)
+BossGen.WHITE_OVER = { sephiroth = true }
+
+-- a boss whose light on the map (cl_bossdim.lua) stays for his end scene and the game over, as in KH2, where the map's colour is a task of its own (EXE): Sephiroth's
+-- last phase is dark to its end (his act "dead" takes 30 GFR to put it out; that the end scene's freeze does not stop that: GUESS), Axel's storm goes out in 30 GFR too when its act
+-- ends, whatever ends it (DATA his script L9506). No row = gone with the fight
+BossGen.LIGHT_STAYS = { sephiroth = true, axel = true }
+-- a boss after whose start scene the HUD is made anew: its pieces come in as KH2's (cl_hud.lua, cl_cmenu.lua). FOOTAGE: all three (D-BOSS-280). No row = it is simply there again
+BossGen.HUD_ANEW = { sephiroth = true, axel = true, roxas = true }
+-- the feeling extras (core/bossmood.lua; the user, 2026-12-26; each off until a player chooses it): feathers = the element of his warps (DATA N_HB630.bdx: obj_effect_start_bind 1), sword =
+-- the bone at its hilt, reach = how far along that bone's x its last ball is, cm, face = the bone of his head (DATA N_HB630.mdlx, collision rows of 382 and 230). No row = none of it
+BossGen.FEELING = { sephiroth = { feathers = 1, sword = "b382", reach = 368, face = "b230" } }
+
+-- ours, not KH2 (the user's idea, 2026-12-26; host's switch kh2sora_boss_visit; core/bossvisit.lua, core/bossrun.lua): who hides far away from him gets a visit. at = the acts in which his main
+-- thread chooses what comes next, act = what it is then: Sephiroth's launcher, which appears 2 to 3 m beside its target (DATA his script L4255, L12403). pause = the acts in which nobody's
+-- time runs: in his start nobody can move yet, in the other three he goes away himself (Meteor: 1787 cm from the middle). No row = never
+BossGen.VISIT = { sephiroth = { act = "atk_upper", at = { mode_battle_boss = true }, pause = { battle_start = true, atk_split_flash = true, atk_hless_angel = true, atk_meteor = true } } }
 
 local function ally(name, t)
 	local c, hands = BossGen.ALLY[name], nil
@@ -142,6 +208,7 @@ function BossGen.def(name, t)
 	local first = type(sp) == "table" and type(sp.models) == "table" and sp.models[1] or ("boss/" .. name)
 	return {
 		stop = BossGen.STOP[name], stop_self = BossGen.STOP_SELF[name], leap = BossGen.LEAP[name], -- (in KH2's own room; the glue asks BossGen.stop for this fight's)
+		room_pos = BossGen.ROOM_POS[name],
 		name = name, label = BossGen.LABELS[name] or name, model = "models/kh2sora/" .. first .. ".mdl", bdx = t.ai,
 		tables = { enmp = enmp, lv = t.lv or {}, atkp = t.atkp or {}, cmd = t.cmd or {} },
 		motions = t.motions, motion_sets = t.motion_sets or {}, missing_slots = t.missing_slots or {},
@@ -161,7 +228,8 @@ function BossGen.def(name, t)
 		floor = BossGen.FLOOR[name],
 		chain = BossGen.CHAIN[name],
 		start = start, start_at = start and BossGen.START[name] or nil, -- (Data Axel plan Task 20; core/bossintro.lua)
-		each = BossGen.EACH[name], max_ctx = BossGen.MAX_CTX[name],
+		each = BossGen.EACH[name], max_ctx = BossGen.MAX_CTX[name], bg_rows = BossGen.BG_ROWS[name], aim_up = BossGen.AIM_UP[name], fighter_hp = BossGen.FIGHTER_HP[name],
+		own_words = BossGen.OWN_WORDS[name], rc_all = BossGen.RC_ALL[name], blocked = BossGen.BLOCKED[name], held_met = BossGen.HELD_MET[name], pull = BossGen.PULL[name], visit = BossGen.VISIT[name],
 		modes = BossGen.MODES[name], ring = BossGen.RING[name], -- (nil: both fights; the host's ring)
 	}
 end

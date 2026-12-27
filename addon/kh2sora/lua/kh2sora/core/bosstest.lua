@@ -11,6 +11,8 @@
 --     SPEED) unless within NEAR; W8 counts frames: at HOLD frames after a swing attack_free(W12); every EVERY frames
 --     attack_new(obj, ATKP, -1, 0) -> W12, radius RADIUS, at the boss's position, then target_search(W16, obj, 0) (a
 --     new pick for the next swing: rule 7's "new pick before each attack")
+--   BossTest.mob() -> def, row     the same script as an ordinary enemy (core/mobrun.lua; kh2sora_dbg_mob): with an act "dead" that waits DEAD frames and
+--     takes it away, and a row for MobGen.adopt (cost 8, as a Shadow)
 local A
 if include then A = include("kh2sora/core/bdxasm.lua") else A = require("kh2sora.core.bdxasm") end
 
@@ -22,15 +24,26 @@ BossTest.TURN = 0.1 -- turn rate (x 2 per frame, core/bossobj.lua)
 BossTest.EVERY = 120 -- frames between swings (2 s)
 BossTest.HOLD = 10 -- frames a swing's attack stays live
 BossTest.RADIUS = 150 -- cm, the swing's ball
+BossTest.DEAD = 30 -- frames from HP 0 until the enemy is gone
 BossTest.ATKP = 1 -- the fake atkp row
 BossTest.MODEL = "models/player/combine_super_soldier.mdl" -- a stock GMod model: the test boss has no body of its own
 
-local function src()
+local function src(mob)
 	local T = BossTest
-	return {
+	local out = {
 		"init",
 		{ "pop.wp", 4 },
 		{ "push.wp", 0 }, { "push", 1 }, { "push", 0 }, { "syscall", 2, 9 }, -- btlobj_set_sheet(obj, 1, 0)
+	}
+	local function add(l) for _, v in ipairs(l) do out[#out + 1] = v end end
+	if mob then add({
+		{ "push", 0x64616564 }, { "pop.wp", 0x80 }, { "push", 0 }, { "pop.wp", 0x84 }, -- "dead"
+		{ "push.wp", 0x90 }, { "syscall", 1, 5 }, -- act_table_init
+		{ "push.wp", 0x90 }, { "push.wp", 0x80 }, { "push", 196908 }, { "push", "dead" },
+		{ "push", 0 }, { "push", 0 }, { "push", 0 }, { "push", 0 }, { "push", 0 }, { "push", 0 }, { "push", 0 }, { "push", 0 }, { "syscall", 1, 6 }, -- act_table_add
+		{ "push.wp", 0 }, { "push.wp", 0x90 }, { "syscall", 1, 7 }, -- obj_set_act_table
+	}) end
+	add({
 		{ "ret" },
 		"main",
 		{ "push.wp", 0 }, { "syscall", 2, 23 }, { "pop.wp", 16 }, -- btlobj_target(obj)
@@ -54,11 +67,17 @@ local function src()
 		{ "push.d.wp", 16 }, { "push.wp", 0 }, { "push", 0 }, { "syscall", 1, 121 }, -- target_search
 		"wait",
 		{ "halt" }, { "b", "main" },
-	}
+	})
+	if mob then
+		add({ "dead", { "drop" } })
+		for _ = 1, T.DEAD do out[#out + 1] = { "halt" } end
+		add({ { "push.wp", 0 }, { "syscall", 1, 28 }, { "ret" } }) -- obj_leave
+	end
+	return out
 end
 
-function BossTest.bytes()
-	return (A.asm(src(), { triggers = { [0] = "init", [1] = "main" }, work = 128 }))
+function BossTest.bytes(mob)
+	return (A.asm(src(mob), { triggers = { [0] = "init", [1] = "main" }, work = mob and 0x400 or 128 }))
 end
 
 -- the def sv_boss.lua registers (the shape every boss def has: plan 3's gen/boss_<name>.lua fills the same fields)
@@ -77,6 +96,12 @@ function BossTest.def()
 		},
 		motions = {}, default_len = 60,
 	}
+end
+
+function BossTest.mob()
+	local def = BossTest.def()
+	def.bdx = BossTest.bytes(true)
+	return def, { label = "Test enemy", side = "heartless", sheet = 1, cost = 8, cmds = {} }
 end
 
 return BossTest

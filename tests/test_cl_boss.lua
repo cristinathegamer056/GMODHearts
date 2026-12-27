@@ -521,6 +521,27 @@ check.run("a hold brings its motion's root from this PC's table, for sh_anim.lua
 	end
 end)
 
+check.run("held by an ordinary enemy (NW2Entity kh2sora_mob): its hold, with its body and its own table's root; a boss goes before it; neither: nobody", function()
+	local m = boss({ BossName = "roxas", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1 })
+	m.kh2sora_mob = true
+	local other = boss({ BossName = "roxas", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1 })
+	local root, p = { x = {}, y = {}, z = {}, yaw = {} }, { nw2 = {} }
+	function p:Alive() return true end
+	for _, n in ipairs({ "Int", "Float", "String", "Vector", "Entity" }) do
+		p["GetNW2" .. n] = function(s, k, d) local v = s.nw2[k]; if v == nil then return d end return v end
+	end
+	KH2Sora.BossDraw(m)
+	GEN.captures[252] = { len = 100, root = root }
+	now = now + 10; m:frame(now - 1, 0); KH2Sora.BossDraw(m)
+	p.nw2 = { kh2sora_cap = 252, kh2sora_capseq = "roxas_cap252", kh2sora_caplen = 100, kh2sora_capt = now - 1, kh2sora_capon = now - 1, kh2sora_capat = Vector(1, 2, 3), kh2sora_mob = m }
+	local h = KH2Sora.BossHold(p)
+	check.eq(h.boss, m); check.eq(h.root, root); check.eq(KH2Sora.BossHolder(p), m)
+	p.nw2.kh2sora_boss = other; check.eq(KH2Sora.BossHolder(p), other)
+	other.removed = true; check.eq(KH2Sora.BossHolder(p), m, "one that is gone is none")
+	m.removed = true; check.eq(KH2Sora.BossHolder(p), nil); check.eq(KH2Sora.BossHolder({ nw2 = {}, GetNW2Entity = function() return NULL end }), nil)
+	GEN.captures[252] = nil
+end)
+
 check.run("a hold keeps the facing the server told for it; one who turns as he goes is turned between two ticks, the short way", function()
 	local b = boss({ BossName = "roxas", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1 })
 	local p = { nw2 = {} }
@@ -965,4 +986,39 @@ check.run("Axel on a PC without him: the stand-in, one line; a hit's spark and t
 	for ball = 0, 5 do check.eq(KH2Sora.BossContact(e, Vector(-40, 0, 40), ball), nil) end
 	KH2Sora.BossDrawGone(e)
 	KH2Sora.FX, _G.FrameNumber = FX, FN
+end)
+
+check.run("an ordinary enemy is drawn, but is on no list of the bosses", function()
+	local woke = 0
+	KH2Sora.ArenaWake = function() woke = woke + 1 end
+	local b, m = { kh2sora_boss = true }, { kh2sora_boss = true, kh2sora_mob = true }
+	KH2Sora.BossAdd(m); check.eq(woke, 0, "no glass platform for it")
+	KH2Sora.BossAdd(b); KH2Sora.BossAdd(m)
+	local function n(l, e) local k = 0; for _, x in ipairs(l) do if x == e then k = k + 1 end end; return k end
+	check.eq(n(KH2Sora.BossList(), m), 0); check.eq(n(KH2Sora.BossList(), b), 1)
+	check.eq(n(KH2Sora.BossAll(), m), 1); check.eq(n(KH2Sora.BossAll(), b), 1)
+	m.removed, b.removed = true, true
+	check.eq(n(KH2Sora.BossAll(), m) + n(KH2Sora.BossAll(), b), 0)
+	KH2Sora.ArenaWake = nil
+end)
+
+check.run("an enemy whose places come every 4th frame is drawn 3 frames later, on a straight line, never waiting", function()
+	local FN = _G.FrameNumber
+	local list, fr = KH2Sora.BossAll, 0
+	_G.FrameNumber = function() fr = fr + 1; return fr end
+	local BC = require("kh2sora.core.bossclock")
+	local e, s, ps = boss({ BossName = "shadow", MSlot = 0, MSet = 1, MStart = 500, MF0 = 0, MSpeed = 1 }), BC.sender(), 0
+	Ring.give(e)
+	e.GetPStep = function() return ps end
+	KH2Sora.BossAll = function() return { e } end
+	s.step = 4
+	local last
+	for f = 1, 120 do
+		now = 500 + f / 60
+		if BC.due(s) then local n, i = BC.put(s, now); e.ring.PN, e.ring.PT, e.ring["PP" .. i], ps = n, s.t0, Vector(f, 0, 0), BC.pstep(s) end
+		local x = KH2Sora.BossPlace(e).x
+		if last and f > 20 then check.near(x - last, 1, 0.02, "frame " .. f) end
+		last = x
+	end
+	KH2Sora.BossAll, _G.FrameNumber = list, FN
 end)

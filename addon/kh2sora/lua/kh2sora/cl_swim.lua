@@ -9,6 +9,7 @@ local cvOn = CreateClientConVar("kh2sora_debug_swim", "1", false, false, "test: 
 local FAR = 3000 * 3000 -- u: farther than this nobody sees his arms
 local state = setmetatable({}, { __mode = "k" }) -- player -> Swim.new(), while there is something to see
 local owner = setmetatable({}, { __mode = "k" }) -- body -> player
+local calls = setmetatable({}, { __mode = "k" }) -- body -> its callback's id
 local rigs = {} -- model -> Swim.rig | false
 
 local function rigOf(ent)
@@ -50,9 +51,15 @@ local function build(ent)
 	end
 end
 function KH2Sora.SwimBody(ent, ply)
-	if owner[ent] == nil then ent:AddCallback("BuildBonePositions", build) end
+	if owner[ent] == nil then calls[ent] = ent:AddCallback("BuildBonePositions", build) end
 	owner[ent] = ply
 end
+
+-- A full network update (a hitch, lag, a far jump) makes the player anew on this screen, without the callback, and he is still the same key here (seen live with cl_feet.lua)
+hook.Add("EntityRemoved", "kh2sora_swim", function(ent)
+	if calls[ent] then ent:RemoveCallback("BuildBonePositions", calls[ent]) end -- (should it outlive the update: never two)
+	owner[ent], state[ent], calls[ent] = nil, nil, nil
+end)
 
 function KH2Sora.Swimming(ply) return state[ply] ~= nil and state[ply].deep == true end
 

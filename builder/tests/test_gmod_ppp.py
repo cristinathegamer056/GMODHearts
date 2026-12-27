@@ -429,6 +429,20 @@ class Play(unittest.TestCase):
         far = [v[8] for v in ppp.play(self.ribbon(_11=1), 21)[4][0][1][:3]]
         self.assertEqual(far, [0, 2, 0])                                    # in the world: every place has its age
 
+    def test_a_ribbon_of_the_other_kind(self):
+        """key byte 9 = 2 (EXE on): a line's width goes along the way before it and the way after it, both 1 long: twice as
+        wide where it runs straight, once at its ends. The recorder cannot place it; Player.whole draws it all the same"""
+        raw = self.ribbon(_09=2)
+        (state, vs), = ppp.play(raw, 21)[4]
+        self.assertTrue(state[2] & ppp.LEFT_OUT)
+        self.assertEqual([round(v[3], 3) for v in vs[:6]], [3, 6, -3, -3, 6, -6])
+        self.assertEqual([round(v[3], 3) for v in vs[6:]], [6, 3, -6, -6, 3, -3])
+        pax = ppp.Pax(raw)
+        pl = ppp.Player(pax.effect(21), element=pax.element(21))
+        pl.whole = True
+        (state, vs), = pl.play()[4]
+        self.assertEqual((state[2], len(vs)), (9, 12))
+
     def test_a_ribbon_that_stands_still_keeps_its_width(self):
         """KH2 gives a ribbon its width along its way. In a player whose owner stands still a trail tied to him has none, so its width would be lost; the
         client makes the way anew from where he was (core/fxplay.lua build_ribbon) and needs it: Player.widths"""
@@ -482,6 +496,16 @@ class Play(unittest.TestCase):
             with self.assertRaises(ppp.Unsupported):
                 flags(*v)
 
+    def without_the_owners_turn(self, place):
+        g = sprite(place=place)
+        g["commands"][4] = (114, [only(0)], (0x70, 0))
+        return ppp.play(one([g], scale=(2, 2, 2), element=dict(place=(100, 0, 0), turn=(0, 0, math.pi / 2), scale=(1, 3, 1))), 21)
+
+    def test_axes_without_the_owners_turn(self):
+        """command 114, pppDrawMatrixNoRot (EXE): the axes are the camera's, the owner gives his place and his size, not his turn"""
+        (state, vs), = self.without_the_owners_turn((0, 0, 0))[0]
+        self.assertEqual((state[2], [round(x, 3) for x in vs[5][:6]]), (1 | ppp.CLAMP, [100, 0, 0, 2, 6, 0]))
+
     def test_lens_flares_are_named(self):
         for cid in (221, 224, 225):
             g = sprite()
@@ -516,6 +540,15 @@ class Play(unittest.TestCase):
         g["commands"].append((160, [only(0, 0x20)], (0xA0, 0)))
         p = ppp.Pax(one([g]))
         self.assertEqual(ppp.Player(p.effect(21)).unshown, [160])
+
+    def test_a_model_that_shows_the_picture_before_is_named(self):
+        """command 145, pppKeMdlDtt (EXE): it draws the picture of the frame before, and throws no dice"""
+        g = sprite()
+        plain = ppp.play(one([g]), 21)
+        g["commands"].append((145, [only(0, 0x18)], (0xA0, 0x60, 0x70)))
+        pl = ppp.Player(ppp.Pax(one([g])).effect(21))
+        self.assertEqual((pl.unshown, pl.play()), ([145], plain))
+        self.assertIn(145, ppp.SCREEN_COPY)
 
     def test_the_owner_turn_is_taken_out_by_its_bits(self):
         """pppRyjMatrixWorldXYZ reads radians as whole numbers: a still owner gets its quarter turn back, and the bits' 22 degrees"""
@@ -741,9 +774,25 @@ class Play(unittest.TestCase):
         self.assertEqual([tuple(round(x * 8, 3) for x in t) for t in v], [(0, 0), (1, 1), (2.5, 2.5)])
 
     def test_a_fountain_of_models_says_what_it_cannot(self):
-        for at in ({"_101": 1}, {"_106": 1}, {"_0d": 1}, {"_26": 1}, {"_26": 9}, {"_26": 10}, {"_09": 1}):
+        for at in ({"_101": 1}, {"_26": 1}, {"_26": 9}, {"_26": 10}, {"_09": 1}, {"_106": 1, "_26": 1}):
             with self.assertRaises(ppp.Unsupported):
                 self.fountain_of_models(**at)
+
+    def test_a_fountain_of_models_nearer_in_depth(self):
+        """key byte 0xD: a second matrix for the depth alone, shifted along the view (EXE, the same slot of EXE as
+        commands 124 / 125 fill), z at +0x18. The picture and the dice stay"""
+        plain, near = (self.fountain_of_models(_0d=on, _18=-80.0) for on in (0, 1))
+        self.assertEqual({v[9] for f in plain for _s, vs in f for v in vs}, {0})
+        self.assertEqual({v[9] for f in near for _s, vs in f for v in vs}, {-80})
+        self.assertEqual([[(s, [v[:9] + v[10:] for v in vs]) for s, vs in f] for f in near], [[(s, [v[:9] + v[10:] for v in vs]) for s, vs in f] for f in plain])
+
+    def test_a_fountain_of_models_left_behind(self):
+        """key byte 0x106: each drop keeps the owner's matrix of its birth (EXE): its corners say how long ago that
+        was. Our owner stands still, so nothing else changes"""
+        plain, kept = self.fountain_of_models(), self.fountain_of_models(_106=1)
+        self.assertEqual({v[8] for f in plain for _s, vs in f for v in vs}, {0})
+        self.assertEqual([[v[8] for _s, vs in f for v in vs[::6]] for f in kept[:9]], [[], [0], [1], [2, 0], [3, 1], [4, 2, 0], [5, 3, 1], [4, 2, 0], [5, 3, 1]])
+        self.assertEqual([self.corners(f) for f in kept], [self.corners(f) for f in plain])
 
     def lightning(self, speed, near, smooth=False):
         """a target at x = 70; a thread of 16 points from 0, 150 cm long at the most, that pulls straight at it"""
@@ -852,6 +901,44 @@ class RealRoxas(unittest.TestCase):
             except ppp.Unsupported:
                 left.append(ident)
         self.assertEqual(left, [])
+
+
+SEPHIROTH = os.path.join(BAKE_PS2 + ".work", "kh2", "kh2_fifth", "original", "obj", "N_HB630.a.us")
+
+
+@unittest.skipUnless(BAKE_PS2 and os.path.isfile(SEPHIROTH), "no effect file of Sephiroth (GMODSORA_BAKE_PS2 = a bake with its .work next to it)")
+class RealSephiroth(unittest.TestCase):
+    """his own effect file (disc = PC, byte for byte); DATA of that file played by the EXE's rules"""
+    NEW = (19, 20, 35, 36, 39, 40, 42, 48, 50, 58, 59, 60, 61, 62, 63)
+    LOOPS = [0, 2] + list(range(23, 34)) + [35, 36, 50]
+
+    @classmethod
+    def setUpClass(cls):
+        from boss import paxlife
+        with open(SEPHIROTH, "rb") as f:
+            cls.raw = f.read()
+        cls.pax, cls.life = ppp.Pax(cls.raw), paxlife.elements(cls.raw)
+
+    def test_all_of_them_play(self):
+        self.assertEqual(([i for i, r in self.life.items() if r["ps2_missing"]], len(self.life)), ([], 64))
+        self.assertEqual([i for i, r in self.life.items() if r["loop"]], self.LOOPS)
+
+    def test_each_to_its_own_length(self):
+        """one that does not loop lasts as long as its file says; a loop, let go, ends by itself"""
+        for ident in self.NEW:
+            with self.subTest(element=ident), np.errstate(all="ignore"):
+                row = self.life[ident]
+                pl, n, drawn = ppp.Player(self.pax.effect(ident), element=self.pax.element(ident)), 0, 0
+                while n < 1200:
+                    if row["loop"] and n == 60:
+                        pl.loop_end()
+                    f = pl.frame()
+                    if f is None:
+                        break
+                    drawn += sum(len(rows) for _s, rows in f)
+                    n += 1
+                self.assertEqual(n, 60 + row["tail"] if row["loop"] else row["total"] + row["delay"])
+                self.assertTrue(drawn)
 
 
 if __name__ == "__main__":

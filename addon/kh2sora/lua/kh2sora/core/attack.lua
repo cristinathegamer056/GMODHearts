@@ -161,6 +161,22 @@ function Attack.start_air(s, entry, tgt)
 	return h, v
 end
 
+-- Ours (the user's wish, D-GC-11: every hit of Retaliating Slash lands): from a throw a321 carries him to his target while it is within reach, and
+-- goes with it till the slam is over. aim = the target of now (Loco input.combo_ctx.aim); no memory: client and server do the same.
+--   -> x, y, z KH cm for a step of `step` GFR | nil (another swing, no target, out of reach, the slam is over)
+function Attack.carry(s, aim, step)
+	if s.atk ~= "a321" or s.mode ~= "airattack" or not aim or s.gfr >= P("slashCarryEnd") then return nil end
+	local d = sqrt(aim.dx * aim.dx + aim.dz * aim.dz)
+	local gap = d - ((aim.radius or 0) + P("slashGap"))
+	local up = (aim.dy or 0) + P("soraPartUp") - (s.gfr < P("slashSlam") and P("slashSpinUp") or P("slashSlamUp"))
+	if gap > P("slashReach") or math.abs(up) > P("slashReachUp") then return nil end
+	local k, cap = P("slashEase") * step / 2, P("slashStep") * step / 2
+	local go = gap > 0 and math.min(gap * k, cap) or 0
+	local y = clamp(up * k, -cap, cap)
+	if d < 1e-3 then return 0, y, 0 end
+	return aim.dx / d * go, y, aim.dz / d * go
+end
+
 function Attack.snap(s, deg, tgt_yaw)
 	if not deg or not tgt_yaw then
 		return s.yaw

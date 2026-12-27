@@ -36,12 +36,12 @@ class Files(unittest.TestCase):
         w, h, flags = struct.unpack_from("<2HI", b, 16)
         self.assertEqual((w, h, struct.unpack_from("<I", b, 52)[0], b[56]), (64, 32, dxt.FORMATS["dxt1"], 7))
         self.assertFalse(flags & (dxt.NOLOD | dxt.CLAMP), "a weak PC's low texture setting may take a smaller copy")
-        self.assertFalse(os.path.isfile(os.path.join(self.src, "a.tga")), "vtex has nothing to do")
+        self.assertFalse(os.path.isfile(os.path.join(self.src, "a.tga")), "nothing is left to do")
         gc.write_texture(self.d, "b", hd(64, 32, "dxt5"))
         with open(os.path.join(self.src, "b.vtf"), "rb") as f:
             self.assertEqual(struct.unpack_from("<I", f.read(60), 52)[0], dxt.FORMATS["dxt5"])
 
-    def test_a_small_one_goes_to_vtex_as_before_also_after_a_big_one(self):
+    def test_a_small_one_goes_uncompressed_as_before_also_after_a_big_one(self):
         gc.write_texture(self.d, "a", hd(64, 32))
         gc.write_texture(self.d, "a", skrg.Texture(4, 4, bytes(64)))
         self.assertEqual(sorted(os.listdir(self.src)), ["a.tga", "a.txt"])
@@ -52,19 +52,13 @@ class Files(unittest.TestCase):
         args = types.SimpleNamespace(out=out, work=self.d, game=game, bin=self.d)
         gc.write_texture(self.d, "a", hd(64, 32))
         gc.write_texture(self.d, "b", skrg.Texture(4, 4, bytes(64)))
-        ran = []
-
-        def run(cmd, cwd):
-            ran.append(os.path.basename(cmd[-1]))
-            with open(os.path.join(self.d, "vtf", "b.vtf"), "wb") as f:
-                f.write(b"made by vtex")
-        with mock.patch.object(gc, "run", run), mock.patch.object(gc, "log", lambda *_: None):
+        with mock.patch.object(gc, "run", self.fail), mock.patch.object(gc, "log", lambda *_: None):
             gc.compile_jobs(args, [{"qcs": [], "models": [], "tex": ["a", "b"]}])
-        self.assertEqual(ran, ["b.txt"])
         mats = os.path.join(out, "materials", "models", "kh2sora")
         self.assertEqual(sorted(os.listdir(mats)), ["a.vtf", "b.vtf"])
-        with open(os.path.join(mats, "a.vtf"), "rb") as f:
-            self.assertEqual(f.read(4), b"VTF\0")
+        for n, version in (("a", 2), ("b", 4)):
+            with open(os.path.join(mats, n + ".vtf"), "rb") as f:
+                self.assertEqual(struct.unpack("<4s2I", f.read(12)), (b"VTF\0", 7, version))
 
 
 class Stripe(unittest.TestCase):

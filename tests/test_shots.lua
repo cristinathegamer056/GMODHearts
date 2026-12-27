@@ -120,6 +120,9 @@ check.run("hits_swept", function()
 	local function on(...) return Shots.hits(b, { { pos = V(0, 0, 40), r = 90, h = 180, balls = { ... } } }) end
 	check.eq(on({ pos = V(76, 100, 40), r = 25 }), nil); check.eq((on({ pos = V(74, 100, 40), r = 25 })), 1)
 	check.eq(select(2, on({ pos = V(0, 100, 130), r = 25 }, { pos = V(0, 100, 60), r = 25 })), 2)
+	-- an upright ellipsoid (a Dusk's arm): 50 + its radius to the side, 50 + its half height up and down
+	check.eq((on({ pos = V(0, 188, 40), r = 20, tall = 40 })), 1); check.eq(on({ pos = V(0, 192, 40), r = 20, tall = 40 }), nil)
+	check.eq((on({ pos = V(0, 188, 40), r = 20 })), nil); check.eq((on({ pos = V(69, 100, 40), r = 20, tall = 40 })), 1); check.eq(on({ pos = V(71, 100, 40), r = 20, tall = 40 }), nil)
 	fly(b, 25)
 	check.eq(Shots.hits(b, { { pos = V(0, 0, b.pos.z), r = 20, h = 180 } }), 1, "fading")
 	fly(b, 9)

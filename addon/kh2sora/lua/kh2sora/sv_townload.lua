@@ -441,6 +441,7 @@ local JOB = HOOK .. "_build"
 function KH2Sora.TownAreas(up, tools) -- up = nil: give it up
 	hook.Remove("Tick", JOB)
 	K = tools or K
+	if KH2Sora.MobTown then KH2Sora.MobTown(up) end -- (sv_mobtown.lua: KH2's enemies in the town. nil: it goes)
 	local cv = GetConVar(SWITCH)
 	if not up or not (cv and cv:GetBool()) or #Town.AREAS < 2 then return end
 	local co, ms, worst, ticks = coroutine.create(build), 0, 0, 0

@@ -1253,6 +1253,15 @@ end)
 hook.Add("OnScreenSizeChanged", "kh2sora_hud", HudMesh.drop) -- the screen was made anew: so are the meshes
 hook.Add("ShutDown", "kh2sora_hud", HudMesh.drop)
 
+-- KH2Sora.HudAnew()   KH2 makes its HUD anew after a fight's start scene (cl_boss.lua): the gauge comes in from the right, the Drive plate and its digits and the command menu
+-- (cl_cmenu.lua) begin their groups again. The way: FOOTAGE P3, 3 GFR in 218 units out, 5 GFR 196, 7 GFR there: IN_U x (1 - (g / IN)^7), the power fitted to those three
+local anew, IN, IN_U = nil, 7, 218
+function KH2Sora.HudAnew()
+	anew = 0
+	driveReset()
+	if KH2Sora.CMenuAnew then KH2Sora.CMenuAnew() end
+end
+
 local layoutW, layoutH, layout = nil, nil, nil -- HudLayout.frame per screen size
 hook.Add("HUDPaint", "kh2sora_hud", function()
 	HudDraw.shade = nil -- (left over if the reaction slot's drawing broke)
@@ -1263,6 +1272,10 @@ hook.Add("HUDPaint", "kh2sora_hud", function()
 	local ax, ay = HudData.anchor(Hud.data, "orb")
 	local ox, oy = HudLayout.px(layout, ax, ay, "right")
 	local dt = FrameTime()
+	if anew then
+		anew = anew + dt * 60
+		if anew < IN - 1e-3 then ox = ox + IN_U * layout.ux * (1 - (anew / IN) ^ 7) else anew = nil end
+	end
 	local MP = KH2Sora.HudMP -- cl_hudmp.lua: KH2's MP bar
 	HudDraw.ux = layout.ux
 	drawHp(me, ox, oy, layout.unit, dt)

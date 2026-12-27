@@ -494,3 +494,22 @@ check.run("test_scissor_never_stays", function() -- an error while the strip is 
 	check.eq(S.scissor ~= nil, true, "it was on")
 	S.K.HudDraw.abort(); check.eq(S.scissor, nil); check.eq(S.calls(1) >= 0, true)
 end)
+
+-- after KH2's start scene (cl_boss.lua): FOOTAGE P3, pictures 16 to 18 of 30 a second: 3 and 5 GFR in the gauge's tip looks in from the right, at 7 it stands; the Drive digits fly in anew
+check.run("test_hud_anew", function()
+	local S = formHud()
+	S.calls(200)
+	local M = S.K.HudDraw.mesh
+	local still, out = S.box(), 218 * require("kh2sora.core.hudlayout").frame(ScrW(), ScrH()).ux
+	local menu = 0; S.K.CMenuAnew = function() menu = menu + 1 end
+	S.logs = {}; S.cv.kh2sora_debug_hud = 1
+	local made = M.made
+	S.K.HudAnew(); check.eq(menu, 1, "the command menu too")
+	local at = {}
+	for g = 1, 9 do S.paint(); at[g] = S.box() - still end
+	check.near(at[3], out, out * 0.01, "still outside, all but its tip"); check.near(at[5], 196 / 218 * out, out * 0.01)
+	for g = 2, 9 do check.eq(at[g] <= at[g - 1], true, "never back") end
+	check.eq(at[7], 0); check.eq(at[9], 0)
+	check.eq(S.seen("ev=intro"), 1, "the Drive gauge's own coming in"); check.eq(M.made - made < 12, true, "nothing else is built again: " .. M.made - made)
+	S.calls(200); check.eq(S.box(), still, "as before")
+end)

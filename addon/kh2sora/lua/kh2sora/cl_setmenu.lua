@@ -62,6 +62,8 @@ function env.def(name)
 	local c = cv(name)
 	return c and c:GetDefault() or nil
 end
+env.songs = function() return KH2Sora.OwnSongList and KH2Sora.OwnSongList() or {} end
+env.song_test = function() return KH2Sora.OwnSongTesting and KH2Sora.OwnSongTesting() end
 env.form_blades = function(key) return KH2Sora.FormKeyblades and KH2Sora.FormKeyblades(key) or nil end
 
 local function models() -- GMod's own list of player models; the chosen one is always in it
@@ -115,6 +117,7 @@ local function refresh()
 	local g2 = GetGlobal2String
 	env.bosses = g2 and g2("kh2sora_boss_list", "") or ""
 	env.boss_who = g2 and g2("kh2sora_boss_who", "") or ""
+	env.enemies, env.enemy_who = g2 and g2("kh2sora_enemy_list", "") or "", g2 and g2("kh2sora_enemy_who", "") or "" -- (sv_mob.lua)
 	env.boss_fight = g2 ~= nil and g2("kh2sora_boss_on", "") == "1"
 	local function fights(p) return p.GetNW2Float ~= nil and p:GetNW2Float("kh2sora_introt", 0) ~= 0 end -- (sv_boss.lua: from its start until he is out)
 	env.boss_in, env.boss_others = env.boss_fight and there and (fights(me) or me:Alive() and KH2Sora.TownGoesUp ~= nil and KH2Sora.TownGoesUp()), false
@@ -739,8 +742,10 @@ local function drawDrop(r)
 		local o, on = d.options[i], d.first + k == d.cur
 		if on then pill(1104, y, 630, 50, { 0, 110, 46 }) end
 		local c = o.grey and DIM or on and YELLOW or WHITE
-		local e = say(1136, y + 8, fit(o[2], 0.66, o.hint and 330 or 560), c, 0.66)
 		local more = o.grey and (type(o.grey) == "string" and o.grey or "not in your build") or o.hint
+		more = more and fit(more, 0.52, 450)
+		local room = more and 560 - width(more, 0.52) or 560 -- (1136 .. 1716, 20 between the two: a long name gives way to the reason)
+		local e = say(1136, y + 8, fit(o[2], 0.66, o.hint and math.min(330, room) or room), c, 0.66)
 		if more then say(math.max(e + 20, 1716 - width(more, 0.52)), y + 13, more, { 150, 190, 160 }, 0.52) end
 		hot(1104, y, 630, 54, { drop = i })
 	end

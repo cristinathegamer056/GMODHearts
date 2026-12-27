@@ -201,6 +201,11 @@ check.run("what it knows of the server and the build: off or missing is not on t
 	end
 	K.HasFile = function(p) return not p:find("axel", 1, true) and not p:find("town_tt07", 1, true) end; frame(40); check.eq(has("Data Axel"), false); check.eq(has("Data Roxas"), true); check.eq(has("tram"), false)
 	alone = false; cvars.sbox_maxnpcs = 0; K.HasFile = function(p) return not p:find("town", 1, true) end; frame(40); check.eq(has("Zombie"), false); cvars.sbox_maxnpcs = 10; frame(40); check.eq(has("Zombie"), true); alone = true; frame(40); check.eq(has("Twilight Town"), false); K.HasFile = function() return true end
+	local g0 = _G.GetGlobal2String
+	local list, who = "", "all"; _G.GetGlobal2String = function(k, d) return k == "kh2sora_enemy_list" and list or k == "kh2sora_enemy_who" and who or g0(k, d) end
+	local function note() frame(40); S.paint(); return K.WelcomePage.cards[3].note end
+	check.eq(note(), nil); list = "shadow=Shadow"; check.eq(note() ~= nil, true); alone, who = false, "admins"; check.eq(note() ~= nil, true, "an admin"); me.IsAdmin = function() return false end; check.eq(note(), nil, "he may not call them")
+	me.IsAdmin = function() return true end; alone, _G.GetGlobal2String = true, g0
 	map = "gm_twilight_town"; frame(40); check.eq(has("You are in it!"), true)
 	alone, me.IsAdmin = false, function() return false end; _G.GetGlobal2String = function(k, d) return k == "kh2sora_boss_list" and "roxas=Roxas" or k == "kh2sora_boss_who" and "admins" or d end; frame(40); check.eq(has("An admin can call Data Roxas"), true)
 	me.IsAdmin = function() return true end; K.CharacterOf = function() return "roxas" end; frame(40); S.paint(); check.eq(K.WelcomePage.cards[1].title, "You are Roxas now!"); K.CharacterOf = function() return "sora" end

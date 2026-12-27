@@ -1,7 +1,8 @@
 """The bosses the builder knows, one row each: what is a boss's own (his files, sheets, weapons, effects). The code is the same for all of them:
 builder/boss/bossbake.py (tables), sorabuild/steps/bakes.py (body), sorabuild/steps/fxrec.py (recorded effects), builder/gmod/* (the convert).
-A new boss = a row here, his files in sorabuild/kit/kh2_files.json + kh2_files_ps2.json, his sound bank in mine_sounds.py SE_BANK and his name in
+A new boss = a row here, his files in kh2_bosses.json (pickboss.py MORE) + sorabuild/kit/kh2_files_ps2.json, his sound bank in mine_sounds.py SE_BANK and his name in
 tools/Build-KH2.ps1 $Bosses.
+Heartless and Nobodies (builder/boss/mobs.py) are rows of BOSSES too, behind the bosses: every tool makes them the same way. names() = the bosses alone, MOBS = the others.
 
   python -I builder/boss/roster.py --files|--extras <name>     his files in <Out>\\out\\boss\\<name>, one a line (tools/Build-KH2.ps1)
 
@@ -22,13 +23,21 @@ tools/Build-KH2.ps1 $Bosses.
   played      elements whose frames our own player (gmod/ppp.py) makes in a PC build too, on the recording's pictures (gmod/ppprec.py own): trails whose
               ages the recorder loses, so that they would stick to him (D-BOSS-106). Only for those gmod/fxtrail.py's rule does not take: it finds by
               itself every trail that is equal to its recording but for lost ages (0); here: ages guessed wrong, places a little off
+  whole       elements with a ribbon of the kind the recorder cannot place (PPP 241, key byte 9 = 2; ppp.LEFT_OUT): a recording has scraps of it or
+              nothing. Our player draws them in both builds (gmod/ppprec.py whole)
   atkp        attack rows his script names where no scan sees it: the number goes through another thread's memory
+  keyhalf     {capture slot: inner entry of the Keyblade's own motion} like `blade`, for a Keyblade that stays in Sora's hand: its trail, its guard (a
+              window of a type 2 row: what meets it sparks) and its swing sounds (gen captures[slot].key)
   blade_se    the cues of the Keyblade's own sound bank that the rows of a blade Sora throws in his captures name (atkp sound 500000 + n)
 """
 import collections
+import os
 import sys
 
-Row = collections.namedtuple("Row", "obj pkg set2 hook hands ally_ids sheets voice mission fx fx_hands keep loops tail_late blade start capture_roots atkp blade_se played", defaults=((), (), (), ()))
+sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")))
+from boss import mobs  # noqa: E402
+
+Row = collections.namedtuple("Row", "obj pkg set2 hook hands ally_ids sheets voice mission fx fx_hands keep loops tail_late blade start capture_roots atkp blade_se played whole keyhalf", defaults=((), (), (), (), (), {}))
 
 HANDS_PKG = "kh2_sixth"   # the package of the PC game that holds the weapons' objects (DATA kh2pick probe: W_EX010_ROXAS_*)
 
@@ -88,7 +97,29 @@ BOSSES = {
         played=(23, 24, 25),              # DATA: flames that trail behind his hands and chakrams (PPP command 241)
         atkp=(1989,),                     # DATA his script L1543: the flat dive's trail of fire
         blade_se=(14,)),                  # DATA 00battle atkp 2033 / 2034 (Burst Frontier): 500014
+    # Sephiroth. KH2 has him once: level 80, no Data fight. Its characters of a world are N_ (as Leon, Cloud); the engine goes by the type (3 = boss)
+    "sephiroth": Row(
+        obj="N_HB630",                    # DATA 00objentry 0x8B6; ard/us/hb01.ard b_60 spawns him
+        pkg="kh2_sixth",                  # DATA the names in the PC packages' .hed files
+        set2=None, hook=None,             # DATA: one motion set; its nested entries 252 to 254 are Sora's halves (Block, the blow stopped, held)
+        hands={}, ally_ids={},            # DATA: his sword is a bone and a mesh of his body
+        sheets={"story": 140},            # DATA: btlobj_set_sheet 140
+        voice="sephiroth",                # DATA: his .a.us names it in a type-34 entry
+        mission="msn/us/HB01_MS601.bar",
+        fx="nhb630", fx_hands={},
+        keep=list(range(64)),             # DATA PAX: all 64 elements
+        whole=(44,),                      # DATA: three trails of light behind him in the Flash's dash (motion 204, GFR 44)
+        loops=[0, 2] + list(range(23, 34)) + [35, 36, 50],   # DATA his PAX's DPD flags bit 0
+        tail_late={},
+        blade={},
+        keyhalf={252: 7, 253: 7},         # DATA entry 7 = "0011": atkp 1719 (type 2, RefactSelf 2: the deflect that only sparks) all through both, 253: the
+                                          # trail GFR 0 to 44 and six swings; 254 (he is struck) has none
+        start="re_hb01_ms601",            # DATA HB01_MS601.bar, its first event
+        capture_roots=(253,)),            # DATA: half a turn, GFR 40 to 60; the other two do not move him
 }
+
+MOBS = tuple(mobs.ROWS)
+BOSSES.update({_n: Row(**dict(mobs.COMMON, **_r)) for _n, _r in mobs.ROWS.items()})
 
 FILES = ["ai.bdx", "model.bin", "skel.txt", "motion.bin", "pose.bin"]
 SET2_FILES = ["motion_2.bin", "pose_2.bin"]
@@ -97,7 +128,13 @@ ALLY_FILES = ["model.bin", "pose.bin", "skel.txt"]
 
 
 def names():
-    return tuple(BOSSES)
+    """the bosses: who has a fight, a page, a line of his own in Setup"""
+    return tuple(n for n in BOSSES if n not in MOBS)
+
+
+def is_mob(name):
+    """a Heartless or a Nobody, no boss"""
+    return name in MOBS
 
 
 def name_of(row):
@@ -108,10 +145,19 @@ def name_of(row):
     raise KeyError("not a row of the roster: %s" % row.obj)
 
 
+# the same for Sora's own files. DATA P_EX100_HTLF.a.us 17: the smoky bands of Anti Form's F310 (motion 161, GFR 24), half of them of that kind
+SORA_WHOLE = {"obj/P_EX100_HTLF.a.us": (17,)}
+
+
+def whole(rel):
+    """the elements of the effect file `rel` that our player draws whatever the recorder caught (a boss's row, SORA_WHOLE); () for any other file"""
+    return next((r.whole for r in BOSSES.values() if rel == "obj/%s.a.us" % r.obj), SORA_WHOLE.get(rel, ()))
+
+
 def chain(row):
     """does the fight hang on Sora's halves of his reaction commands (a thrown blade that must hit, a path he must take)? Then a build without
-    their files has no such boss: he could not be beaten in it"""
-    return bool(row.blade or row.capture_roots)
+    their files has no such boss: he could not be beaten in it. Never so with a Heartless or a Nobody"""
+    return bool(row.blade or row.capture_roots) and not any(BOSSES.get(n) is row for n in MOBS)
 
 
 def outputs(name):
@@ -122,6 +168,8 @@ def outputs(name):
 def extras(name):
     """the files that cost only themselves when they are not there: his capture motions on Sora's skeleton (plan 4 Task 7), his weapons as models
     of their own (D-BOSS-55)"""
+    if is_mob(name):
+        return CAPTURE_FILES[:2 if BOSSES[name].capture_roots else 1] if mobs.CAPTURES[name] else []
     return ([] if chain(BOSSES[name]) else CAPTURE_FILES[:1]) + ["ally_%s_%s" % (h, f) for h in BOSSES[name].hands for f in ALLY_FILES]
 
 

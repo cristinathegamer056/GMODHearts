@@ -66,6 +66,7 @@ def actor_rows(recipe, actor):
     return a if a and a.get("slots") else None
 
 
+CUTS = ("sephiroth",)   # whose lines cut each other on a PS2 build (D-BOSS-300). FOOTAGE: his combo's second line, heard in 18 of 18 on the PS2, in 0 of 7 on the HD version
 WEAPON = 500   # a sound id 500000 + n: cue n of the hand's weapon bank (EXE); no such bank: the id as it is
 
 
@@ -74,6 +75,7 @@ def boss_section(snd, table, use):
       se = {[KH2 id] = files key}: every cue of his own bank this build has a clip for, and the 500xxx ids he uses
       voice = {[cue] = files key}: every cue of his voice bank with a clip
       trig = {[motion name] = {{GFR, "se" | "voice" | "step" | "row", id}, ..}}, len = {[motion name] = {len, loop_top}} (GFR)
+      cuts = true (CUTS, PS2 build): a line of his always cuts one of the same priority (cl_bosssnd.lua speak)
     An id or cue without a clip is in neither map: silent, as in KH2 (se393 37 / 51 / 61 / 62: DATA)."""
     def cues(bank):
         return {int(k[len(bank) + 1:]): k for k in table if k.startswith(bank + "#")}
@@ -87,6 +89,10 @@ def boss_section(snd, table, use):
             se[i] = use(key)
     vo = cues("voice/us/battle/%s.win32.scd" % snd["voice"])
     trig = snd.get("trig") or {}
+    for r in trig.values():
+        for _f, kind, i in (x[:3] for x in r["rows"]):   # Sora's own Keyblade in his halves (Sephiroth's Block)
+            if kind == "swing" and "se/se%d.win32.scd#%d" % (WEAPON, i) in table:
+                use("se/se%d.win32.scd#%d" % (WEAPON, i))
     return {"se": se, "voice": {i: use(vo[i]) for i in sorted(vo)}, "trig": {n: r["rows"] for n, r in trig.items()},
             "len": {n: [r["len"], r["loop_top"]] for n, r in trig.items()}}
 
@@ -207,8 +213,8 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
     if "se/se500.win32.scd#10" in table:
         effects["wall"] = use("se/se500.win32.scd#10")
 
-    # --- a Drive orb lands / is taken (se000 #30 / #31, EXE): entities/kh2sora_driveorb.lua, at its place
-    for n in ("orb_land", "orb_get"):
+    # --- a Drive, HP or MP orb lands / is taken (se000, EXE): entities/kh2sora_driveorb.lua, at its place
+    for n in ("orb_land", "orb_get", "hporb_land", "hporb_get", "mporb_land", "mporb_get"):
         if (sysd.get(n) or {}).get("sound") in table:
             effects[n] = use(sysd[n]["sound"])
 
@@ -239,6 +245,9 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
 
     # --- the bosses' own sounds (plan 5 Task 7): bosses = {name: his json's "snd"}
     boss = {n: boss_section(s, table, use) for n, s in (bosses or {}).items()}
+    for n in CUTS if ps2_baked else ():
+        if n in boss:
+            boss[n]["cuts"] = True
     # the hit of a Keyblade thrown in his capture (roster blade_se): sv_boss.lua sends it as a swing's, so it is one of `hit` and kbsounds.py brings
     # the other Keyblades' own
     for n in sorted({c for b in boss if b in roster.BOSSES for c in roster.BOSSES[b].blade_se}):

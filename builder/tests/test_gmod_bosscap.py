@@ -58,13 +58,24 @@ class Sequences(unittest.TestCase):
 
     def test_every_boss_of_the_roster(self):
         """Axel's come after Roxas'; a build without him costs only his"""
-        self.assertEqual(tuple(bosscap.BOSSES), ("roxas", "axel"))
+        self.assertEqual(tuple(bosscap.BOSSES), ("roxas", "axel", "sephiroth", "shadow", "dusk", "soldier", "neoshadow"))
         d = bake({252: 3}, {252: 4})
         seqs, lines = self.run_it(d, bosses=bosscap.BOSSES)
         self.assertEqual((list(seqs), len([ln for ln in lines if ln.startswith("WARNING boss axel: ")])), (["roxas_cap252"], 1))
         shutil.copytree(os.path.join(d, "out", "boss", "roxas"), os.path.join(d, "out", "boss", "axel"))
         os.rename(os.path.join(d, "out", "boss", "axel", "roxas.json"), os.path.join(d, "out", "boss", "axel", "axel.json"))
         self.assertEqual(list(self.run_it(d, bosses=bosscap.BOSSES)[0]), ["roxas_cap252", "axel_cap252"])
+
+    def test_a_kind_nobody_holds_sora_in(self):
+        """the Shadow: his table names no capture, so nothing is missing: no line"""
+        d = bake({252: 3}, {252: 4})
+        p = os.path.join(d, "out", "boss", "roxas")
+        os.remove(os.path.join(p, "capture_pose.bin"))
+        with open(os.path.join(p, "roxas.json"), "w", encoding="utf-8") as f:
+            f.write('{"captures": {}}')
+        os.rename(os.path.join(p, "roxas.json"), os.path.join(p, "shadow.json"))
+        os.rename(p, os.path.join(d, "out", "boss", "shadow"))
+        self.assertEqual(self.run_it(d, bosses=("shadow",)), ({}, []))
 
     def test_name_rule(self):   # the server's name for it (core/bosscmd.lua BossCmd.hold_seq)
         self.assertEqual(bosscap.seq_name("roxas", 253), "roxas_cap253")

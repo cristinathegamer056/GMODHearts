@@ -453,6 +453,8 @@ def main(argv):
             ap.error("--kitlist, --list and --recipe are needed without --survey")
         with open(a.kitlist, encoding="utf-8") as fh:
             kitlist = json.load(fh)
+        with open(os.path.join(os.path.dirname(HERE), "boss", "kh2_bosses.json"), encoding="utf-8") as fh:   # optional on the PC
+            kitlist["files"] += json.load(fh)["files"]
         with open(a.list, encoding="utf-8") as fh:
             lst = json.load(fh)
         with open(a.recipe, encoding="utf-8") as fh:

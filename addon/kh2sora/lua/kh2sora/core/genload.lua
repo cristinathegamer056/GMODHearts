@@ -26,7 +26,7 @@
 --
 -- Readers on main 4660eaf+ (release Task 0), all moved here:
 --   shared  sh_move.lua: rootmotion, combat, forms, <form>_combat, blade, <form>_blade (wall rebound)   sv_combat.lua (server):
---           blade, <form>_blade, kbreach, hitlines (GenLoad.SERVER_ONLY)
+--           blade, <form>_blade, kbreach, hitlines, prize (GenLoad.SERVER_ONLY)
 --   drawn   cl_parts.lua: scalekeys, <form>_scalekeys   cl_sound.lua: sounds, <form>_sounds   cl_fx.lua: fx, blade
 --           (trail / spark windows), <form>_blade
 --           fxdrive   cl_hud.lua: hud
@@ -37,6 +37,7 @@
 --   GenLoad.content(src) -> src without the whole "--" lines at its top (what publish / read hash)
 --   GenLoad.known_rels(form_defs) -> { rel, ... }   every gen table a build can have (form_defs = Forms.DEFS)
 --   GenLoad.map_only(rel) -> bool          the tables of the town map: published and read only where it stands
+--   GenLoad.own_only(rel) -> bool          a boss's room with a file of its own (gen/arena_<boss>.lua, over 1 MB): each PC reads its own, so the server neither hashes nor names it
 --   GenLoad.state(server_hash, my_hash) -> "match" | "differ" | "missing" | "server_none"
 --   GenLoad.decide(state, ownbuild, shared) -> "use" | "skip"   ownbuild false: "use" (main's path decides by itself);
 --     shared: "use" only on "match"; drawn: "use" unless "missing"
@@ -98,10 +99,11 @@ local BASE_TABLES = { "blade", "board", "bodyvol", "combat", "forms", "fx", "fxd
 	"keyblades", "magic", "music", "rootmotion", "scalekeys", "sounds" }
 -- the server's alone: no hash is published, no client reads it (it differs between a PC and a PS2 disc build: D-HIT-1)
 -- (plan 2 Task 7: soralevel.lua, the boss fights' "Sora level": one brain on the server, the clients never use it)
-GenLoad.SERVER_ONLY = { ["kh2sora/gen/hitlines.lua"] = true, ["kh2sora/gen/soralevel.lua"] = true }
+GenLoad.SERVER_ONLY = { ["kh2sora/gen/hitlines.lua"] = true, ["kh2sora/gen/soralevel.lua"] = true, ["kh2sora/gen/prize.lua"] = true }
 -- the town map's ground (core/town.lua Town.AREAS). Not in known_rels: on every other map nobody reads or hashes them; sv_town.lua publishes the one that
 -- stands, each client reads its own as a shared table. A town_<key>_pic.lua is each PC's own ("mine") and never published
 function GenLoad.map_only(rel) return rel:find("^kh2sora/gen/town_") ~= nil end
+function GenLoad.own_only(rel) return rel:find("^kh2sora/gen/arena_") ~= nil end
 local FORM_TABLES = { "blade", "combat", "rootmotion", "scalekeys", "sounds" }
 function GenLoad.known_rels(defs)
 	local out = {}

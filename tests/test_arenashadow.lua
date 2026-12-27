@@ -23,7 +23,7 @@ check.run("the height: his feet; held high by a capture: his hips", function()
 	check.eq(S.lift(10, 43, 10), 0) check.eq(S.lift(60, 93, 10), 50) check.eq(S.lift(10, 20, 10), 0, "he kneels") check.eq(S.lift(10, 155, 10), 100) check.eq(S.lift(10, nil, 10), 0)
 end)
 check.run("how sharp: as KH2's own pictures; every one has its own place on the page", function()
-	check.eq(S.px("fighter"), 128) check.eq(S.px("roxas"), 128) check.eq(S.px("axel"), 64) check.eq(S.px("weapon"), 64)
+	check.eq(S.px("fighter"), 128) check.eq(S.px("roxas"), 128) check.eq(S.px("axel"), 64) check.eq(S.px("weapon"), 64) check.eq(S.px("dusk"), 64) check.eq(S.px("soldier"), 64)
 	local seen = {}
 	for i = 1, S.MAX do
 		local ax, ay = S.tile(i, 64)

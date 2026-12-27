@@ -1,4 +1,4 @@
--- core/hem.lua: the hem of Roxas' jacket on Sora's body (decided, 2026-12-24: it stands out as he stands, goes through him in Final Form and in the roll)
+-- core/hem.lua: the hem of Roxas' jacket on Sora's body (it stands out as he stands, goes through him in Final Form and in the roll)
 local check = require("lib.check")
 local Hem = require("kh2sora.core.hem")
 local function near(a, b, e, l) check.eq(math.abs(a - b) <= (e or 1e-6), true, (l or "") .. " " .. a .. " ~ " .. b) end
@@ -12,7 +12,7 @@ local function tip(m, l) return m[4] + m[3] * l, m[8] + m[7] * l, m[12] + m[11] 
 local function body(bend)
 	local b = Hem.body()
 	b.back, b.chest = mat({ 0, 0, 0 }), mat({ 0, 5, 0 }, "x", bend or 0)
-	b.hips = { 1, 0, 0, 0, 0, -1, 0, -5.55, 0, 0, -1, -0.3 }
+	b.hips = { 0, 0, 1, 0, 0, -1, 0, -5.55, 1, 0, 0, -0.3 } -- (DATA: x ahead, y down, z to his side)
 	b.hipR, b.kneeR, b.hipL, b.kneeL = mat({ 3, -5.7, 0 }), mat({ 3, -11.7, 0 }), mat({ -3, -5.7, 0 }), mat({ -3, -11.7, 0 })
 	return b
 end
@@ -106,6 +106,41 @@ check.run("walking (a bit of the black shirt popped through at the bottom of the
 	end
 end)
 
+check.run("his hips are wide, not deep (until 2026-12-26 the oval lay across him: x of that joint points ahead)", function()
+	local CM, b = 1 / 2.54, body(0)
+	for _, k in ipairs({ "back", "hipR", "kneeR", "hipL", "kneeL", "belly" }) do b[k] = { unpack(b[k]) }; b[k][8] = b[k][8] - 100 end -- (the hips alone)
+	-- a stick straight down whose tip stands so far from their middle, at the height of the shirt's edge
+	local function inside(i, x, z) local m = { 0, 0, 0, x * CM, 0, 0, -1, -5.55 + 5.4, 0, 0, 0, -0.3 + z * CM }; m[1], m[10] = 1, 1; return Hem.lift(b, m, 5.4, i) > 0 end
+	check.eq(inside(4, 16, 0), true, "16 cm to his side: in his shirt"); check.eq(inside(4, 19.5, 0), false); check.eq(inside(1, 0, -12), true, "12 cm behind"); check.eq(inside(1, 0, -14.5), false, "14.5 cm behind: outside, nothing to lift")
+end)
+
+check.run("a front corner in the guard rises as fast as one without a limit (review, 2026-12-26: it came late out of his thigh), in the run slowly", function()
+	local b = body(0)
+	local function step(most)
+		local st, o = Hem.state(), {}
+		Hem.tick(st, 0); Hem.clear(o, b, stick(2, { 0, 1, 7 }), 6.4, 2, st, most); Hem.tick(st, 1 / 60); Hem.clear(o, b, stick(2, { 0, 4, 1 }), 6.4, 2, st, most)
+		return math.deg(st.lift[2])
+	end
+	near(step(Hem.most("guard", 2)), step(nil), 1e-9); near(step(nil), 12, 1e-6, "720 degrees a second"); near(step(Hem.most("run", 2)), 4, 1e-6, "240")
+end)
+
+check.run("the cloth between two corners: no black shirt through the white at his back in the battle stance", function()
+	local CM = 1 / 2.54
+	local b = body(0); b.belly = mat({ 0, 1.9, 0 })
+	-- two neighbours at his left back, both sticks just outside the waist's ring, their straight middle inside of it
+	local all = {}; for i = 1, 9 do all[i] = stick(1, { 0, 1.9 + 3.3, -60 }) end -- (the others: far away)
+	local a8, a9 = math.rad(20), math.rad(75) -- round him from his side to his back
+	local function at(i, a) local r = 9.6 * CM; local m = { 0, 0, 0, -math.cos(a) * r * 1.02, 0, 0, -1, 1.9 + 3.3, 0, 0, 0, -math.sin(a) * r * 0.9 }
+		local o = ({ [8] = { -0.4163, 0.9092 }, [9] = { -0.8630, 0.5052 } })[i]; local ox, oz = -math.cos(a), -math.sin(a) -- its way out
+		-- z down, x and y so that OUT comes to lie on (ox, 0, oz)
+		local qx, qz = oz, -ox; m[1], m[9], m[2], m[10] = o[1] * ox - o[2] * qx, o[1] * oz - o[2] * qz, o[2] * ox + o[1] * qx, o[2] * oz + o[1] * qz; return m end
+	all[8], all[9] = at(8, a8), at(9, a9)
+	for k in pairs(Hem.JOINTS) do if k ~= "belly" then b[k] = { unpack(b[k]) }; b[k][8] = b[k][8] - 100 end end -- (the waist alone)
+	local alone8, alone9 = Hem.lift(b, all[8], 5.913, 8), Hem.lift(b, all[9], 5.476, 9); near(alone8, 0, 1e-9, "each by itself is outside"); near(alone9, 0, 1e-9)
+	local u8, u9 = Hem.lift(b, all[8], 5.913, 8, all), Hem.lift(b, all[9], 5.476, 9, all); check.eq(u8 > math.rad(1) and u9 > math.rad(1), true, "both go out a little: " .. math.deg(u8) .. ", " .. math.deg(u9)); check.eq(u8 < math.rad(30) and u9 < math.rad(30), true)
+	near(Hem.lift(b, all[4], 5.913, 4, all), 0, 1e-9, "the others stay")
+end)
+
 check.run("left alone (the hover): untouched, and what lift there was sinks away softly", function()
 	local b, m = body(0), stick(1, { 0, 4, -2.5 })
 	local o, st = rested(b, m, 5, 1); local up = st.lift[1]; check.eq(up > math.rad(8), true, "lifted before")
@@ -120,8 +155,9 @@ check.run("his front corners in his own run and jump (review, 2026-12-26: a stif
 		for _, i in ipairs({ 2, 3, 6, 7 }) do near(Hem.most(n, i), math.rad(12), 1e-9, n) end
 		for _, i in ipairs({ 1, 4, 5, 8, 9 }) do check.eq(Hem.most(n, i), nil, n .. ": his back as far as it takes") end
 	end
-	for _, n in ipairs({ "jump", "hjump", "jump_b4" }) do check.eq(Hem.most(n, 2), 0, n); check.eq(Hem.most(n, 1), nil, n) end
-	for _, n in ipairs({ "walk", "bwalk", "idle", "guard", "a300", "fall" }) do check.eq(Hem.most(n, 2), nil, n .. ": untouched by it") end
+	for _, n in ipairs({ "jump", "hjump", "jump_b4" }) do check.eq(Hem.most(n, 2), 0, n); check.eq(Hem.most(n, 1), n == "hjump" and 0 or nil, n) end
+	for _, n in ipairs({ "walk", "bwalk", "idle", "guard", "a300", "fall" }) do near(Hem.most(n, 2), math.rad(55), 1e-9, n .. ": not higher than before"); check.eq(Hem.most(n, 1), nil, n) end
+	for i = 1, 9 do check.eq(Hem.most("hover_b16", i), 0) end
 	-- the thigh up through the hem once every 40 pictures
 	local b, st, o, was, top, step = body(0), Hem.state(), {}, nil, 0, 0
 	Hem.tick(st, -1); Hem.clear(o, b, stick(2, { 0, 1, 7 }), 6.4, 2, st, Hem.most("run", 2)) -- (seen before)
@@ -136,7 +172,7 @@ check.run("his front corners in his own run and jump (review, 2026-12-26: a stif
 end)
 
 check.run("not drawn for more than half a second: as he is there now, at once", function()
-	local b, m = body(0), stick(2, { 0, 4, 2.5 }); local full = Hem.lift(b, m, 5, 2); check.eq(full > math.rad(24), true)
+	local b, m = body(0), stick(2, { 0, 4, 1 }); local full = Hem.lift(b, m, 5, 2); check.eq(full > math.rad(24), true)
 	local st, o = Hem.state(), {}
 	Hem.tick(st, 3); Hem.clear(o, b, m, 5, 2, st); near(st.lift[2], full, 1e-9, "the first picture"); Hem.tick(st, 3); Hem.clear(o, b, m, 5, 2, st); near(st.lift[2], full, 1e-9, "asked again")
 	local free = body(0); for k in pairs(Hem.JOINTS) do free[k][8] = free[k][8] - 100 end
@@ -174,6 +210,36 @@ check.run("a player made small or big (SetModelScale): the bones carry his size"
 	near(Hem.size(mat({ 9, 9, 9 }, "x", 33)), 1)
 	local m = Hem.times({}, mat({ 1, 2, 3 }, "y", 40), 2); near(Hem.size(m), 2); near(m[8], 4, 1e-6, "his place too")
 	near(Hem.size(Hem.times({}, m, 1 / Hem.size(m))), 1)
+end)
+
+check.run("bent far forward the hem goes along with the low back, turned and moved (user: black shirt through the white jacket when he jumps)", function()
+	local function bent(deg) local b = body(deg); return b, Hem.bent(b) end
+	local _, w = bent(0); check.eq(w, 0, "upright: KH2's as it is"); _, w = bent(15); check.eq(w, 0); _, w = bent(55); check.eq(w, 1, "Sora's jump"); _, w = bent(35); near(w, 0.5, 1e-6, "half way")
+	local was = 0
+	for d = 0, 90 do local _, v = bent(d); check.eq(v >= was and v - was < 0.06, true, "no step at " .. d); was = v end
+	for _, move in ipairs({ "jump", "hjump" }) do
+		for i = 1, #Hem.BONES do
+			local q, b = Hem.hangs(move)[Hem.part(i)], body(70); local m = mat({ 1, 2, 3 }, "y", 25)
+			-- his body bent as his own is there: the hem stays where KH2 has it, to the hair
+			b.chest = Hem.mul({}, b.back, q); near(Hem.size(b.chest), 1, 1e-3, "a turn, no more")
+			local o = Hem.carry({}, b, q, 1, m); for k = 1, 12 do near(o[k], m[k], 5e-3, "bone " .. i) end
+			-- Sora's chest further forward: it hangs on the back as if the chest had not gone
+			local home = Hem.mul({}, b.chest, mat({ 0, -3, -2 }, "x", 10))
+			b.chest = Hem.mul({}, mat({ 0, 4, 6 }, "x", 50), b.chest); local now = Hem.mul({}, b.chest, mat({ 0, -3, -2 }, "x", 10))
+			o = Hem.carry({}, b, q, 1, now); for k = 1, 12 do near(o[k], home[k], 2e-2, "back " .. i) end
+			o = Hem.carry({}, b, q, 0, now); for k = 1, 12 do near(o[k], now[k], 1e-6, "none of it") end
+			o = Hem.carry({}, b, q, 0.5, now); near(o[4], (now[4] + home[4]) / 2, 2e-2); near(o[8], (now[8] + home[8]) / 2, 2e-2); near(Hem.size(o), 1, 1e-3, "half way is a turn too")
+			o = Hem.carry(now, b, q, 1, now); for k = 1, 12 do near(o[k], home[k], 2e-2, "into itself") end
+		end
+	end
+	for i = 1, #Hem.BONES do check.eq(Hem.part(i), (i == 2 or i == 3 or i == 6 or i == 7) and 2 or 1, "his front corners have their own place") end
+	for _, n in ipairs({ "jump", "jump_b8", "land", "fall" }) do check.eq(Hem.hangs(n) == Hem.hangs("jump") and Hem.hangs(n)[3], 0, n .. ": as far as he bends") end
+	for _, n in ipairs({ "hjump", "hjump_b4" }) do check.eq(Hem.hangs(n)[3], 1, n .. ": all the way, he only bends 25 degrees after the flip and his back lay bare") end
+	for _, n in ipairs({ "glide", "glide_l", "glide_r_b16" }) do check.eq(Hem.hangs(n)[3], 1, n); check.eq(Hem.most(n, 1), 0, n .. ": fitted, no lift") end
+	for _, n in ipairs({ "jump", "fall", "hjump" }) do check.eq(Hem.hangs(n, true), false, n .. " in a Drive Form: not his") end
+	check.eq(Hem.hangs("glide", true) == Hem.hangs("glide"), true, "Final glides as he does")
+	for _, n in ipairs({ "idle", "run", "a300", "hover", "jump_x", "board_jump" }) do check.eq(Hem.hangs(n), false, n) end
+	check.eq(Hem.hangs(nil), false)
 end)
 
 check.run("which moves of his own are turned: those in which he stands or steps", function()
@@ -228,12 +294,13 @@ check.run("the Nobody sign lies on the shirt, whole (user: it goes through his b
 end)
 
 check.run("no garbage", function()
+	local ALL9 = {}; for i = 1, 9 do ALL9[i] = stick(1, { 0, 4, -3 }) end
 	local b, rest, o, d, st, T = body(10), mat({ 0, -1, 3 }, "x", 80), {}, {}, Hem.state(), {}
 	local r = Hem.mul({}, b.chest, rest)
 	local function work(n)
 		for f = 1, n do
 			b.back = f % 2 == 0 and b.hipR or b.hipL -- (a turn past the limit, too)
-			Hem.tick(st, f / 60); Hem.lean(T, b, st); Hem.loose(o, T, b, rest, r); Hem.clear(o, b, o, 6, 2, st); Hem.turn(d, b, EYE, 0.5); Hem.front(d, b, Hem.FRONT[1], r); Hem.sign(d, b.chest, r)
+			Hem.tick(st, f / 60); Hem.lean(T, b, st); Hem.loose(o, T, b, rest, r); Hem.clear(o, b, o, 6, 2, st, nil, ALL9); Hem.turn(d, b, EYE, 0.5); Hem.carry(d, b, Hem.hangs("hjump")[1], 0.2 + 0.6 * Hem.bent(b), r); Hem.hangs("jump_b8"); Hem.front(d, b, Hem.FRONT[1], r); Hem.sign(d, b.chest, r)
 		end
 	end
 	work(5000) -- (LuaJIT's own traces are made)

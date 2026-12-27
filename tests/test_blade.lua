@@ -558,6 +558,49 @@ check.run("hitlines_laid_over_the_plain_lines", function()
 	Blade.set_data(nil, "hl")
 end)
 
+-- D-BOSS-46: a boss or a Heartless hits Sora on one of the five balls of his body (DATA P_EX100*.mdlx, collision rows 4 to 8), as he hits them on theirs
+check.run("a hit on Sora: on the first ball of his body that the attack meets, never at his soles", function()
+	local K = require("kh2sora.core.units").KHCM_PER_UNIT
+	local function V(x, y, z) return { x = x, y = y, z = z } end
+	local l = Blade.body(0, V(100, 200, 50), 0)
+	check.eq(#l, 5); check.eq(Blade.BODY[1].bone, 140, "the head comes first in the file")
+	check.near((l[1].z - 50) * K, 117.5, 0.01); check.near((l[1].x - 100) * K, 19.5, 0.01, "ahead"); check.near((l[1].y - 200) * K, -10.3, 0.01, "to his right"); check.near(l[1].r * K, 16, 1e-6)
+	local t = Blade.body(0, V(100, 200, 50), 90); check.near((t[1].y - 200) * K, 19.5, 0.01, "he looks along y"); check.near((t[1].x - 100) * K, 10.3, 0.01)
+	-- a launcher's blade, its ball of 45 cm far under the ground in front of him: his legs are the nearest. The spark was at his soles, and the ground cut it
+	local from = V(100 + 200 / K, 200, 50)
+	local q, yaw, i = Blade.on_body(l, V(100 + 60 / K, 200, 50 - 80 / K), 45 / K, from, V(100, 200, 50))
+	check.eq(i, 2, "a leg"); check.eq((q.z - 50) * K > 28, true, "at " .. (q.z - 50) * K .. " cm"); check.near(math.abs(yaw), 180, 1e-6, "from the attacker to him")
+	-- a large ball that meets several: the first in the file, on its side, at its height
+	q, yaw, i = Blade.on_body(l, V(100 + 100 / K, 200 - 10.3 / K, 50 + 117.5 / K), 500 / K, from, V(100, 200, 50))
+	check.eq(i, 1); check.near((q.x - 100) * K, 19.5 + 16, 0.01); check.near((q.z - 50) * K, 117.5, 0.01)
+	-- which ball a sent place is on: its way out of that ball stays the same on another pose
+	for n = 1, 5 do
+		local b = l[n]
+		local k, w = Blade.on_which(l, V(b.x + b.r * 0.6, b.y, b.z - b.r * 0.8)); check.eq(k, n); check.near(w.x, b.r * 0.6, 1e-9); check.near(w.z, -b.r * 0.8, 1e-9)
+	end
+	-- the forms stand in their own way: Final hovers, Anti crouches
+	local Forms = require("kh2sora.core.forms")
+	local low, high = Blade.body(Forms.ID.anti, V(0, 0, 0), 0)[1].z * K, Blade.body(Forms.ID.final, V(0, 0, 0), 0)[1].z * K
+	check.near(low, 81.4, 0.01); check.near(high, 160.6, 0.01); check.eq(#Blade.body(99, V(0, 0, 0), 0), 5, "one we do not know: as he is without a form")
+end)
+
+check.run("sv_boss.lua showHit: Sora on his body, anybody else in his box", function()
+	local U = require("kh2sora.core.units")
+	local f = assert(io.open("addon/kh2sora/lua/kh2sora/sv_boss.lua", "rb")); local src = f:read("*a"):gsub("\r\n", "\n"); f:close()
+	local mt = {}; mt.__add = function(a, b) return setmetatable({ x = a.x + b.x, y = a.y + b.y, z = a.z + b.z }, mt) end
+	local function V(x, y, z) return setmetatable({ x = x, y = y, z = z }, mt) end
+	local sent
+	local env = setmetatable({ M = { Blade = Blade, Units = U, BossFight = { handle = function() return 7 end } }, CurTime = function() return 0 end, queueFx = function(_, _, l) sent = l[1] end,
+		KH2Sora = { IsSora = function(p) return p.sora end } }, { __index = _G })
+	local showHit = setfenv(assert(loadstring(src:match("(local function showHit.-\nend\n)") .. " return showHit")), env)()
+	local p = { sora = true, GetPos = function() return V(0, 0, 0) end, GetYaw = function() return 0 end, OBBMins = function() return V(-16, -16, 0) end, OBBMaxs = function() return V(16, 16, 72) end }
+	local fight = { ent = { GetPos = function() return V(100, 0, 0) end }, run = {} }
+	local low = V(20, 0, -40)
+	showHit(fight, { id = 1, rad = 45 }, p, { effect = 6 }, low); check.eq(sent[6] * U.KHCM_PER_UNIT > 28, true, "his leg"); check.near(math.abs(sent[7]), 180, 1e-6)
+	p.sora = false; showHit(fight, { id = 1, rad = 45 }, p, { effect = 6 }, low); check.near(sent[6], 0, 1e-6, "a player without KH2's body: his box")
+	sent = nil; showHit(fight, { id = 1 }, p, { effect = 0 }, low); check.eq(sent, nil)
+end)
+
 check.run("test_contact_kh2", function()
 	-- finalfx: KH2's hit spark place (EXE): on the target's own round shape, towards the attack sphere, at its height
 	local mn, mx = V(-16, -16, 0), V(16, 16, 72)

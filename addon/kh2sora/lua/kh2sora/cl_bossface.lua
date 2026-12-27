@@ -18,7 +18,7 @@ local Rt = include("kh2sora/cl_rtback.lua")
 
 local cvOn, cvDebug, cvPic = GetConVar("kh2sora_face"), GetConVar("kh2sora_debug_face"), GetConVar("kh2sora_debug_face_pic") -- cl_face.lua's
 local FAR = 500 -- units, as Sora's: the copy has no smaller versions, it would flicker
-local SIZE = 256 -- the skin
+local SIZE = 256 -- the skin (body.sw x body.sh when it is another, on the picture body.tex: Sephiroth 512 x 256, picture 0; else 1)
 local ATLAS = 512 -- builder/gmod/face.py SIZE
 local RECS = 8 -- motion records kept (cl_boss.lua's number)
 
@@ -28,23 +28,28 @@ KH2Sora.GenLoad:when("kh2sora/gen/face.lua", { mine = true, once = true }, funct
 -- boss -> { due = `face` and `death` records to come, held, scene (Play.age's), recs = motion records, eyes, mouth = their scripts' states, t, f = his copy,
 --   idx, key }
 local per = {}
-local free, made = {}, 0 -- size -> his free copies (1 = the small skin's; more: the PC version's sharper face, core/face.lua Face.size)
-local function copy(size)
-	local q = free[size]
-	if q and #q > 0 then return table.remove(q) end
+local free, made = {}, 0 -- width x height -> the free copies
+local function copy(body, size) -- size: 1 = the small skin's; more: the PC version's sharper face, core/face.lua Face.size
+	local w, h = (body.sw or SIZE) * size, (body.sh or SIZE) * size
+	local q = free[w .. "x" .. h]
+	local c = q and table.remove(q)
+	if c then
+		c.size = size
+		return c
+	end
 	made = made + 1
 	local n = "kh2sora_bossface_" .. made
-	local rt = GetRenderTargetEx(n, SIZE * size, SIZE * size, RT_SIZE_NO_CHANGE, MATERIAL_RT_DEPTH_NONE, 4 + 8 + 256, 0, IMAGE_FORMAT_BGRA8888) -- clamp s / t, no mips
+	local rt = GetRenderTargetEx(n, w, h, RT_SIZE_NO_CHANGE, MATERIAL_RT_DEPTH_NONE, 4 + 8 + 256, 0, IMAGE_FORMAT_BGRA8888) -- clamp s / t, no mips
 	local mat = CreateMaterial(n .. "_m", "VertexLitGeneric", { ["$basetexture"] = rt:GetName() })
 	mat:SetTexture("$basetexture", rt)
-	return { rt = rt, name = "!" .. n .. "_m", size = size }
+	return { rt = rt, name = "!" .. n .. "_m", size = size, w = w, h = h }
 end
 
 local mats = {} -- key, size -> his skin, his pictures
 local function matsOf(key, body, size)
 	local k = size > 1 and key .. "_" .. size or key
 	local own = body.hd and size < body.hd and "kh2sora/face/" .. body.sk .. "_skin" .. size
-	mats[k] = mats[k] or { CreateMaterial("kh2sora_bossface_skin_" .. k, "UnlitGeneric", { ["$basetexture"] = own or "models/kh2sora/" .. key .. "_t1", ["$ignorez"] = "1" }),
+	mats[k] = mats[k] or { CreateMaterial("kh2sora_bossface_skin_" .. k, "UnlitGeneric", { ["$basetexture"] = own or "models/kh2sora/" .. key .. "_t" .. (body.tex or 1), ["$ignorez"] = "1" }),
 		Material("kh2sora/face/" .. (body.pic or key) .. (size > 1 and "_" .. size or "")) }
 	return mats[k][1], mats[k][2]
 end
@@ -52,23 +57,22 @@ end
 local P = { {}, {}, {}, {} } -- the corners, used again and again
 local function corner(i, x, y, u, v) local p = P[i]; p.x, p.y, p.u, p.v = x, y, u, v end
 -- four corners on whole texels (cl_face.lua)
-local function quad(x, y, w, h, u, v, size)
-	local u1, v1 = (u + w) / size, (v + h) / size
-	u, v = u / size, v / size
+local function quad(x, y, w, h, u, v, tw, th)
+	local u1, v1 = (u + w) / tw, (v + h) / th
+	u, v = u / tw, v / th
 	corner(1, x, y, u, v); corner(2, x + w, y, u1, v); corner(3, x + w, y + h, u1, v1); corner(4, x, y + h, u, v1)
 	surface.DrawPoly(P)
 end
-local function part(b, pic, s) if pic then quad(b.u * s, b.v * s, b.w * s, b.h * s, pic % b.cols * b.w * s, (b.y + math.floor(pic / b.cols) * b.h) * s, ATLAS * s) end end
+local function part(b, pic, s) if pic then quad(b.u * s, b.v * s, b.w * s, b.h * s, pic % b.cols * b.w * s, (b.y + math.floor(pic / b.cols) * b.h) * s, ATLAS * s, ATLAS * s) end end
 local function paint(f, key, body, e, m)
 	local skin, pics = matsOf(key, body, f.size)
-	local side = SIZE * f.size
-	render.PushRenderTarget(f.rt, 0, 0, side, side)
+	render.PushRenderTarget(f.rt, 0, 0, f.w, f.h)
 	cam.Start2D()
 	render.PushFilterMag(TEXFILTER.POINT)
 	render.PushFilterMin(TEXFILTER.POINT)
 	surface.SetDrawColor(255, 255, 255, 255)
 	surface.SetMaterial(skin)
-	quad(0, 0, side, side, 0, 0, side)
+	quad(0, 0, f.w, f.h, 0, 0, f.w, f.h)
 	surface.SetMaterial(pics)
 	part(body.eyes, e, f.size)
 	part(body.mouth, m, f.size)
@@ -81,14 +85,15 @@ end
 local function off(ent, S) -- his own skin again
 	if not S.f then return end
 	if IsValid(ent) then ent:SetSubMaterial(S.idx, nil) end
-	free[S.f.size] = free[S.f.size] or {}
-	table.insert(free[S.f.size], S.f)
+	local k = S.f.w .. "x" .. S.f.h
+	free[k] = free[k] or {}
+	table.insert(free[k], S.f)
 	S.f, S.key = nil, nil
 end
 
-local function faceSlot(ent, key) -- the index of his skin's material (the see-through twin of it, .._t1_a, has no face)
+local function faceSlot(ent, key, tex) -- the index of his skin's material (the see-through twin of it, .._t1_a, has no face)
 	for i, m in ipairs(ent:GetMaterials()) do
-		if m:match("[/\\]([%w_]+)$") == key .. "_t1" then return i - 1 end
+		if m:match("[/\\]([%w_]+)$") == key .. "_t" .. (tex or 1) then return i - 1 end
 	end
 end
 
@@ -149,9 +154,9 @@ local function draw(ent, S, key, body, t)
 	local size = body.hd and Face.size(body.hd, KH2Sora.FacePixels and KH2Sora.FacePixels(ent), S.f and S.f.size) or 1
 	if S.f and S.f.size ~= size then off(ent, S) end
 	if not S.f then
-		S.idx = faceSlot(ent, key)
+		S.idx = faceSlot(ent, key, body.tex)
 		if not S.idx then return end
-		S.f = copy(size)
+		S.f = copy(body, size)
 	end
 	local now = tostring(e) .. "/" .. tostring(m)
 	local new = now ~= S.key

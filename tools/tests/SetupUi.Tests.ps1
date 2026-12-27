@@ -62,6 +62,12 @@ try {
     $s = Start-Ui @('-WhatIf'); [void](Complete-Ui $s); $f = (Get-Told $s 'found')[0]
     Check 'found: an update, with the data kept' ($f.update -and $f.built -and $f.minutes -eq ([IO.File]::ReadAllText("$repo\tools\setup-numbers.json") | ConvertFrom-Json).minutes.step2) (Show-Ui $s)
 
+    # ---- the bosses and the Heartless and Nobodies: by their names, and the bar moves with each
+    $names = 'form_wisdom', 'boss_roxas', 'boss_axel', 'boss_sephiroth', 'mob_shadow', 'mob_dusk', 'board'; [IO.File]::WriteAllLines("$pl\tools\progress.txt", [string[]]@($names | ForEach-Object { "[progress] 1/1 $_ 3.0 s" })); Remove-Item -LiteralPath "$pl\build" -Recurse
+    $s = Start-Ui @(); $c = Complete-Ui $s; $x = @((Get-Told $s 'part') | Where-Object { $_.stage -eq 0 -and $_.say }); $says = @($x | ForEach-Object { $_.say }) -join ', '; $fr = @($x | Select-Object -Skip 1 -First 5 | ForEach-Object { [double]$_.frac })
+    Check 'each boss and each enemy by the name it has in the game' ($c -eq 0 -and $says -match 'Data Roxas ready, Data Axel ready, Sephiroth ready, Shadow ready, Dusk ready, the skateboard ready' -and $says -notmatch 'Data Sephiroth') $says
+    Check 'the bar moves with every one of them' ($fr.Count -eq 5 -and -not @(1..4 | Where-Object { $fr[$_] - $fr[$_ - 1] -lt 0.05 }).Count -and $x[-1].frac -lt 1 -and $x[-1].frac -ge $fr[-1]) "$fr"; Remove-Item "$pl\tools\progress.txt"
+
     # ---- it fails
     $was = Get-Tree $gmod; $env:UITEST_FAIL = "$root\fail.txt"; Put $env:UITEST_FAIL; Remove-Item -LiteralPath "$pl\build" -Recurse
     $s = Start-Ui @(); $c = Complete-Ui $s; $x = (Get-Told $s 'failed')[0]
@@ -70,14 +76,14 @@ try {
 
     # ---- the player stops it
     $env:UITEST_BUILD = '60'; $s = Start-Ui @(); [void](Wait-Told $s 'part'); Start-Sleep 1; [void]$s.Stop.Set(); $sw = [Diagnostics.Stopwatch]::StartNew(); $c = Complete-Ui $s 10
-    Check 'stop while it builds: at once, and nothing of it goes on' ($c -eq 3 -and $sw.Elapsed.TotalSeconds -lt 5 -and [bool](Wait-For { -not (Get-Left).Count } 3) -and (Get-Tree $gmod) -eq $was) "$c, $($sw.Elapsed.TotalSeconds) s, left: $((Get-Left).CommandLine)"
+    Check 'stop while it builds: at once, and nothing of it goes on' ($c -eq 3 -and $sw.Elapsed.TotalSeconds -lt 5 -and [bool](Wait-For { -not @(Get-Left).Count } 3) -and (Get-Tree $gmod) -eq $was) "$c, $($sw.Elapsed.TotalSeconds) s, left: $((Get-Left).CommandLine)"
     Check 'stop: the log says who stopped it' ([IO.File]::ReadAllText("$pl\build\setup.log") -match 'stopped by the player')
     # ---- the window is gone
     $w = Start-Process powershell '-NoProfile -Command Start-Sleep 100' -WindowStyle Hidden -PassThru; $s = Start-Ui @() $w.Id; [void](Wait-Told $s 'part'); Start-Sleep 1; $w.Kill()
-    $c = Complete-Ui $s 10; Check 'window killed while it builds: Setup ends, and nothing of it goes on' ($c -eq 3 -and [bool](Wait-For { -not (Get-Left).Count } 3) -and (Get-Tree $gmod) -eq $was) "$c, left: $((Get-Left).CommandLine)"
+    $c = Complete-Ui $s 10; Check 'window killed while it builds: Setup ends, and nothing of it goes on' ($c -eq 3 -and [bool](Wait-For { -not @(Get-Left).Count } 3) -and (Get-Tree $gmod) -eq $was) "$c, left: $((Get-Left).CommandLine)"
     # ---- Setup itself is killed: its children end with it
-    $s = Start-Ui @(); [void](Wait-Told $s 'part'); Start-Sleep 1; $n = (Get-Left).Count; $s.P.Kill()
-    Check 'Setup killed: the programs it had started end too' ($n -ge 2 -and [bool](Wait-For { -not (Get-Left).Count } 5)) "$n before, left: $((Get-Left).CommandLine)"
+    $s = Start-Ui @(); [void](Wait-Told $s 'part'); Start-Sleep 1; $n = @(Get-Left).Count; $s.P.Kill()
+    Check 'Setup killed: the programs it had started end too' ($n -ge 2 -and [bool](Wait-For { -not @(Get-Left).Count } 5)) "$n before, left: $((Get-Left).CommandLine)"
     $env:UITEST_BUILD = $null
     # ---- stopped while the models are made: nothing of it stays in the game's folders
     $half = "$gmod\garrysmod\models\kh2sora"; $env:UITEST_MODELS = '60'
@@ -85,8 +91,8 @@ try {
     $s = Start-Models; $there = Test-Path -LiteralPath "$half\sora_body.mdl"; [void]$s.Stop.Set(); $c = Complete-Ui $s 10; $t = Start-Ui @('-Tidy', '-GMod', $gmod); $c2 = Complete-Ui $t
     Check 'stop while the models are made, then tidied: the game''s folder is as it was' ($there -and $c -eq 3 -and $c2 -eq 0 -and (Get-Told $t 'tidy').Count -eq 1 -and -not (Get-Told $t 'tidy')[0].left -and -not (Test-Path -LiteralPath $half) -and (Get-Tree $gmod) -eq $was) "$there $c $c2 $(Show-Ui $t)"
     $w = Start-Process powershell '-NoProfile -Command Start-Sleep 100' -WindowStyle Hidden -PassThru; $s = Start-Models $w.Id; $w.Kill(); [void](Complete-Ui $s 10)
-    Check 'window killed while the models are made: Setup tidies up by itself' ([bool](Wait-For { -not (Test-Path -LiteralPath $half) } 15) -and [bool](Wait-For { -not (Get-Left).Count } 5) -and (Get-Tree $gmod) -eq $was) "$((Get-Left).CommandLine)"
-    $s = Start-Models; $s.P.Kill(); [void](Wait-For { -not (Get-Left).Count } 5); $env:UITEST_MODELS = $null; Put "$gmod\garrysmod\gmodhearts-new\gmodhearts-build.txt"; Put "$gmod\garrysmod\gmodhearts-new\big.bin"
+    Check 'window killed while the models are made: Setup tidies up by itself' ([bool](Wait-For { -not (Test-Path -LiteralPath $half) } 15) -and [bool](Wait-For { -not @(Get-Left).Count } 5) -and (Get-Tree $gmod) -eq $was) "$((Get-Left).CommandLine)"
+    $s = Start-Models; $s.P.Kill(); [void](Wait-For { -not @(Get-Left).Count } 5); $env:UITEST_MODELS = $null; Put "$gmod\garrysmod\gmodhearts-new\gmodhearts-build.txt"; Put "$gmod\garrysmod\gmodhearts-new\big.bin"
     $s = Start-Ui @('-WhatIf'); [void](Complete-Ui $s); $still = Test-Path -LiteralPath $half; $s = Start-Ui @('-Check'); $c = Complete-Ui $s
     Check 'Setup killed: the next look at the games tidies up, a mere -WhatIf does not' ($still -and $c -eq 0 -and (Get-Told $s 'found').Count -eq 1 -and -not (Test-Path -LiteralPath $half) -and (Get-Tree $gmod) -eq $was) "$still $c $(Show-Ui $s)"
     Put "$half\mine.mdl" 'mine'; $s = Start-Ui @('-Tidy', '-GMod', $gmod); $c = Complete-Ui $s
@@ -98,11 +104,35 @@ try {
     Put "$dst\lua\kh2sora\gen\hud.lua" 'return {sheets={camp={src="DATA menu/us/camp.2ld (PS2 disc)"}}}'; Put "$pl\build\setup.log" "GMODHearts Setup x`r`nKH2: your PS2 disc image: $iso`r`n"
     $s = Start-Ui @('-WhatIf'); [void](Complete-Ui $s); $f = (Get-Told $s 'found')[0]
     Check 'found: an installed Sora from the disc, without music: that disc again' ($f.last -eq 'disc' -and $f.kind -eq 'disc' -and $f.iso -eq $iso -and $f.music -eq $false) (Show-Ui $s)
+    Move-Item -LiteralPath "$pl\kit\python\python.exe" "$pl\kit\python\away"; $x = Get-Stop @('-WhatIf'); Check 'stop: the kit lacks a file: which disc and that there was no music is told all the same' ($x.page -eq 'kit' -and $x.iso -eq $iso -and -not $x.kh -and $x.music -eq $false) (Show-Ui $s); Move-Item -LiteralPath "$pl\kit\python\away" "$pl\kit\python\python.exe"
     Remove-Item -LiteralPath "$pl\build\setup.log"; $s = Start-Ui @('-WhatIf'); [void](Complete-Ui $s); $f = (Get-Told $s 'found')[0]
     Check 'found: the disc image is not known any more: the window can ask' ($f.last -eq 'disc' -and $f.kind -eq 'pc') (Show-Ui $s)
     $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $setup -WhatIf 2>&1 | Out-String; Check 'as text nothing of that changes' ($o -match "Kingdom Hearts II:" -and $o -notmatch 'your PS2 disc')
-    Put "$dst\lua\kh2sora\gen\hud.lua" 'made'; Put "$dst\sound\kh2sora_music\a.wav"; $s = Start-Ui @('-WhatIf'); [void](Complete-Ui $s); $f = (Get-Told $s 'found')[0]
-    Check 'found: an installed Sora from the PC game, with music' ($f.last -eq 'pc' -and $f.music -eq $true) (Show-Ui $s); Remove-Item -LiteralPath "$dst\sound\kh2sora_music" -Recurse
+    Put "$dst\lua\kh2sora\gen\hud.lua" 'made'; $keepList = [IO.File]::ReadAllText("$dst\gmodhearts-setup.txt"); [IO.File]::AppendAllText("$dst\gmodhearts-setup.txt", ('0' * 64) + " sound\kh2sora_music\a.wav`r`n"); $s = Start-Ui @('-WhatIf'); [void](Complete-Ui $s); $f = (Get-Told $s 'found')[0]
+    Check 'found: an installed Sora from the PC game, with music' ($f.last -eq 'pc' -and $f.music -eq $true) (Show-Ui $s); [IO.File]::WriteAllText("$dst\gmodhearts-setup.txt", $keepList)
+    # ---- the same as text (-Ask: Setup.cmd -Console, "Go on as text", a window that cannot open): never another game than last time without a word
+    function Ask-Text([string[]]$Keys, [string[]]$More = @()) {
+        $i = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', ("-NoProfile -ExecutionPolicy Bypass -File `"$setup`" -Ask -WhatIf " + (@($More | ForEach-Object { if ($_ -match '^-\w+$') { $_ } else { "`"$_`"" } }) -join ' '))
+        $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.RedirectStandardOutput = $true; $i.RedirectStandardInput = $true; $q = [Diagnostics.Process]::Start($i); foreach ($k in $Keys) { $q.StandardInput.WriteLine($k) }; $q.StandardInput.Close()
+        $o = $q.StandardOutput.ReadToEndAsync(); if (-not $q.WaitForExit(30000)) { $q.Kill() }; return @{ Code = $q.ExitCode; Out = $o.Result }
+    }
+    $hud = "$dst\lua\kh2sora\gen\hud.lua"; $listAt = "$dst\gmodhearts-setup.txt"; $listWas = [IO.File]::ReadAllText($listAt); $noMusicList = $listWas; $musicList = $listWas + ('0' * 64) + " sound\kh2sora_music\a.wav`r`n"
+    $discHud = 'return {sheets={camp={src="DATA menu/us/camp.2ld (PS2 disc)"}}}'; $log = "$pl\build\setup.log"; $asksDisc = 'Your Sora was made from your PS2 disc'; $asksMusic = 'left out last time'
+    Put $hud $discHud; [IO.File]::WriteAllText($listAt, $musicList); [IO.File]::Delete($log)
+    $r = Ask-Text @('pc'); Check 'as text, disc not known any more: asks, and takes the PC game only on a "pc"' ($r.Code -eq 0 -and $r.Out -match $asksDisc -and $r.Out.Contains("Kingdom Hearts II:  $kh2")) $r.Out
+    $r = Ask-Text @("`"$iso`""); Check 'as text: the disc image dragged into the console' ($r.Code -eq 0 -and $r.Out.Contains("your PS2 disc image: $iso")) $r.Out
+    $r = Ask-Text @(''); Check 'as text: just Enter stops, nothing was changed' ($r.Code -eq 2 -and $r.Out -match 'Nothing was changed') $r.Out
+    $r = Ask-Text @('what'); Check 'as text: another word is no yes' ($r.Code -eq 2 -and $r.Out -match 'Nothing was changed') $r.Out
+    $r = Ask-Text @() @('-KH2', $kh2); Check 'as text: a given game is not asked about' ($r.Code -eq 0 -and $r.Out -notmatch $asksDisc) $r.Out
+    Put $log "GMODHearts Setup x`r`nKH2: your PS2 disc image: $iso`r`n"; $r = Ask-Text @(); Check 'as text, disc known: the same one again, and it says so' ($r.Code -eq 0 -and $r.Out -notmatch $asksDisc -and $r.Out.Contains("your PS2 disc image: $iso (as last time)")) $r.Out
+    [IO.File]::Delete($hud); $r = Ask-Text @(); Check 'a half-done addon without its screen: the last log says which game' ($r.Code -eq 0 -and $r.Out.Contains("your PS2 disc image: $iso")) $r.Out
+    [IO.File]::Delete($log); $r = Ask-Text @(''); Check 'as text, nothing says which game it was: asks too' ($r.Code -eq 2 -and $r.Out -match 'cannot tell from which game' -and $r.Out -match 'Nothing was changed') $r.Out
+    Put $hud 'made'; [IO.File]::WriteAllText($listAt, $noMusicList); $r = Ask-Text @(''); Check 'as text, without music last time: says so, Enter leaves it out again' ($r.Code -eq 0 -and $r.Out -match $asksMusic -and $r.Out -match 'Music: +left out') $r.Out
+    $r = Ask-Text @('m'); Check 'as text: "m" brings the music' ($r.Code -eq 0 -and $r.Out -match $asksMusic -and $r.Out -notmatch 'Music: +left out') $r.Out
+    $r = Ask-Text @() @('-NoMusic'); Check 'as text: a given -NoMusic is not asked about' ($r.Code -eq 0 -and $r.Out -notmatch $asksMusic -and $r.Out -match 'Music: +left out') $r.Out
+    [IO.File]::WriteAllText($listAt, "# damaged`r`n"); $r = Ask-Text @('m'); Check 'as text, nothing says whether it had music: asks' ($r.Code -eq 0 -and $r.Out -match 'cannot tell whether') $r.Out
+    [IO.File]::WriteAllText($listAt, $listWas); [IO.File]::Move($listAt, "$listAt.away"); $r = Ask-Text @(); Check 'as text, nothing installed yet: no question' ($r.Code -eq 0 -and $r.Out -notmatch 'cannot tell|last time') $r.Out; [IO.File]::Move("$listAt.away", $listAt)
+    [IO.File]::WriteAllText($listAt, $musicList); $s = Start-Ui @('-WhatIf'); [void](Complete-Ui $s); Check 'found: music is what its list says, also when its folder is half done' ((Get-Told $s 'found')[0].music -eq $true) (Show-Ui $s); [IO.File]::WriteAllText($listAt, $listWas)
     # ---- another Setup runs as administrator: its lock may not even be looked at
     $k = [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($dst.ToLowerInvariant())); $sec = New-Object Security.AccessControl.MutexSecurity; $made = $false
     $sec.AddAccessRule((New-Object Security.AccessControl.MutexAccessRule ([Security.Principal.WindowsIdentity]::GetCurrent().User), 'FullControl', 'Deny')); $other = New-Object Threading.Mutex $false, ('Local\GMODHeartsSetup-' + [BitConverter]::ToString($k).Replace('-', '')), ([ref]$made), $sec

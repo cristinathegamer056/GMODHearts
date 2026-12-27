@@ -53,6 +53,7 @@ BTL_BITS = 2                           # EXE: obj+0x6C8 bit 1, ORed by the battl
 F_EFFECT, F_SE, F_VOICE = 1, 8, 13     # effect caster [element], play sound [bank, cue], voice [cue]
 F_STEP, F_VOICE2, STEP0 = 2, 14, 16    # footstep [kind] = se705 #kind + 16, voice [vtbl row] (mine_actors.py): in Sora's halves only (DATA)
 R_ATTACK = (10, 33)                    # attack windows [atkp id, group(, n)]
+R_TRAIL, WEAPON_BANK = 12, 500         # the weapon's trail of light (EXE case 0xC); the bank a Keyblade's sounds are named in
 R_REACT = 20                           # reaction command window [cmd id] (builder/gmod/msetraw.py)
 SE_WEAPON_BANK = 500                   # a play-sound bank of 500 = the hand's weapon bank (mine_actors.se_of)
 # engine calls whose argument is a number of his tables (name, 0-based argument): the script's own literals
@@ -119,14 +120,17 @@ def motion_set(data, set_no, digests=None):
     return rows, nested
 
 
-def capture_rows(data, nested, skip, blade=None):
+def capture_rows(data, nested, skip, blade=None, keyhalf=None):
     """{slot: row} of the nested entries that are another object's motions (plan 3 Task 5: his file's AR10 / AR11 / AR12 /
     AR22 / AR20 at 252..256 = Sora's halves of his reaction commands, DATA; his script captures the player into them):
     each is a BAR of anb entries; DATA: two non-empty, "0010" (with the triggers) and "0011" (the same length, no triggers).
     GUESS-light: the first one is the one KH2 plays (which variant KH2 picks, by the player's form or costume, was not
     traced); "variants" = how many there were. skip = the hooked set's entry (Roxas: 161; None = there is none).
+    blade_ft = the sounds of the blade's half (frame trigger 8), if it has any and the row names it (build() puts them among the capture's own).
     blade = {slot: entry of its inner file} (roster `blade`): that entry is the Keyblade's half, the weapon's own motion while he holds Sora;
-    its attack windows (Axel's 252: Burst Frontier's throw) come as "blade" = [[type, start, stop, [atkp id, part]]], none = no key."""
+    its attack windows (Axel's 252: Burst Frontier's throw) come as "blade" = [[type, start, stop, [atkp id, part]]], none = no key.
+    keyhalf = the same for a Keyblade that stays in his hand (roster `keyhalf`): "key" = {"trail": [[start, stop]], "guard": its attack windows as
+    in "blade", "se": [[GFR, cue of the weapon's own bank (500)]]}"""
     out = {}
     top = kh2bin.bar(data)
     for slot, nm in sorted(nested.items()):
@@ -142,6 +146,16 @@ def capture_rows(data, nested, skip, blade=None):
             wins = [r for r in rows[blade[slot]]["rg"] if r[0] in R_ATTACK and len(r[3]) > 1]
             if wins:
                 out[slot]["blade"] = wins
+            snd = [r for r in rows[blade[slot]]["ft"] if r[0] == F_SE]
+            if snd:
+                out[slot]["blade_ft"] = snd
+        if slot in (keyhalf or {}):
+            half = rows.get(keyhalf[slot])
+            if half is None:
+                raise BossError("capture entry %d (%s): no Keyblade's half at %d" % (slot, nm, keyhalf[slot]))
+            out[slot]["key"] = {"trail": [[a, b] for ty, a, b, _p in half["rg"] if ty == R_TRAIL],
+                                "guard": [r for r in half["rg"] if r[0] in R_ATTACK and len(r[3]) > 1],
+                                "se": [[f, p[1]] for ty, f, p in half["ft"] if ty == F_SE and len(p) > 1 and p[0] == WEAPON_BANK]}
     return out
 
 
@@ -305,6 +319,7 @@ def sound_triggers(set1, set2, captures, name, hook):
                 rows.append([f, "step", p[0] + STEP0])
             elif ty == F_VOICE2 and p:
                 rows.append([f, "row", p[0]])
+        rows += [[f, "swing", i] for f, i in (r.get("key") or {}).get("se", [])]   # his own Keyblade's (EXE)
         if rows:
             out[key] = {"len": r["len"], "loop_top": r["loop_top"], "rows": sorted(rows, key=lambda x: x[0])}
     for s, r in set1.items():
@@ -397,11 +412,12 @@ def build(row, kh2, pkg, calls=None):
     for s, r in set2.items():   # the same bytes as set 1's slot: the body bake keeps one pose of it (boss_<name> pose_2)
         if d1.get(s) == d2[s]:
             r["same"] = True
-    captures = capture_rows(mset, nested, hook, row.blade)
+    captures = capture_rows(mset, nested, hook, row.blade, row.keyhalf)
+    sounding = {s: dict(r, ft=r["ft"] + r.pop("blade_ft", [])) for s, r in captures.items()}   # as they are heard: Sora's half and the blade's
     chain = {}   # only what this boss has: Roxas' table stays as it was
     if mdlx and groups_on(mdlx) != 1:
         chain["groups0"] = groups_on(mdlx)
-    thrown = [w for c in captures.values() for w in c.get("blade", [])]
+    thrown = [w for c in captures.values() for w in c.get("blade", []) + (c.get("key") or {}).get("guard", [])]
     if thrown:   # the blade's own attack rows: the Kingdom Key's; part 4 is the same in every Keyblade of Sora's (DATA W_EX010*.mdlx, 29 files)
         p = k.find("obj/%s.mdlx" % BLADE, prefer=prefer)
         if p is None:
@@ -441,9 +457,10 @@ def build(row, kh2, pkg, calls=None):
     have = set(set1) | set(set2)
     missing = sorted(s for s in scan["motion_slots"] if s not in have)
     sets = [set1, set2] + list(kb.values())
+    held = [captures] if roster.is_mob(name) else []   # (Sora's halves of a boss's commands name no row of their own: DATA)
     se = scan["se"] + sorted(set().union(*(trig_ids(r, "se") for r in sets)) - set(scan["se"]))
     aus = read("obj/%s.a.us" % row.obj)
-    msn = k.find(row.mission, prefer=prefer)
+    msn = row.mission and k.find(row.mission, prefer=prefer)   # (a Heartless or a Nobody has none)
     if msn:
         with open(msn, "rb") as f:
             msn = f.read()
@@ -464,7 +481,7 @@ def build(row, kh2, pkg, calls=None):
         "motions": set1, "motion_sets": {} if hook is None else {hook: set2}, "nested": nested,
         "script": dict(scan, missing=missing),
         "sheets": sheets, "lv": lvpm(battle), "patn": patn(battle), "btl_bits": BTL_BITS,
-        "atkp_ids": sorted(set(scan["atkp"]).union(row.atkp, *(ALLY_ATKP.get(i, ()) for i in row.ally_ids.values()), *(trig_ids(r, "atkp") for r in sets), {w[3][0] for w in thrown})),
+        "atkp_ids": sorted(set(scan["atkp"]).union(row.atkp, *(ALLY_ATKP.get(i, ()) for i in row.ally_ids.values()), *(trig_ids(r, "atkp") for r in sets + held), {w[3][0] for w in thrown})),
         "cmd_ids": sorted(set(scan["cmd"]) | set(scan["react_cmd"]) | set().union(*(trig_ids(r, "cmd") for r in sets))
                           | {r[1] for r in reactions}),
         "sounds": {"se": sorted(set(se)), "banks": sorted({x // 1000 for x in se if x // 1000 != SE_WEAPON_BANK}),
@@ -476,7 +493,8 @@ def build(row, kh2, pkg, calls=None):
         "ally": ally,
         "cols": cols, "hurt": hurt, "aim": aim,
         # plan 5 Task 7: builder/gmod/sounddata.py boss_section (gen/sounds.lua boss.<name>)
-        "snd": {"bank": bank, "voice": row.voice, "kb": kb_bank, "se": sorted(set(se)), "trig": sound_triggers(set1, set2, captures, name, hook)},
+        "snd": {"bank": bank, "voice": row.voice, "kb": kb_bank, "se": sorted(set(se) | {i for i in trig_ids(sounding, "se") if roster.is_mob(name)}),
+                "trig": sound_triggers(set1, set2, sounding, name, hook)},
         "captures": captures, "reactions": reactions, "cams": cams(aus, name),
         "finish": finish(msn, battle, name), "gameover": gameover(battle, name),
         **chain,
@@ -486,7 +504,7 @@ def build(row, kh2, pkg, calls=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    ap.add_argument("--boss", required=True, choices=roster.names())
+    ap.add_argument("--boss", required=True, choices=tuple(roster.BOSSES))
     ap.add_argument("--kh2", required=True)
     ap.add_argument("--pkg", help="default: his row's")
     ap.add_argument("--json", required=True)

@@ -1757,6 +1757,34 @@ check.run("loco_sq_upper", function()
 	check.near(B.z - z0, 150, 1, "the root's 150 cm"); play_out(s, B, W, function() return gcx(lim) end)
 	check.eq(s.mode, "idle"); check.eq(s.cmd_lock, 8 - Params.physStep.value, "trigger 16 = 8")
 end)
+-- the wall rebound (motion 41, DATA range 11 from GFR 16, free from 40): it says "has hit" and takes one swing back (EXE), then Square's own way
+local function wall(d74, gfr, atk)
+	local d = require("fixtures.combat_ref")
+	d.motion.wall = { combo_from = 16, frames = 60, free_from = 40 }; d.motion.airwall = { frames = 40, cmdlock = 20 }
+	Combo.set_data(d)
+	local s, B, W = in_a300(L{ upperslash = 1 }, 12)
+	s.connected, s.d74 = false, d74
+	if atk then B.y, s.y, s.mode, s.atk, s.arc, s.air = 400, 400, "airattack", atk, { h = 60, apex = 10, base = 400 }, 1; B.w = { on_ground = false, got_dz = 0, req_dz = 0 } end
+	check.eq(Loco.wall(s), true)
+	local lim = L{ upperslash = 1, finishingleap = 1, horizontalslash = 1 }
+	local function none() return gcx(lim, { connected = false }) end
+	step(s, B, W, (function() local c = none(); c.connected = nil; return c end)())
+	while s.gfr < gfr - 2 do local c = none(); c.connected = nil; step(s, B, W, c) end
+	return s, B, W, lim
+end
+local function wsquare(lim, t) local c = square(lim, t); c.connected = nil; return c end
+check.run("loco_sq_wall", function()
+	local s, B, W, lim = wall(2, 14); step(s, B, W, wsquare(lim)); check.eq(s.mode, "wall", "GFR 14: not yet")
+	s, B, W, lim = wall(2, 16); step(s, B, W, wsquare(lim)); check.eq(s.mode, "attack"); check.eq(s.atk, "a310", "the 2nd swing met the wall: 1 left, no finisher near"); check.eq(s.d74, 2); check.eq(s.ev.cabil.via, "square")
+	s, B, W, lim = wall(3, 30); step(s, B, W, wsquare(lim)); check.eq(s.atk, "a316", "the 3rd: 2 left, Finishing Leap's place"); check.eq(s.d74, 3)
+	s, B, W, lim = wall(3, 30); step(s, B, W, wsquare(L{ upperslash = 1 })); check.eq(s.atk, "a310", "without it Upper Slash: one swing was taken back")
+	s, B, W, lim = wall(3, 44); step(s, B, W, wsquare(lim)); check.eq(s.atk, "a310", "from GFR 40 the free range counts anew first (EXE)"); check.eq(s.d74, 2)
+	s, B, W, lim = wall(2, 44); step(s, B, W, wsquare(L{ counterguard = 1 }, { guard_on = true })); check.eq(s.mode, "guard", "none of them on: the Guard, as before")
+	s, B, W, lim = wall(2, 20); step(s, B, W, square(lim, nil, true)); check.eq(s.mode, "wall", "the feature off")
+end)
+check.run("loco_sq_airwall", function() -- motion 43 has no such window
+	local s, B, W, lim = wall(2, 20, "a330"); check.eq(s.mode, "airwall"); step(s, B, W, wsquare(lim)); check.eq(s.mode, "airwall")
+end)
 check.run("loco_sq_off", function()
 	local lim = L{ upperslash = 1, finishingleap = 1 }
 	local s, B, W = in_a300(lim, 26)
@@ -1921,6 +1949,49 @@ check.run("loco_ret", function()
 	s, B, W = blow(18); step(s, B, W, square(RT, nil, true)); check.eq(s.mode, "blow", "the feature off")
 	local x = square(RT); x.combo_ctx = nil
 	s, B, W = blow(18); step(s, B, W, x); check.eq(s.mode, "blow", "no Keyblade out")
+end)
+-- the user's wish (D-GC-11): from wherever a throw left him, he is at his target for the spin and the slam
+check.run("ret_carry", function()
+	local function fly(tx, ty, o)
+		o = o or {}
+		local s, B, W = blow(18)
+		local x0 = B.x
+		local function ctx()
+			local dx, dz = x0 + tx - B.x, (o.tz or 0) - B.z
+			if o.walk then dx = dx + o.walk * s.gfr end
+			return { targets = {}, aim = not o.none and { dx = dx, dz = dz, dist = math.sqrt(dx * dx + dz * dz), dy = ty - (B.y + 70), radius = 50 } or nil }
+		end
+		local first = ctx(); step(s, B, W, square(RT, { combo_ctx = first })); check.eq(s.atk, "a321")
+		local at, fast, want = {}, 0, not o.none and atan2(first.aim.dx, first.aim.dz)
+		while s.mode == "airattack" and s.gfr < 60 do
+			local x, y = B.x, B.y
+			step(s, B, W, gcx(RT, { combo_ctx = ctx() }))
+			fast = math.max(fast, math.sqrt((B.x - x) ^ 2 + (B.y - y) ^ 2))
+			at[s.gfr] = { math.abs(ctx().aim and ctx().aim.dx or 0), ty - B.y, s.yaw }
+		end
+		return at, fast, s, want
+	end
+	for _, c in ipairs({ { 200, 91 }, { 500, 91 }, { -300, 91 }, { 250, 400 }, { -400, 250 } }) do
+		local at, fast, _, want = fly(c[1], c[2])
+		local why = c[1] .. " / " .. c[2]
+		check.eq(at[10][1] < 200, true, why .. ": near at GFR 10"); check.eq(at[16][1] < 150, true, why .. ": near for the second turn")
+		check.eq(math.abs(at[16][2] - 100) < 40 or c[2] == 91, true, why .. ": his height in the spin " .. at[16][2])
+		check.eq(at[40] ~= nil and at[40][1] < 150, true, why .. ": there for the slam")
+		check.near(math.abs(deg(angdiff(at[2][3], want))), 0, 1, why .. ": faces it, no lock needed")
+		check.eq(fast <= 121 * 1.5, true, why .. ": never faster than the step " .. fast)
+	end
+	local at = fly(200, 91, { walk = 4 }); check.eq(at[40][1] < 170, true, "goes with a target that is pushed away")
+	at = fly(900, 91); check.eq(at[16][1] > 400, true, "out of reach: left as KH2 has it")
+	fly(0, 91, { none = true }) -- nobody there: no error
+	for _, g in ipairs({ 6, 10 }) do -- gone in the middle (Sephiroth's warp): he stays where he is, no slide
+		local s, B, W = blow(18)
+		local function to() return { targets = {}, aim = { dx = 500 - B.x, dz = -B.z, dist = math.sqrt((500 - B.x) ^ 2 + B.z ^ 2), dy = 21 - B.y, radius = 50 } } end
+		step(s, B, W, square(RT, { combo_ctx = to() }))
+		while s.gfr < g do step(s, B, W, gcx(RT, { combo_ctx = to() })) end
+		local x = B.x
+		while s.mode == "airattack" and s.gfr < 48 do step(s, B, W, gcx(RT)) end
+		check.eq(math.abs(B.x - x) < 125, true, "gone at GFR " .. g .. ": slides " .. (B.x - x))
+	end
 end)
 check.run("ret_both_pressed", function()
 	local s, B, W = blow(20)

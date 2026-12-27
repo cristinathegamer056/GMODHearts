@@ -151,6 +151,15 @@ local function fill(n, fn)
 	return p
 end
 
+-- element flag 64 (D-BOSS-271): its ages are halves of a frame, for what stays behind longer than a byte of quarters can say
+check.run("fxpack_long_ages: how many of its ages are a frame", function()
+	local one, c12, ages = fill(3, function() return 1 end), ("a"):rep(12), string.char(0, 100, 255)
+	local raw = payload({ { batch(3, 0, one, c12, 129) .. ages, batch(3, 0, one, c12) } })
+	local function per(flags) local b = assert(FxPack.decode(string.char(flags) .. raw:sub(2))).frames[1].batches check.eq(b[1].a, ages) return b[1].per, b[2].per end
+	check.eq(per(8), nil, "quarters, as every pack until now")
+	local a, b = per(8 + 64); check.eq(a, 2); check.eq(b, nil, "a batch without ages")
+end)
+
 check.run("fxpack_frames_are_packed_strings", function()
 	local n = 4098 -- over one slice, whole triangles
 	local base = fill(n, function(k, i) return (i * 7919 * k) % 65536 end) -- the whole i16 range, both signs

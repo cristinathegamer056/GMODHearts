@@ -29,6 +29,8 @@
 -- Plan 4 Task 4: his fall as KH2 (BossObj.tick / BossObj.sysjump / BossObj.action_step below): a motion range of type 3 /
 -- 24 / 30 holds him in the air (o.float), obj_sysjump starts the fall action 1, and left above the floor in a ground
 -- action his script's fall trigger runs (o.on_fall, core/bossrun.lua: key 13).
+-- An ordinary enemy (o.mob: its world is core/mobworld.lua's) has more of KH2's object class than the three bosses, whose fights stay as they are: the class's own
+-- fall and landing, a fall when a float ends, the edges of a floor, "stuck". Each such place asks o.mob (tests/test_mobobj.lua, test_mobworld.lua).
 local BdxVM, BdxMath, BossFx, Hurt, Params, Actor
 if include then
 	BdxVM, BossFx = include("kh2sora/core/bdxvm.lua"), include("kh2sora/core/bossfx.lua")
@@ -295,7 +297,7 @@ function BossObj.motion_start(o, slot, blend, start, keep_push)
 	local row = motion_row(o, slot)
 	m.root = row and row.root or nil
 	if m.root then m.rlast = { root_at(m.root, m.t0_gfr) } else m.rlast = nil end
-	o.root_air = lifts(m.root)
+	o.root_air = not o.mob and lifts(m.root) -- (KH2 has no such flag: an enemy is held by its ranges alone)
 	m.body = row and row.body or nil
 	m.hurt = row and row.hurt or nil -- the balls he is hit on (core/bossbody.lua)
 	m.aim = row and row.aim or nil -- his lock-on part's middle (BossObj.aim)
@@ -465,6 +467,7 @@ function fire(o, a, b)
 		local ty, F, v = r[1], r[2], r[3] and r[3][1]
 		if b and F > a and F <= b or not b and F == a then
 			if ty == 0 then BossObj.take_off(o)
+			elseif ty == 3 then BossObj.jump3(o)
 			elseif ty >= 9 and ty <= 12 then m.trigger = bor(m.trigger, lshift(1, ty - 9))
 			elseif ty == BossObj.FT_REVENGE then m.revenge = true
 			elseif ty == 25 then o.new_group = true -- a new hit group (EXE case 0x19 -> EXE; core/bossrun.lua)
@@ -514,11 +517,12 @@ end
 -- 10 / 33 attack windows (core/bossrun.lua), 13 the attach's end, 16..19 script bits, 22 the turn, 26 the command gate, 27 cannot be hit
 -- (captured fighters: core/bossrun.lua), 9 no control, 36 / 37 patterns.
 -- Frame triggers (EXE): 0 the take-off, 15 the aim, 1 effects, 8 sounds, 13 / 14 voices and 2 the footsteps of a held Sora (each client: core/bosssnd.lua), 9..12 script bits,
--- 0x1C the karma check; 7 his script's trigger 17, 25 a new hit group (core/bossrun.lua).
+-- 0x1C the karma check; 7 his script's trigger 17, 25 a new hit group (core/bossrun.lua). Range 29 (stays on its floor: the edge) and trigger 3 (the jump in three
+-- motions): only enemies have them (DATA).
 BossObj.RUNS = {
 	range = { [3] = true, [4] = true, [9] = true, [10] = true, [13] = true, [16] = true, [17] = true, [18] = true, [19] = true, [24] = true,
-		[22] = true, [26] = true, [27] = true, [30] = true, [31] = true, [33] = true, [36] = true, [37] = true, [44] = true }, -- (31, 44: BossObj.body_bits)
-	trigger = { [0] = true, [1] = true, [2] = true, [7] = true, [8] = true, [9] = true, [10] = true, [11] = true, [12] = true, [13] = true, [14] = true, [15] = true, [25] = true,
+		[22] = true, [26] = true, [27] = true, [29] = true, [30] = true, [31] = true, [33] = true, [36] = true, [37] = true, [44] = true }, -- (31, 44: BossObj.body_bits)
+	trigger = { [0] = true, [1] = true, [2] = true, [3] = true, [7] = true, [8] = true, [9] = true, [10] = true, [11] = true, [12] = true, [13] = true, [14] = true, [15] = true, [25] = true,
 		[0x1C] = true },
 	-- the script's own (its trigger table, the engine starts them; core/bossrun.lua KEY_*): 0 init, 1 main
 	script = { [0] = true, [1] = true, [6] = true, [11] = true, [13] = true, [14] = true, [15] = true, [16] = true, [17] = true },
@@ -574,12 +578,15 @@ end
 -- changed (Sora drawing AR motions is not built: plan 3 Task 5 report).
 --   BossObj.capture(o, slot, blend, id) -> id | 0 (no such capture motion: 0, nothing changes)
 --   BossObj.capture_tick(o)   one frame of a captured object (motion, bits, end)
+--       o.linger (an ordinary enemy's, core/bossrun.lua): a capture that ends with no motion pushed after it is still that one, with its id, for one frame more: KH2's object
+--       has it until another motion starts (obj+0x184, EXE), and the Soldier's script starts Cyclone's second half by that. The bosses' scripts always push one
 function BossObj.capture(o, slot, blend, id)
 	if not o.motions[slot] then return 0 end
 	BossObj.motion_start(o, slot, blend or 0, 0)
 	o.motion.fresh = true -- his motion's own frame of this tick is over already (KH2: each object ticks once a frame)
 	o.capture, o.capture_id, o.capture_slot, o.left_by = true, id, slot, nil
-	o.capture_n = (o.capture_n or 0) + 1
+	o.capture_n, o.over = (o.capture_n or 0) + 1, nil
+	o.fall_slot, o.land_slot = nil, nil -- (core/bdxcall/seph.lua)
 	return id
 end
 
@@ -590,20 +597,55 @@ function BossObj.capture_tick(o)
 		return
 	end
 	local on = not m.none and m.slot == o.capture_slot
+	if o.linger and o.over then -- (the script had its frame with the ended one, and started none)
+		o.capture, o.over, m.ended = false, nil, false
+		local r = o.motions[o.capture_slot].root
+		if r then o.left_by = { root_at(r, #r.z) } end
+		return
+	end
 	motion_frame(o, 1)
 	if m.none or m.slot ~= o.capture_slot or m.ended then
+		if o.linger and on and m.slot == o.capture_slot then o.over = true; return end
 		o.capture = false
 		local r = on and m.ended and o.motions[o.capture_slot].root -- (cut short: no end place; at its end the pushed motion is on already: Axel's all push 4)
 		if r then o.left_by = { root_at(r, #r.z) } end
 	end
 end
 -- where the capture motion that has just ended leaves him: KH2 moves the object itself with the root (EXE), ours had him stand still
--- meanwhile -> x, y, z (from his place and facing), yaw | nil: no root, or none has ended
+-- meanwhile -> x, y, z (from his place and facing), yaw[, high: the way there was walked (root_walk), and he is so high over its floor] | nil: no root, or none has ended
 function BossObj.left_at(o)
 	local l = o.left_by
 	if not l then return nil end
 	local sn, cs = math.sin(o.dir or 0), math.cos(o.dir or 0)
-	return o.pos.x + l[3] * sn - l[1] * cs, o.pos.y - l[2], o.pos.z + l[3] * cs + l[1] * sn, (o.dir or 0) - l[4]
+	local f = o.root_n ~= nil and o.root_n == o.capture_n and o.root_off or nil
+	local x, y, z = o.pos.x + l[3] * sn - l[1] * cs, o.pos.y - l[2], o.pos.z + l[3] * cs + l[1] * sn
+	if f then x, y, z = x + f.x, y + f.y, z + f.z end
+	return x, y, z, (o.dir or 0) - l[4], f and l[2] or nil
+end
+
+-- An enemy's hold (o.linger): the way of the capture motion's root in this frame through the mover too, on the flat (KH2: the root moves the object itself, EXE ->
+-- EXE). What the world makes of it stands in o.root_off = { x, y, z }, which goes with the root everywhere (core/bossrun.lua rooted, holds; BossObj.left_at): what a wall
+-- keeps from him, the height of the floor there, and that a turn on the way turns him where he is then, not round the place he started from. His place stays what it was
+function BossObj.root_walk(o, step)
+	local m = o.motions[o.capture_slot]
+	local r = o.capture and m and m.root
+	if not r then return end
+	local p, dir = o.pos, o.dir or 0
+	if o.root_n ~= o.capture_n then o.root_n, o.root_k, o.root_dir, o.root_off = o.capture_n, 0, dir, { x = 0, y = 0, z = 0 } end
+	local f, sn, cs = o.root_off, math.sin(dir), math.cos(dir)
+	local x0, _, z0 = root_at(r, o.root_k)
+	if dir ~= o.root_dir then
+		local s0, c0 = math.sin(o.root_dir), math.cos(o.root_dir)
+		f.x, f.z = f.x + z0 * (s0 - sn) - x0 * (c0 - cs), f.z + z0 * (c0 - cs) + x0 * (s0 - sn)
+		o.root_dir = dir
+	end
+	o.root_k = o.motion.t
+	local x1, _, z1 = root_at(r, o.root_k)
+	if not step or x0 == x1 and z0 == z1 then return end
+	local bx, by, bz = p.x + f.x, p.y + f.y, p.z + f.z
+	local tx, tz = bx + z1 * sn - x1 * cs, bz + z1 * cs + x1 * sn
+	local x, y, z = step(bx + z0 * sn - x0 * cs, by, bz + z0 * cs + x0 * sn, tx, by, tz)
+	f.x, f.y, f.z = f.x + x - tx, f.y + y - by, f.z + z - tz
 end
 
 -- One KH2 frame of a held object after its motion: what the script asked of it (obj_wish_dir, obj_move_request), as KH2's update does for every
@@ -706,6 +748,12 @@ local function pull(o)
 	begin(o, table.remove(o.act_queue, 1))
 	return true
 end
+-- the act and its queue end, not while a locked one runs (EXE)
+function BossObj.act_clear(o)
+	if o.act_lock then return end
+	end_act(o)
+	o.act_queue, o.act_prio = {}, 0
+end
 function BossObj.act_exec(o) return #o.act_queue > 0 or o.act_row ~= nil end
 
 -- The act interrupt (EXE): true while the object plays a hurt motion (slots 10..39, EXE) or a
@@ -734,6 +782,15 @@ function BossObj.on_hit(o, rec)
 	if not (row and o.act_th and o.vm) or o.act_wait then return end
 	local cb = row.args and row.args[3] and band(row.args[3], 0xFFFF) or 0
 	if cb ~= 0 then sync_call(o, cb, "act_hit " .. row.name, { o.script_obj, rec }) end
+end
+
+-- Another enemy calls the act `name` (EXE): KH2 does not start it, it runs that row's callback for calls (+0x14 = act_table_add argument 10)
+-- at once with (the script's object record, the caller's); the callback starts the act or not. No such row or no callback: nothing. The caller's record is
+-- 0 here (it lives in another VM; Dusk's and Neoshadow's callbacks drop it)
+function BossObj.on_call(o, name)
+	local row = o.acts and o.acts[name]
+	local cb = row and o.vm and row.args and row.args[5] and band(row.args[5], 0xFFFF) or 0
+	if cb ~= 0 then sync_call(o, cb, "act_call " .. name, { o.script_obj, 0 }) end
 end
 
 -- the current act's callback (EXE) with the script's object record, unless the act still waits: i = 1 the
@@ -956,6 +1013,7 @@ end
 -- clear -> act -> mover is EXE; ours clears o.movement after the mover pass, the same order frame to frame.
 function BossObj.begin(o, gfr, world)
 	gfr = gfr or 1
+	if world and world.mob then o.mob = true end
 	o.was_float = o.motion.on[3] or o.motion.on[30] or false
 	o.held = o.float -- any float in the last frame (obj+0x120 bits 23 / 24)
 	-- plan 4 Task 4 fix 1: the attach ends (EXE) when its arg 4 (obj+0x6A6) bit 0 is set and
@@ -998,6 +1056,34 @@ function BossObj.body_bits(o, now)
 	if f(o, 0) and f(o, 1) then n = bor(n, Actor.GONE) end
 	return n
 end
+
+-- (all.c:526745-526752) obj+0x20 = unit(move / frametime) x min(|move / frametime|, 8.0) (EXE); ours keeps the sideways part (o.vel is x, z)
+local function leave_floor(o, mx, my, mz)
+	local l = math.sqrt(mx * mx + my * my + mz * mz)
+	if l > 0 then
+		local s = math.min(l, BossObj.TAKEOFF_VMAX) / l
+		o.vel = { mx * s, mz * s }
+	end
+	BossObj.reset_flag(o, 26)
+	act_cb(o, 1, "act_takeoff ") -- the act's own callback first (EXE(.., 1); none of Roxas' acts has one)
+	if o.on_fall and not BossObj.check_flag(o, 26) then o.on_fall(o) end
+end
+-- An enemy at an edge (EXE): asked only while its motion has range 29 or a hit pushes it back; no floor a little farther than its
+-- step goes: it stays where it is, and the push is over. Else nothing holds it: it walks off and falls
+local function at_edge(o, world, dx, dy, dz)
+	local push = (o.knock or 0) > 0 and band(o.btl_bits or 0, 2) ~= 0
+	if not (o.motion.on[29] or push) or not world.ground or BossObj.is_air(o) or o.attach or BossObj.check_flag(o, 0) then return false end
+	local l, p = math.sqrt(dx * dx + dz * dz), o.pos
+	if l < 1e-6 then return false end
+	local k = (l + (world.AHEAD or 0)) / l
+	local g = world.ground(p.x + dx * k, p.y, p.z + dz * k)
+	if g and p.y + math.max(dy, 0) + (world.SNAP or BossObj.SNAP_DOWN) >= g then return false end
+	if push then o.knock = 0 end
+	return true
+end
+-- Against something for STUCK frames, not getting STUCK_K of the way it asks for (DATA: the part at which their own scripts give up a way): its script's act "leave"
+-- (ours: KH2's rooms have no place to be stuck in; D-MOB-15). Not against a prop or a door (world.thing): a fort holds, and whoever is in it may open it
+BossObj.STUCK, BossObj.STUCK_K = 600, 0.3
 
 function BossObj.move(o, gfr, world)
 	gfr = gfr or 1
@@ -1067,25 +1153,16 @@ function BossObj.move(o, gfr, world)
 	-- obj_exec_fall) runs at once. Fix round 1: the no-floor flag is EXE's test: the floor lower than his y + the
 	-- frame's drop (move y > 0 only) + PH - H - 1 (his collision record, not read) -> BossObj.SNAP_DOWN. o.root_air (ours)
 	-- and the fly action 5 (flags 0x102: bit 1) hold him too.
-	if o.on_fall and not (o.air or o.root_air or o.float or o.flying or o.attach)
+	if not o.mob and o.on_fall and not (o.air or o.root_air or o.float or o.flying or o.attach)
 		and not BossObj.check_flag(o, 0) and world and world.ground then
 		local g = world.ground(p.x + dx, p.y + dy, p.z + dz)
-		if g and p.y + math.max(dy, 0) + BossObj.SNAP_DOWN < g then
-			-- all.c:526745-526752: obj+0x20 = unit(move / frametime) x min(|move / frametime|, 8.0) (EXE);
-			-- ours keeps the sideways part (o.vel is x, z)
-			local mx, my, mz = dx * inv, dy * inv, dz * inv
-			local l = math.sqrt(mx * mx + my * my + mz * mz)
-			if l > 0 then
-				local s = math.min(l, BossObj.TAKEOFF_VMAX) / l
-				o.vel = { mx * s, mz * s }
-			end
-			o.flags[0] = band(o.flags[0] or 0, bnot(lshift(1, 26)))
-			act_cb(o, 1, "act_takeoff ") -- the act's own callback first (EXE(.., 1); none of Roxas' acts has one)
-			if not BossObj.check_flag(o, 26) then o.on_fall(o) end
-		end
+		if g and p.y + math.max(dy, 0) + BossObj.SNAP_DOWN < g then leave_floor(o, dx * inv, dy * inv, dz * inv) end
 	end
+	local asked = o.mob and math.sqrt(dx * dx + dz * dz) or 0
+	if o.mob and world and at_edge(o, world, dx, dy, dz) then dx, dy, dz = 0, 0, 0 end
+	local floor
 	if par then x, y, z = BossObj.follow(o, par, rd) -- plan 4 Task 7b: no mover, no floor (action 3)
-	elseif world and world.move then x, y, z = world.move(o, dx, dy, dz)
+	elseif world and world.move then x, y, z, floor = world.move(o, dx, dy, dz)
 	else x, y, z = p.x + dx, p.y + dy, p.z + dz end
 	-- the landing (anim fix, one rule for every way he is in the air; EXE): an air action or range
 	-- 30, not held by range 3 (obj+0x18C bit 5), not attached, flag 0 clear (EXE), moving down or still (move y >= 0)
@@ -1097,13 +1174,26 @@ function BossObj.move(o, gfr, world)
 	if o.fall then o.fall.base = o.fall.base + (y - p.y) - dy end
 	o.ceiling = dy < 0 and (y - p.y) / dy < Params.ceilingStop.value
 	local landed
-	if (o.air or o.motion.on[30]) and not o.float3 and dy >= 0 and not o.attach and not BossObj.check_flag(o, 0) then
-		local g = world and world.ground and world.ground(x, p.y, z, true) or o.last_floor or (o.hop and o.hop.y0)
+	-- an enemy also out of the fly action or range 24 in the frame after a range 3 / 30 (EXE: obj+0x120 bit 23)
+	if (o.air or o.motion.on[30] or o.mob and o.was_float and (o.flying or o.motion.on[24])) and not o.float3 and dy >= 0 and not o.attach and not BossObj.check_flag(o, 0) then
+		local g = o.mob and floor or world and world.ground and world.ground(x, p.y, z, true) or o.last_floor or (o.hop and o.hop.y0)
 		if g and y >= g then y, landed = g, true end
 	end
 	o.moved = { (x - p.x) * inv, (y - p.y) * inv, (z - p.z) * inv }
+	if o.mob then o.stuck = asked * inv > 1 and (x - p.x) ^ 2 + (z - p.z) ^ 2 < (BossObj.STUCK_K * asked) ^ 2 and not world.thing and (o.stuck or 0) + gfr or math.max(0, (o.stuck or 0) - gfr) end
 	p.x, p.y, p.z = x, y, z
-	if landed then BossObj.land(o) end
+	if landed then BossObj.land(o)
+	-- an enemy leaves the floor after its move, by the floor the move has found (EXE): its script's word first, else the class falls (EXE)
+	elseif o.mob and floor and y + math.max(dy, 0) + (world.SNAP or BossObj.SNAP_DOWN) < floor
+		and not (o.air or o.float or o.flying or o.attach or o.motion.on[29] or BossObj.check_flag(o, 0)) then
+		leave_floor(o, dx * inv, dy * inv, dz * inv)
+		if not BossObj.check_flag(o, 26) then BossObj.class_fall(o) end
+	end
+	if o.mob and o.stuck >= BossObj.STUCK and o.acts.leave and not o.act_lock then
+		o.stuck = 0
+		log(o, "MOB stuck: leave")
+		BossObj.act_engine(o, "leave")
+	end
 	if not (o.air or o.root_air or o.float) then o.last_floor = y end -- fix round 1: the fall's no-floor guard (GUESS)
 	o.move_req, o.movement, o.warp_now = nil, nil, nil -- one frame each (EXE, above)
 	BossFx.age(o, gfr) -- plan 5 Task 2: effects that end by themselves
@@ -1146,11 +1236,30 @@ end
 -- once, slot 0 pushed; blow EXE: action 0, the playing slot + 1, slot 0 pushed. Action 0 (range 30 alone) has none.
 -- GUESS-light: obj+0x194 bit 4 (skips the motion) taken as clear; ours: a blow whose motion was replaced (slot + 1 is then
 -- no landing) or whose next slot he lacks plays none.
+-- An enemy's class (EXE), when neither the act nor the script has said the word: it falls (action 1); it lands: motion 5, if
+-- it has it, then 0. No motion of the three bosses gets there (DATA, offline runs): theirs stays as it was
+function BossObj.class_fall(o)
+	BossObj.sysjump(o, 0)
+	BossObj.set_flag(o, 26)
+end
+local function class_land(o)
+	set_action(o)
+	o.act_v = { o.act_v[1], 0, o.act_v[3] }
+	if motion_row(o, BossObj.LAND_SLOT) then
+		BossObj.motion_start(o, BossObj.LAND_SLOT, 0, 0)
+		BossObj.motion_push(o, 0, 0, 0)
+	end
+	BossObj.set_flag(o, 27)
+end
 function BossObj.land(o)
 	BossObj.reset_flag(o, 27)
 	act_cb(o, 2, "act_land ")
 	if not BossObj.check_flag(o, 27) and o.on_land then o.on_land(o) end
-	if BossObj.check_flag(o, 27) or not o.air then return end
+	if BossObj.check_flag(o, 27) then return end
+	if not o.air then
+		if o.mob then class_land(o) end
+		return
+	end
 	local slot = o.chain_land
 	if o.blow then
 		slot = BossObj.hurt_slot(o.motion.slot) and o.motion.slot + 1 or -1
@@ -1221,6 +1330,26 @@ function BossObj.take_off(o)
 	-- for both only at a step in the floor (obj_check_step), which we never answer
 	o.chain_up, o.chain_land, o.chain_on = up, land, true
 end
+-- The jump in three motions (action 7: frame trigger 3, EXE; its step EXE, update EXE, landing EXE): the armed jump's curve, straight up;
+-- 5 GFR before the top motion 156; from the top on sideways too, and it hangs there until 156 is in its loop. It lands on 157, then 0 (BossObj.land's chain)
+BossObj.J3_UP, BossObj.J3_HANG, BossObj.J3_LAND = 155, 156, 157
+BossObj.J3_LERP, BossObj.J3_DECAY = 0.95, 0.9 -- EXE: EXE
+function BossObj.jump3(o)
+	local p = o.pend
+	if not p or p.kind == "hop" then return end -- (ours: KH2 would take the curve of some jump before)
+	o.pend = nil
+	BossObj.jump(o, p[1], p[2], p[3], p[4])
+	o.fall.three = true
+	o.chain_up, o.chain_land, o.chain_on = -1, BossObj.J3_LAND, false
+end
+local function jump3_step(o, f)
+	local v, m = { 0, 0 }, o.motion
+	if f.top <= f.t + 2 then
+		v = BossObj.steer(o, BossObj.J3_LERP, BossObj.J3_DECAY, false)
+		if m.slot == BossObj.J3_HANG and not BossObj.motion_in_loop(o) then return { v[1], 0, v[2] } end
+	end
+	return { v[1], BossObj.fall_y(o, f) / 2, v[2] }
+end
 -- obj+0x118 / +0x11C from obj_hop's / obj_jump's last argument: the next slot near the top, the one after it on landing
 function BossObj.chain(o, slot) o.chain_up, o.chain_land = slot + 1, slot + 2 end
 
@@ -1232,11 +1361,28 @@ BossObj.CHAIN_BLEND = 8 -- EXE: EXE
 BossObj.CHAIN_AHEAD = 5 -- GFR: EXE
 BossObj.CEIL_AFTER = 6 -- GFR: EXE
 function BossObj.action_update(o)
+	-- an enemy whose float has just ended (EXE): a jump's next motion comes now (EXE); in action 0 the class falls (and lands in the same
+	-- frame when it is on the floor: its acts' own landings wait for that)
+	if o.mob and o.held and not o.float and not o.flying and not o.attach then
+		BossObj.reset_flag(o, 26)
+		if o.air then
+			if o.chain_up >= 0 and motion_row(o, o.chain_up) then BossObj.motion_start(o, o.chain_up, BossObj.CHAIN_BLEND, 0) end
+			o.chain_on = false
+			BossObj.set_flag(o, 26)
+		else
+			BossObj.class_fall(o)
+			o.held = true -- (goes on from its place and last speed, as every fall: below)
+		end
+	end
 	local f, h = o.fall, o.hop
 	if o.held and not o.float and f and not o.attach then
 		f.t, f.top, f.rise = math.max(o.moved[2], 0) / BossObj.FALL_G, 0, 0
 		f.base = o.pos.y - BossObj.FALL_G * f.t * f.t * 0.5
 		o.vel = { o.moved[1], o.moved[3] }
+	end
+	if f and f.three then
+		if f.top <= f.t + BossObj.CHAIN_AHEAD and o.motion.slot == BossObj.J3_UP and motion_row(o, BossObj.J3_HANG) then BossObj.motion_start(o, BossObj.J3_HANG, 0, 0) end
+		return
 	end
 	-- fix round 1 (I1): a rise the ceiling stopped, more than 6 GFR after its start: the chain's motion now, and he falls
 	-- from there (EXE: his action's +0x20 with 0)
@@ -1394,6 +1540,7 @@ end
 function BossObj.action_step(o)
 	local f = o.fall
 	if f then -- plan 4 Task 4: action 1 (EXE): the y step over 2 GFR -> per GFR (obj+0xB98 = step / 2)
+		if f.three then return jump3_step(o, f) end
 		local s = BossObj.fall_step(o)
 		s[2] = BossObj.fall_y(o, f) / FALL_DT
 		return s

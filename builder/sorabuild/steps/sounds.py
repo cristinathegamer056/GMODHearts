@@ -26,7 +26,7 @@ SUMMON_MOTIONS = ["peterpan", "tink", "genie"]   # = steps/fx.py SUMMON_MOTIONS 
 # what the miner's answer depends on besides the KH2 files: the miners and the sfx tools its trace runs
 MINE_SRC = ["sounds/mine/" + n for n in ("mine_recipe.py", "mine_actors.py", "mine_effects.py", "mine_misc.py", "mine_sounds.py",
                                          "kh2snd.py", "kh2bin.py")] + \
-    ["sounds/build_sounds.py", "fxrec/files82.txt", "fx/sndsrc.py"] + \
+    ["sounds/build_sounds.py", "sounds/scdtracks.py", "fxrec/files82.txt", "fx/sndsrc.py"] + \
     ["fx/" + n for n in ("sfxpack.py", "sfxadd_s98.py", "sfxadd_s107.py", "sfxroxas.py", "sfxmickey.py", "chickfx.py", "stitchfx.py",
                          "sumsfx.py", "ksse.py", "dfse.py", "sfxparty2.py", "kbhitse.py", "kbswingse.py")] + \
     ["sounds/mine/ps2snd.py", "../boss/roster.py", "../costume/roster.py"]

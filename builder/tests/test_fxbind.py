@@ -26,6 +26,7 @@ class FxBind(unittest.TestCase):
         with open(os.path.join(ROOT, "addon/kh2sora/lua/kh2sora/core/fxbind.lua"), encoding="utf-8") as f:
             src = f.read()
         start, pos = table(src, "START"), table(src, "POS")
+        views = set(re.findall(r'\["(\w+\.\d+)"\] = [\d./ ]+,', re.search(r"local VIEW = \{(.*?)\n\}", src, re.S).group(1)))
         full = {tuple(x) for x in re.findall(r'\["(\w+)\.(\d+)"\] = true', src)}
         offs = {a: tuple(float(x) for x in b.split(",")) for a, b in re.findall(r'\["(\w+\.\d+)"\] = \{ ([-\d., ]+) \}', src)}
         ends = {k: dict((int(a), int(b or 0)) for a, b in re.findall(r"(\d+):?(\d*)", v))
@@ -33,6 +34,7 @@ class FxBind(unittest.TestCase):
         turn = {k: {int(a) for a in re.findall(r"(\d+):[\d:]+", v)} for k, v in re.findall(r'(\w+) = "([\d: ]+)"', re.search(r"local TURN = \{(.*?)\n\}", src, re.S).group(1))}
         files = [(n, f"kh2_sixth/original/obj/P_EX100{s}.a.us") for n, s in OBJ.items()]
         files += [(n.lower(), f"kh2_fifth/original/magic/{n}_{lv}.mag") for n in ("FIRE", "BLIZZARD", "THUNDER", "CURE", "MAGNET", "REFLECT") for lv in (1, 2, 3)]
+        view = set()
         for name, rel in files:
             flags, want, end, fade = {}, {}, {}, {}
             for _, ident, e in kh2snd.pax_elements(KH2 + rel):
@@ -44,6 +46,8 @@ class FxBind(unittest.TestCase):
                         want[f"{name}.{ident}"] = off
                     if f & 0xE0 == 0x60:  # ends with the motion that started it, over byte +5 frames
                         end[ident] = e[5]
+                if ident not in flags and f & 0x20000:   # hangs on the camera
+                    view.add(f"{name}.{ident}")
                 flags.setdefault(ident, f)
                 fade.setdefault(ident, e[5])
             if name in turn:  # a form's lasting light: of its start (A121: elements 1 to 12, 100 to 102), no end with a motion, gone at once with the body
@@ -57,6 +61,7 @@ class FxBind(unittest.TestCase):
             tied = {i: f for i, f in flags.items() if f & 1}
             self.assertEqual(start.get(name, set()), {i for i, f in tied.items() if f & 2}, rel)
             self.assertEqual(pos.get(name, set()) - own, {i for i, f in tied.items() if f & 4 and not f & 2}, rel)
+        self.assertEqual(views, view)
 
 
 if __name__ == "__main__":

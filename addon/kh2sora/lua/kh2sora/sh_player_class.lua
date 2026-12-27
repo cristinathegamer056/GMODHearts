@@ -377,6 +377,7 @@ setInt("kh2sora_set_ap_max", "kh2sora_ap_max", 0, 999, "ap max") -- HUD H4
 setInt("kh2sora_set_item_uses", "kh2sora_item_uses", 1, 9, "item uses") -- items task 4
 -- plan 2 Task 7: the bosses' host settings (sv_boss.lua reads them at each spawn; core/hostset.lua SETTINGS)
 setInt("kh2sora_set_boss_admins", "kh2sora_boss_admins", -1, 1, "boss admins only") -- (-1: BossSpawn.admins)
+setInt("kh2sora_set_boss_difficulty", "kh2sora_boss_difficulty", 0, 3, "boss difficulty")
 setInt("kh2sora_set_boss_level", "kh2sora_boss_level", 1, 99, "boss level")
 setInt("kh2sora_set_sora_level", "kh2sora_sora_level", 1, 99, "sora level")
 setInt("kh2sora_set_sora_level_data", "kh2sora_sora_level_data", 1, 99, "data sora level")

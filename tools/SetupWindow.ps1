@@ -76,11 +76,13 @@ function Select-GMod {
 }
 
 # ---------------------------------------------------------------- Setup.ps1: started, heard, stopped
-function Start-Setup([string[]]$More) {   # it shares the console of Setup.cmd, which is minimised, not hidden; its input is closed, so nothing can wait for a key
+# It gets a console of its own, without a window (CreateNoWindow, as other programs start their helpers). The one of Setup.cmd stays where it is, minimised: whoever closes it would
+# otherwise end Setup in the middle of the copy. Its input is closed, so nothing can wait for a key
+function Start-Setup([string[]]$More) {
     $name = [guid]::NewGuid().ToString('N'); $x = @{ stop = (New-Object Threading.EventWaitHandle $false, 'ManualReset', "Local\GMODHeartsStop-$name"); said = $false; asked = $false }
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $setup, '-Ui', "$PID/$name") + $More
     $i = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", (Join-Words $a)
-    $i.UseShellExecute = $false; $i.RedirectStandardOutput = $true; $i.RedirectStandardInput = $true
+    $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.RedirectStandardOutput = $true; $i.RedirectStandardInput = $true
     $x.p = [Diagnostics.Process]::Start($i); $x.p.StandardInput.Close(); $x.line = $x.p.StandardOutput.ReadLineAsync(); return $x
 }
 function Get-RunWords { return @(@(Get-Choice) + $(if (-not $u.Music.IsChecked) { '-NoMusic' }) + $(if ($S.cloudOk) { '-AllowOneDrive' }) | Where-Object { $_ }) }   # what a real run gets
@@ -135,7 +137,9 @@ function Show-Ended([string]$State) {
     else { Show-Say 'Stopped' 'Setup ended before it was done' @('Something closed it: a restart, an antivirus or another program.', '', $(if ($S.lock) { "The files in your Garry's Mod may be partly old and partly new. Press Try again: that repairs it." } else { "What is in your Garry's Mod now was not changed. Press Try again: finished parts are kept." })) @(@('Try again', { Start-Run }, 'decide'), @('Open setup.log', { Show-Log }, 'decide'), $cmdText, $cmdClose) }
 }
 function Show-Why($O, [string]$Press) {   # Setup says why it cannot start
-    if ($O.kh) { $S.kh = $O.kh; if ($O.iso) { $S.kh = '' } }; if ($O.gmod) { $S.gmod = $O.gmod }; $say = Get-Plain $O.lines $Press; $again = $(if ($Press -eq 'Try again') { @('Try again', { Start-Run }, 'decide') } else { $cmdLook }); $n = 'Setup'
+    # what Setup had chosen by then stays chosen, also for "Go on as text"
+    if ($O.iso) { $S.iso = $O.iso; $S.kh = '' } elseif ($O.kh) { $S.kh = $O.kh; $S.iso = '' }; if ($null -ne $O.music -and -not $S.chose -and -not $S.musicSet) { $u.Music.IsChecked = [bool]$O.music; $S.musicSet = $false }
+    if ($O.gmod) { $S.gmod = $O.gmod }; $say = Get-Plain $O.lines $Press; $again = $(if ($Press -eq 'Try again') { @('Try again', { Start-Run }, 'decide') } else { $cmdLook }); $n = 'Setup'
     switch ($O.page) {
         'kh2' {
             $t = @('Setup did not find it by itself. It is part of KINGDOM HEARTS HD 1.5+2.5 ReMIX (Steam or Epic Games Store).', '', 'Choose its folder, or an .iso file of your own Japanese PS2 disc, Kingdom Hearts II Final Mix.'); if ($S.kh) { $t = @("This is not its folder: $($S.kh)", '', 'It is the one with the file KINGDOM HEARTS II FINAL MIX.exe in it.') }
@@ -164,21 +168,61 @@ function Show-Done($O) {
     $u.TidyText.Text = "The work folder ($($O.gb) GB) is not needed to play. Without it the next update takes longer."
     $t = @($S.notes | ForEach-Object { ($_ -replace '^\((.*)\)$', '$1' -replace ' Details: .*?setup\.log' -replace '\bstart Setup again', 'run Setup again').Trim() })
     $u.NoteBox.Visibility = $(if ($t.Count) { 'Visible' } else { 'Collapsed' }); $u.NoteText.Text = $t -join "`n`n"
-    Show-Page 'Done' 'Finished' @(@("Start Garry's Mod", { [void][Diagnostics.Process]::Start('steam://rungameid/4000') }, 'decide'), @('Show the work folder', { [void][Diagnostics.Process]::Start("$env:SystemRoot\explorer.exe", "`"$($S.work)`"") }, 'decide'), $cmdClose); Read-Out $u.HowText; Play 'decide'
+    Show-Page 'Done' 'Finished' (@(@("Start Garry's Mod", { [void][Diagnostics.Process]::Start('steam://rungameid/4000') }, 'decide'), @('Show the work folder', { [void][Diagnostics.Process]::Start("$env:SystemRoot\explorer.exe", "`"$($S.work)`"") }, 'decide')) + $cmdDeck + @(, $cmdClose)); Read-Out $u.HowText; Play 'decide'
 }
 function Show-Ready($O) {
-    Show-Page 'Ready' 'Setup' @(@($(if ($O.update) { 'Update my Sora!' } else { 'Make my Sora!' }), { Start-Run }, 'decide'), $cmdKh, $cmdIso, @("Another Garry's Mod...", { Select-GMod }, 'decide')); Read-Out $u.ReadyFine
+    Show-Page 'Ready' 'Setup' (@(@($(if ($O.update) { 'Update my Sora!' } else { 'Make my Sora!' }), { Start-Run }, 'decide'), $cmdKh, $cmdIso, @("Another Garry's Mod...", { Select-GMod }, 'decide')) + @(if ($O.update) { $cmdDeck })); Read-Out $u.ReadyFine
+}
+
+# ---------------------------------------------------------------- the copy for the player's own Steam Deck (Setup.ps1 -Deck, DeckCopy.ps1). GMODSORA_STICKS = folders that play the sticks (tests)
+$cmdDeck = @(if ([IO.File]::Exists("$here\DeckCopy.ps1")) { , @('Copy for my Steam Deck', { $S.deckBack = @{ page = $S.page; name = $u.PageName.Text; list = @($u.Commands.Children | ForEach-Object { , @($_.Content, $_.DataContext.do, $_.DataContext.sound) }) }; Show-Deck }, 'decide') })
+$cmdDeckBack = @('Back', { Show-Page $S.deckBack.page $S.deckBack.name $S.deckBack.list }, 'cancel')
+function Get-Sticks {   # what its command says -> its folder
+    $h = [ordered]@{}
+    $dirs = $(if ($env:GMODSORA_STICKS) { $env:GMODSORA_STICKS.Split(';') } else { [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Removable' } | ForEach-Object { $_.Name } })
+    foreach ($d in $dirs) { try { if ([IO.Directory]::Exists($d)) { $h["$d ($(((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($d))).AvailableFreeSpace / 1GB).ToString('0.0')) GB free)"] = $d } } catch {} }   # (a card reader without a card)
+    return $h
+}
+function Show-Deck {
+    $S.sticks = Get-Sticks
+    $list = @($S.sticks.Keys | Select-Object -First 4 | ForEach-Object { , @($_, { Start-Deck $S.sticks[$this.Content] }, 'decide') }) + @(@('Another place...', { Select-Stick }, 'decide'), @('Look again', { Show-Deck }, 'decide'), $cmdDeckBack)
+    $which = @(if ($S.deckBack.page -eq 'Ready') { 'This copies the Sora you have now. For the new version, update first.', '' })
+    Show-Say 'Steam Deck' 'A copy for your own Steam Deck' ($which + @("Setup puts this Sora on a USB stick or SD card, with a file to double-click on the Deck. That one finds Garry's Mod, copies, and checks every file.", '',
+        $(if ($S.sticks.Count) { 'Choose your stick or card. The other files on it stay.' } else { 'Put in a USB stick or SD card, then press Look again.' }), '', 'The copy is made from your own game, for your own Steam Deck: please do not share it. We could not test it on a Deck ourselves.')) $list
+}
+function Select-Stick {
+    Add-Type -AssemblyName System.Windows.Forms; $d = New-Object Windows.Forms.FolderBrowserDialog; $d.Description = 'Choose your USB stick or SD card'; $d.ShowNewFolderButton = $false
+    if ($d.ShowDialog() -eq 'OK') { Start-Deck $d.SelectedPath }
+}
+function Start-Deck([string]$To) {
+    try { $S.deck = Start-Setup @('-Deck', $To, '-GMod', $S.gmod) } catch { Show-NoStart $_; return }
+    Show-Say 'Steam Deck' 'Making the copy' @('One moment...') @(, @('Stop', { Stop-Deck }, 'cancel'))
+}
+function Stop-Deck { [void]$S.deck.stop.Set(); Show-Say 'Steam Deck' 'Stopping...' @('One moment.') @() }
+function Show-NoDeck($Lines) { Show-Say 'Steam Deck' $(if ("$Lines" -match '^The copy was stopped') { 'The copy was stopped' } else { 'The copy could not be made' }) (Get-Plain @($Lines | Where-Object { $_ -ne 'The copy was stopped.' }) 'Choose again') @(@('Choose again', { Show-Deck }, 'decide'), $cmdDeckBack, $cmdClose) }
+function Read-Deck($O) {
+    switch ($O.t) {
+        'deck' { if ($u.SayHead.Text -eq 'Making the copy') { $u.SayText.Text = "$($O.say), about $([Math]::Floor(100 * $O.frac)) % done.`n`nOn a slow stick this can take a while. Please leave it in." } }
+        'deckstop' { $S.deck.said = $true; Play 'cancel'; Show-NoDeck $O.lines }
+        'deckdone' {
+            $S.deck.said = $true; $S.deckAt = $O.at; Play 'decide'
+            Show-Say 'Steam Deck' 'The copy is ready' @('1. Remove the stick or card safely ("Eject" in Windows).', '2. On the Steam Deck: go to Desktop Mode, plug it in and open its folder GMODHearts-for-my-Steam-Deck.', '3. Double-click "Copy GMODHearts to this Deck" and wait for "Done".', '', "$($O.pad)", 'READ-ME-FIRST.txt in that folder has every step. Please do not share the copy: it is made from your own game.') @(
+                @('Show the copy', { [void][Diagnostics.Process]::Start("$env:SystemRoot\explorer.exe", "`"$($S.deckAt)`"") }, 'decide'), $cmdDeckBack, $cmdClose)
+        }
+    }
 }
 function Read-Line($X, $O) {
+    if ("$($O.t)" -like 'deck*') { if ([object]::ReferenceEquals($X, $S.deck)) { Read-Deck $O }; return }
     $mine = [object]::ReferenceEquals($X, $S.run)   # (else the preview's)
     switch ($O.t) {
         'found' {
             $S.found = $O; $S.kh = $O.kh; $S.iso = $O.iso; if ($O.iso) { $S.kh = '' }; $S.gmod = $O.gmod; $u.KhText.Text = $(if ($O.iso) { $O.iso } else { $O.kh }); $u.GmText.Text = $O.gmod; $u.KhMark.Text = $u.GmMark.Text = [string][char]0x2714
             foreach ($m in $u.KhMark, $u.GmMark) { [Windows.Automation.AutomationProperties]::SetName($m, 'found') }
             $u.ReadyHead.Text = $(if ($O.update) { 'Update GMODHearts' } else { 'Welcome to GMODHearts' }); $u.ReadyFine.Text = "Takes about $($O.minutes) minutes.`nNeeds $($O.gb) GB of free space while it works."
-            if (-not $S.chose -and -not $S.musicSet) { $u.Music.IsChecked = [bool]$O.music; $S.musicSet = $false }
-            if ($O.last -eq 'disc' -and $O.kind -eq 'pc' -and -not $S.chose) {
-                Show-Say 'Setup' 'Your Sora was made from your PS2 disc' @('Setup does not know any more where its image is, and found the PC game here.', '', 'Which one should this Sora be made from?') @($cmdIso, @('Use the PC game now', { $S.chose = $true; Show-Ready $S.found }, 'decide'), $cmdClose); return
+            if ($null -ne $O.music -and -not $S.chose -and -not $S.musicSet) { $u.Music.IsChecked = [bool]$O.music; $S.musicSet = $false }
+            if ($O.update -and $O.last -ne 'pc' -and $O.kind -eq 'pc' -and -not $S.chose) {   # (as Setup.ps1 -Ask does)
+                $head, $why = $(if ($O.last) { 'Your Sora was made from your PS2 disc', 'Setup does not know any more where its image is, and found the PC game here.' } else { 'Which game is your Sora from?', 'Setup cannot tell from which game your Sora was made, and found the PC game here.' })
+                Show-Say 'Setup' $head @($why, '', 'Which one should this Sora be made from?') @($cmdIso, @('Use the PC game now', { $S.chose = $true; Show-Ready $S.found }, 'decide'), $cmdClose); return
             }
             Show-Ready $O
         }
@@ -204,12 +248,13 @@ function Read-Setup($X) {   # what it has said since; when it has ended without 
         $X.said = $true
         if ([object]::ReferenceEquals($X, $S.run)) { Start-Tidy $(if ($S.stopping) { 'stopped' } else { 'gone' }) }
         elseif ([object]::ReferenceEquals($X, $S.tidy)) { Show-Ended $S.ended }
+        elseif ([object]::ReferenceEquals($X, $S.deck)) { Show-NoDeck @('It ended without a word. Something may have closed it, for example an antivirus.') }
         elseif ($S.page -eq 'Look') { Show-Say 'Setup' 'Setup cannot start' @('It ended without a word. Something may have closed it, for example an antivirus.') @($cmdLook, $cmdText, $cmdClose) }
     }
 }
 $tick = New-Object Windows.Threading.DispatcherTimer; $tick.Interval = [TimeSpan]::FromMilliseconds(60); $script:beat = 0
 $tick.Add_Tick({
-    foreach ($x in $S.check, $S.run, $S.tidy) { if ($x) { Read-Setup $x } }
+    foreach ($x in $S.check, $S.run, $S.tidy, $S.deck) { if ($x) { Read-Setup $x } }
     if ((++$script:beat % 16) -eq 0 -and $S.page -eq 'Build') { Show-Progress }
 })
 $muted = { Show-Mute; if ($S.soundDir) { try { if ($u.Mute.IsChecked) { [IO.File]::WriteAllText("$($S.soundDir)\muted.txt", 'x') } else { [IO.File]::Delete("$($S.soundDir)\muted.txt") } } catch {} } }
@@ -218,7 +263,7 @@ $u.Music.Add_Checked({ $S.musicSet = $true }); $u.Music.Add_Unchecked({ $S.music
 $u.Mute.Add_MouseEnter({ Play 'cursor' }); $u.Music.Add_MouseEnter({ Play 'cursor' }); $u.Music.Add_Click({ Play 'decide' })
 $w.Add_PreviewKeyDown({ if ($_.Key -eq 'Escape' -and $S.page -eq 'Build') { $_.Handled = $true; Show-Stop } })
 $w.Add_Closing({ if ($S.run -and -not $S.over) { $_.Cancel = $true; if (-not $S.stopping) { $S.closeAfter = -not $S.lock; if ($S.lock -and $S.page -ne 'Build') { Show-Build }; Show-Stop } } })
-$w.Add_Closed({ $tick.Stop(); if ($S.check) { [void]$S.check.stop.Set() } })
+$w.Add_Closed({ $tick.Stop(); foreach ($x in $S.check, $S.deck) { if ($x) { [void]$x.stop.Set() } } })
 # whatever goes wrong in here must not take a running Setup with it
 $w.Dispatcher.Add_UnhandledException({ $_.Handled = $true; Note "ERROR $($_.Exception.GetBaseException().Message)" })
 

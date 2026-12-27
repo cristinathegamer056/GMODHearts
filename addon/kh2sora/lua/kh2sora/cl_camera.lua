@@ -200,12 +200,18 @@ local function room(ply, n)
 	if not R or R.ent ~= ring.ent then
 		local eye = S.cur and S.cur.eye or S.eased and toG(S.cam.eye)
 		R = { ent = ring.ent, t = 0, from = eye and math.sqrt((eye.x - ring.x) ^ 2 + (eye.y - ring.y) ^ 2) or 0 }
+		Ring.wear(ring) -- Sephiroth's room is not round: the walls for its camera are a line of their own (core/ring.lua)
+		if ring.cams then R.wide = eye and Ring.eye_scale(ring, ring.cams, eye.x, eye.y) or 1 end
 		S.room = R
 	end
 	S.eased = nil
 	R.t = R.t + n
 	local k = math.min(1, R.t / ROOM_EASE)
-	R.ring, R.r = ring, ring.cam + math.max(0, R.from - ring.cam) * (1 - k * k * (3 - 2 * k))
+	k = 1 - k * k * (3 - 2 * k)
+	R.ring, R.r = ring, ring.cam + math.max(0, R.from - ring.cam) * k
+	if not R.wide then return end
+	Ring.wear(ring)
+	R.k = ring.cams and 1 + (R.wide - 1) * k or nil
 end
 
 -- KH2's own walls for the camera where the map has them (S.town: Twilight Town). EXE, for all of its cameras: a LINE from the look point to
@@ -261,7 +267,9 @@ local function makeCollide(margin)
 		local R = S.room
 		if not R then return hit, at end
 		local gf, gt = toG(from), toG(hit and at or to)
-		local x, y, z = Ring.eye(R.ring, R.r, gf.x, gf.y, gf.z, gt.x, gt.y, gt.z)
+		local x, y, z
+		if R.k then x, y, z = Ring.eye_in(R.ring, R.ring.cams, R.k, gf.x, gf.y, gf.z, gt.x, gt.y, gt.z)
+		else x, y, z = Ring.eye(R.ring, R.r, gf.x, gf.y, gf.z, gt.x, gt.y, gt.z) end
 		if not x then return hit, at end
 		return true, toKH(Vector(x, y, z))
 	end

@@ -163,6 +163,15 @@ check.run("fighters' hits: only fighters may hit; HP to 0 = won by that fighter,
 	check.eq(KH2Sora.BossMagic(p2), nil, "no soralevel: the normal number")
 	SL.set({ hp = 20, lv = { [50] = { str = 30, mag = 32, def = 30 }, [99] = { str = 52, mag = 54, def = 53 } } })
 	check.eq(KH2Sora.BossMagic(p2), SL.stats(cv.kh2sora_sora_level).mag); check.eq(KH2Sora.BossMagic(p3), nil, "not a fighter")
+	do -- whose fight it is goes along: Sephiroth's story fight has the Data level's Sora (BossGen.SORA)
+		local i = 1
+		while debug.getupvalue(KH2Sora.BossMagic, i) ~= "soraStats" do i = i + 1 end
+		local _, real = debug.getupvalue(KH2Sora.BossMagic, i)
+		local asked
+		debug.setupvalue(KH2Sora.BossMagic, i, function(mode, name) asked = tostring(mode) .. " " .. tostring(name); return real(mode, name) end)
+		KH2Sora.BossMagic(p2); check.eq(asked, "story " .. tostring(KH2Sora.BossFighter(p2)))
+		debug.setupvalue(KH2Sora.BossMagic, i, real)
+	end
 	SL.set(nil)
 	for _ = 1, 400 do
 		if boss.removed then break end
@@ -498,7 +507,19 @@ check.run("Task 5: only the captured fighter gets The End; his press hits the bo
 	p3.alive = false; hooks["PlayerDeath/kh2sora_boss"](p3)
 	check.eq(p3.nw2.kh2sora_boss, NULL, "out: a watcher")
 	check.eq(p1.nw2.kh2sora_boss, c, "the others still fight")
-	cmds.kh2sora_dbg_boss_end(p1)
+	-- whoever is offered something hears that it is gone: as he goes out, and as the fight ends (an enemy beside him would keep the boss's command in the slot, cl_bosshud.lua)
+	for _, how in ipairs({ "out", "end" }) do
+		p1.pos, p2.pos, p1.alive, p2.alive = Vector(100, 0, 0), Vector(-100, 0, 0), true, true
+		if how == "end" then now = now + 2; cmds.kh2sora_boss_spawn(p1, nil, { "rc", "data" }); c = made[#made] end
+		sent, got = {}, nil
+		for _ = 1, 700 do now = now + 1 / 60; c:Think(); got = offersTo()[1]; if got then break end end
+		check.eq(got ~= nil and not got:find("=0,0,0,0,0", 1, true), true, how)
+		local id = tonumber(got:match("^(%d+)=")); sent = {}
+		if how == "out" then Player(id).alive = false; hooks["PlayerDeath/kh2sora_boss"](Player(id)) else cmds.kh2sora_dbg_boss_end(p1) end
+		check.eq(table.concat(offersTo(), " "), id .. "=0,0,0,0,0", how .. ": once, to him alone")
+		if how == "out" then sent = {}; cmds.kh2sora_dbg_boss_end(p1); check.eq(#offersTo(), 0, "nobody else had anything") end
+	end
+	p1.alive, p2.alive = true, true
 	for i, p in ipairs(players) do if p == p3 then table.remove(players, i) break end end
 end)
 

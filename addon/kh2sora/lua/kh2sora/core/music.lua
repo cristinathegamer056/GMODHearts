@@ -203,7 +203,7 @@ function Director:switch(mode)
 end
 
 function Director:play(track, fade, vol)
-	local off = track:tick(vol * fade.v)
+	local off = track:tick(self.hush and 0 or vol * fade.v) -- hush: an own song's test play (cl_ownsong.lua)
 	if off then self.log(("join %s off=%.3fms"):format(track.name, off * 1000)) end
 end
 

@@ -1208,7 +1208,7 @@ class GenSizes(unittest.TestCase):
 
 class SharedKeyblades(unittest.TestCase):   # keyblades task 4: the base Keyblade models (no bake)
     def job(self, d, fail=(), form=False, failed=None):
-        """compile_jobs on a blade job with a fake vtex / studiomdl; fail = the files that tool fails on -> (log lines, models left)"""
+        """compile_jobs on a blade job with a fake picture writer / studiomdl; fail = the files they fail on -> (log lines, models left)"""
         import struct
         import types
         from unittest import mock
@@ -1237,11 +1237,9 @@ class SharedKeyblades(unittest.TestCase):   # keyblades task 4: the base Keyblad
 
         def run(cmd, cwd):
             last = os.path.basename(cmd[-1])
+            self.assertEqual((os.path.basename(cmd[0]), "-nop4" in cmd), ("studiomdl.exe", False), "the one tool of the game's own; it is without Perforce anyway")
             if last in fail:
                 raise SystemExit(f"boom {last}")
-            if last.endswith(".txt"):
-                open(os.path.join(cmd[cmd.index("-outdir") + 1], last.replace(".txt", ".vtf")), "w").close()
-                return
             m = os.path.join(game, "models", "kh2sora", "kb", "../" + last[:-3] if last.endswith("_body.qc") else
                              last[:-3] if last.endswith("_r.qc") else
                              "anim_sora_r" if last == "anim.qc" else last[:2] + "_sora_r")
@@ -1250,8 +1248,14 @@ class SharedKeyblades(unittest.TestCase):   # keyblades task 4: the base Keyblad
                 with open(m + e, "wb") as f:
                     f.write(struct.pack("<I", 1))
 
+        def make(txt, outdir):
+            last = os.path.basename(txt)
+            if last in fail:
+                raise ValueError(f"boom {last}")
+            open(os.path.join(outdir, last.replace(".txt", ".vtf")), "w").close()
+
         said = []
-        with mock.patch.object(c, "run", run), mock.patch.object(c, "log", said.append), \
+        with mock.patch.object(c, "run", run), mock.patch.object(c.plainvtf, "make", make), mock.patch.object(c, "log", said.append), \
                 mock.patch.object(c, "mdl_header", lambda p: {"numbones": 13, "hull_min": 0, "hull_max": 0}):
             c.compile_jobs(types.SimpleNamespace(out=out, game=game, work=work, bin=""), jobs, failed=failed)
         return [s for s in said if "WARNING" in s], sorted(
@@ -1273,7 +1277,7 @@ class SharedKeyblades(unittest.TestCase):   # keyblades task 4: the base Keyblad
             self.assertEqual(self.job(d)[0], [])
 
     def test_optional_form_compile_fails(self):
-        """an optional form's failing vtex / studiomdl run, in its body or its required Keyblades, takes only that form"""
+        """an optional form's failing picture or studiomdl run, in its body or its required Keyblades, takes only that form"""
         import tempfile
         for bad in ("final_t0.txt", "final_body.qc", "00_final_r.qc", "anim_final_r.qc"):
             with tempfile.TemporaryDirectory() as d:
@@ -1305,7 +1309,7 @@ class SharedKeyblades(unittest.TestCase):   # keyblades task 4: the base Keyblad
                 self.assertEqual([f for f in left if "m0" in f], [], bad)
         for bad in ("00_valor_r.qc", "anim_valor_r.qc", "kb_00_t0.txt"):   # the form's right hand must have its Kingdom Key
             with tempfile.TemporaryDirectory() as d:
-                with self.assertRaises(SystemExit):
+                with self.assertRaises((SystemExit, ValueError)):
                     self.job(d, (bad,), form=True)
                 # a convert that stops leaves the old build whole (second review, 4)
                 out = os.path.join(d, "out")

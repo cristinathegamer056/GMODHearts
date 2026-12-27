@@ -42,6 +42,26 @@ class Smear(unittest.TestCase):
         self.assertGreaterEqual(first, 1)
         self.assertGreaterEqual(e["n"], max(e["d"]))
 
+    def after(self, over=1, tip=0, a=255):
+        """PPP 145 on a flat model of radius 100, drawn half as big. over = key byte 0x15, tip = how far one corner leans"""
+        g = t.sprite(place=(1, 2, 3), colour=(255, 255, 255, a))
+        key = struct.pack("<Ii3f2B2x", 0, 3, 2.0, 0, 0, 1, over)
+        g["commands"][1] = (t.SCALE, [t.v3(0, .5, .5, .5)], (0x50, 0))
+        g["commands"][-1] = (fxsmear.AFTER, [key], (0x90, 0x60, 0x70))
+        pax = ppp.Pax(t.one([g], models=[t.model(3, [(0, 0, 0), (100, 0, 0), (0, 100, tip), (-100, 0, 0)])]))
+        return fxsmear.element(pax, 21)
+
+    def test_the_picture_before(self):
+        """PPP 145 (EXE) shows the last picture. Key byte 0x15: its shift counts times how far a corner leans to the
+        eye, and a flat disc's corners do not lean: the picture stays in its place"""
+        e = self.after()
+        self.assertEqual((set(e), e["p"][min(e["p"])]), ({"n", "p"}, [-1, -2, 3, 0, 0, 50.0, 1.0]))
+        self.assertEqual(self.after(a=51)["p"][1][6], 0.2)              # its alpha counts to 255 here, not to 128
+
+    def test_the_picture_before_shifted_is_not_written(self):
+        self.assertIsNone(self.after(over=0))
+        self.assertIsNone(self.after(tip=50))
+
     def test_nothing_of_the_kind(self):
         self.assertIsNone(fxsmear.element(ppp.Pax(t.one([t.sprite()])), 21))
         self.assertIsNone(fxsmear.element(ppp.Pax(t.one([disc([disc_key(0, 10, 0, 0, 40)], colour=(128, 128, 128, 0))])), 21))

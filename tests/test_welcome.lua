@@ -12,7 +12,7 @@ local function env(o) -- a new player at home, a whole build, a PS5 pad
 	return e
 end
 local function words(card) -- everything on a card
-	local t = { card.title, card.sub or "", card.foot or "" }
+	local t = { card.title, card.sub or "", card.foot or "", card.note or "" }
 	if card.pick then t[#t + 1] = card.pick.q; for _, o in ipairs(card.pick.options) do t[#t + 1] = o[2] end end
 	for _, c in ipairs(card.cells or {}) do t[#t + 1] = c.title; t[#t + 1] = c.sub; t[#t + 1] = table.concat(c.keys, "+") end
 	for _, c in ipairs(card.tiles or {}) do t[#t + 1] = c.title; t[#t + 1] = c.text end
@@ -169,4 +169,12 @@ check.run("skipping is held for half a second; a short press only shows the hint
 	check.eq(W.skip(st, false, W.HINT), false); check.eq(W.hinted(st), false, "over")
 	W.skip(st, true, 0.3); check.eq(W.skip(st, true, 0.21), true); check.eq(st.skip, 1)
 	st = W.new(); W.skip(st, true, 5); check.eq(st.skip < 1, true, "one long frame is no holding"); st = W.new(); W.tap(st); check.eq(W.hinted(st), true, "pressed and let go between two frames")
+end)
+
+check.run("Heartless and Nobodies: one line on the third card, only while the server has them and he may call them; all else stays", function()
+	local M = require("kh2sora.core.mobpage")
+	for _, dev in ipairs({ "ps", "xbox", "kb" }) do
+		local c = W.cards(env({ dev = dev, enemies = true })); check.eq(has(c[3].note, M.TITLE), true); check.eq(has(c[3].note, "page " .. SetMenu.cat_label("bosses")), true, "there for a controller too"); check.eq(#c[3].tiles, 3)
+		check.eq(has(all(env({ dev = dev })), M.TITLE), false, "switched off")
+	end
 end)

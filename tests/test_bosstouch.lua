@@ -385,3 +385,27 @@ check.run("ring: a map wall inside it still holds (the pull to the edge is a mov
 	check.eq(watcher.pos.y > 320, true, "a watcher walks through: " .. watcher.pos.y)
 	check.eq(out.pos.y > -450 and out.pos.y < -300, true, "he walks, he is not put anywhere: " .. out.pos.y)
 end)
+
+-- Sephiroth plan Task 6: a room that is not round: the edge the server gives his boss, read by both realms
+check.run("ring: a square room: the fighters stop a body before its walls, also where the circle goes on; its corner is theirs", function()
+	local Ring, U = require("kh2sora.core.ring"), require("kh2sora.core.units").khcm_to_u
+	local t = {}
+	for k = 0, 71 do local a = k * math.pi / 36; t[k + 1] = 500 / math.max(math.abs(math.sin(a)), math.abs(math.cos(a))) end
+	local text = Ring.edge_text(90, t)
+	for _, server in ipairs({ true, false }) do
+		local W = ringed({ n = 1, server = server })
+		local ent = { GetRingEdge = function() return text end, GetRingYaw = function() return 0 end }
+		W.KH.BossRing = function() return { x = 0, y = 0, z = 0, r = 300, ent = ent } end
+		local p = W.fs[1]
+		p.pos = V(100, 0, 0)
+		local last = p.pos
+		for i = 1, 200 do
+			W.step({ y = 1, x = i > 60 and -1 or 0, yaw = 0 })
+			check.eq(p.pos.x <= U(410) + 0.3, true, "tick " .. i .. ": " .. p.pos.x)
+			local d = math.sqrt((p.pos.x - last.x) ^ 2 + (p.pos.y - last.y) ^ 2)
+			check.eq(d < 12, true, "no jump: " .. d)
+			last = p.pos
+		end
+		check.near(p.pos.x, U(410), 0.3); check.near(math.abs(p.pos.y), U(410), 0.5, "into the corner, outside the round room's " .. U(500))
+	end
+end)

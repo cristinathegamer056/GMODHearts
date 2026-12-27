@@ -12,6 +12,16 @@ check.run("fxbind_mode", function()
 	f, t = B.follows("sora.0", true); check.eq(f, true); check.eq(t, true); check.eq((B.follows("sora.14", false)), false, "a hit spark")
 end)
 
+check.run("fxbind_on_view: what hangs on the camera, as wide as the screen at least (row flag 0x20000)", function()
+	check.eq(B.on_view("limit.58") ~= nil, true); check.eq(B.on_view("limit.57"), nil); check.eq(B.on_view("sora.58"), nil); check.eq(B.on_view(nil), nil)
+	local r, u, f = { x = 0, y = -1, z = 0 }, { x = 0, y = 0, z = 1 }, { x = 1, y = 0, z = 0 }
+	local b = B.view(r, u, f)
+	check.eq(b.x.y, -1); check.eq(b.y.z, 1); check.eq(b.z.x, -1, "a tied element's numbers are (x, -y, -z)")
+	check.eq(B.view(r, u, f, B.widen("limit.58", 90)).x.y, -1, "a usual screen: KH2's size")
+	local wide = B.view(r, u, f, B.widen("limit.58", 130)) -- (its plane goes 355 cm to each side, 209 cm ahead: 119 degrees)
+	check.eq(-wide.x.y * 355.2 / 208.6 > math.tan(math.rad(65)), true, "a very wide one: its edge stays outside"); check.near(wide.y.z, -wide.x.y, 1e-9, "the hole stays round"); check.eq(wide.z.x, -1)
+end)
+
 check.run("fxbind_move_keeps_the_turn", function()
 	local p = FX.new({ frameHz = 60, elements = { a = { frames = { {} } } } })
 	FX.spawn(p, "a", { x = 0, y = 0, z = 0 }, 10, 0, "me", { noturn = true })

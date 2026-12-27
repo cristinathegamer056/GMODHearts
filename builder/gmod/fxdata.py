@@ -6,7 +6,7 @@ Input  <bake>/fx/kh2_fx.bin (+ .json)   PHF2 v4 as fxrec/phf2write.py writes it 
        <kh2>/<pkg>/original/obj/W_EX010.a.us   the user's own effect set (read only), for element 10's samples / colour keys
 Output <out>/lua/kh2sora/gen/fx.lua     return { frameHz = 60, elements = { hit, hit_finish, hit_guard, kiseki, sys11, sys12, sys13, aerialrec, sys0..sys4 } }
                                         (unchanged by the formfx job: byte-identical for the same recording)
-       <out>/materials/kh2sora/fx/fx<N>.vtf   (sources: <work>/materialsrc/kh2sora/fx/fx<N>.tga + .txt, vtex by the caller;
+       <out>/materials/kh2sora/fx/fx<N>.vtf   (sources: <work>/materialsrc/kh2sora/fx/fx<N>.tga + .txt;
                                         fx<N>_<s><t> = a pack texture used with other clamps (s, t 0 / 1) than the Keyblade elements' fx<N>,
                                         or with more than one clamp setting in the packs)
        <out>/data_static/kh2sora/fx/<pack>.dat   (formfx) the Drive form effects, packs drive / valor / wisdom / final / master / limit / anti / ground / air,
@@ -97,7 +97,7 @@ import zlib
 
 from boss import roster   # (builder/ is on sys.path: this package is found there)
 
-from . import combatdata, fxpack, fxpush, textures
+from . import combatdata, fxpack, fxpush, plainvtf, textures
 from .forms import KEYBLADES
 
 FRAME_HZ = 60
@@ -951,6 +951,26 @@ def play_ours(src, kh2, bosses, log):
                 log("WARNING fx: %s: %s stays as in the recording, its trail sticks to him (%s: %s)" % (b, n, type(e).__name__, e))
 
 
+def play_whole(src, kh2, rows, log):
+    """a PC recording: the elements the recorder cannot catch whole (boss/roster.py whole), and their loop ends, get our player's frames. rows = json_rows();
+    one it cannot make keeps the recording's, a WARNING each"""
+    from . import ppp, ppprec
+    paxes = {}
+    for n in src.effects:
+        rel, (ident, _, tail) = (rows.get(n) or {}).get("file"), n.rpartition(".")[2].partition("~")
+        if not rel or not ident.isdigit() or int(ident) not in roster.whole(rel):
+            continue
+        try:                      # (whatever it is: this one's ribbon only, the build goes on)
+            if rel not in paxes:
+                raw = in_extract(kh2, rel) if kh2 else None
+                if raw is None:
+                    raise ValueError("no %s in the KH2 extract" % rel)
+                paxes[rel] = ppp.Pax(raw)
+            src.own[n] = ppprec.whole(src, n, paxes[rel], int(ident), int(tail) if tail else None)
+        except Exception as e:    # noqa: BLE001
+            log("WARNING fx: %s stays as in the recording, a ribbon of it is missing (%s: %s)" % (n, type(e).__name__, e))
+
+
 def boss_file(boss, hand=None):
     """the KH2 file (without its ending) of a boss, or of his weapon in `hand`"""
     return "obj/" + (BOSSES[boss].hands[hand] if hand else BOSSES[boss].obj)
@@ -1178,6 +1198,8 @@ def build_drive(src, bake, out, base_clamps, log, kh2=None):
     bosses = boss_sets(src.effects)
     btables = {b: boss_json(bake, b) for b in bosses}
     play_ours(src, kh2, bosses, log)
+    if json_source(bake) != DISC_PLAYER:   # (a disc build's are whole already: gmod/ppprec.py record)
+        play_whole(src, kh2, json_rows(bake), log)
     ground, air = ability_names(src.effects, GROUND_SETS), ability_names(src.effects, AIR_SETS)
     hits = {n: "sora.%d" % i for n, i in BODY_HIT.items() if "sora.%d" % i in src.effects}
     kbs = kb_names(src.effects)
@@ -1328,9 +1350,9 @@ def build_drive(src, bake, out, base_clamps, log, kh2=None):
     return index, used
 
 
-def build(bake, out, work, kh2=None, vtex=None, log=print):
-    """<bake>/fx/kh2_fx.bin -> <out>/lua/kh2sora/gen/fx.lua, <work>/materialsrc/kh2sora/fx/fx<N>.tga|txt and, when `vtex` is given,
-    <out>/materials/kh2sora/fx/fx<N>.vtf (vtex(txt paths, outdir) makes them). `kh2` = the KH2 extract (<bake>.work/kh2), for
+def build(bake, out, work, kh2=None, vtfs=False, log=print):
+    """<bake>/fx/kh2_fx.bin -> <out>/lua/kh2sora/gen/fx.lua, <work>/materialsrc/kh2sora/fx/fx<N>.tga|txt and, with `vtfs`,
+    <out>/materials/kh2sora/fx/fx<N>.vtf (plainvtf.py). `kh2` = the KH2 extract (<bake>.work/kh2), for
     W_EX010.a.us. Drive form effects (formfx): <out>/data_static/kh2sora/fx/<pack>.dat + <out>/lua/kh2sora/gen/fxdrive.lua.
     Returns "ok", or "no fx" (nothing written, an earlier fx.lua / VTFs removed) when there is no usable recording.
     Effects are optional: this never raises for a missing / unreadable recording"""
@@ -1398,7 +1420,7 @@ def build(bake, out, work, kh2=None, vtex=None, log=print):
     base_clamps = {i: (any(c[0] for c in clamps[i]), any(c[1] for c in clamps[i])) for i in used}
     index, dtex = build_drive(src, bake, out, base_clamps, log, kh2)
     extra = {nm: v for nm, v in dtex.items() if not (nm == "fx%d" % v[0] and v[0] in used)}
-    vtfs = write_textures(src, used, clamps, work, log, extra)
+    txts = write_textures(src, used, clamps, work, log, extra)
     gen = os.path.join(out, "lua", "kh2sora", "gen")
     os.makedirs(gen, exist_ok=True)
     combatdata.write_lua({"frameHz": FRAME_HZ, "elements": elements}, os.path.join(gen, "fx.lua"),
@@ -1416,12 +1438,9 @@ def build(bake, out, work, kh2=None, vtex=None, log=print):
             ",".join("%s:%d" % (k, v["elements"]) for k, v in sorted(index["packs"].items()))))
         from . import fxsmear
         fxsmear.build(out, kh2, log)
-    if vtex is not None and vtfs:
+    if vtfs and txts:
         outdir = os.path.join(out, "materials", "kh2sora", "fx")
         os.makedirs(outdir, exist_ok=True)
-        vtex(vtfs, outdir)
-        for t in vtfs:
-            v = os.path.join(outdir, os.path.splitext(os.path.basename(t))[0] + ".vtf")
-            if not os.path.isfile(v):
-                raise SystemExit(f"convert: vtex made no {os.path.basename(v)}")
+        for t in txts:
+            plainvtf.make(t, outdir)
     return "ok"

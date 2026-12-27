@@ -28,7 +28,7 @@ def read(*p):
 class Who(unittest.TestCase):
     def test_the_users_choice(self):
         """user, 2026-12-26: "the best ones"; not Halloween Town, Timeless River and the world Keyblades"""
-        want = set(wardrobe.BODIES) | {"roxas"} | {f"{k}_{b}" for k in ("xm", "tr") for b in wardrobe.BODIES} | {"boss_" + n for n in bosses.names()} \
+        want = set(wardrobe.BODIES) | {"roxas"} | {f"{k}_{b}" for k in ("xm", "tr") for b in wardrobe.BODIES} | {"boss_" + n for n in bosses.names() + bosses.MOBS} \
             | {f"boss_{n}_{h}" for n in bosses.names() for h in bosses.BOSSES[n].hands} | {"deck_" + d for d in decks.DECKS} | {"kb_" + s for s, _, _ in forms.KEYBLADES}
         self.assertEqual(set(roster.WHO), want)
 
@@ -37,7 +37,7 @@ class Who(unittest.TestCase):
         self.assertEqual(roster.WHO["xm_final"].obj, "P_EX100_XM_ULTF")
         self.assertEqual(roster.WHO["kb_00"].obj, "W_EX010")
         self.assertEqual(roster.WHO["kb_n0"].obj, "W_EX010_N0")
-        for n in bosses.names():
+        for n in bosses.names() + bosses.MOBS:
             self.assertEqual((roster.WHO["boss_" + n].pkg, roster.WHO["boss_" + n].obj), (bosses.BOSSES[n].pkg, bosses.BOSSES[n].obj))
         for d in decks.DECKS:
             self.assertEqual(roster.WHO["deck_" + d].obj, os.path.basename(decks.mdlx(d))[:-5])
@@ -50,7 +50,7 @@ class Who(unittest.TestCase):
         for who, row in roster.WHO.items():
             if row.face:
                 self.assertIn(row.face.tex, row.pics, who)
-        self.assertEqual({w for w, r in roster.WHO.items() if r.face}, {w for w in roster.WHO if re.match(r"(xm_|tr_)?(sora|valor|wisdom|limit|master|final)$", w)} | {"roxas", "boss_axel"})
+        self.assertEqual({w for w, r in roster.WHO.items() if r.face}, {w for w in roster.WHO if re.match(r"(xm_|tr_)?(sora|valor|wisdom|limit|master|final)$", w)} | {"roxas", "boss_axel", "boss_sephiroth"})
 
 
 class List(unittest.TestCase):
@@ -65,7 +65,7 @@ class List(unittest.TestCase):
             self.assertRegex(sha, "^[0-9a-f]{64}$")
 
     def test_a_file_that_a_whole_build_needs_is_the_same_there(self):
-        main = {r[0]: r for r in json.loads(read("builder", "sorabuild", "kit", "kh2_files.json"))["files"]}
+        main = {r[0]: r for p in (("sorabuild", "kit", "kh2_files.json"), ("boss", "kh2_bosses.json")) for r in json.loads(read("builder", *p))["files"]}
         for r in self.rows:
             self.assertEqual(main.get(r[0], r), r)
 

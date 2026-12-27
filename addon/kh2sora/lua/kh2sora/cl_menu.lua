@@ -201,12 +201,18 @@ intCommand("kh2sora_menu_ap_max", "ap max", "kh2sora_set_ap_max", 0, 999) -- HUD
 intCommand("kh2sora_menu_item_uses", "item uses", "kh2sora_set_item_uses", 1, 9) -- items task 5
 -- plan 2 Task 7: the bosses' host settings (the settings screen's Gameplay page)
 intCommand("kh2sora_menu_boss_admins", "boss admins only", "kh2sora_set_boss_admins", -1, 1)
+intCommand("kh2sora_menu_boss_difficulty", "boss difficulty", "kh2sora_set_boss_difficulty", 0, 3)
 intCommand("kh2sora_menu_boss_level", "boss level", "kh2sora_set_boss_level", 1, 99)
 intCommand("kh2sora_menu_sora_level", "sora level", "kh2sora_set_sora_level", 1, 99)
 intCommand("kh2sora_menu_sora_level_data", "data sora level", "kh2sora_set_sora_level_data", 1, 99)
 intCommand("kh2sora_menu_power_boosts", "power boosts", "kh2sora_set_power_boosts", 0, 100)
 intCommand("kh2sora_menu_boss_ring", "boss ring", "kh2sora_set_boss_ring", 200, 3000)
 intCommand("kh2sora_menu_boss_max", "boss max", "kh2sora_set_boss_max", 1, 8)
+-- Heartless and Nobodies (plan 2026-12-26 heartless-nobodies, T7, T21): the host's settings (sv_mobcall.lua)
+intCommand("kh2sora_menu_enemy_level", "enemy level", "kh2sora_set_enemy_level", 1, 99)
+intCommand("kh2sora_menu_enemy_difficulty", "enemy difficulty", "kh2sora_set_enemy_difficulty", 0, 3)
+intCommand("kh2sora_menu_enemy_limit", "enemy limit", "kh2sora_set_enemy_limit", 1, 500)
+intCommand("kh2sora_menu_enemy_admins", "enemy admins only", "kh2sora_set_enemy_admins", -1, 1)
 intCommand("kh2sora_menu_town_day", "town day", "kh2sora_set_town_day", 0, 1) -- (sv_town.lua)
 
 -- master task 1: per form row (Forms.DEFS lvCvar / kbCvar)
@@ -309,14 +315,12 @@ concommand.Add("kh2sora_menu_keyblade_lock", function(_, _, args)
 	menuKeybladeLock(v == 1)
 end)
 
--- a list of the 24 Keyblades that follows now() every frame; on(set) when the player chooses
-local function keybladeBox(panel, label, now, on)
+-- a list (choices = { { value, words } .. }) that follows now() every frame; on(value) when the player chooses
+local function followBox(panel, label, choices, now, on)
 	local cb = panel:ComboBox(label)
 	if cb.SetSortItems then cb:SetSortItems(false) end -- KH2's order
 	local idx, sync = {}, false
-	for _, r in ipairs(KH2Sora.KbPickList()) do
-		idx[r.set] = cb:AddChoice(string.format("%s  (Strength %d, Magic %d)", r.name, r.str, r.mag), r.set)
-	end
+	for _, c in ipairs(choices) do idx[c[1]] = cb:AddChoice(c[2], c[1]) end
 	local function follow()
 		local _, cur = cb:GetSelected()
 		local want = now()
@@ -335,6 +339,11 @@ local function keybladeBox(panel, label, now, on)
 		if not self:IsMenuOpen() then follow() end
 	end
 	return cb
+end
+local function keybladeBox(panel, label, now, on) -- the 24 Keyblades
+	local l = {}
+	for i, r in ipairs(KH2Sora.KbPickList()) do l[i] = { r.set, string.format("%s  (Strength %d, Magic %d)", r.name, r.str, r.mag) } end
+	return followBox(panel, label, l, now, on)
 end
 
 local function serverSet() return string.lower(GetConVar("kh2sora_keyblade"):GetString()) end
@@ -382,6 +391,16 @@ local function menuBossSpawn(name, mode)
 	RunConsoleCommand(unpack(BossPage.command(name, mode)))
 	if IsValid(g_SpawnMenu) then g_SpawnMenu:SetHangOpen(false); g_SpawnMenu:Close() end -- his start scene waits for no menu (cl_boss.lua)
 end
+-- the host's difficulty for every boss (the settings' row "Boss difficulty"; core/difficulty.lua)
+local Difficulty = include("kh2sora/core/difficulty.lua")
+local function bossDifficulty(f)
+	local l, cv = {}, GetConVar("kh2sora_boss_difficulty")
+	for i, d in ipairs(Difficulty.LIST) do l[i] = { tostring(i - 1), ("%s  (theirs %d %%, yours %d %%)"):format(d.label, d.taken, d.dealt) } end
+	local cb = followBox(f, "Boss difficulty", l, function() return ("%d"):format(Difficulty.clean(cv:GetString())) end,
+		function(v) menuInt("boss difficulty", "kh2sora_set_boss_difficulty", tonumber(v)) end)
+	f:Help("How hard bosses hit, and how hard you hit them. A change counts from the next fight on.")
+	watch(f, { cb }, function() return hostWhy("bosses") end)
+end
 local MUSIC = include("kh2sora/core/setmenu.lua").MUSIC
 local buildPage
 local function bossList(page, mine)
@@ -391,6 +410,8 @@ local function bossList(page, mine)
 	if #list == 0 then f:Help(BossPage.NONE) end
 	local buttons = {}
 	for i, b in ipairs(list) do
+		local light = BossPage.warn(b.name, b.label) -- (over it: read before the click, which starts the fight at once)
+		if light then f:Help(light) end
 		buttons[i] = f:Button(b.label)
 		buttons[i].DoClick = function() menuBossSpawn(b.name, b.mode) end
 	end
@@ -398,6 +419,7 @@ local function bossList(page, mine)
 		watch(f, buttons, function()
 			return BossPage.refused(GetGlobal2String("kh2sora_boss_who", ""), maySet())
 		end)
+		bossDifficulty(f)
 	end
 	f:Help("Fighters: every Sora or Roxas inside the ring when it forms. One fight per server.")
 	local shown
@@ -411,6 +433,53 @@ local function bossList(page, mine)
 		if on and (bossNames() ~= seen or isOn("kh2sora_debug_tools") ~= dev) then
 			seen, dev = bossNames(), isOn("kh2sora_debug_tools")
 			buildPage(page) -- the server's list changed (a build, the test boss): the page again
+		end
+	end
+end
+
+-- Heartless and Nobodies (plan 2026-12-26 heartless-nobodies, T7; core/mobpage.lua): a button with a picture for each kind the SERVER can call (Global2 "kh2sora_enemy_list", empty
+-- while they are switched off or not in its build: then nothing of this is on the page), and "Remove all". One click = one; the menu stays open. The picture is GMod's own of the
+-- model in this player's build; without it the name alone.
+local MobPage = include("kh2sora/core/mobpage.lua")
+local function mobNames() return GetGlobal2String and GetGlobal2String("kh2sora_enemy_list", "") or "" end
+local ICON = 64 -- px, as GMod's own small spawn icons
+local function mobButton(form, kind)
+	local b = form:Button(kind.label)
+	b.DoClick = function()
+		KH2Sora.Log("MENU enemy %s", kind.name)
+		RunConsoleCommand(unpack(MobPage.command(kind.name)))
+	end
+	if KH2Sora.HasFile and KH2Sora.HasFile(kind.model) then
+		b:SetTall(ICON)
+		local icon = vgui.Create("SpawnIcon", b)
+		icon:SetSize(ICON, ICON)
+		icon:Dock(LEFT)
+		icon:SetModel(kind.model)
+		icon:SetMouseInputEnabled(false) -- (the whole button is one target)
+	end
+	return b
+end
+local function mobList(page, mine)
+	local seen = mobNames()
+	local groups = MobPage.groups(seen)
+	if #groups > 0 then
+		local f, buttons = group(page, MobPage.TITLE), {}
+		f:Help(MobPage.HELP)
+		for _, g in ipairs(groups) do
+			f:Help(g.label)
+			for _, kind in ipairs(g.kinds) do buttons[#buttons + 1] = mobButton(f, kind) end
+		end
+		watch(f, buttons, function() return MobPage.refused(GetGlobal2String("kh2sora_enemy_who", ""), maySet()) end)
+		f:Button("Remove all").DoClick = function()
+			KH2Sora.Log("MENU enemy clear")
+			RunConsoleCommand(unpack(MobPage.CLEAR))
+		end
+		f:Help("The host and admins send all of them away, everyone else those he called himself.")
+	end
+	mine[#mine + 1] = function()
+		if mobNames() ~= seen then
+			seen = mobNames()
+			buildPage(page)
 		end
 	end
 end
@@ -460,12 +529,17 @@ function buildPage(page)
 	panel:Help("For the host: fills it for every Sora.")
 	watch(panel, { fill }, function() return hostWhy("drive") end)
 	bossList(page, mine)
+	mobList(page, mine)
 
 	local base = page.kh2sora_think or page.Think -- GMod's own; the page can be built again
 	page.kh2sora_think = base
+	page.kh2sora_mine = mine
 	page.Think = function(self, ...)
 		if base then base(self, ...) end
-		for _, f in ipairs(mine) do f() end
+		for _, f in ipairs(mine) do
+			f()
+			if self.kh2sora_mine ~= mine then return end -- one of them built the page again: the rest asks for panels that are gone
+		end
 	end
 	for _, f in ipairs(mine) do f() end
 end

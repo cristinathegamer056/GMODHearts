@@ -35,6 +35,12 @@ def seq_name(boss, slot):
     return f"{boss}_cap{int(slot)}"
 
 
+def captured(js):
+    """the slots of the capture motions in a <name>.json"""
+    with open(js, encoding="utf-8") as f:
+        return sorted(int(s) for s in json.load(f).get("captures", {}))
+
+
 def sequences(bake, n_bones, log=print, bosses=BOSSES):
     """{sequence name: (poses, n_bones, 4, 4) column-form model matrices} of every boss's capture slots, sorted by boss / slot"""
     out = {}
@@ -44,16 +50,17 @@ def sequences(bake, n_bones, log=print, bosses=BOSSES):
         why = None
         if not os.path.isfile(js):
             why = f"no {js}"
+        elif not captured(js):
+            if roster.is_mob(name):
+                continue   # (the Shadow has no reaction command)
+            why = "no capture motion in his table"
         elif not os.path.isfile(pp):
             why = f"no {pp} (a bake from before plan 4 Task 7: run Build-KH2 again)"
         if why is None:
-            with open(js, encoding="utf-8") as f:
-                slots = sorted(int(s) for s in json.load(f).get("captures", {}))
+            slots = captured(js)
             pose = skrp.Pose(pp)
             lack = [s for s in slots if s not in pose.dir]
-            if not slots:
-                why = "no capture motion in his table"
-            elif pose.n_bones != n_bones:
+            if pose.n_bones != n_bones:
                 why = f"{pp} has {pose.n_bones} bones, Sora's pose {n_bones}"
             elif lack:
                 why = f"{pp} lacks slot(s) {lack}"

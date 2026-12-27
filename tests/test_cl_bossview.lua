@@ -167,6 +167,24 @@ check.run("T7b: held = the clash view from his side, looking at the pair's middl
 	me.nw2 = {}
 end)
 
+check.run("held by an ordinary enemy: the same view of the two, and its own table's camera; gone with it", function()
+	local function k(v) return { { 0, 2, v, 0, 0 } } end
+	local shot = { k(0), k(100), k(-254), k(0), k(100), k(0), k(21), k(41.54) }
+	local gl, m = KH2Sora.GenLoad, { pos = Vector(300, 0, 0), yaw = 0, GetPos = boss.GetPos, GetAngles = boss.GetAngles, GetBossName = function() return "mobcam" end, kh2sora_mob = true }
+	KH2Sora.GenLoad = { read = function(_, p) return p == "kh2sora/gen/boss_mobcam.lua" and { motions = {}, cams = { ["80"] = { len = 60, ease = true, shots = { { 0, 60, shot } } } } } or nil end }
+	me.pos, me.yaw = Vector(0, 0, 0), 0
+	me.nw2 = { kh2sora_mob = m, kh2sora_cap = 252, kh2sora_capseq = "mobcam_cap252", kh2sora_caplen = 600, kh2sora_capt = 20, kh2sora_capon = 20, kh2sora_capat = Vector(0, 0, 0) }
+	local function v() return hooks["CalcView/kh2sora_boss_view"](me, Vector(), Angle(0, 0, 0), 90) end
+	KH2Sora.CameraOn = function() return true end
+	ct = 20.5
+	check.eq(v() ~= nil, true, "our side view"); check.eq(v().angles.r ~= -21, true)
+	me.nw2.kh2sora_cam = require("kh2sora.core.bosscmd").cam_text({ t = 21, x = 500, y = 40, z = 0, yaw = 90, name = "80" })
+	ct = 21.5; check.eq(v().angles.r, -21, "its camera motion"); check.near(v().origin.x, 500, 1e-6)
+	ct = 22.1; KH2Sora.BossCamLast()
+	m.removed = true; check.eq(v(), nil)
+	me.nw2, KH2Sora.GenLoad, KH2Sora.CameraOn = {}, gl, nil
+end)
+
 -- bossodd work: his own camera motion (gen cams) instead of our side view. Its clock is its own: it goes on after he is let go (KH2: evtp 0xB)
 check.run("a build with his camera motions: that camera, from its own start to its own end, only on the held one's screen", function()
 	local function k(v) return { { 0, 2, v, 0, 0 } } end
@@ -294,6 +312,26 @@ check.run("watch: while he is held the KH2 camera keeps the screen and looks at 
 	check.eq(KH2Sora.BossWatch(), nil)
 end)
 
+-- Sephiroth: his files have no such cameras (DATA N_HB630.a.us: none), and while Sora waits for the blow (252) his script asks for no watch (FOOTAGE P3 3.9 to 4.1 s: the picture stays as it is)
+check.run("a build that knows his files have no cameras: every hold is the KH2 camera's, with and without a watch; an old build: our side view", function()
+	boss.pos, me.pos, me.yaw, list = Vector(300, 0, 0), Vector(0, 0, 0), 0, { boss }
+	boss.WorldSpaceCenter = function(s) return s.pos + Vector(0, 0, 36) end
+	local tables = { nocams = { motions = {}, cams = {} }, oldcams = { motions = {} } }
+	KH2Sora.GenLoad = { read = function(_, p) return tables[p:match("boss_(%w+)%.lua")] end }
+	for i, name in ipairs({ "nocams", "oldcams" }) do
+		local side, t0 = name == "oldcams", 240 + 10 * i -- (each a hold of its own)
+		boss.GetBossName = function() return name end
+		me.nw2 = { kh2sora_boss = boss, kh2sora_cap = 252, kh2sora_capseq = name .. "_cap252", kh2sora_caplen = 600, kh2sora_capt = t0, kh2sora_capon = t0, kh2sora_capat = Vector(0, 0, 0) }
+		KH2Sora.CameraOn = function() return true end
+		ct = t0 + 0.5; check.eq(KH2Sora.BossHold(me) ~= nil, true); check.eq(KH2Sora.BossViewOn(), side, name)
+		check.eq(hooks["CalcView/kh2sora_boss_view"](me, Vector(), Angle(0, 0, 0), 90) ~= nil, side)
+		me.nw2.kh2sora_watch = t0 + 0.6; ct = t0 + 1
+		check.eq(KH2Sora.BossViewOn(), false); check.eq(KH2Sora.BossWatch() ~= nil, true); KH2Sora.CameraOn = nil
+		me.nw2 = {}
+	end
+	boss.GetBossName, KH2Sora.GenLoad, boss.WorldSpaceCenter = nil, nil, nil
+end)
+
 check.run("an event's camera started in the hold wins over the watch; one of the room's own frame is where the server says, not where he stands", function()
 	local function k(v) return { { 0, 2, v, 0, 0 } } end
 	local shot = { k(0), k(100), k(-254), k(0), k(100), k(0), k(0), k(41.54) } -- 100 u behind the middle
@@ -336,6 +374,30 @@ check.run("review I4: the white is on the boss's drawn time, as the two it hides
 	a, ct = nil, 29; hooks["HUDPaint/kh2sora_boss_hold_white"](); check.eq(a, nil); check.eq(KH2Sora.BossWhite, 0)
 	ct = 30.2; hooks["HUDPaint/kh2sora_boss_hold_white"](); check.eq(a, 255)
 	me.nw2 = {}
+end)
+
+check.run("Sephiroth's white lies over the HUD too (KH2Sora.WhiteAdd); the others' as ever", function()
+	local a, asks = nil, {}
+	_G.surface = { SetDrawColor = function(_, _, _, x) a = x end, DrawRect = function() end }
+	_G.ScrW, _G.ScrH = function() return 1 end, function() return 1 end
+	KH2Sora.WhiteAdd = function(id, fn) asks[id] = fn end
+	list = { boss }
+	for name, over in pairs({ sephiroth = true, axel = false }) do
+		boss.GetBossName = function() return name end
+		me.nw2 = { kh2sora_boss = boss, kh2sora_capwo = 520, kh2sora_capwon = 0 }
+		a, ct = nil, 520.4; hooks["HUDPaint/kh2sora_boss_hold_white"]()
+		check.eq(a, not over and 255 or nil, name); check.eq(asks.bosshold ~= nil, over, name)
+		if over then check.eq(asks.bosshold(), 1) end
+		me.nw2.kh2sora_capwo = 0; hooks["HUDPaint/kh2sora_boss_hold_white"](); asks.bosshold = nil
+	end
+	me.nw2, KH2Sora.WhiteAdd, boss.GetBossName = {}, nil, nil
+end)
+
+check.run("the trail of the Keyblade in a boss's hold: from his own file, by the motion's name", function()
+	KH2Sora.GenLoad = { read = function(_, p) return p == "kh2sora/gen/boss_keytest.lua" and { motions = {}, captures = { [253] = { key = { trail = { { 0, 44 } }, guard = {} } }, [252] = { key = { trail = {}, guard = {} } }, [254] = {} } } or nil end }
+	check.eq(KH2Sora.BossHoldTrail("keytest_cap253")[1][2], 44); check.eq(KH2Sora.BossHoldTrail("keytest_cap252"), nil); check.eq(KH2Sora.BossHoldTrail("keytest_cap254"), nil)
+	check.eq(KH2Sora.BossHoldTrail("a010"), nil); check.eq(KH2Sora.BossHoldTrail(nil), nil); check.eq(KH2Sora.BossHoldTrail("nobody_cap253"), nil)
+	KH2Sora.GenLoad = nil
 end)
 
 -- D-BOSS-32: the fight's intro camera (core/bossintro.lua), mixed into the KH2 camera's own view (cl_camera.lua)
@@ -501,6 +563,23 @@ end
 local own = { pos = { -165, 0, 99 }, ang = { 11, 0, 0 }, fov = 85 }
 local function at(t0, g) clock = t0 + g / 60 + (clock - KH2Sora.BossDrawnTime()); frameNo = frameNo + 1; return KH2Sora.BossIntroView(me, own) end
 
+-- FOOTAGE P3, 4 s into Sephiroth's fight: the HUD is not there in the scene and comes in after it, each piece as on its first day (the numbers of the Drive gauge fly in, the menu builds up)
+-- FOOTAGE Data Axel (1080p60, 28.2 to 28.7 s) and Data Roxas (retry of a lost fight): the same, the gauge slides in from the right, "MAX" turns into its place
+check.run("start scene: the HUD is made anew as it comes back, once, after every boss's; also after a skip", function()
+	local n = 0
+	KH2Sora.HudAnew = function() n = n + 1 end
+	scene(2700, { name = "sephiroth" }); at(2700, 1); at(2700, 150); at(2700, 299); check.eq(n, 0, "hidden")
+	check.eq(hooks["HUDShouldDraw/kh2sora_boss_intro"]("CHudGMod"), false)
+	at(2700, 300.5); check.eq(n, 1); check.eq(hooks["HUDShouldDraw/kh2sora_boss_intro"]("CHudGMod"), nil); at(2700, 301); at(2700, 400); check.eq(n, 1, "once")
+	scene(2720, { name = "sephiroth" }); at(2720, 1); at(2720, 50); KH2Sora.BossIntroPress(); for g = 51, 80 do at(2720, g) end; check.eq(n, 2, "skipped")
+	for i, name in ipairs({ "axel", "roxas" }) do
+		local t0 = 2720 + 20 * i
+		scene(t0, { name = name }); at(t0, 1); at(t0, 299); check.eq(n, 1 + i, name .. ": hidden"); at(t0, 300.5); at(t0, 310); check.eq(n, 2 + i, name)
+	end
+	scene(2790, { name = "somebody" }); at(2790, 1); at(2790, 299); at(2790, 300.5); at(2790, 310); check.eq(n, 4, "no row: simply there")
+	KH2Sora.HudAnew = nil; gone()
+end)
+
 check.run("start scene: KH2's shots from its first frame, in the frame of the place he was put on; it ends in his own view without a jump", function()
 	scene(2000)
 	clock = 2000
@@ -629,4 +708,45 @@ check.run("start scene: the caller with a menu still open: black and held, then 
 	scene(7500, { stays = true }); cursor = true; at(7500, 1); check.eq(held(), false); check.eq(fade(), 0, "our own shot")
 	cv.kh2sora_boss_intro = "0"; scene(7600); cursor = true; at(7600, 1); check.eq(held(), false); check.eq(fade(), 0); cv.kh2sora_boss_intro = "1"
 	cursor = false; gone()
+end)
+
+-- Sephiroth plan Task 6: a scene's camera in a room that is not round
+check.run("a scene's camera is held by the room's own line for it, not only by the circle round all of it", function()
+	local Ring, U = require("kh2sora.core.ring"), require("kh2sora.core.units").khcm_to_u
+	local edge, cam = {}, {}
+	for k = 1, 72 do edge[k], cam[k] = 1300, k > 36 and 1400 or 2400 end -- (the rock is on the right)
+	local e = { GetBossName = function() return "sephiroth" end, GetRingX = function() return 0 end, GetRingY = function() return 0 end, GetRingZ = function() return 0 end, GetRingR = function() return U(1525) end,
+		GetRingYaw = function() return 0 end, GetRingEdge = function() return "" end }
+	local look, right, left = Vector(0, 0, 50), Vector(0, -U(2000), 100), Vector(0, U(2000), 100)
+	check.near(KH2Sora.BossRoomEye(e, look, right).y, -U(2000), 1e-6, "without the line: the circle, 2835")
+	local text = Ring.edge_text(90, edge, cam); e.GetRingEdge = function() return text end
+	local at = KH2Sora.BossRoomEye(e, look, right); check.near(at.y, -U(1395), 0.05); check.near(at.z, 85, 0.1)
+	check.near(KH2Sora.BossRoomEye(e, look, left).y, U(2000), 1e-6)
+end)
+
+-- FOOTAGE (Final Mix, PS3: both Blocks of a whole fight): the player's own camera stays from the press to the white; DATA: Sephiroth's file has no camera motion
+check.run("a boss whose file has no camera motion: a hold leaves the player's own KH2 camera alone; first person: the side view", function()
+	local on, g = true, { motions = {}, cams = {} }
+	KH2Sora.CameraOn = function(p) return p == me and on end
+	KH2Sora.GenLoad = { read = function() return g end }
+	boss.GetBossName = function() return "nocamtest" end
+	boss.pos, me.pos, me.yaw, list = Vector(300, 0, 0), Vector(0, 0, 0), 0, { boss }
+	local function v() return hooks["CalcView/kh2sora_boss_view"](me, Vector(), Angle(0, 0, 0), 90) end
+	me.nw2 = { kh2sora_boss = boss, kh2sora_cap = 252, kh2sora_capseq = "sephiroth_cap252", kh2sora_caplen = 84, kh2sora_capt = 300, kh2sora_capon = 300, kh2sora_capat = Vector(0, 0, 0) }
+	ct = 300.5
+	check.eq(v(), nil); check.eq(KH2Sora.BossViewOn(), false); check.eq(KH2Sora.BossHoldView(), false)
+	on = false; check.eq(v() ~= nil, true, "first person")
+	me.nw2, boss.GetBossName, KH2Sora.GenLoad, KH2Sora.CameraOn = {}, nil, nil, nil
+end)
+
+-- Sephiroth plan Task 19: the entrance camera of ours in the place of KH2's (cl_bossmood.lua BossEntrance)
+check.run("start scene: another camera for it: its eye, look point and angle; the scene's length, black, hold and walls stay; none: KH2's own shot", function()
+	scene(8000); clock = 8000
+	local asked, view = {}, { eye = Vector(100, 40, 60), look = Vector(100, 0, 60), roll = 0, fov = 61 }
+	KH2Sora.BossEntrance = function(b, g, len) asked[#asked + 1] = { b, g, len }; return view end
+	local v = at(8000, 0.2); check.eq(v.pos[2], 40); check.eq(v.fov, 61); check.near(v.ang[2], -90, 1e-6); check.eq(asked[1][1], boss); check.near(asked[1][2], 0.2, 1e-3); check.eq(asked[1][3], 300)
+	check.eq(KH2Sora.BossIntroHolds(), true); check.eq((KH2Sora.BossIntroFade()) > 0.9, true, "out of black as ever"); check.eq(hooks["HUDShouldDraw/kh2sora_boss_intro"]("CHudGMod"), false)
+	at(8000, 301); scene(8020); hullFrac = 0.2; v = at(8020, 1); check.eq(v.fov, own.fov, "no room: his own view"); hullFrac = nil
+	scene(8040); at(8040, 1); view = nil; v = at(8040, 100); check.near(v.pos[2], U.khcm_to_u(200), 1e-3, "KH2's")
+	KH2Sora.BossEntrance = nil; gone()
 end)

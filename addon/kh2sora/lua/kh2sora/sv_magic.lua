@@ -344,14 +344,17 @@ local function strike(ply, o, vols)
 			local caught = row and not second and o.kind == "magnet" and KH2Sora.MagnetCatch(ply, o, ent, t.kind, row)
 			if second and row then -- a held target is not pushed; KH2's reactions 15 / 16 are not ours (GUESS: the plain push)
 				if (row.power or 0) <= 0 then row = nil -- (Master's every other one)
-				else row = KH2Sora.MagnetHeld(ent) and drawnRow(row) or row.react > 7 and plainRow(row) or row end
+				elseif not ent.kh2sora_mob then row = KH2Sora.MagnetHeld(ent) and drawnRow(row) or row.react > 7 and plainRow(row) or row end
 			end
 			if row and caught ~= "skip" then
 				local near = KH2Sora.HitNear(t, gm(v.c), h.ball)
-				if o.kind == "magnet" and not second and caught ~= "pull" then row = caught and drawnRow(row) or plainRow(row) end
+				if o.kind == "magnet" and not second and caught ~= "pull" and caught ~= "own" then row = caught and drawnRow(row) or plainRow(row) end
 				local res = KH2Sora.SpellHit(ply, { ent = ent, ball = h.ball, kind = t.kind, row = row, atkp = v.atkp, spell = o.kind, mag = o.mag, swing = o.swing,
 					sub = row.sub, n = n, g = v.g, pos = near, at = near, dir = pushDir(o, t, v), yaw = o.yaw, vol = v })
 				if caught == "pull" and (res ~= "hit" or not IsValid(ent) or KH2Sora.IsDead(ent)) then KH2Sora.MagnetDrop(o, ent) end
+				if caught == "own" and res == "hit" then -- (the row's own reaction 5; ks1, ks2 its hold radii)
+					KH2Sora.MobCatch(ent, row, Params.magnetSwirl.value[o.lv], function() return o.pull and not o.done and not o.over and gm(o.pos) or nil end)
+				end
 				if res == "blocked" then
 					Spells.reflected(o, v)
 				elseif res == "hit" then

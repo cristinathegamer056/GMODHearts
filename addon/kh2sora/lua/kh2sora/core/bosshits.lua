@@ -12,8 +12,7 @@
 --       victim's element byte (+0x1A8 + atkp Element) and +0x1AE. boss = {str, max, min} (his sheet), def = the fighter's
 --       Defense, general = his +0x1AE in % (nil = 100), both with the armour he counts as wearing (BossHits.worn). The player's own clamp words +0x1A0 / +0x1A4 are
 --       99999 / 1 (EXE): they do nothing. GUESS: nor does the low-HP byte (+0x204). The element byte is 100 (Roxas' rows are all Element 0, DATA);
---       the difficulty scale after it is Standard's (none: KH2's Beginner / Proud / Critical scale it; the mod has no
---       difficulty). A stat at or below 0 = no damage (KH2's own clamp then decides: the MinStrength).
+--       the difficulty scale after it is the caller's (sv_boss.lua, sv_mobhit.lua: core/difficulty.lua). A stat at or below 0 = no damage (KH2's own clamp then decides: the MinStrength).
 --       Two branches of EXE are not taken (fix round 1): the attacker bonus (attacker obj+0x6C8 bit 2 set and
 --       +0x1C0 > 0 adds the damage record's +0x56 to the stat; GUESS: never set for Roxas, not traced where it is set)
 --       and the other formulas of atkp Type 5 (a % of the victim's HP) and Type 6 (no damage): Roxas has no Type 5 / 6

@@ -1,16 +1,16 @@
--- KH2 Drive orb (drive task 8; since 2026-12-25 with KH2's own flight and look): a shared scripted entity. Spawned only by sv_drive.lua (KH2Sora.OrbDrop: a
--- kill by a Sora with kh2sora_feature_drive 1, or kh2sora_dbg_orb_drop); anything else that creates one (ent_create) removes it at once.
+-- KH2 Drive orb (drive task 8; since 2026-12-25 with KH2's own flight and look), and its HP and MP orbs (NetworkVar Sort; mobs T6): a shared scripted entity.
+-- Spawned only by sv_drive.lua (KH2Sora.OrbDrop: a kill by a Sora with kh2sora_feature_drive 1, or kh2sora_dbg_orb_drop; KH2Sora.OrbSpawn: sv_prize.lua); anything else that creates one (ent_create) removes it at once.
 -- Server: no engine physics. core/orbs.lua Orbs.step is KH2's own step (thrown up, falls, bounces, rests, fades), run 60 times a second whatever the
 --   server's tick is; ENT:Sweep is the way through the map. 256 can fly at once: so one trace asks for orbAhead steps, and only near something every step
 --   asks for itself. At rest it asks twice a second. Sent is its place and speed at the throw and whenever it touched something (ENT:Tell): between
 --   those a client works out the way itself. While it can be taken (Orbs.open), the nearest Sora in KH2's
---   reach gets it (Orbs.taker: one taker): KH2Sora.OrbTake at once, as in KH2; its flight into him is a picture only, worked out by each client.
+--   reach gets it (Orbs.taker: one taker): KH2Sora.OrbTake (HP, MP: KH2Sora.PrizeTake) at once, as in KH2; its flight into him is a picture only, worked out by each client.
 --   It is removed after that flight, after orbLife (KH2Sora.OrbExpired: "ORB expire"), when the feature goes 0 and at map cleanup.
 --   Its place is the orb's lowest point (what lies on the floor; KH2 measures the reach from there too); the entity's own GetPos is that of the last turn.
 -- Client: cl_orbs.lua (the look from the player's own build, the flight into him, the sounds, the glow on him). A build without the look: the yellow glow
 --   sprite of before, at the same place.
 -- NW: Start (server time of the throw, sent once); From (u), Speed (KH2's: cm per 1/30 s, y up), Step (Int: that many steps after Start), Lies (Bool) = the last
---   turn. A turn is told by its step and never by a time: a time is a 32-bit number, after days of running two turns would have the same one. Big (Bool), Taker (Entity) + TookAt (server time), Ends (server time its life is over), Landed (Int: how many landings were heard).
+--   turn. A turn is told by its step and never by a time: a time is a 32-bit number, after days of running two turns would have the same one. Big (Bool), Sort (Int: Orbs.DRIVE 0, HP 1, MP 2), Taker (Entity) + TookAt (server time), Ends (server time its life is over), Landed (Int: how many landings were heard).
 AddCSLuaFile()
 
 ENT.Type = "anim"
@@ -38,10 +38,13 @@ function ENT:SetupDataTables()
 	self:NetworkVar("Float", 2, "Start")
 	self:NetworkVar("Bool", 1, "Lies")
 	self:NetworkVar("Int", 1, "Step")
+	self:NetworkVar("Int", 2, "Sort")
 end
+local function sortOf(e) return e.GetSort and e:GetSort() or Orbs.DRIVE end
 
 if CLIENT then
 	local mat = Material("sprites/light_glow02_add")
+	local COLOUR = { [Orbs.DRIVE] = { 255, 210, 40 }, [Orbs.HP] = { 90, 255, 90 }, [Orbs.MP] = { 90, 150, 255 } } -- ours
 
 	function ENT:Initialize()
 		self:SetRenderBounds(Vector(-240, -240, -240), Vector(240, 240, 240)) -- (it is drawn on its way from the last turn, or to him)
@@ -53,13 +56,14 @@ if CLIENT then
 	end
 
 	function ENT:Draw()
-		if not (KH2Sora and KH2Sora.OrbPlace) or KH2Sora.OrbLook() then return end -- KH2's look: cl_orbs.lua draws them all at once
+		if not (KH2Sora and KH2Sora.OrbPlace) or KH2Sora.OrbLook(sortOf(self)) then return end -- KH2's look: cl_orbs.lua draws them all at once
 		if KH2Sora.ArenaSkip and KH2Sora.ArenaSkip(self, self.Draw, self) then return end
 		local pos, alpha = KH2Sora.OrbPlace(self, CurTime())
 		if not pos then return end
 		local s = self:GetBig() and 22 or 13 -- u
+		local c = COLOUR[sortOf(self)] or COLOUR[Orbs.DRIVE]
 		render.SetMaterial(mat)
-		render.DrawSprite(pos, s, s, Color(255, 210, 40, 255 * alpha)) -- ours: only for a build older than KH2's own look
+		render.DrawSprite(pos, s, s, Color(c[1], c[2], c[3], 255 * alpha)) -- ours: only for a build older than KH2's own look
 		render.DrawSprite(pos, s * 0.45, s * 0.45, Color(255, 255, 255, 255 * alpha))
 	end
 	ENT.DrawTranslucent = ENT.Draw
@@ -68,7 +72,10 @@ end
 
 local cvDrive = GetConVar("kh2sora_feature_drive")
 local cvTools = GetConVar("kh2sora_debug_tools")
-local function on() return cvDrive ~= nil and cvDrive:GetBool() end
+local function on(e) -- each sort's own switch (sv_drive.lua OrbOn)
+	if e.sort ~= Orbs.DRIVE then return KH2Sora.OrbOn(e.sort) end
+	return cvDrive ~= nil and cvDrive:GetBool()
+end
 local function dbg() return cvTools ~= nil and cvTools:GetBool() end
 
 -- GMod (x, y, z up, u) -> KH (x, y up, z, cm), for core/orbs.lua
@@ -92,9 +99,11 @@ function ENT:Initialize()
 	self:SetSolid(SOLID_NONE)
 	self:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
 	self:DrawShadow(false)
+	self.sort = sortOf(self)
 	local p = kh(self:GetPos())
-	p.y = p.y - P("orbRadius")[self:GetBig() and 2 or 1]
+	p.y = p.y - Orbs.radius(self:GetBig(), self.sort)
 	self.orb = Orbs.new(p.x, p.y, p.z, math.random)
+	self.orb.sort = self.sort
 	self.part, self.steps, self.heard = 0, 0, 0
 	self:SetStart(CurTime())
 	self.told, self.clear, self.close = 0, 0, 0
@@ -186,6 +195,7 @@ function ENT:Sweep(x, y, z, dx, dy, dz)
 	return Units.u_to_khcm(from.x), Units.u_to_khcm(from.z), Units.u_to_khcm(from.y), floor, hit
 end
 
+local ANTI = 6 -- Forms.ID.anti
 local list, pos, asked = {}, {}, nil -- the Soras who could take one, looked up once a tick for all orbs
 local function soraList()
 	if asked == engine.TickCount() then return list, pos end
@@ -195,6 +205,7 @@ local function soraList()
 			list[#list + 1] = p
 			pos[#pos + 1] = kh(p:GetPos())
 			pos[#pos].draw = KH2Sora.OrbDraw and KH2Sora.OrbDraw(p) or 0 -- master task 7: Draw reaches farther
+			pos[#pos].nohp = p.GetKS_form and p:GetKS_form() == ANTI or KH2Sora.DownT0 and KH2Sora.DownT0(p) > 0 or nil -- (beaten by a boss, he lies there: no healing, D-BOSS-80)
 		end
 	end
 	return list, pos
@@ -224,17 +235,17 @@ function ENT:Take(ply)
 	self.goneAt = CurTime() + P("orbFly") / 60 + 0.25 -- (a client hears of it a little later)
 	self:SetTookAt(CurTime())
 	self:SetTaker(ply)
-	if KH2Sora.OrbTake then KH2Sora.OrbTake(ply, self:GetBig()) end
+	if self.sort ~= Orbs.DRIVE then KH2Sora.PrizeTake(ply, self.sort, self:GetBig()) elseif KH2Sora.OrbTake then KH2Sora.OrbTake(ply, self:GetBig()) end
 end
 
 function ENT:Think()
 	if self.goneAt then
-		if CurTime() >= self.goneAt or not on() then return self:Remove() end
+		if CurTime() >= self.goneAt or not on(self) then return self:Remove() end
 		self:NextThink(CurTime())
 		return true
 	end
 	if self.taken or not self.orb then return end
-	if not on() then
+	if not on(self) then
 		self:Remove()
 		return
 	end

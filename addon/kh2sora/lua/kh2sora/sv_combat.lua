@@ -118,6 +118,7 @@ do
 	local tbl = KH2Sora.GenLoad:read("kh2sora/gen/blade.lua", { shared = true })
 	if tbl then
 		hitLaid = Blade.lay(tbl, hitLines.sora)
+		Blade.make_up(tbl, Params.slashMakeUp.value)
 		Blade.set_data(tbl)
 		KH2Sora.BladeData = true
 		KH2Sora.DriveinMag, KH2Sora.DriveinParry = tbl.drivein and tbl.drivein.mag, tbl.drivein and tbl.drivein.parry -- formroot
@@ -402,7 +403,9 @@ function KH2Sora.CanHitPlayer(ply, ent)
 end
 
 local function kindOf(ply, ent)
+	if ent.kh2sora_orb then return KH2Sora.OrbFor(ply, ent) and "orb" or nil end -- (sh_target.lua)
 	if ent == ply or ent:GetOwner() == ply or ent:GetParent() == ply then return nil end
+	if ent.kh2sora_boss and KH2Sora.BossAway and KH2Sora.BossAway(ent) then return nil end -- out of reach: nothing is used up on him
 	local phys = ent:GetMoveType() == MOVETYPE_VPHYSICS and IsValid(ent:GetPhysicsObject())
 	local isPly = ent:IsPlayer()
 	local kind = React.kind({
@@ -529,7 +532,17 @@ local function drain(ply, n, atkp)
 	if debug() then KH2Sora.Log("DRAIN ply=%d atkp=%d add=%d hp=%d", ply:EntIndex(), atkp, to - hp, to) end
 end
 
+-- A Shadow Flare orb (entities/kh2sora_bossorb.lua): any attack of his sends it away, a spell, Magnet, a shot, a Limit's too. Its script only notes "I was hit", which KH2 tells it for every hit,
+-- one without Power or against an element as well (EXE trigger 6; DATA B_EX360.bdx). No HP, no reaction, no gauge
+local function orbHit(ply, h)
+	if not (KH2Sora.BossOrbHit and KH2Sora.BossOrbHit(ply, h.ent)) then return "dropped" end
+	if KH2Sora.SoundSrv and not h.spell and not h.shot and not h.far then KH2Sora.SoundSrv.hit(h.pos, h.row or atkRow(h.win, h.form), not h.sw.melee, ply, h.win.atkp, h.at) end
+	if h.swing == ply:GetKS_swing() then ply:SetKS_connected(true) end
+	if debug() then KH2Sora.Log("HIT orb swing=%s atkp=%s wep=%s", tostring(h.swing), tostring(h.win.atkp), h.sw.class) end
+	return "hit"
+end
 local function applyHit(ply, h)
+	if h.kind == "orb" then return orbHit(ply, h) end
 	local ent, row = h.ent, h.row or atkRow(h.win, h.form)
 	if h.sw == BLAST_SW then row = setmetatable({ stat = KH2Sora.DriveinMag }, { __index = row }) end -- formroot: Magic, not Strength
 	local isPly = ent:IsPlayer()
@@ -629,7 +642,8 @@ local function applyHit(ply, h)
 		-- bossboost work: KH2 runs the same damage function for a boss (EXE), so his Berserk Charge (mrow.str_add) and
 		-- the steps after the boss's resistance (element Boost, then Combo Boost: Strike.boosts) are this attacker's, on this hit
 		local bits = row.boost
-		immune = KH2Sora.BossTakeHit(ent, ply, mrow, attack, kh2, function(k) return Strike.boosts(k, bits, sup, elem) end, h.ball, h.win.atkp)
+		local own = ent.kh2sora_mob and sw.melee and IsValid(sw.wep) and KH2Sora.MobHp(gmod) or nil -- (a crowbar on an ordinary enemy: its own damage, as a gun's; D-MOB-33)
+		immune = KH2Sora.BossTakeHit(ent, ply, mrow, attack, kh2, function(k) return own or (Strike.boosts(k, bits, sup, elem)) end, h.ball, h.win.atkp)
 	else
 		ent:TakeDamageInfo(dmg)
 	end
@@ -760,6 +774,12 @@ end)
 -- -> mins, maxs, balls | nil   balls: a boss is hit on those (sv_boss.lua BossBalls), the box is round them then
 local function seenBox(ply, ent)
 	local mn, mx = ent:WorldSpaceAABB()
+	if ent.kh2sora_orb then -- where he saw it, as the boss himself (sv_bossorb.lua)
+		local c = KH2Sora.BossOrbSeen and not ply:IsBot() and ply:GetCurrentCommand()
+		local d = c and KH2Sora.BossOrbSeen(ply, ent, c:TickCount()) or nil
+		if d then return mn + d, mx + d end
+		return mn, mx
+	end
 	if ent.kh2sora_boss and (KH2Sora.BossSeen or KH2Sora.BossBalls) then -- drawn from his own places too (core/bossclock.lua): the server's history of them
 		local c = not ply:IsBot() and ply:GetCurrentCommand()
 		local l = KH2Sora.BossBalls and KH2Sora.BossBalls(ent, c and ply or nil, c and c:TickCount() or nil)
@@ -896,7 +916,7 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 				for _, sp in ipairs(ks) do
 					if sp.win.group == C_KEY_GROUP then own[#own + 1] = sp end
 				end
-				ks = own
+				ks = Blade.make_up_slam(name, own)
 			end
 			local body = {}
 			local fd = Forms.DEFS[a.form or 0]
@@ -1017,7 +1037,7 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 	for _, h in ipairs(hits) do
 		h.at, h.atYaw, h.rel, h.ball = contact(ply, h.kind, h.at, h.mn, h.mx, h.ent, h.balls, h.ball)
 		-- a target an earlier hit of this command killed is not hit again
-		if IsValid(h.ent) and not (LIVING[h.kind] and KH2Sora.IsDead(h.ent)) then applyHit(ply, h) end
+		if IsValid(h.ent) and not ((LIVING[h.kind] or h.ent.kh2sora_mob) and KH2Sora.IsDead(h.ent)) then applyHit(ply, h) end
 	end
 	if t0 then KH2Sora.Log("BVOL cost sweep=%.2f hits=%.2f ms n=%d", (t1 - t0) * 1000, (SysTime() - t1) * 1000, #hits) end
 end)

@@ -261,30 +261,30 @@ def _seam(pcm, after, ls, le):
     return seam
 
 
-def render_sound(bank, wds, idx, where, rng=None, max_seconds=MAX_SECONDS):
-    """one SEB sound -> Rendered (module docstring)"""
+def render_sound(bank, wds, idx, where, rng=None, max_seconds=MAX_SECONDS, endless=0):
+    """one SEB sound -> Rendered (module docstring). endless = s: a looping sound as the driver plays it on for so long, without a loop"""
     raw = bank.raw(idx)
     if raw is None:
         raise SebError("%s: empty slot" % where)
     tracks = seb.parse(raw, where)
     rng = rng if rng is not None else seb.Rng(RNG_SEED)
     d0 = rng.draws
-    r = _render_sound(tracks, wds, where, rng, max_seconds)
+    r = _render_sound(tracks, wds, where, rng, max_seconds, endless)
     r.draws, r.rng_end = rng.draws - d0, rng.x
     return r
 
 
-def render_takes(bank, wds, idx, where, takes=VARIANT_TAKES, max_seconds=MAX_SECONDS):
+def render_takes(bank, wds, idx, where, takes=VARIANT_TAKES, max_seconds=MAX_SECONDS, endless=0):
     """Follow-up project decision (random variations): [take 0, take 1, ...]. Take 0 = render_sound with the fresh seed (the
     file name it always had). Only a sound whose take 0 drew from the Rng gets more: take k starts from the generator
     state take k - 1 left (rng_end), i.e. the sound played again with nothing else drawing in between (ps2-seb.md s9).
     A take byte-identical to an earlier one is dropped, so fewer than `takes` can come back."""
-    out = [render_sound(bank, wds, idx, where, max_seconds=max_seconds)]
+    out = [render_sound(bank, wds, idx, where, max_seconds=max_seconds, endless=endless)]
     if not out[0].draws:
         return out
     seen, state = {out[0].pcm.tobytes()}, out[0].rng_end
     for _ in range(takes - 1):
-        r = render_sound(bank, wds, idx, where, rng=seb.Rng(state), max_seconds=max_seconds)
+        r = render_sound(bank, wds, idx, where, rng=seb.Rng(state), max_seconds=max_seconds, endless=endless)
         state = r.rng_end
         b = r.pcm.tobytes()
         if b not in seen:
@@ -293,11 +293,17 @@ def render_takes(bank, wds, idx, where, takes=VARIANT_TAKES, max_seconds=MAX_SEC
     return out
 
 
-def _render_sound(tracks, wds, where, rng, max_seconds):
+def _render_sound(tracks, wds, where, rng, max_seconds, endless=0):
     sq = seb.Sequencer(tracks, where, wds=wds, rng=rng, eevol=EEVOL, eepan=EEPAN, output_mode=OUTPUT_MODE)
     cap = int(max_seconds * OUT_HZ)
     cmds = sq.commands()
     mixer = _Mixer(tracks, wds, where)
+    if endless:
+        n = int(endless * OUT_HZ)
+        if not sq.loops:
+            raise SebError("%s: not endless" % where)
+        cont = sq.continuation(max(0, n - sq.loop_end_sample))
+        return Rendered(_to16(_render(mixer, _koff_lead(cmds + cont), n, n, where)[:n]), False, last_off=sq.last_off_sample)
     if not sq.loops:
         acc = _render(mixer, _koff_lead(cmds), None, cap, where)
         n = max(mixer.last_active, sq.end_sample, 1)

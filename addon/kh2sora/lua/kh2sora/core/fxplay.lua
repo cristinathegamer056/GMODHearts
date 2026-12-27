@@ -241,6 +241,10 @@ local function axes9(yaw, basis)
 	return xx, 0, xz, yx, 0, yz, 0, zy, 0
 end
 
+function FX.axes(t, yaw, basis) -- into t (core/fxshare.lua; { axes9(..) } would be 24 KB of garbage a call: measured)
+	t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9] = axes9(yaw, basis)
+	return t
+end
 function FX.build_batch(buf, b, pos, yaw, right, up, bound, alpha, scale, basis) -- scale: magic 2, nil = 1
 	alpha = alpha or 1
 	scale = scale or 1
@@ -433,7 +437,7 @@ end
 
 -- ---- parts that stay where their owner was, and ribbons (D-FX-18) ----
 -- FX.trace(f): f = a row of FX.frames as it is about to be drawn (f.pos final): notes where the instance stands now. Needed for an element with E.aged
-local TRACE, SPACING = 112, 1 / 100 -- notes kept, at least so far apart (s): the oldest age a pack can hold (255 / 4 frames) fits
+local TRACE, SPACING = 432, 1 / 100 -- notes kept, any two next but one at least so far apart (s): the oldest age a pack can hold (255 / 2 frames) fits at any frame rate
 function FX.trace(f)
 	local inst, t = f.inst, f.t
 	local h = inst.trace
@@ -475,7 +479,7 @@ local function left_behind(buf, b, f, scale)
 	if not h then return end
 	round = round + 1
 	local as, ps, q = b.a, b.p, b.q[1] * scale
-	local t, step, px, py, pz, now = f.t - f.u / f.hz, 1 / (4 * f.hz), f.pos.x, f.pos.y, f.pos.z, h.last
+	local t, step, px, py, pz, now = f.t - f.u / f.hz, 1 / ((b.per or 4) * f.hz), f.pos.x, f.pos.y, f.pos.z, h.last
 	local o = 0
 	for i = 1, b.n do
 		local a = byte(as, i)

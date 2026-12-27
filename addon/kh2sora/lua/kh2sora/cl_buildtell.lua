@@ -3,7 +3,7 @@
 -- the server predicts with count, and only switches that are on; nothing when the server itself lacks them
 -- (sv_nobuild.lua tells him that). Looks once a second until it has told him: a switch can be turned on later.
 -- And once per map, when he fights a boss his own build lacks (cl_boss.lua draws a stand-in, no effects, no sounds): "kh2sora: BUILD own=noboss
--- boss=<name>". Any boss, by the server's list. A PC without any build has the line above, which says it all.
+-- boss=<name>". Any boss, by the server's list. And once per map when he sees a Heartless or a Nobody that it lacks: "kh2sora: BUILD own=nomob". A PC without any build has the line above, which says it all.
 local NoBuild = include("kh2sora/core/nobuild.lua")
 local Forms = include("kh2sora/core/forms.lua")
 
@@ -34,6 +34,21 @@ timer.Create("kh2sora_buildtell_boss", 1, 0, function()
 	local name = boss:GetBossName()
 	tell(NoBuild.boss_chat(NoBuild.boss_label(GetGlobal2String("kh2sora_boss_list", ""), name)))
 	KH2Sora.Log("BUILD own=noboss boss=%s", name)
+end)
+
+timer.Create("kh2sora_buildtell_mob", 1, 0, function()
+	local l = KH2Sora.MobEnts
+	if not l or not l[1] or not KH2Sora.BossDrawn or KH2Sora.GenLoad:waiting() > 0 then return end
+	for _, e in ipairs(l) do
+		if IsValid(e) and e.GetBossName and not e:IsDormant() then
+			local _, why = KH2Sora.BossDrawn(e)
+			if why == "standin" and mineNow() ~= "missing" then
+				timer.Remove("kh2sora_buildtell_mob")
+				tell(NoBuild.mob_chat())
+				return KH2Sora.Log("BUILD own=nomob")
+			end
+		end
+	end
 end)
 
 timer.Create("kh2sora_buildtell", 1, 0, function()

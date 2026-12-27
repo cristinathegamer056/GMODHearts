@@ -12,7 +12,8 @@ Written (KH2-derived, gitignored): <out>/lua/kh2sora/gen/face.lua
   B = { u, v, w, h, cols, y, n, dfl, slot = { [slot] = script }, script = { { op, min, max, picture or jump }, ... } }   (script / picture / dfl from 0)
 and <out>/materials/kh2sora/face/<body>.vtf + .vmt: the pictures, eyes from y = 0, mouths below. A body without the blocks (Anti Form) is left out.
 The bosses of boss/roster.py too (Data Axel plan Task 18): <body> = boss_<name>, motion = { [slot] = rows } (his motions have no names of their own); a
-boss without the blocks (Roxas: his hood) has no key.
+boss without the blocks (Roxas: his hood) has no key. One whose face is not on texture 1 (hd/roster.py Face; DATA N_HB630: 0) has tex = its number and
+sw, sh = the skin's size as well.
 Sora's world costumes (gmod/costumes.py): <body> = cos_<key>_<body> = Sora's fields without motions (he plays the normal body's) + skin = the material the
 face is on, pic = whose pictures (material name below kh2sora/face), sw, sh = the skin's size; as = the key whose eyes / mouth it shares.
 """
@@ -215,7 +216,7 @@ def sharp(mats, key, who, path, tab, root, seen, log):
 def lua_text(tabs):
     out = ["-- KH2-derived (builder/gmod/face.py): Sora's eye and mouth scripts and which motion plays which. Do not share.", "return {"]
     for key, t in tabs.items():
-        own = ", ".join(f'{k} = "{t[k]}"' if isinstance(t[k], str) else f"{k} = {t[k]}" for k in ("as", "skin", "pic", "sw", "sh", "hd", "sk") if k in t)   # a costume's
+        own = ", ".join(f'{k} = "{t[k]}"' if isinstance(t[k], str) else f"{k} = {t[k]}" for k in ("as", "skin", "tex", "pic", "sw", "sh", "hd", "sk") if k in t)   # a costume's, a boss's
         if "as" in t:
             out.append(f"{key} = {{ {own} }},")
             continue
@@ -246,6 +247,12 @@ def roxas_slots(name, slot):
     return out
 
 
+def boss_tex(name):
+    """the texture with that boss's face"""
+    row = hdtex.roster.WHO.get(f"boss_{name}")
+    return row.face.tex if row and row.face else SKIN
+
+
 def bosses(bake, kh2, mats, log, root=None, seen=None):
     """{boss_<name>: table} + their pictures. A boss whose face cannot be made has none; Sora's and the others' stay"""
     out = {}
@@ -254,12 +261,16 @@ def bosses(bake, kh2, mats, log, root=None, seen=None):
         if not all(os.path.isfile(os.path.join(his, f)) for f in roster.outputs(name)) or kh2.find(f"obj/{row.obj}.mdlx") is None:
             continue   # a build without him
         try:
-            r = body(kh2, row.obj, skin_of(os.path.join(his, "model.bin")))
+            tex = boss_tex(name)
+            skin = skin_of(os.path.join(his, "model.bin"), tex)
+            r = body(kh2, row.obj, skin, tex)
             if r is None:
                 log(f"face: {key}: KH2 has no moving face for him")
                 continue
             tab, atlas, err = r
             tab["motion"] = boss_motions(bake, name)
+            if tex != SKIN:
+                tab.update(tex=tex, sw=skin.shape[1], sh=skin.shape[0])
             own = sharp(mats, key, key, os.path.join(his, "model.bin"), tab, root, seen, log)
             tab.update(own)
             if not own:

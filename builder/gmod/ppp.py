@@ -19,7 +19,8 @@ the known ones that draw something neither the recordings nor this module hold: 
   program   s32 next program (a 0 word ends the list), .., s32 start time +0x10, u32 end time +0x14, s32 pre-run +0x18, s32 loop +0x1C,
             s32 work size +0x20, s16 draw order +0x24, s16 n commands +0x26, commands from +0x28:
             u32 command id, u16 key size, u16 n, s32 key list offset, s32 work offsets list
-  key list  {u32 time, values}.. ended by 0xFFFFF000. Time: 0x1000 = one step of 1/30 s
+  key list  {u32 time, values}.. ended by 0xFFFFF000. Time: 0x1000 = one step of 1/30 s. A key may be shorter than what its command reads (LONG):
+            it then reads on into what stands behind the key
   shape     s16 n frames +6, frames from +0x10: s16 offset, s16 length, s8 < 0 = loop. Frame: u8 flags (8 = four corners),
             s16 n quads, s32 offset of the quads' colours, TEX0 at +0x10, quads from +0x20; 1/16 cm, UV 4096 = 1
   model     u8 flags, offsets of parts / vertices +4 / +8, u8 blend +0x16; vertices s16 x 3; parts by type
@@ -45,6 +46,19 @@ BLENDS = {0x48: (1, 1, 5, 2), 0x44: (1, 1, 5, 6),      # GS ALPHA low byte -> (o
           0x46: (1, 1, 1, 6),                                  # EXE: only darkens: the picture x (1 - alpha)
           0x41: (1, 3, 5, 2)}              # EXE: the PC takes away as with 0x42 (a real GS: picture + (picture - colour) x alpha)
 QUAD = (0, 1, 2, 2, 1, 3)
+
+
+# {command: bytes it reads of a key, whatever the key's own size}. EXE: pppRyjMegaBirth takes the key where it stands in the file and reads +0xD4 (steps
+# to shrink in) and +0xD8 (the dice of the fall) unasked. DATA over all obj/*.a.us: the M_EX020 ones have keys of 0xD4 bytes there, everybody else 0xDC. So those two are the next key's
+# time (its low byte is 0: no shrinking) and its picture's number, behind the last key the end mark and the word after it: as a float next to nothing, but not 0, which costs a throw of
+# the dice. GUESS: so on a real PS2 too (its processor takes such a small number for 0: one throw less)
+LONG = {201: 0xDC}
+
+
+def key_at(raw, o, size, want):
+    """the key at raw[o:], `size` bytes long, with what its command reads behind it; past the end of the file zeros (ours)"""
+    k = bytes(raw[o:o + max(size, want)])
+    return k + bytes(max(size, want) - len(k))
 
 
 class Unsupported(ValueError):
@@ -101,7 +115,7 @@ class Effect:
             t, = struct.unpack_from("<I", raw, o)
             if t == END_KEY:
                 break
-            out.append((t, bytes(raw[o:o + size])))
+            out.append((t, key_at(raw, o, size, LONG.get(cid, 0))))
             o += size
             if len(out) > 4096:
                 raise ValueError("command %d: no end of its key list" % cid)
@@ -353,6 +367,7 @@ OVER_KEY = {142: 0x10, 139: 0x25, 137: 0xE}
 # function, Epic EXE 137, EXE 138, EXE 139, EXE 142, EXE 155, EXE 157, EXE 219)
 ALONG, SMALL = 1000, 5.0     # a row's push from ALONG on = Player.shifts[push - ALONG], along the owner's axes; a shift under SMALL cm is none
 PUSH_KEY = {137: 0xC, 138: 0xE, 139: 0x24, 142: 0xE, 155: 0x25, 157: 0x52, 219: 0x26}
+OWN_PUSH = {201: 0xE, 208: 0xD}     # the fountains keep the shift in their own key (the view's x, y, z from +0x10), and the byte that switches it on (EXE)
 WORLD, FRONT, UPRIGHT = "world", "front", "upright"
 
 
@@ -363,7 +378,7 @@ class Particle:
         self.time, self.born, self.again, self.looped = 0, True, False, False
         self.rot, self.pos = np.eye(3, dtype=F), np.zeros(3, F)     # the program's matrix
         self.faces = False                                          # its axes are the camera's (pppRyjMatrixNoRot)
-        self.draw = (WORLD, self.rot, self.pos)                     # (axes, 3 x 3, position in the world) of a draw
+        self.draw = (WORLD, self.rot, self.pos)                     # (axes, 3 x 3, position in the world[, a way from there along the axes]) of a draw
         self.mime = None                                            # a model's points between two models
         self.parent = self.slot = None
         self.root = None                                            # the frame its ball was born in: the first one below what the effect starts itself; None = that
@@ -412,6 +427,7 @@ class Player:
         self.quiet = False                          # a loop is run up to its start: nothing is born
         self.births, self.only = [], None           # Particle.root of every ball so far; only = (from, to): draws nothing but the balls born then, () = nothing but the source (gmod/fxround.py)
         self.widths = False                         # a ribbon whose way has no length (its owner stands still) keeps its width all the same, to any side
+        self.whole = False                          # a ribbon the recorder cannot place is drawn all the same, not marked LEFT_OUT (boss/roster.py whole)
         self.wait, self.fresh = F(0), True
         self.place(*struct.unpack("<9f", element[0x1C:0x40]) if element else (0, 0, 0, 0, 0, 0, 1, 1, 1))
         if element:
@@ -535,7 +551,7 @@ class Player:
                             if at and len(k) > at and k[at]:
                                 out[n:] = [(s[:2] + (s[2] | OVER,) + s[3:], rows) for s, rows in out[n:]]
                             at = PUSH_KEY.get(c.id)
-                            if c.id == 201 and k[0xE]:                      # a fountain has it in its own key
+                            if c.id in OWN_PUSH and k[OWN_PUSH[c.id]]:
                                 push = struct.unpack_from("<f", k, 0x18)[0]
                             else:
                                 push = p.push if at and len(k) > at and k[at] else 0
@@ -828,6 +844,12 @@ def _draw_matrix_to(axes):
         """DrawMatrixFront / Wood: the place is the world's, the axes are the camera's, the owner's size stays"""
         p.draw = (pl.upright if axes == UPRIGHT else axes, (p.rot * pl.size[None, :]).astype(F), pl.world(p.pos))
     return run
+
+
+def _draw_matrix_norot(pl, p, c, t, k):
+    """pppDrawMatrixNoRot (EXE): the axes are the camera's; of the owner only his place and his size count. The particle's
+    own place lies along the camera's axes as well, in the owner's sizes (M_EX420's element 5, Wind Dance: a ring of rays)"""
+    p.draw = (FRONT, (p.rot * pl.size[None, :]).astype(F), pl.pos.copy()) + (((p.pos * pl.size).astype(F),) if p.pos.any() else ())
 
 
 def _kept(draw):
@@ -1203,8 +1225,8 @@ def _shape_start(pl, p, c):
 def _draw_shape(pl, p, c, k, step, out):
     number, = struct.unpack_from("<i", k, 4)
     if number != 0xFFFF:
-        axes, m, at = p.draw
-        pl.sprite(out, number, p.pool[c.work[0]][2], p.rgba(c.work[1]), axes, m, at, sort=not k[0xF], since=p.since)
+        axes, m, at, *slip = p.draw
+        pl.sprite(out, number, p.pool[c.work[0]][2], p.rgba(c.work[1]), axes, m, at, sort=not k[0xF], since=p.since, slip=slip[0] if slip else None)
 
 
 def _int32(x):
@@ -1212,20 +1234,24 @@ def _int32(x):
     return int(x) if abs(x) < 2 ** 31 else -2 ** 31
 
 
-def _model(pl, p, out, number, rgba, sort, scroll=(0.0, 0.0), blend=None, draw=None):
-    """draw = (axes, matrix, place) of a fountain's drop: not the particle's own, and drawn without alpha too"""
+def _model(pl, p, out, number, rgba, sort, scroll=(0.0, 0.0), blend=None, draw=None, since=None):
+    """draw = (axes, matrix, place) of a fountain's drop: not the particle's own, and drawn without alpha too; since = the call its owner's
+    place is kept from"""
     if number == 0xFFFF or rgba[3] == 0 and draw is None:
         return
     mdl = pl.dpd.model(number)
-    axes, m, at = draw or p.draw
+    axes, m, at, *slip = draw or p.draw
     verts = (mdl.verts if p.mime is None else p.mime).astype(F) @ m.T
+    if slip:
+        verts = (verts + slip[0]).astype(F)
+    since = p.since if since is None else since
     by_face = sort & 3 == 1
     for tex, ids, uv, col in mdl.parts:
         if tex is not None and scroll != (0.0, 0.0):
             w, h = tex_key(tex)[2:]
             uv = uv + [_int32(F(scroll[0]) * F(65536)) // (w << 4), _int32(F(scroll[1]) * F(65536)) // (h << 4)]
         emit(out, tex, mdl.blend if blend is None else blend, axes, at, verts[ids], uv, vertex_colours(col, rgba), sort=not sort & 2,
-             age=0 if p.since is None else pl.calls - p.since, clamp=0 if mdl.flags & 4 else CLAMP)
+             age=0 if since is None else pl.calls - since, clamp=0 if mdl.flags & 4 else CLAMP)
         if by_face:                                     # KH2 sorts its faces one by one; the recorder did not catch those
             (page, program, flags), rest = out[-1][0][:3], out[-1][0][3:]
             out[-1] = ((page, program, flags | LEFT_OUT) + rest, out[-1][1])
@@ -1557,7 +1583,7 @@ def _both(a, b):
 class ModelDrop:
     """axes (columns), pos; three each: turn and size with their speeds and what the dice added; slide = across, down, their speeds"""
     __slots__ = ("axes", "pos", "dir", "life", "tint", "age", "dim", "fades", "turn", "spin", "spin2", "size", "grow", "grow2",
-                 "speed", "fall", "slide")
+                 "speed", "fall", "slide", "age0")
 
 
 def _three_dice(pl, bits, ranges, whole):
@@ -1659,11 +1685,12 @@ def _model_drop_step(d, k, down, alpha):
 
 def _mega_birth_model(pl, p, c, k, step, out):
     """EXE (the drops), EXE (their pictures)"""
-    # colours that move by themselves, the source's matrix kept from the birth, a shift towards the camera, a source that
-    # does not turn, a source kind above 9, axes of the camera: known from the exe, but no file we have a recording of uses them.
+    # colours that move by themselves, a source that does not turn, a source kind above 9, axes of the camera: known from the exe, but no
+    # file we play uses them. Byte 0x0D shifts the draw in depth (OWN_PUSH). Byte 0x106: a drop's place goes through the owner's matrix of its
+    # birth, its axes through the one of now; ours stands still, so only the age says it, and the addon then turns the axes back too.
     # Byte 0x0B asks the PC's draw for lights (EXE flag 0x100): the recordings of bex390.18 / .40 have the plain colours all the same.
     # Bytes 0x0C and 0x10A only change the GS depth / alpha test of the draw (EXE): a recording has neither
-    if k[0x101] or k[0x106] or k[0xD] or k[9] or k[0x26] in (1, 3, 5, 7) or k[0x26] > 8 or p.faces:
+    if k[0x101] or k[9] or k[0x26] in (1, 3, 5, 7) or k[0x26] > 8 or p.faces:
         raise Unsupported("a fountain of models with %s" % bytes(k[8:14] + k[0x26:0x27] + k[0x101:0x107]).hex(" "))
     st = p.pool.get(c.work[2])
     if st is None:
@@ -1678,7 +1705,8 @@ def _mega_birth_model(pl, p, c, k, step, out):
             if d is not None and d.life:
                 _model_drop_step(d, k, st["down"], base[3])
             elif every <= st["wait"] and n < each:
-                drops[i] = _model_drop(pl, p, k, base[3], st)
+                d = drops[i] = _model_drop(pl, p, k, base[3], st)
+                d.age0 = pl.calls if k[0x106] else None
                 n += 1
         if n:
             st["wait"] = 0
@@ -1700,7 +1728,7 @@ def _mega_birth_model(pl, p, c, k, step, out):
         rgba = [min(max(d.tint[i] + base[i], 0), 255) for i in range(3)]
         rgba.append(min(max(int(F(F(d.tint[3]) + F(base[3])) - d.dim) if d.dim < 1e9 else 0, 0), 0x7F))
         at = pl.world((p.rot @ d.pos + p.pos).astype(F))
-        _model(pl, p, out, number, rgba, k[8], (float(d.slide[0]), float(d.slide[1])), draw=(WORLD, m, at))
+        _model(pl, p, out, number, rgba, k[8], (float(d.slide[0]), float(d.slide[1])), draw=(WORLD, m, at), since=d.age0)
 
 
 # ---- trails: pictures in a row along the way a particle went
@@ -1959,6 +1987,10 @@ def _draw_ribbon(pl, p, c, k, step, out):
     way = np.array([norm(line[min(j, segs - 1)] - line[min(j, segs - 1) + 1]) for j in range(segs + 1)], F)
     if pl.widths:
         way[~way.any(1)] = (1, 0, 0)
+    if k[9] != 1:
+        # the other kind (EXE on): along the way before the line and the one after it together, 1 long each. KH2 takes both on the
+        # screen, so there it is never narrower where the way goes to the eye; what it adds past the last line (its way up or down) is left out
+        way = np.array([(way[j - 1] if j else 0) + (way[j] if j < segs else np.zeros(3, F)) for j in range(segs + 1)], F)
     wide = (way * F(F(getf(0xC) * p.f3(c.work[1])[0]) * pl.size[0])).astype(F)
     if k[0x10]:                                         # ends in a point
         f = F(1)
@@ -2027,7 +2059,7 @@ def _draw_ribbon(pl, p, c, k, step, out):
     blend = {0: 0x44, 1: 0x48, 2: 0x42, 3: 0x41, 4: 0x46}.get(k[0x15])      # EXE
     if blend is None:
         raise Unsupported("a ribbon's blend %d" % k[0x15])
-    out.append(((tex, 0x2B, 9 if k[9] == 1 else 9 | LEFT_OUT) + BLENDS[blend], rows))
+    out.append(((tex, 0x2B, 9 if k[9] == 1 or pl.whole else 9 | LEFT_OUT) + BLENDS[blend], rows))
     for i, o in ((0, 0x94), (1, 0x98)) if step else ():
         s = F(rb.scroll[i] + getf(o))
         while s > 1:
@@ -2052,7 +2084,7 @@ UPDATE = {
     76: _rand("f3", "<f4", 3, 1, True), 77: _rand("f3", "<f4", 3, -1, True),                               # SRandUpFV SRandDownFV
     45: _attend, 47: _along, 84: _nothing, 85: _nothing, 87: _matrix(2, 1, 0), 89: _matrix(0, 2, 1), 90: _matrix(2, 0, 1), 91: _matrix(1, 0, 2),  # Matrix XYZ YZX YXZ ZXY
     93: _matrix_loc, 94: _matrix_scl, 96: _matrix_norot, 99: _matrix_world, 105: _par_matrix, 106: _par_matrix_r,
-    112: _draw_matrix, 113: _draw_matrix_to(FRONT), 115: _draw_matrix_to(UPRIGHT), 116: _draw_matrix, 117: _draw_matrix_to(FRONT),
+    112: _draw_matrix, 113: _draw_matrix_to(FRONT), 114: _draw_matrix_norot, 115: _draw_matrix_to(UPRIGHT), 116: _draw_matrix, 117: _draw_matrix_to(FRONT),
     # the Ryj..World ones count from where the owner stood at the birth: ours stands still
     120: _kept(_draw_matrix), 121: _kept(_draw_matrix_to(FRONT)), 123: _kept(_draw_matrix_to(UPRIGHT)),
     124: _depth, 125: _depth, 172: _born_point, 174: _born("place"), 177: _born("vertex"), 178: _born("number"), 181: _born_rnd3, 183: _born_rnd5, 184: _born_rnd6,
@@ -2069,10 +2101,10 @@ REWIND = {**{i: _zero([1]) for i in (28, 29, 30, 36, 37, 38, 210, 211, 212)}, 31
           128: _zero_pool, 129: _thread_rewind, 155: _tail2_start, 157: _tail3_rewind, 177: _zero([0], 4), 178: _zero([0], 4), 213: _unset_loop("f3"), 214: _unset_loop("i3"), 215: _unset_loop("f3"),
           218: _slide_rewind, 219: _slide_rewind, 241: _ribbon_rewind}
 START = {99: _matrix_world_start, 142: _shape_start, 155: _tail2_start, 157: _tail3_start}         # everything else starts from zero anyway
-# They bend the picture behind them (pppKeShpDtt, pppSnoMdlDttNorm) or put a lens flare over it (pppKeLns..): passes over the whole
+# They show the picture behind them again (pppKeMdlDtt, pppKeShpDtt, pppSnoMdlDttNorm) or put a lens flare over it (pppKeLns..): passes over the whole
 # screen, not drawings. The recordings have none either, so nor does the mod; Player.unshown names those an effect uses
-SCREEN = frozenset((160, 188, 189, 191, 221, 224, 225, 238))          # 221 pppKeLnsLpT, 224 pppKeLnsCrnT, 225 pppKeLnsFlsT
-SCREEN_COPY = frozenset((160, 238))            # .. of these the two that read the picture behind them
+SCREEN = frozenset((145, 160, 188, 189, 191, 221, 224, 225, 238))          # 221 pppKeLnsLpT, 224 pppKeLnsCrnT, 225 pppKeLnsFlsT
+SCREEN_COPY = frozenset((145, 160, 238))       # .. of these the three that read the picture behind them
 NOT_CAUGHT = frozenset((129,))                  # lightning, see pppKeTh
 KNOWN = frozenset(UPDATE) | frozenset(DRAWN) | SCREEN
 

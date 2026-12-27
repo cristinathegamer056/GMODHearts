@@ -133,6 +133,39 @@ check.run("the fans of a room: read whole; one bad number costs only them", func
 	local why = with(function(f) f.turn = "5" end).fansWhy; truthy(why:find("fans", 1, true) and not why:find("\n"))
 end)
 
+-- Sephiroth's room (builder/arena/depthsbake.py): rock, sky, cogs, the colours of who stands in it
+local function depths(f)
+	local tris = room().axel.layers[1].tris
+	local function l(mat, part, solid) return { mat = mat, part = part, solid = solid ~= false, add = false, shade = part == "floor", u = 0, v = 0, tris = tris } end
+	local light = { { 90, 107, 128, 40 }, { 67, 77, 97, 30 } }
+	local t = { v = 1, sephiroth = { r = 1522, back = { 0, 0, 0 }, source = "pc", edge = {}, layers = { l("dome", "sky"), l("cloud", "sky", false), l("castle", "far"), l("floor", "floor"), l("rock", "near") },
+		cogs = { mat = "cog", tris = tris, at = { { at = { 1, 2, 3 }, size = 0.5, turn = -0.0035 } } }, light = { colours = light, faces = { { 1, 0, -2700, 0, 100, -2700, 0, 0, -2700, 100 } } } } }
+	if f then f(t.sephiroth) end
+	return A.entry(t, "sephiroth")
+end
+check.run("a land with a sky: its parts, the cogs, the colours; the pictures in one list", function()
+	local e, why = depths(); check.eq(why, nil)
+	local p = {} for i, l in ipairs(e.layers) do p[i] = l.part .. (l.shade and "+" or "") .. (l.solid and "" or "?") end
+	check.eq(table.concat(p, " "), "sky sky? far floor+ near"); check.eq(e.land, true); check.eq(A.entry(room(), "axel").land, nil); check.eq(A.entry(room(), "axel").layers[1].part, nil)
+	check.eq(table.concat(A.mats(e), " "), "dome cloud castle floor rock cog"); check.near(A.scale(e, 600), 1 / 2.54, 1e-12)
+	check.eq(e.cogs.at[1].size, 0.5); check.eq(#e.lacks, 0)
+	check.eq(#e.light.colours, 2); check.eq(table.concat(e.light.faces[1], " "), "1 0 0 -2700 0 100 -2700 100 0 -2700", "GMod's axes: ahead, left, up; still cm")
+	check.eq(depths(function(s) s.layers[2].part = "moon" end), nil, "an unknown part"); check.eq(depths(function(s) s.layers[2].part = nil end), nil, "half a land")
+end)
+check.run("a land: one bad number in its cogs or its colours costs only them, one plain line", function()
+	for _, x in ipairs({ "5", 0 / 0, math.huge, false }) do
+		for n, f in pairs({ cogs = { function(s) s.cogs.at[1].turn = x end, function(s) s.cogs.at[1].at[2] = x end, function(s) s.cogs.at[1].size = x end, function(s) s.cogs.at = x end },
+			light = { function(s) s.light.colours[2][4] = x end, function(s) s.light.faces[1][5] = x end, function(s) s.light.faces[1][1] = x end, function(s) s.light.colours = x end } }) do
+			for i, g in ipairs(f) do
+				local e = depths(g); check.eq(#e.layers, 5); check.eq(e[n], nil, n .. i .. tostring(x)); check.eq(#e.lacks, 1)
+				truthy(not e.lacks[1]:find("\n"))
+			end
+		end
+	end
+	check.eq(depths(function(s) s.light.faces[1][1] = 2 end).light, nil, "a colour that is not there")
+	local e = depths(function(s) s.cogs, s.light = nil, nil end); check.eq(#e.lacks, 0, "a build without: nothing to say")
+end)
+
 local real = os.getenv("KH2SORA_ARENA_GEN")
 if real and real ~= "" then
 	check.run("a real build's table", function()
@@ -147,5 +180,9 @@ if real and real ~= "" then
 		check.eq(floor, 8); check.eq(n[1], 812); check.eq(top, 4); check.eq(n[2], 276); check.eq(e.layers[#e.layers].add, true)
 		check.eq(#e.fans.at, 3); check.near(e.fans.turn * 120, math.pi, 1e-4)
 		for _, p in ipairs(e.fans.at) do check.near(p[2], 1039.2, 0.1) end
+	end)
+	check.run("a real build's Dark Depths", function()
+		local e, why = A.entry(dofile((real:gsub("arena%.lua$", "arena_sephiroth.lua"))), "sephiroth"); check.eq(why, nil); check.eq(#e.lacks, 0); check.eq(#e.cogs.at, 3); check.eq(#e.light.faces, 8)
+		local n = 0; for _, l in ipairs(e.layers) do n = n + l.n end; check.eq(n, 8982)
 	end)
 end

@@ -17,7 +17,11 @@ _G.hook = { Add = function(ev, id, fn) hooks[ev .. "/" .. id] = fn end, Remove =
 _G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
 local cvar = true
 local shade = true -- kh2sora_boss_shadows
-_G.CreateClientConVar = function(n, d, save, info) check.eq(d .. tostring(save) .. tostring(info), "1truefalse", n)
+local room, told = "1", {} -- kh2sora_boss_room: does he see the room (sv_ring.lua)
+_G.RunConsoleCommand = function(n, v) check.eq(n, "kh2sora_boss_room"); room = v; told[#told + 1] = v end
+_G.CreateClientConVar = function(n, d, save, info)
+	if n == "kh2sora_boss_room" then check.eq(d .. tostring(save) .. tostring(info), "1falsetrue"); return { GetBool = function() return room == "1" end } end
+	check.eq(d .. tostring(save) .. tostring(info), n == "kh2sora_boss_arena" and "1truetrue" or "1truefalse", n)
 	check.eq(n == "kh2sora_boss_arena" or n == "kh2sora_boss_shadows", true, n)
 	return { GetBool = function() if n == "kh2sora_boss_arena" then return cvar end return shade end } end
 local badMat, failDraw, failMesh = nil, nil, nil
@@ -71,7 +75,7 @@ local me = ent({ player = true, GetActiveWeapon = function() return wep end })
 function me:DrawModel() if rt then check.eq(tint, "1 1 1 1", "his silhouette is whole, whatever colour the last thing had") tint = "0 0 0 1" end if failDraw == true or failDraw == "shadow" and rt then error("boom") end assert((even or rt) and fog == 0) did("me") end
 _G.LocalPlayer = function() return me end
 local who = "roxas"
-local boss, scene, down, bosses, reads, tbl = nil, nil, 0, {}, 0, nil
+local boss, scene, down, bosses, reads, tbl, asked = nil, nil, 0, {}, 0, nil, {}
 local wall
 local function full()
 	local tri = { 0, 1, 0, 0, 0, 255, 255, 1, 1, 0, 0, 0, 255, 255, 0, 1, 1, 0, 0, 255, 255 }
@@ -81,10 +85,10 @@ end
 _G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = f:format(...) end, BossList = function() return bosses end,
 	BossOf = function(p) return IsValid(boss) and p.fights and boss or nil end, BossRing = function() return { x = 0, y = 0, z = 0, r = 500 } end,
 	BossScene = function(p) return p == me and scene or nil end, DownT0 = function(p) return p == me and down or 0 end,
-	GenLoad = { when = function(_, rel, o, fn) reads = reads + 1 check.eq(rel, "kh2sora/gen/arena.lua") check.eq(o.mine, true) fn(tbl) end } }
+	GenLoad = { when = function(_, rel, o, fn) reads = reads + 1 asked[#asked + 1] = rel:match("gen/(.+)%.lua$") check.eq(o.mine, true) check.eq(o.once, true) fn(tbl) end } }
 
 local function load()
-	hooks, logs, made, dead, mats, order, reads = {}, {}, 0, 0, {}, {}, 0
+	hooks, logs, made, dead, mats, order, reads, asked = {}, {}, 0, 0, {}, {}, 0, {}
 	boss, scene, down, bosses, cvar, badMat, failDraw, rt, me.fights, me.nw = nil, nil, 0, {}, true, nil, nil, nil, false, {}
 	failMesh, pushed, near, pieceMs, frameMs = nil, 0, {}, 0, 7
 	KH2Sora.ArenaWarm = nil
@@ -134,6 +138,19 @@ check.run("nobody fights: no hook, no table, no picture", function()
 	check.eq(hooks["Think/kh2sora_arena"], nil) check.eq(reads, 0) check.eq(#mats, 0)
 	call("watch")
 	check.eq(frame(), MAP, "a watcher") check.eq(reads, 0) check.eq(#mats, 0) check.eq(made, 0)
+end)
+
+check.run("an ordinary enemy is never on the glass: not drawn, not named; as soon as the glass is off it is on the map again", function()
+	tbl = full() load() call() frame()
+	local m = ent({ kh2sora_boss = true, kh2sora_mob = true })
+	check.eq(KH2Sora.ArenaHides(m), true); check.eq(KH2Sora.ArenaHides(boss), false)
+	local pre = hooks["PreDrawOpaqueRenderables/kh2sora_arena"]
+	pre(false, false, false)
+	order = {}
+	check.eq(KH2Sora.ArenaSkip(m, function() did("enemy") end), true, "not in the map's pass either")
+	KH2Sora.ArenaDraw(false, false, false)
+	check.eq(table.concat(order, " "):find("enemy"), nil)
+	cvar = false frame() check.eq(KH2Sora.ArenaHides, nil)
 end)
 check.run("a fighter: wiped once, clouds, glass, glow, then the fighters, then the effects", function()
 	load() call()
@@ -282,6 +299,9 @@ end)
 check.run("a build without the glass, a picture that fails: the map and one line", function()
 	tbl = nil load() call() check.eq(frame(), MAP) frame() frame() check.eq(#logs, 1) asMap("run Setup again")
 	tbl = full() load() badMat = "glow" call() check.eq(frame(), MAP) frame() asMap("glow did not load: this fight stays on the map")
+	-- the server hears it, once each way: what only that room has does not stop his shots then
+	room, told = "1", {} tbl = nil load() call() frame() frame() frame() check.eq(table.concat(told, " "), "0")
+	tbl = full() badMat = nil load() call() frame() frame() check.eq(table.concat(told, " "), "0 1", "a fight in which it is there")
 end)
 check.run("an error while drawing: everything is put back, this fight stays on the map", function()
 	load() call() frame() failDraw = true frame() check.eq(even, false) check.eq(tone, 7) check.eq(fog, 1) asMap("boom")
@@ -597,4 +617,71 @@ check.run("a skateboard that lies on the map is gone with it, not drawn on the g
 	check.eq(seen, 0, table.concat(order, " "))
 	KH2Sora.ArenaCovers = nil b:Draw() check.eq(seen, 1, "the map is there: so is the board")
 	KH2Sora.BoardDrawParked = nil
+end)
+
+-- Sephiroth's room (Sephiroth plan Task 6): a land with a sky. What is farther than 40 m is drawn small round the eye, then the depth is cleared: every map's far clipping is nearer
+local function depths()
+	local t = full()
+	local tri = axels().axel.layers[1].tris
+	local function l(mat, part, solid) return { mat = mat, part = part, solid = solid ~= false, add = false, shade = part == "floor", u = 0, v = 0.005, tris = tri } end
+	t.sephiroth = { r = 1522, back = { 0, 0, 0 }, source = "pc", layers = { l("dome", "sky"), l("clouds", "sky", false), l("castle", "far"), l("smoke", "far", false), l("floor", "floor"), l("rock", "near"), l("rim", "near", false) },
+		cogs = { mat = "cog", tris = tri, at = { { at = { 0, 0, 9000 }, size = 1, turn = 0.01 }, { at = { 5, 0, 9000 }, size = 1, turn = 0.01 } } },
+		light = { colours = { { 64, 128, 32, 64 }, { 128, 0, 0, 0 } }, faces = { { 1, 3000, -2700, 1000, -3000, -2700, 1000, 0, -2700, 9000 } } } }
+	return t
+end
+local LAND = "clear dome clouds castle cog cog smoke depth floor rock rim me weapon boss effects"
+check.run("a land: sky, what is far, the depth cleared, floor and rock, the see-through rims, then the fighters", function()
+	who = "sephiroth" tbl = depths() load() call()
+	check.eq(frame(), LAND) check.eq(frame(), LAND) check.eq(made, 8) check.eq(pushed, 0) check.eq(put_back(), true) check.eq(#logs, 1)
+	check.eq(drawn(), "dome! clouds! castle cog smoke floor kh2sora_arenashadow_d! rock rim", "the shadows lie on the floor; the rocks after them")
+	eyeZ = 1500 check.eq(frame(), LAND, "also from high over it: there is no ceiling") eyeZ = 90
+	cvar = false check.eq(frame(), MAP) asMap("why=setting") check.eq(dead, 8) cvar = true
+end)
+check.run("a land: sky and far parts are drawn round the eye at a tenth, the near ones at their own size", function()
+	local wasM, C, now_ = _G.Matrix, _G.cam, nil
+	_G.Matrix = function() return setmetatable({ Identity = function(m) m.k = nil end, Scale = function(m, v) m.k = v.x end }, { __index = function() return function() end end }) end
+	local push, pop, R, got, stack = C.PushModelMatrix, C.PopModelMatrix, _G.render, {}, {}
+	C.PushModelMatrix = function(m) stack[#stack + 1] = m now_ = m push(m) end C.PopModelMatrix = function() stack[#stack] = nil now_ = stack[#stack] pop() end
+	load() call() frame()
+	local was = rawget(R, "SetMaterial")
+	R.SetMaterial = function(m) if not rt and now_ then got[#got + 1] = m.n .. "=" .. tostring(rawget(now_, "k") or 1) end end
+	frame() R.SetMaterial = was C.PushModelMatrix, C.PopModelMatrix, _G.Matrix = push, pop, wasM
+	check.eq((table.concat(got, " "):gsub(" kh2sora_%S+", "")), "dome=0.1 clouds=0.1 castle=0.1 smoke=0.1 floor=1 rock=1 rim=1")
+end)
+check.run("a land: each figure has the colour of the ground he is over, and his shadow is as dark as it says; other rooms: as ever", function()
+	load() call() frame()
+	local R, lit, by = _G.render, nil, {}
+	local was = rawget(R, "ResetModelLighting")
+	R.ResetModelLighting = function(r, g, b) lit = ("%.3f %.3f %.3f"):format(r, g, b) end
+	local wasMe, wasBoss = me.DrawModel, boss.Draw
+	me.DrawModel = function(s) if not rt then by.me = lit end return wasMe(s) end
+	boss.Draw = function(s) if not rt then by.boss = lit end return wasBoss(s) end
+	local first = ("%.3f %.3f %.3f"):format(0.5 ^ 2.2, 1, 0.25 ^ 2.2)
+	frame() check.eq(by.me, first) check.eq(by.boss, first) check.eq(shadows(), "64 64", "64 of 128")
+	me.px = 1100 / 2.54 -- over the dark patch
+	for _ = 1, 40 do now = now + 1 / 60 frame() end
+	check.eq(by.me, "1.000 0.000 0.000") check.eq(by.boss, first) check.eq(shadows(), "64", "and no shadow there")
+	me.px = nil now = now + 1 / 60 frame() check.eq(by.me ~= first and by.me ~= "1.000 0.000 0.000", true, "16 of 128 a KH2 frame, not at once: " .. by.me)
+	me.DrawModel = wasMe
+	who = "roxas" tbl = full() load() call() me.DrawModel = function(s) if not rt then by.me = lit end return wasMe(s) end frame() check.eq(by.me, "1.000 1.000 1.000") check.eq(shadows(), "128 128")
+	me.DrawModel, R.ResetModelLighting = wasMe, was who = "sephiroth" tbl = depths()
+end)
+check.run("a land without its cogs, or with damaged colours: the rest is there, one line", function()
+	load() badMat = "cog" call() check.eq(frame(), (LAND:gsub("cog cog ", ""))) check.eq(#logs, 2) check.eq(logs[1]:find("no cogs", 1, true) ~= nil, true)
+	tbl = depths() tbl.sephiroth.light.colours[1][2] = "x" load() call() check.eq(frame(), LAND) check.eq(#logs, 2) tbl = depths()
+	load() badMat = "castle" call() check.eq(frame(), MAP) asMap("castle did not load")
+end)
+check.run("a land with nobody fighting: no picture is loaded", function()
+	load() check.eq(#mats, 0) call("watch") check.eq(frame(), MAP) check.eq(#mats, 0) who = "roxas" tbl = full()
+end)
+
+check.run("each fight reads its own file, once: Sephiroth's large one is never read for the others; a build without it: his fight on the map, theirs as ever", function()
+	local function files() return table.concat(asked, " ") end
+	who = "roxas" tbl = full() load() call() frame() check.eq(files(), "arena")
+	who = "axel" tbl = axels() boss.removed, bosses = true, {} frame() call() frame() check.eq(files(), "arena", "one file for the two")
+	who = "sephiroth" tbl = depths() boss.removed, bosses = true, {} frame() call() check.eq(frame(), LAND) check.eq(files(), "arena arena_sephiroth")
+	load() check.eq(KH2Sora.ArenaLoads(), true) local function add(_, fn) fn() end
+	KH2Sora.ArenaWarm(add, "sephiroth") check.eq(files(), "arena_sephiroth") check.eq(#mats, 0) KH2Sora.ArenaWarm(add, "sephiroth") check.eq(#mats, 8) check.eq(files(), "arena_sephiroth")
+	tbl = nil load() call() check.eq(frame(), MAP) check.eq(KH2Sora.ArenaLoads(), false) asMap("this build") check.eq(files(), "arena_sephiroth")
+	who = "roxas" tbl = full() boss.removed, bosses = true, {} frame() call() check.eq(KH2Sora.ArenaLoads(), true, "Roxas' is not read yet") check.eq(frame(), GLASS) check.eq(files(), "arena_sephiroth arena")
 end)

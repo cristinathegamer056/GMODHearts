@@ -1195,7 +1195,7 @@ do
 	function CV.RingStop(ply, from, pos, world, floor)
 		local ring = KH2Sora.BossRing and KH2Sora.BossRing(ply)
 		if not ring then return pos, floor end
-		local x, y = Ring.hold(ring, from, pos)
+		local x, y = Ring.hold(Ring.wear(ring), from, pos) -- (wear: a room that is not round has its edge on the boss, the server's for everybody)
 		if not x then return pos, floor end
 		local d = Vector(x - pos.x, y - pos.y, 0)
 		if not world.on_ground then return (slide(ply, pos, d)), floor end
@@ -1204,6 +1204,23 @@ do
 		local fl = floorTrace(ply, np, step + SNAP_EXTRA)
 		if fl then return fl.HitPos, fl end
 		return np, floor
+	end
+end
+
+-- The pull of his boss's attack (core/pull.lua, Sephiroth's fire pillars), added to a step as KH2 adds it (EXE), in both realms: his NetworkVars say since when (known before it
+-- begins) and where, BossGen.PULL the rest. Not for one who is held (he has no step), nor for who only watches (no boss of his) -> u of this step
+do
+	local Pull, BossGen = include("kh2sora/core/pull.lua"), include("kh2sora/core/bossgen.lua")
+	function CV.PullStep(ply, pos)
+		local b = KH2Sora.BossOf and KH2Sora.BossOf(ply)
+		local t0 = b and b.GetPullT0 and b:GetPullT0() or 0
+		local v = t0 > 0 and BossGen.PULL[b:GetBossName()]
+		if not v or not Pull.on(t0, CurTime(), v.len / 60) then return 0, 0 end
+		local c = b:GetPullPos()
+		local k, p = M.from_gmod(c.x, c.y, c.z), M.from_gmod(pos.x, pos.y, pos.z)
+		local dx, dz = Pull.step({ x = k.x, z = k.z, speed = v.speed, near = v.near, rate = v.rate, reach = v.reach }, p.x, p.z, Params.pushSoraWeight.value, STEP)
+		local gx, gy = M.to_gmod({ x = dx, y = 0, z = dz })
+		return gx, gy
 	end
 end
 
@@ -1323,10 +1340,15 @@ local function nearestEnemy(ply, cands, pos)
 		end
 	end
 	-- the boss of his fight, also while nobody may lock on to him (KH2 counts the team, not the lock-on part)
-	local b = KH2Sora.BossOf and KH2Sora.BossOf(ply)
-	if b then
-		local d = Units.u_to_khcm((Actor.place_now(b) - pos):Length2D())
+	local function near(e)
+		local d = Units.u_to_khcm((Actor.place_now(e) - pos):Length2D())
 		if best == nil or d < best then best = d end
+	end
+	local b = KH2Sora.BossOf and KH2Sora.BossOf(ply)
+	if b then near(b) return best end
+	-- a Heartless or a Nobody by the same rule (one flat on the floor cannot be locked on to, and is an enemy near); not for who is in a boss's fight
+	for _, e in ipairs(KH2Sora.Bodies and select(2, KH2Sora.Bodies()) or {}) do
+		if e.kh2sora_mob and IsValid(e) and not KH2Sora.IsDead(e) and not (KH2Sora.TownWorld and KH2Sora.TownApart(ply, e)) then near(e) end
 	end
 	return best
 end
@@ -1923,6 +1945,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 				local aimId = lockId or autoId
 				local ac = nil
 				for i = 1, #cands do if cands[i].id == aimId then ac = cands[i] end end
+				if ac == nil and (s.form or 0) == 0 and (s.mode == "blow" or s.mode == "airattack" and s.atk == "a321") then ac = Target.near(cands, sora) end -- (ours: Attack.carry)
 				ctx.aim = ac and KH2Sora.TargetAim(ac, sora) or nil
 				ctx.edge_ahead = (cl.atk and world.on_ground) and KH2Sora.EdgeAhead(ply, pos, s.yaw) or false
 				input.combo_ctx = ctx
@@ -2088,7 +2111,8 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 		prev = pos
 		local pgx, pgy = 0, 0
 		if pushOn then pgx, pgy = actorPush(ply, pos) end
-		pos, world, floor = apply(ply, pos, req, pgx, pgy)
+		local pullx, pully = CV.PullStep(ply, pos)
+		pos, world, floor = apply(ply, pos, req, pgx + pullx, pgy + pully)
 		pos, floor = CV.RingStop(ply, p0, pos, world, floor)
 		if SERVER and driveOn and CV.Debug:GetBool() then -- drive task 7: the jump's height (High Jump, G5)
 			if s.ev.jump_h then

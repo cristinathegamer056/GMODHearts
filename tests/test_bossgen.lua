@@ -75,7 +75,7 @@ check.run("Roxas' reaction-command slots and The End reach his def; Axel and any
 end)
 
 check.run("Axel's own numbers: name, song, the stopped slice, only Data, his ring; Roxas has both fights and the host's ring", function()
-	check.eq(table.concat(BossGen.LIST, " "), "roxas axel")
+	check.eq(table.concat(BossGen.LIST, " "), "roxas axel sephiroth")
 	check.eq(BossGen.FEATURE.axel, "kh2sora_feature_axel"); check.eq(BossGen.FEATURE.roxas, nil)
 	local a, r = assert(BossGen.def("axel", gen())), assert(BossGen.def("roxas", gen()))
 	check.eq(a.label, "Axel"); check.eq(BossGen.SONGS.axel, "151")
@@ -116,4 +116,33 @@ check.run("Data Axel plan Task 20: the start scene and KH2's two places reach th
 	end
 	local t = gen(); t.start = require("lib.startcam")()
 	check.eq(BossGen.def("other", t).start_at, nil)
+end)
+
+-- Sephiroth plan Task 2
+check.run("Sephiroth's own numbers: one fight, of KH2's own level, Sora as in a Data fight; nobody else's change", function()
+	check.eq(BossGen.FEATURE.sephiroth, "kh2sora_feature_sephiroth")
+	local s = assert(BossGen.def("sephiroth", gen()))
+	check.eq(s.label, "Sephiroth"); check.eq(BossGen.SONGS.sephiroth, "188"); check.eq(keys(s.modes), "story"); check.eq(s.ring, 1525); check.eq(s.target_height, 141)
+	check.eq(s.reflect, nil, "DATA: none of his rows sends him back"); check.eq(s.chain, nil); check.eq(s.floor, nil)
+	for _, r in ipairs({ { "sephiroth", "story", 80, "data", "X" }, { "axel", "data", nil, "data", "Data X" }, { "roxas", "data", nil, "data", "Data X" }, { "roxas", "story", nil, "story", "Story X" },
+		{ "new", "data", nil, "data", "Data X" } }) do
+		check.eq(BossGen.level(r[1], r[2]), r[3], r[1]); check.eq(BossGen.sora(r[1], r[2]), r[4], r[1]); check.eq(BossGen.fight_label(r[1], r[2], "X"), r[5])
+	end
+	local a = BossGen.START.sephiroth
+	check.eq(a[1] + a[2], 750, "DATA ard/hb01.ard"); check.eq(a[1] + BossGen.EDGE.sephiroth.self < 1165, true)
+end)
+
+-- Sephiroth plan Tasks 5, 6: his room
+check.run("The Dark Depths' numbers: the two places of the start scene, his script's own places, how far everybody goes", function()
+	local t = gen(); t.start = require("lib.startcam")()
+	local s = assert(BossGen.def("sephiroth", t))
+	-- DATA ard/us/hb01.ard b_60: he (-325, 1533), Sora (-325, 783); the middle (-200, 550)
+	check.eq(s.start_at[1], 983); check.eq(s.start_at[2], -233); check.eq(s.start_at.x, -125)
+	check.eq(table.concat(s.room_pos[16], " "), "-550 -600 1700"); check.eq(table.concat(s.room_pos[32], " "), "50 0 -200")
+	local least = 1165
+	check.eq(BossGen.EDGE.sephiroth.fighter, 90); check.eq(BossGen.EDGE.sephiroth.self, 150)
+	check.eq(s.stop, least - 90); check.eq(s.stop_self, true); check.eq(BossGen.stop("sephiroth", 1525), least - 90, "without the edge: the largest circle that fits")
+	check.eq(s.leap > math.sqrt(550 ^ 2 + 1700 ^ 2), true, "the meteors' place lies over the cliff"); check.eq(s.leap < 2500, true)
+	check.eq(BossGen.CAMERA.sephiroth > 2500, true)
+	for _, n in ipairs({ "axel", "roxas" }) do check.eq(BossGen.EDGE[n], nil); check.eq(BossGen.def(n, gen()).room_pos, nil) end
 end)

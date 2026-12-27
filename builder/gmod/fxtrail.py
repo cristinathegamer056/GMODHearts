@@ -2,7 +2,7 @@
 
 KH2 leaves a trail's corners where its owner was; an age (60 Hz frames) says how long ago. The PC build's recorder stands still: it cannot see that and
 writes 0, "goes with its owner", for most of them, so in the addon the trail sticks to the hand. Our own player (ppp.py) knows the ages.
-The rule: an element of the packs whose file uses a trail command (TRAILS) is played and compared with its recording, corner by corner, to the end. When
+The rule: an element of the packs whose file uses a trail command (TRAILS), or whose fountains leave their models behind (stays_behind: Sephiroth's smoke, D-BOSS-271), is played and compared with its recording, corner by corner, to the end. When
 all is equal (places, pictures, colours, blends, length) and only ages are 0 that are not 0 for us, the convert takes our frames of it, on the
 recording's pictures (ppprec.own), which also gives a trail tied to its owner the width it has none of while he stands still. One that lost ages and is not equal otherwise stays as recorded, a WARNING each. All others are not touched.
 Ages the recording has, but others than ours (B_EX110 24, 25), are not taken by the rule: such an element is named by hand (boss/roster.py `played`).
@@ -18,6 +18,16 @@ from . import fxdata, fxpush, ppp, ppprec
 
 TOL = {"place": 2e-3, "uv": 1e-4, "colour": 1.0, "age": 0.0}       # cm (more beyond 2 m), page, 1/65535, frames
 TRAILS = {99, 155, 157, 188, 189, 191, 200, 241}     # commands whose number of corners depends on the owner's way (or, a lens flare, on being in sight)
+
+
+def stays_behind(effect):
+    """has it a fountain of models (PPP 208) whose pieces keep the owner's place of their birth (key byte 0x106, EXE)? Not the
+    command says so but its key: the other elements with 208 go with their owner"""
+    return any(c.id == 208 and any(k[0x106] for _t, k in c.keys) for p in effect.programs for c in p.commands)
+
+
+def trails(effect):
+    return bool(TRAILS & set(effect.uses)) or stays_behind(effect)
 
 
 def turned(yaw, pitch):
@@ -132,8 +142,8 @@ def frames_of(body, count, same):
 
 def ours(name, want, pax, ident, tail=None):
     """our body of an element that lost ages and else is equal to its recording `want`; None when it lost none. ValueError: it lost some and
-    does not fit; or its ages are there but others, or a ribbon of it is nowhere wide (both not this rule's to repair: roster `played`)"""
-    tally, pages, bad, field, ribbon, wide = {"worst": {}, "lost": 0, "corners": 0}, {}, None, "", False, False
+    does not fit; one whose models stay behind has no age at all and does not fit; or its ages are there but others, or a ribbon of it is nowhere wide (both not this rule's to repair: roster `played`)"""
+    tally, pages, bad, field, ribbon, wide, aged = {"worst": {}, "lost": 0, "corners": 0}, {}, None, "", False, False, False
     with np.errstate(all="ignore"):
         player = ppp.Player(pax.effect(ident), element=pax.element(ident))
         for n, theirs in enumerate(want):
@@ -146,12 +156,15 @@ def ours(name, want, pax, ident, tail=None):
             d = differ(f if tail is None or n >= tail else [], theirs, pages, True, tally, True)
             if d and not bad:
                 field, bad = d[0], "frame %d: %s: %s" % (n, d[0], d[2])
+            aged = aged or any(rows_of(rows)[:, 8].any() for _b, rows in theirs if len(rows))
             for s, rows in f if tail is None or n >= tail else ():
                 if s[2] & fxdata.RIBBON and len(rows):
                     ribbon, wide = True, wide or bool(rows[:, 3:6].any())
     if not tally["lost"]:
         if field == "age":
             raise ValueError("its ages are others than our player's: " + bad)
+        if bad and not aged and stays_behind(player.fx):
+            raise ValueError("it has no ages; " + bad)
         if ribbon and not wide and not bad:
             raise ValueError("a ribbon with no width")
         return None
@@ -195,7 +208,7 @@ def repair(src, kh2, rows, names, jobs=0, log=print):
             continue
         for n, i, t in its:
             try:                 # (each by itself: a bad one costs the others nothing)
-                if i in pax.elements and TRAILS & set(pax.effect(i).uses):
+                if i in pax.elements and trails(pax.effect(i)):
                     todo.append((n, rel, i, t, body_of(src, n), src.effects[n][1], src.same))
             except Exception as e:   # noqa: BLE001
                 log(STAYS % (n, "%s: %s" % (type(e).__name__, e)))

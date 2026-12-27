@@ -121,12 +121,28 @@ BossIntro.APART = 72 -- cm between two fighters (ours; KH2 has one): their KH2 b
 BossIntro.OPEN = 30 -- GFR: the room's own way out of black as the scene begins, by the same fader (FOOTAGE AP, not in the event)
 BossIntro.TRAIL = 0.5 -- GUESS from FOOTAGE (AP): the old picture is about as strong as the new one
 BossIntro.STAYS = 0.95 -- GUESS: how much of it is left a GFR later
-BossIntro.TRAIL_OUT = 4 -- GFR before and after the end in which it goes (FOOTAGE AP: 296 to 304)
+BossIntro.TRAIL_LEN, BossIntro.TRAIL_OUT = 24, 8 -- GFR it lasts, and the last of them in which it goes (FOOTAGE AP: from 280 on, 296 to 304). The effect is the same bytes in all
+-- three missions (DATA `miss`), Sephiroth's begins at 240, two before his scene's end (FOOTAGE P3: gone by 259)
 
 function BossIntro.len(start) return start and start.len / G or BossIntro.LEN end
-function BossIntro.clock(start, g) return math.min(g - G / TICKS, start.home or start.len) end
+-- a cut = a value held for one frame of the file (curve 0), then the next: in the eye's own channels. Or a line of no more than one KH2 frame (DATA HB01_MS601.bar: 162 -> 163, 6.4 m):
+-- on that the picture is KH2's of the last whole frame, never one from the middle of the room (more pictures a second than KH2's 60)
+local ONE = 9 -- ticks: a KH2 frame (8.53), the keys lie on whole ticks
+local function cut(a, b) return b[1] - a[1] <= (a[2] == 0 and FRAME or ONE) end
+function BossIntro.clock(start, g)
+	local c = math.min(g - G / TICKS, start.home or start.len)
+	local t = c * TICKS / G
+	for _, s in ipairs(start.shots) do
+		local keys = s[3][1]
+		for i = 1, #keys - 1 do
+			local a, b = keys[i], keys[i + 1]
+			if t < a[1] then break end
+			if t < b[1] and a[2] ~= 0 and cut(a, b) then return math.min(c, math.floor(g + 1e-4) - G / TICKS) end
+		end
+	end
+	return c
+end
 
--- a cut = a value held for one frame of the file (curve 0), then the next: in the eye's own channels
 function BossIntro.part(start, clock)
 	local t, last = clock * TICKS / G, 0
 	for _, s in ipairs(start.shots) do
@@ -134,7 +150,7 @@ function BossIntro.part(start, clock)
 			local keys = s[3][c]
 			for i = 1, #keys - 1 do
 				local a, b = keys[i], keys[i + 1]
-				if a[2] == 0 and b[1] - a[1] <= FRAME and b[1] <= t and b[1] > last then last = b[1] end
+				if cut(a, b) and b[1] <= t and b[1] > last then last = b[1] end
 			end
 		end
 	end
@@ -163,13 +179,14 @@ end
 
 function BossIntro.trail(start, g)
 	if not start.smear or g < start.smear then return 0 end
-	return BossIntro.TRAIL * math.max(0, math.min(1, (start.len + BossIntro.TRAIL_OUT - g) / (2 * BossIntro.TRAIL_OUT)))
+	return BossIntro.TRAIL * math.max(0, math.min(1, (start.smear + BossIntro.TRAIL_LEN - g) / BossIntro.TRAIL_OUT))
 end
 
 function BossIntro.spots(at, dir)
 	local r = at[1] + at[2]
 	local step = 2 * math.asin(BossIntro.APART / 2 / r)
-	local bx, bz = -at[1] * math.sin(dir), -at[1] * math.cos(dir)
+	local x = at.x or 0 -- (Sephiroth's: so far to the right of the middle both of them stand)
+	local bx, bz = -at[1] * math.sin(dir) - x * math.cos(dir), -at[1] * math.cos(dir) + x * math.sin(dir)
 	local out = {}
 	for i = 0, 2 * math.floor(math.pi / 2 / step) do -- (a quarter of the way round him on either side)
 		local a = dir + math.ceil(i / 2) * step * (i % 2 == 1 and 1 or -1)

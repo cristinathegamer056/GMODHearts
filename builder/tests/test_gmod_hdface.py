@@ -150,11 +150,13 @@ class Real(unittest.TestCase):
         kh2 = msetraw._kh2bin().Kh2(root)
         rows = {**{b: "forms/%s_model.bin" % b for b in ("valor", "wisdom", "limit", "master", "final", "roxas")}, "sora": "sora_model.bin", "boss_axel": "boss/axel/model.bin",
                 "xm_sora": "outfits/xm_sora_model.bin", "tr_sora": "outfits/tr_sora_model.bin", "tr_final": "outfits/tr_final_model.bin"}
+        if os.path.isfile(os.path.join(BAKE, "out", "boss", "sephiroth", "model.bin")):
+            rows["boss_sephiroth"] = "boss/sephiroth/model.bin"
         for who, p in rows.items():
             path, row = os.path.join(BAKE, "out", *p.split("/")), roster.WHO[who]
             tab, small, _ = face.body(kh2, row.obj, face.skin_of(path, row.face.tex), row.face.tex)
             f = hdtex.face(who, skrg.read(path), root, tab, print)
-            self.assertEqual(f["top"], 2 if who.startswith("xm") else 4, who)
+            self.assertEqual(f["top"], 2 if who.startswith("xm") or who == "boss_sephiroth" else 4, who)
             for n in ("eyes", "mouth"):
                 b = tab[n]
                 def cut(px, i):
@@ -185,7 +187,9 @@ class Real(unittest.TestCase):
                 off = (f["atlas"][top][y:y + h, x:x + w].astype(int) - skin[at]).mean(-1)
                 was = (raw[i * h:(i + 1) * h] - skin[at]).mean(-1)
                 off[~keep[at]] = was[~keep[at]] = 0
-                for turn in (lambda a: a, lambda a: a[::-1], lambda a: a.T, lambda a: a.T[::-1]):   # from each border inwards
+                for side, turn in enumerate((lambda a: a, lambda a: a[::-1], lambda a: a.T, lambda a: a.T[::-1])):   # from each border inwards
+                    if side == 2 and (who, n) == ("boss_sephiroth", "mouth"):
+                        continue   # half a face, the other half is its mirror: his lips go on over the middle
                     a, z = turn(off)[:16], turn(was)[:16]
                     plain = abs(a).max(0) < 14
                     z = z.copy()

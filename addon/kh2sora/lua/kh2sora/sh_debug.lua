@@ -138,6 +138,14 @@
 --                                         holdmt=.. phys=0|1"; after a load also 2 s later, then it is told to walk 200 u: "debug: hold walk <ent> d=.. mt=.."
 --   physgun probe (phase 3 task 12 D2, while kh2sora_debug_tools 1, no command): "kh2sora: debug: PHYSGUN pickup|drop
 --                                         ent=<ent> pos=x,y,z weapon=<active weapon>" per physgun grab / release
+--   Heartless and Nobodies (plan 2026-12-26 heartless-nobodies, T11; sv_mob.lua has kh2sora_dbg_mob <kind | test> [n] and kh2sora_dbg_mob_clear):
+--   kh2sora_dbg_mob_off think|send|fx 1|0, .. none   their script / their places on the wire / their effects and sounds do not run ("MOB dbg off=fx,send", "-" = all run)
+--   kh2sora_dbg_mob_hit <power> [who]     every one is hit once by the host (or <who>), as by a Keyblade ("MOB dbg hit n= by=<userid> power= left=<not beaten>")
+--   kh2sora_dbg_mob_cost on | <case> | stop | off   what they cost the server: on (before the first is put: their map traces are taken then), then for each case put them,
+--                                         wait, name it, wait 5 s or more, stop; off gives every function back. A line every 5 s, "MOB cost sv case=.. all=<mean>/<99 %> .." in
+--                                         ms a tick (core/mobstat.lua; tools/mobs_cost.py makes the table), "MOB cost sv end case=.. k=<lines>". Refused while
+--                                         kh2sora_debug_boss is on, except for a case whose name begins with log
+--   set kh2sora_debug_mob_cost <case>|0   a client's own ConVar: the same for its pictures ("MOB cost cl ..", ms a picture)
 -- gm_construct has no stairs (its "stairs" are ramps, decision 0001) and its building ceiling is 176 u up: stairs and a
 -- low ceiling for tests are built from boxes (as the Task 5 spike did).
 KH2Sora = KH2Sora or {}
@@ -227,6 +235,76 @@ local function hookCost(args, list)
 		end
 		costOf = nil
 	end
+end
+-- kh2sora_dbg_mob_cost / kh2sora_debug_mob_cost: the enemies' functions are wrapped from outside while it is on, and given back after it. A wrapper that somebody
+-- else has wrapped since stays (it counts nothing any more)
+local MobStat = include("kh2sora/core/mobstat.lua")
+local function mobCost(parts)
+	local S = MobStat.new({ clock = SysTime, heap = function() return collectgarbage("count") end, parts = parts })
+	local C = { S = S, back = {} }
+	function C.swap(t, key, make)
+		local old = t and t[key]
+		if not old then return end
+		local new = make(old)
+		t[key] = new
+		C.back[#C.back + 1] = function() if t[key] == new then t[key] = old end end
+	end
+	function C.part(t, key, part, count) C.swap(t, key, function(fn) return MobStat.part(S, part, fn, count) end) end
+	function C.hook(ev, id, part)
+		local fn = (hook.GetTable()[ev] or {})[id]
+		if not fn then return end
+		local new = MobStat.root(S, fn, part)
+		hook.Add(ev, id, new)
+		C.back[#C.back + 1] = function() if (hook.GetTable()[ev] or {})[id] == new then hook.Add(ev, id, fn) end end
+	end
+	function C.rest() -- every hook of the enemies that has no part of its own
+		local l = {}
+		for ev, t in pairs(hook.GetTable()) do for id in pairs(t) do if type(id) == "string" and id:sub(1, 11) == "kh2sora_mob" then l[#l + 1] = { ev, id } end end end
+		for _, h in ipairs(l) do C.hook(h[1], h[2]) end
+	end
+	function C.close()
+		S.on = false
+		for i = #C.back, 1, -1 do C.back[i]() end
+	end
+	-- what one wrapped call costs by itself
+	local T = MobStat.new({ clock = SysTime, heap = S.heap, parts = { "a" } })
+	local f = MobStat.part(T, "a", function() end)
+	local t = SysTime()
+	MobStat.root(T, function() for _ = 1, 2000 do f() end end)()
+	S.unit = (SysTime() - t) * 1000 / 2000
+	return C
+end
+-- one realm's cases. o = { realm, start() -> C, state() -> heads, hole | nil, mark, tail }
+local function mobCases(o)
+	local R, cvLog = {}, GetConVar("kh2sora_debug_boss")
+	local function log() return cvLog ~= nil and cvLog:GetBool() end
+	local function L(fmt, ...) KH2Sora.Log("MOB cost " .. fmt, ...) end
+	function R.on() R.C = R.C or o.start(); return R.C end
+	function R.stop()
+		if not R.case then return end
+		L("%s end case=%s k=%d", o.realm, R.case, R.C.S.k)
+		R.case = nil
+	end
+	function R.off()
+		R.stop()
+		if R.C then R.C.close(); R.C = nil end
+	end
+	function R.begin(name)
+		R.stop()
+		if not R.C then return L("refused: not on") end
+		if not name:match("^[%w_]+$") then return L("refused: a case is a word") end
+		if log() and name:sub(1, 3) ~= "log" then return L("refused: kh2sora_debug_boss is on") end
+		R.case = name
+		MobStat.fresh(R.C.S)
+	end
+	function R.tick()
+		if not R.case then return end
+		local heads, hole, mark, tail = o.state()
+		if log() and R.case:sub(1, 3) ~= "log" then hole = hole or "kh2sora_debug_boss is on" end
+		local w = MobStat.frame(R.C.S, heads, hole, mark)
+		if w then KH2Sora.Log("%s", "MOB " .. MobStat.line(o.realm, R.case, w, "log=" .. (log() and 1 or 0) .. tail)) end
+	end
+	return R
 end
 if CLIENT then
 	-- weapons task 7: the gun pose's rest correction (cl_gunpose.lua; the logged lines go into GP.REST)
@@ -366,6 +444,36 @@ if CLIENT then
 	cvars.AddChangeCallback("kh2sora_debug_draw_cost", function(_, _, v)
 		hookCost({ v }, { { "Think", "kh2sora_magic" }, { "PostDrawTranslucentRenderables", "kh2sora_magic" } })
 	end, "kh2sora_draw_cost")
+	-- the pictures: bodies (KH2Sora.BossDraw), scale (its bones' sizes), places (where they stand while the picture is drawn), effects
+	local cost = mobCases({ realm = "cl",
+		start = function()
+			local C = mobCost({ "bodies", "scale", "places", "effects" })
+			C.hook("PreRender", "kh2sora_boss_place", "places")
+			C.hook("PostRender", "kh2sora_boss_place", "places")
+			C.hook("Think", "kh2sora_bossfx", "effects")
+			C.hook("PostDrawTranslucentRenderables", "kh2sora_bossfx", "effects")
+			C.rest()
+			C.swap(KH2Sora, "BossDraw", function(fn) return MobStat.root(C.S, fn, "bodies") end)
+			C.part(FindMetaTable("Entity"), "ManipulateBoneScale", "scale", "scaled")
+			return C
+		end,
+		state = function()
+			local n, boss = 0, nil
+			for _, e in ipairs(KH2Sora.BossAll and KH2Sora.BossAll() or {}) do
+				if e.kh2sora_mob then n = n + 1 else boss = "a boss fight" end
+			end
+			return n, boss, "", ""
+		end,
+	})
+	CreateClientConVar("kh2sora_debug_mob_cost", "0", false, false, "a word = time the pictures of Heartless and Nobodies under that name, 0 = stop")
+	cvars.AddChangeCallback("kh2sora_debug_mob_cost", function(_, _, v)
+		cost.off()
+		hook.Remove("Think", "kh2sora_dbg_mobcost")
+		if v == "0" or v == "" then return end
+		cost.on()
+		cost.begin(v)
+		hook.Add("Think", "kh2sora_dbg_mobcost", cost.tick)
+	end, "kh2sora_mob_cost")
 	return
 end
 
@@ -2363,5 +2471,100 @@ if SERVER then
 		KH2Sora.Log("debug: settest setpos ours: player=%d prop=%d", p.SetPos == ours and 1 or 0, prop.SetPos == ours and 1 or 0)
 		prop:Remove()
 		runs[p] = { p = p, who = args[1], kind = kind, n = n, i = 0, nocmd = 0, lost = 0, late = 0, next = engine.TickCount(), home = p:GetPos() }
+	end)
+end
+
+-- ------------------------------------------------------------------ Heartless and Nobodies (sv_mob.lua): parts off, hit all, what they cost
+do
+	local function L(fmt, ...) KH2Sora.Log("MOB " .. fmt, ...) end
+	local function heads()
+		local n = 0
+		for _ in pairs(KH2Sora.Mobs and KH2Sora.Mobs() or {}) do n = n + 1 end
+		return n
+	end
+	local function offNow()
+		local l = {}
+		for k, v in pairs(KH2Sora.MobOff or {}) do if v then l[#l + 1] = k end end
+		table.sort(l)
+		return l[1] and table.concat(l, ",") or "-"
+	end
+	concommand.Add("kh2sora_dbg_mob_off", function(ply, _, args)
+		if not allowed(ply, "kh2sora_dbg_mob_off") then return end
+		local O, k = KH2Sora.MobOff, args[1] or ""
+		if not O or k ~= "none" and (O[k] == nil or args[2] ~= "0" and args[2] ~= "1") then
+			return KH2Sora.Log("debug: ERROR usage: kh2sora_dbg_mob_off think|send|fx 1|0, or none")
+		end
+		if k == "none" then for n in pairs(O) do O[n] = false end else O[k] = args[2] == "1" end
+		L("dbg off=%s", offNow())
+	end)
+
+	concommand.Add("kh2sora_dbg_mob_hit", function(ply, _, args)
+		if not allowed(ply, "kh2sora_dbg_mob_hit") then return end
+		local power, p = tonumber(args[1] or ""), args[2] and who(args[2]) or not args[2] and host(ply) or nil
+		if not power or power < 1 or not IsValid(p) or not KH2Sora.Mobs then
+			return KH2Sora.Log("debug: ERROR usage: kh2sora_dbg_mob_hit <power> [userid|host|humanN|botN]")
+		end
+		local n, left = 0, 0
+		for ent in pairs(KH2Sora.Mobs()) do
+			if KH2Sora.MobCanHit(p, ent) then
+				n = n + 1
+				KH2Sora.BossTakeHit(ent, p, { power = power, react = 0 }, 0, nil, nil, 0)
+				if KH2Sora.MobCanHit(p, ent) then left = left + 1 end
+			end
+		end
+		L("dbg hit n=%d by=%d power=%.0f left=%d", n, p:UserID(), power, left)
+	end)
+
+	-- a message that goes out in their tick: its bytes for everybody it goes to (core/netend.lua sends by these two). What the engine sends by itself (the
+	-- enemies' NetworkVars: places and poses) is not in it: tools/mobs_cost.py relay counts everything on the line
+	local function sends(S, fn, all)
+		return function(to, ...)
+			local list = all and player.GetHumans() or to
+			if not all then list = to == nil and {} or to.UserID and { to } or to.GetPlayers and to:GetPlayers() or to end -- a player, a CRecipientFilter, a list
+			local bytes = S.stack[1] and net.BytesWritten() or 0
+			for _, p in ipairs(list) do if IsValid(p) and not (p.IsBot and p:IsBot()) then MobStat.sent(S, p:UserID(), bytes) end end
+			return fn(to, ...)
+		end
+	end
+	local cost = mobCases({ realm = "sv",
+		start = function()
+			local C = mobCost({ "script", "traces", "sending", "hits" })
+			local B = KH2Sora.BossShare
+			local MobRun = B.load().MobRun
+			C.rest()
+			C.part(MobRun, "frame", "script")
+			C.part(MobRun, "hits", "script")
+			C.part(KH2Sora, "MobAttack", "hits")
+			for _, k in ipairs({ "sendPlace", "sendEvents", "flushEvents", "sendFade", "setRec" }) do C.part(B, k, "sending") end
+			C.part(KH2Sora, "RingLine", "traces", "asked")
+			C.part(KH2Sora, "MobLine", "traces", "traced")
+			for _, k in ipairs({ "MobRound", "MobBox", "MobClose" }) do C.part(KH2Sora, k, "traces", "traced") end -- (MobGap: MapHull)
+			C.part(KH2Sora, "MapLine", "traces", "traced")
+			C.part(KH2Sora, "MapHull", "traces", "traced")
+			C.swap(net, "Send", function(fn) return sends(C.S, fn) end)
+			C.swap(net, "Broadcast", function(fn) return sends(C.S, fn, true) end)
+			return C
+		end,
+		state = function()
+			local off = offNow()
+			return heads(), KH2Sora.BossShare.ring() and "a boss fight" or nil, off, " off=" .. off
+		end,
+	})
+	concommand.Add("kh2sora_dbg_mob_cost", function(ply, _, args)
+		if not allowed(ply, "kh2sora_dbg_mob_cost") then return end
+		local a = args[1] or ""
+		if not KH2Sora.BossShare or not KH2Sora.Mobs then return L("cost refused: no sv_mob") end
+		if a == "on" then
+			if cost.C then return end
+			if heads() > 0 then return L("cost refused: %d of them are there already (their map traces would be missing)", heads()) end
+			cost.on()
+			hook.Add("Tick", "kh2sora_dbg_mobcost", cost.tick)
+			L("cost on call=%.5f ms", cost.C.S.unit)
+		elseif a == "off" then
+			cost.off()
+			hook.Remove("Tick", "kh2sora_dbg_mobcost")
+			L("cost off")
+		elseif a == "stop" then cost.stop()
+		else cost.begin(a) end
 	end)
 end

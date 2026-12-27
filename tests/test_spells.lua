@@ -256,6 +256,7 @@ run("ellipsoid hits", function()
 	local function balls(...) return Spells.hits({ v }, { { pos = O, r = 500, h = 500, balls = { ... } } })[1] end
 	check.eq(balls({ pos = V(226, 0, 0), r = 25 }), nil) check.eq(balls({ pos = V(224, 0, 0), r = 25 }).ball, 1)
 	check.eq(balls({ pos = V(0, 106, 0), r = 25 }), nil)
+	check.eq(balls({ pos = V(0, 106, 0), r = 25, tall = 30 }).ball, 1, "an upright ellipsoid") check.eq(balls({ pos = V(0, 112, 0), r = 25, tall = 30 }), nil)
 	check.eq(balls({ pos = V(0, 106, 0), r = 25 }, { pos = V(0, 104, 0), r = 25 }, { pos = O, r = 25 }).ball, 2, "the first in order")
 end)
 

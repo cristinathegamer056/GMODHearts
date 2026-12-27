@@ -169,6 +169,16 @@ class Sounds(unittest.TestCase):
         r.pop("system")
         self.assertNotIn("orb_get", sounddata.build_sounds(r, t, s, True)["effects"])
 
+    def test_the_hp_and_mp_orbs(self):
+        """what a Heartless leaves sounds as the Drive orbs do: each kind its own two (EXE rows 0, 1, 5, 6); one that is not in the build costs only itself"""
+        r, t, s = fixture()
+        ids = {"hporb_land": 12, "hporb_get": 16, "mporb_land": 13, "mporb_get": 17}
+        r["system"] = {n: {"sound": "se/se000.win32.scd#%d" % i} for n, i in ids.items()}
+        for n in (12, 16, 13):
+            t["se/se000.win32.scd#%d" % n] = snd("se/se000.win32.scd#%d" % n)
+        d = sounddata.build_sounds(r, t, s, True)["effects"]
+        self.assertEqual({k: v for k, v in d.items() if "orb" in k}, {n: "se/se000.win32.scd#%d" % ids[n] for n in ("hporb_land", "hporb_get", "mporb_land")})
+
     def test_ui_boss_finish(self):
         # plan 3 Task 6: a boss's finish sound (se000 #23, DATA msn re_deadboss) is a system row the client plays by name
         r, t, s = fixture()
@@ -657,6 +667,13 @@ class BossSounds(unittest.TestCase):   # plan 5 Task 7: gen/sounds.lua boss.<nam
         self.assertIn(14, kbsounds.cues([d["files"]]))
         for names, clip in ((["roxas"], True), ([], True), (["axel"], False), (["made"], True)):
             self.assertNotIn(14, hit(names, clip)["hit"], (names, clip))
+
+    def test_the_discs_lines_cut_each_other(self):
+        """Sephiroth plan Task 13 (FOOTAGE): on the PS2 the second line of his combo is heard, on the HD versions it is lost. His disc build says so; Roxas and Axel as they were"""
+        def cuts(name, **kw):
+            r, t, s = fixture()
+            return sounddata.build_sounds(r, t, s, True, bosses={name: {"bank": 363, "voice": name, "trig": {}}}, **kw)["boss"][name].get("cuts")
+        self.assertEqual([cuts("sephiroth", ps2_baked=True), cuts("sephiroth"), cuts("roxas", ps2_baked=True), cuts("axel", ps2_baked=True)], [True, None, None, None])
 
     def test_no_se(self):
         r, t, s = fixture()

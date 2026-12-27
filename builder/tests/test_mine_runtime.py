@@ -86,6 +86,12 @@ class MoreStreamsThanSounds(unittest.TestCase):
 
 
 class RuntimeSounds(unittest.TestCase):
+    """which sounds; how a bank's sounds are played (TRACK_BANKS) is asked of the real bank: test_scdtracks.py"""
+    def setUp(self):
+        p = mock.patch.object(mine_sounds, "TRACK_BANKS", ())
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_effect_rows_named(self):
         self.assertEqual(mine_sounds.RUNTIME_EFFECTS[:3], ("system.11", "system.12", "system.13"))   # the rest: test_gmod_items.py
         for n in ("valor.15", "valor.17", "master.20", "master.29", "master.31"):   # swings' effects no sfx tool asks for (s9)

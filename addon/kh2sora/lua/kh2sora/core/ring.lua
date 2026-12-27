@@ -34,11 +34,27 @@
 --   Ring.world(ring, trace) -> the world adapter of the boss's engine calls (core/bdxcall/obj.lua, world.lua); its move holds the boss at ring.stop on
 --       his own steps, but not while his script has set his flag 0
 --
+-- A room's edge (Sephiroth's cliffs; core/ringedge.lua): a ring may also have edge = its shape in u, yaw = its forward direction in GMod's degrees (RingYaw: from Sora to him),
+-- inset = how far before the walls a fighter's middle stops, self = the boss's, both u. Then inside, clamp, hold, push_out and the boss's world go by the edge, and r is only the
+-- circle round all of it (who is in the fight). edge nil = the circle, as ever.
+--   Ring.shape(cm list) -> S | nil                 72 distances as a shape in u
+--   Ring.dress(ring, S, yaw[, inset]) -> ring
+--   Ring.rock(list) -> R | nil                     ring.rock: what stops his attacks there (core/ringedge.lua, cm; the server's alone); ring.rocky() -> bool: is it there now (nil: yes)
+--   Ring.reach_at(ring, x, y) -> u                 how far the edge is from the middle, in the direction of that place (ring.r of a circle)
+--   Ring.depth(ring, x, y) -> u                    the way to the nearest wall, + inside
+--   Ring.edge_text(inset cm, edge, cam) -> string | nil     what the server gives his entity (NetworkVar RingEdge): everybody has the server's edge, whatever his own build has
+--   Ring.room(ent) -> { inset, edge, cam | nil } | nil       .. read again (kept for each text); Ring.wear(ring) -> ring   a ring of KH2Sora.BossRing (ring.ent) gets its edge
+--   Ring.eye_in(ring, S, k, from x y z, eye x y z) -> x, y, z | nil   the camera's wall there, k times as far (while it closes in): the eye stops EYE cm before it (EXE)
+--   Ring.eye_scale(ring, S, x, y) -> k             >= 1: so many times as far as that wall a place is
+--   Ring.turned(dir, x, y, z) -> x, y, z           a place of KH2's room against its middle (cm, x right, y down, z ahead) -> boss space; dir = sv_boss.lua's, from the middle to who called him
+--
 -- Boss space: KH2's own (cm, y DOWN, yaw = atan2(x, z); core/bossobj.lua), its origin at the ring's centre on the
 -- floor: GMod x = KH2 z, GMod y = -KH2 x, GMod z = -KH2 y (core/movemath.lua's mapping with KH2's y turned down).
 -- Lengths go through core/units.lua.
 local Units
 if include then Units = include("kh2sora/core/units.lua") else Units = require("kh2sora.core.units") end
+local Edge
+if include then Edge = include("kh2sora/core/ringedge.lua") else Edge = require("kh2sora.core.ringedge") end
 
 local Ring = {}
 
@@ -139,8 +155,66 @@ function Ring.reach(pos, me, far, at)
 	return { x = me.x + dx * k, y = me.y + dy * k, z = me.z }
 end
 
+-- ------------------------------------------------------------------ a room's edge (header)
+function Ring.shape(cm) return Edge.shape(cm, Units.khcm_to_u(1)) end
+function Ring.rock(cm) return Edge.rock(cm, Units.khcm_to_u(1)) end
+function Ring.dress(ring, S, yaw, inset)
+	ring.edge, ring.inset = S, inset
+	ring.c, ring.s = math.cos(math.rad(yaw)), math.sin(math.rad(yaw))
+	return ring
+end
+local function to_room(ring, x, y)
+	local dx, dy = x - ring.x, y - ring.y
+	return dx * ring.c + dy * ring.s, dy * ring.c - dx * ring.s
+end
+local function from_room(ring, x, y) return ring.x + x * ring.c - y * ring.s, ring.y + x * ring.s + y * ring.c end
+function Ring.reach_at(ring, x, y)
+	if not ring.edge then return ring.r end
+	return Edge.reach(ring.edge, to_room(ring, x, y))
+end
+function Ring.depth(ring, x, y)
+	if not ring.edge then return ring.r - math.sqrt((x - ring.x) ^ 2 + (y - ring.y) ^ 2) end
+	return (Edge.near(ring.edge, to_room(ring, x, y)))
+end
+-- x, y at least inset inside the edge | nil: it is
+local function pull(ring, x, y, inset)
+	local a, b = to_room(ring, x, y)
+	a, b = Edge.pull(ring.edge, a, b, inset)
+	if not a then return nil end
+	return from_room(ring, a, b)
+end
+
+Ring.edge_text = Edge.text
+local rooms, kept = {}, 0
+function Ring.room(ent)
+	local s = ent.GetRingEdge and ent:GetRingEdge() or ""
+	if s == "" then return nil end
+	local got = rooms[s]
+	if got == nil then
+		local t = Edge.read(s)
+		got = t and { inset = Units.khcm_to_u(t.inset), edge = Ring.shape(t.a), cam = t.b and Ring.shape(t.b) or nil } or false
+		if kept > 8 then rooms, kept = {}, 0 end
+		rooms[s], kept = got, kept + 1
+	end
+	return got or nil
+end
+function Ring.wear(ring)
+	local at = ring.ent and Ring.room(ring.ent)
+	if at then
+		Ring.dress(ring, at.edge, ring.ent.GetRingYaw and ring.ent:GetRingYaw() or 0, at.inset)
+		ring.cams = at.cam
+	end
+	return ring
+end
+
+function Ring.turned(dir, x, y, z)
+	local c, s = -math.cos(dir), -math.sin(dir) -- (he stands ahead: dir + half a round)
+	return x * c + z * s, y, z * c - x * s
+end
+
 function Ring.inside(ring, pos)
 	if pos.z and math.abs(pos.z - ring.z) > Ring.BAND then return false end
+	if ring.edge then return flat_dist(ring, pos) <= Ring.reach_at(ring, pos.x, pos.y) end
 	return flat_dist(ring, pos) <= ring.r
 end
 
@@ -148,6 +222,10 @@ end
 -- wall keeps its sideways part); its height stays the mover's own. `from` is where the step started (unused by the
 -- straight pull; kept for the glue, which passes it, and for a later swept version)
 function Ring.clamp(ring, from, to)
+	if ring.edge then
+		local x, y = pull(ring, to.x, to.y, math.max(ring.inset or 0, Ring.EDGE))
+		return { x = x or to.x, y = y or to.y, z = to.z }
+	end
 	local d, dx, dy = flat_dist(ring, to)
 	if d <= ring.r then return { x = to.x, y = to.y, z = to.z } end
 	local k = (ring.r - Ring.EDGE) / d
@@ -163,6 +241,11 @@ Ring.IN = 4 -- u per 1/30 s, the mover's step, whatever the tick (ours: KH2 woul
 function Ring.hold(ring, from, to)
 	local was = flat_dist(ring, from)
 	if was > ring.r + Ring.NEAR then return nil end -- he was outside before: sv_boss.lua's to judge
+	if ring.edge then
+		local inset = ring.inset or Ring.EDGE
+		if was > ring.edge.least - inset then inset = math.min(inset, Ring.depth(ring, from.x, from.y) + Ring.IN) end
+		return pull(ring, to.x, to.y, inset)
+	end
 	local r = ring.r - Ring.EDGE
 	if ring.stop then r = math.max(math.min(ring.stop, ring.r) - Ring.EDGE, was - Ring.IN) end
 	local d, dx, dy = flat_dist(ring, to)
@@ -186,6 +269,29 @@ function Ring.eye(ring, r, fx, fy, fz, tx, ty, tz)
 	return fx + dx * t, fy + dy * t, fz + (tz - fz) * t
 end
 
+Ring.EYE = Units.khcm_to_u(5)
+function Ring.eye_scale(ring, S, x, y)
+	local a, b = to_room(ring, x, y)
+	return math.max(1, math.sqrt(a * a + b * b) / Edge.reach(S, a, b))
+end
+function Ring.eye_in(ring, S, k, fx, fy, fz, tx, ty, tz)
+	local ax, ay = to_room(ring, fx, fy)
+	local bx, by = to_room(ring, tx, ty)
+	ax, ay, bx, by = ax / k, ay / k, bx / k, by / k
+	local la, lb = math.sqrt(ax * ax + ay * ay), math.sqrt(bx * bx + by * by)
+	if la >= Edge.reach(S, ax, ay) then -- (a boss beaten at the rim: straight in, as Ring.eye)
+		local r = Edge.reach(S, bx, by)
+		if lb <= r then return nil end
+		local f = (r * k - Ring.EYE) / lb
+		local x, y = from_room(ring, bx * f, by * f)
+		return x, y, tz
+	end
+	local t, nx, ny = Edge.cross(S, ax, ay, bx, by)
+	if not t then return nil end
+	local x, y = from_room(ring, (ax + (bx - ax) * t) * k + nx * Ring.EYE, (ay + (by - ay) * t) * k + ny * Ring.EYE)
+	return x, y, fz + (tz - fz) * t
+end
+
 Ring.PUSH_DIRS = 16 -- (ours)
 function Ring.push_spots(ring, pos, toward)
 	local d, dx, dy = flat_dist(ring, toward or pos)
@@ -196,8 +302,9 @@ function Ring.push_spots(ring, pos, toward)
 		local a = 2 * math.pi / Ring.PUSH_DIRS * math.ceil(i / 2) * (i % 2 == 1 and 1 or -1)
 		local c, s = math.cos(a), math.sin(a)
 		for n = 1, 4 do
-			local k = ring.r + n * Ring.PUSH
-			out[#out + 1] = { x = ring.x + (ux * c - uy * s) * k, y = ring.y + (uy * c + ux * s) * k, z = pos.z }
+			local vx, vy = ux * c - uy * s, uy * c + ux * s
+			local k = (ring.edge and Ring.reach_at(ring, ring.x + vx, ring.y + vy) or ring.r) + n * Ring.PUSH
+			out[#out + 1] = { x = ring.x + vx * k, y = ring.y + vy * k, z = pos.z }
 		end
 	end
 	return out
@@ -205,7 +312,7 @@ end
 
 function Ring.push_out(ring, pos, tests, toward)
 	local d = flat_dist(ring, pos)
-	if d >= ring.r + Ring.PUSH then return { x = pos.x, y = pos.y, z = pos.z } end
+	if d >= (ring.edge and Ring.reach_at(ring, pos.x, pos.y) or ring.r) + Ring.PUSH then return { x = pos.x, y = pos.y, z = pos.z } end
 	local spots = Ring.push_spots(ring, pos, toward)
 	if not tests then return spots[1] end
 	for _, test in ipairs(type(tests) == "table" and tests or { tests }) do
@@ -219,6 +326,7 @@ end
 
 function Ring.vars(ent, first)
 	for i, n in ipairs({ "RingX", "RingY", "RingZ", "RingR" }) do ent:NetworkVar("Float", first + i - 1, n) end
+	ent:NetworkVar("String", 1, "RingEdge") -- (0 = his name)
 end
 function Ring.put(ent, ring)
 	ent:SetRingX(ring.x); ent:SetRingY(ring.y); ent:SetRingZ(ring.z); ent:SetRingR(ring.r)
@@ -259,9 +367,41 @@ Ring.RISE, Ring.RISE_STEP = 2 * Units.u_to_khcm(Ring.FLAT), 20
 --       A floor more than RISE under the start is looked at again too: hollow ground (one-sided, solid far below it) up to RISE over
 --       the start is the floor, if nothing stands between; a pit, a ledge, a room under a slab keep the first answer
 --   ground(x, y, z[, air]) -> y | nil       move(o, dx, dy, dz) -> x, y, z
+--   A ring with an edge: the room's walls stop his lines as the map's do, from inside only and up to WALL (his warps, his script's free places), and his body, r ring.self. KH2's walls are
+--   faces: where his script puts him beyond them (his meteors) he stays, as far as ring.leap. He touches one from behind: in he comes
+Ring.WALL = 1400 -- cm. DATA map/hb01.map type 6: so high most of its invisible walls are; the rock is higher, and behind the low ones of 90 and 100 cm stands one or the other
 function Ring.world(ring, trace)
 	local w = {}
+	local line
 	function w.line(a, b, world)
+		if not ring.edge or a.x == b.x and a.z == b.z then return line(a, b, world) end
+		local hit, p, n, solid = line(a, b, world)
+		local ax, ay = Ring.to_gmod(ring, a.x, a.y, a.z)
+		local bx, by = Ring.to_gmod(ring, b.x, b.y, b.z)
+		local lx, ly = to_room(ring, ax, ay)
+		local t, nx, ny = Edge.cross(ring.edge, lx, ly, to_room(ring, bx, by))
+		if not t or lx * lx + ly * ly > Edge.reach(ring.edge, lx, ly) ^ 2 then return hit, p, n, solid end
+		local x, y, z = a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t
+		if y < -Ring.WALL or hit and (p.x - a.x) ^ 2 + (p.y - a.y) ^ 2 + (p.z - a.z) ^ 2 <= (x - a.x) ^ 2 + (y - a.y) ^ 2 + (z - a.z) ^ 2 then return hit, p, n, solid end
+		return true, { x = x, y = y, z = z }, dir_from_gmod(nx * ring.c - ny * ring.s, nx * ring.s + ny * ring.c, 0), false
+	end
+	-- for an attack: the map and ring.rock, the nearer one. DATA hb01.map: the walls over the cliffs' edge have not bit 0x80, which stops attacks (EXE mode 4), the rock has
+	function w.hit(a, b)
+		local hit, p, n, solid = line(a, b)
+		local R = ring.rock
+		if not R then return hit, p, n, solid end
+		local ax, ay, az = Ring.to_gmod(ring, a.x, a.y, a.z)
+		local bx, by, bz = Ring.to_gmod(ring, b.x, b.y, b.z)
+		ax, ay = to_room(ring, ax, ay)
+		bx, by = to_room(ring, bx, by)
+		if math.max(ax * ax + ay * ay, bx * bx + by * by) < R.least * R.least or ring.rocky and not ring.rocky() then return hit, p, n, solid end
+		local t, nx, ny, nz = Edge.strike(R, ax, ay, az - ring.z, bx, by, bz - ring.z)
+		if not t then return hit, p, n, solid end
+		local x, y, z = a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t
+		if hit and (solid or (p.x - a.x) ^ 2 + (p.y - a.y) ^ 2 + (p.z - a.z) ^ 2 <= (x - a.x) ^ 2 + (y - a.y) ^ 2 + (z - a.z) ^ 2) then return hit, p, n, solid end
+		return true, { x = x, y = y, z = z }, dir_from_gmod(nx * ring.c - ny * ring.s, nx * ring.s + ny * ring.c, nz), false
+	end
+	function line(a, b, world)
 		if not trace then
 			-- the flat floor at y 0; a line down from the floor itself hits it, one up from it does not (as a GMod trace)
 			if (a.y <= 0 and b.y >= 0 and a.y < b.y) or (a.y > 0 and b.y <= 0) then
@@ -308,10 +448,12 @@ function Ring.world(ring, trace)
 	end
 	-- the floor under feet at (x, y, z). On the ground: from GROUND_UP over them, but below a ceiling lower than that. air
 	-- (fix round 1, I1): in the air from his own height (w.floor: a buried start finds the ground it is in, nothing higher), so
-	-- never the top of what is over him. A start inside something solid is no floor
+	-- never the top of what is over him. A start inside something solid is no floor. However high he is, it looks as far as GROUND_DOWN under the ring's own floor
+	-- (y 0): with GROUND_DOWN alone he stood on the air after a Heartless Angel 19 m up, on a fighter who had climbed there with his combos
 	function w.ground(x, y, z, air)
+		local low = math.max(y, 0) + Ring.GROUND_DOWN
 		if trace and air then
-			local hit, p = w.floor({ x = x, y = y - Ring.LIFT, z = z }, { x = x, y = y + Ring.GROUND_DOWN, z = z })
+			local hit, p = w.floor({ x = x, y = y - Ring.LIFT, z = z }, { x = x, y = low, z = z })
 			return hit and p.y or nil
 		end
 		local top = y - Ring.GROUND_UP
@@ -319,7 +461,7 @@ function Ring.world(ring, trace)
 			local over, c, _, inside = w.line({ x = x, y = y - Ring.CHEST, z = z }, { x = x, y = top, z = z })
 			if over and not inside then top = c.y + 1 end
 		end
-		local hit, p, _, solid = w.line({ x = x, y = top, z = z }, { x = x, y = y + Ring.GROUND_DOWN, z = z })
+		local hit, p, _, solid = w.line({ x = x, y = top, z = z }, { x = x, y = low, z = z })
 		return hit and not solid and p.y or nil
 	end
 	-- the boss's step: through the ring's wall (Ring.clamp), then onto the floor unless he is in the air (a jump, or a
@@ -330,6 +472,17 @@ function Ring.world(ring, trace)
 	local inner = {}
 	local function wall(o, fx, fy)
 		local fl = o.flags and o.flags[0] or 0
+		if ring.edge then
+			local own = ring.self or 0
+			local d = Ring.depth(ring, fx, fy)
+			if d <= -math.max(own, 1) or fl % 2 == 1 then
+				inner.edge, inner.x, inner.y, inner.r = nil, ring.x, ring.y, math.max(ring.r, ring.leap or 0)
+				return inner
+			end
+			inner.edge, inner.x, inner.y, inner.r, inner.c, inner.s = ring.edge, ring.x, ring.y, ring.r, ring.c, ring.s
+			inner.inset = math.max(0, math.min(own, d))
+			return inner
+		end
 		if fl % 2 == 1 and ring.leap then
 			inner.x, inner.y, inner.r = ring.x, ring.y, math.max(ring.r, ring.leap)
 			return inner
@@ -391,6 +544,14 @@ function Ring.world(ring, trace)
 				end
 			end
 			x, z = x + px, z + pz
+		end
+		if ring.edge then
+			local gx, gy = Ring.to_gmod(ring, x, y, z)
+			if Ring.depth(ring, gx, gy) > -Units.khcm_to_u(r) then
+				local qx, qy = pull(ring, gx, gy, Units.khcm_to_u(r))
+				if qx then local nx, _, nz = Ring.from_gmod(ring, qx, qy, ring.z); x, z = nx, nz end
+			end
+			return x, w.ground(x, y, z) or y, z
 		end
 		local R = Units.u_to_khcm(ring.r - Ring.EDGE)
 		local d = math.sqrt(x * x + z * z)

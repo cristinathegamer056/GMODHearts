@@ -492,6 +492,7 @@ function KH2Sora.Anim(ply)
 		local low = KH2Sora.BoardFloor(ply, st.pick, drawOrg or ply:GetPos())
 		if drawOrg then drawOrg.z = drawOrg.z - low end -- (this picture's own Vector)
 	end
+	if CLIENT and not inPred and drawOrg and KH2Sora.FeetFloor then drawOrg.z = drawOrg.z - KH2Sora.FeetFloor(ply, st.pick, drawOrg) end -- stairs and slopes (cl_feet.lua)
 	st.pick.draw_org = drawOrg
 	if CLIENT and not inPred then
 		if not drawOrg then st.dorg = nil end

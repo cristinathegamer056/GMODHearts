@@ -157,6 +157,22 @@ class RenderTests(unittest.TestCase):
         flat = rend(held)                                   # a flat sample: no jump, no fade
         self.assertEqual((flat.seam["jump"], flat.seam["fade"]), (0, None))
 
+    def test_an_endless_sound_as_long_as_asked(self):
+        """Sephiroth plan Task 13: the driver plays on (nothing begins again, no seam), and no loop is told"""
+        held = S((0, "program", 0), (0, "tie_on"), (0, "key_on_key", 60), (0, "loop_start"), (8, "jump"))
+        r, one = rend(held, block=SAW, endless=0.5), rend(held, block=SAW)
+        self.assertEqual((r.loops, len(r.pcm)), (False, 24000))
+        n = one.loop_end - render.XFADE
+        np.testing.assert_array_equal(r.pcm[:n], one.pcm[:n])
+        np.testing.assert_array_equal(r.pcm[23000:23028], r.pcm[23028:23056])          # still the 28-sample wave
+        self.assertGreater(int(np.abs(r.pcm[-100:].astype(int)).max()), 0)
+        keyed = S((0, "program", 0), (0, "loop_start"), (0, "key_on_key", 60), (4, "key_off_prev"), (4, "jump"))
+        r, one = rend(keyed, endless=0.5), rend(keyed)
+        w = one.loop_end - one.loop_start
+        np.testing.assert_array_equal(r.pcm[one.loop_start + 3 * w:one.loop_start + 4 * w], one.pcm[one.loop_start:one.loop_end])
+        with self.assertRaisesRegex(seb.SebError, "not endless"):
+            rend(S((0, "program", 0), (0, "key_on_key", 60), (8, "end")), endless=0.5)
+
     def test_runaway_cap_errors(self):
         # release_rate 0x1F: shift 31, one step per 2^20 samples, the looping sample never ends
         t = S((0, "program", 0), (0, "release_rate", 0x1F), (0, "key_on_key", 60), (2, "end"))

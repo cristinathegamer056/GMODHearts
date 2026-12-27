@@ -115,3 +115,7 @@ check.run("whoever asked for it is told when the one fight begins and ends (sv_b
 	BossSpawn.try(slot, req({ admins = true }), 1); check.eq(#told, 0, "a refusal says nothing")
 	BossSpawn.try(slot, req(), 1); BossSpawn.try(slot, req(), 2); check.eq(table.concat(told, " "), "true"); BossSpawn.release(slot); check.eq(table.concat(told, " "), "true false")
 end)
+
+check.run("a fight with KH2's own level: the host's setting does not count", function()
+	check.eq(BossSpawn.level("story", 49, 80), 80); check.eq(BossSpawn.level("story", 1, 80), 80); check.eq(BossSpawn.level("story", 60), 60); check.eq(BossSpawn.level("data", 60), 99)
+end)

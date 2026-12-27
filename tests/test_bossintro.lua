@@ -250,6 +250,9 @@ check.run("the trail: from 280 to just past the end", function()
 	local s = scene()
 	check.eq(I.trail(s, 279), 0); check.eq(I.trail(s, 285) > 0.3, true); check.eq(I.trail(s, 300) > 0, true); check.eq(I.trail(s, 304), 0)
 	s.smear = nil; check.eq(I.trail(s, 290), 0)
+	-- the effect is the same bytes in all three missions (DATA `miss`), so it lasts as long whatever scene it began in: Sephiroth's from 240, two before the end of 242 (FOOTAGE P3: gone by 259)
+	s.smear, s.len = 240, 242
+	check.eq(I.trail(s, 239), 0); check.near(I.trail(s, 241), 0.5, 1e-9); check.near(I.trail(s, 250), 0.5, 1e-9, "well past the scene's end"); check.eq(I.trail(s, 264), 0)
 end)
 
 check.run("the places: 350 cm from him, facing him, 72 cm apart, the caller in the middle, 1, 4 and 8 of them, wherever he looks", function()
@@ -283,4 +286,43 @@ end)
 check.run("its way out of black is the footage's (AP: brightness 15 = black, 120 = the whole picture)", function()
 	local st = I.new(); step(st, kh2(100))
 	for g, y in pairs({ [5] = 29, [10] = 46, [17] = 72, [24] = 97 }) do check.near(1 - I.black(st, 100 + g / 60), (y - 15) / 105, 0.02, "GFR " .. g) end
+end)
+
+-- DATA HB01_MS601.bar: his start scene's second cut (162 -> 163) has curves 1 and 2 on it, not 0: a KH2 frame (9 ticks) is still no flight across the room
+local function seph()
+	local function one(v) return { { 0, 1, v, 0, 0 } } end
+	return { len = 242, smear = 240, on = {}, fades = {}, shots = { { 0, 260, {
+		{ { 0, 1, 100, 0, 0 }, { 682, 0, 100, 0, 0 }, { 691, 1, 200, 0, 0 }, { 1382, 1, 200, 400, 400 }, { 1391, 2, 1000, 0, 0 }, { 2218, 1, 1000, 0, 0 } },
+		{ { 0, 1, 100, 0, 0 }, { 682, 0, 100, 0, 0 }, { 691, 1, 200, 0, 0 }, { 1382, 1, 200, 0, 0 }, { 1391, 1, 1000, 0, 0 }, { 2218, 1, 1000, 0, 0 } },
+		one(100), one(0), one(100), one(0), one(0), one(41.5) } } } }
+end
+check.run("a cut on a line of one KH2 frame: no picture from the middle of the room at any frame rate, and the shot after it is a shot of its own", function()
+	local s, parts, n = seph(), {}, 0
+	for g = 0, 241.99, 0.01 do
+		local c = I.clock(s, g)
+		local v = EvCam.at(s, c)
+		parts[I.part(s, c)] = true
+		check.eq(v[1] == 100 or v[1] == 200 or v[1] > 880, true, ("%.2f: %.1f"):format(g, v[1]))
+		if v[1] > 200.1 and v[1] < 999.9 then n = n + 1 end
+		if g < 162.9 then check.eq(v[1] <= 200, true, g) elseif g >= 163.2 then check.near(v[1], 1000, 1e-6, g) end
+	end
+	check.eq(n > 0 and n < 30, true, "KH2's own picture of its frame 163, already near the new shot: " .. n)
+	local k = 0; for _ in pairs(parts) do k = k + 1 end
+	check.eq(k, 3, "three shots")
+end)
+
+check.run("his real start scene, when KH2SORA_SEPH_GEN names a gen/boss_sephiroth.lua: three shots, no picture between two of them", function()
+	local path = os.getenv("KH2SORA_SEPH_GEN")
+	if not path then print("SKIP KH2SORA_SEPH_GEN not set") return end
+	local s, last, parts = dofile(path).start, nil, {}
+	check.eq(s.len, 242); check.eq(s.smear, 240); check.eq(s.home, nil)
+	for g = 0, 241.99, 0.05 do
+		local c = I.clock(s, g); local v, p = EvCam.at(s, c), I.part(s, c)
+		if last and p == last[1] then
+			local d = math.sqrt((v[1] - last[2][1]) ^ 2 + (v[2] - last[2][2]) ^ 2 + (v[3] - last[2][3]) ^ 2)
+			check.eq(d < 20 or g > 162.99 and g < 163.01, true, ("%.2f: %.0f cm in one shot"):format(g, d)) -- (the one picture of KH2's frame 163: nearly there)
+		elseif not last or p ~= last[1] then parts[#parts + 1] = p end
+		last = { p, v }
+	end
+	check.eq(#parts, 3)
 end)

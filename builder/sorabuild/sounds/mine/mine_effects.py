@@ -33,6 +33,8 @@ FILES82 = os.path.join(TOOLS, "fxrec", "files82.txt")
 WAIT_PAD = 0.1
 # dict order only (no consumer depends on it: sfxpack sorts the names itself): the party files come before Sora's.
 EFFECT_ORDER_FIRST = ["donald", "goofy"]
+# A build may lack these (boss/pickboss.py: a KH2 mod changed them): nothing of Sora's asks for their sounds
+MAY_LACK = ("obj/M_EX990.a.us",)
 
 
 def file_list():
@@ -58,6 +60,8 @@ def mine(kh2, cache=None):
     for rel, pre in file_list():
         p = kh2snd.kh2_file(kh2, rel)
         if not p:
+            if rel in MAY_LACK:
+                continue
             raise SystemExit("effect file %s not found under %s" % (rel, kh2))
         for _, ident, e in kh2snd.pax_elements(p):
             name = "%s.%d" % (pre, ident)

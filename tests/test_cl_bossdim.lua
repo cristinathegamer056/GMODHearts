@@ -58,13 +58,78 @@ check.run("both in one long frame, and one after the other in one message", func
 	check.near(dark(101 + 45 * G), 116, 1e-6, "it goes from where it was"); check.eq(dark(103), 128)
 end)
 
-check.run("a second light replaces the first, without a jump; the first one's end changes nothing then", function()
+check.run("several lights at once: each has its own weight and all are multiplied (EXE); one that goes leaves the others", function()
 	fresh()
 	local b = {}; me.boss = b
-	KH2Sora.BossDimEvents(b, { light(101, 1, 80, 60) }); check.near(dark(103), 80, 1e-6)
-	KH2Sora.BossDimEvents(b, { light(104, 2, 40, 10) }); check.near(dark(104), 80, 1e-6); check.near(dark(105), 40, 1e-6)
-	KH2Sora.BossDimEvents(b, { out(106, 1, 30) }); check.near(dark(108), 40, 1e-6)
-	KH2Sora.BossDimEvents(b, { out(109, 2, 0) }); check.eq(dark(109 + 1.01 * G), 128, "0, 1 or 2 GFR = the next frame (EXE)")
+	-- DATA Sephiroth's script: 96 in 30 from his last phase to the end, over it the Flash's 48 in 10
+	KH2Sora.BossDimEvents(b, { light(101, 1, 96, 30) }); check.near(dark(103), 96, 1e-6)
+	KH2Sora.BossDimEvents(b, { light(104, 2, 48, 10) }); check.near(dark(104), 96, 1e-6, "no jump"); check.near(dark(104 + 5 * G), 96 * 88 / 128, 1e-6); check.near(dark(105), 96 * 48 / 128, 1e-6)
+	KH2Sora.BossDimEvents(b, { out(106, 2, 10) }); check.near(dark(108), 96, 1e-6, "the last phase stays dark")
+	KH2Sora.BossDimEvents(b, { light(109, 3, 40, 10) }); check.near(dark(110), 30, 1e-6)
+	KH2Sora.BossDimEvents(b, { out(111, 1, 30) }); check.near(dark(113), 40, 1e-6)
+	KH2Sora.BossDimEvents(b, { out(114, 3, 0) }); check.eq(dark(114 + 1.01 * G), 128, "0, 1 or 2 GFR = the next frame (EXE)"); check.eq(KH2Sora.MapDim(), nil)
+	KH2Sora.BossDimEvents(b, { out(115, 9, 30) }); check.eq(dark(116), 128, "the end of a light this player never had")
+end)
+
+-- EXE: each light has its own way in and out, and the map's colour is multiplied with all of them
+check.run("lights that overlap: every one counts, each comes and goes by itself (Sephiroth from 30 % on: 96, in his Flash 96 x 48)", function()
+	fresh()
+	local b = {}; me.boss = b
+	KH2Sora.BossDimEvents(b, { light(101, 1, 96, 30) }); check.near(dark(103), 96, 1e-6)
+	KH2Sora.BossDimEvents(b, { light(104, 2, 48, 10) }); check.near(dark(104), 96, 1e-6, "no jump"); check.near(dark(104 + 5 * G), 96 * 88 / 128, 1e-6); check.near(dark(105), 36, 1e-6)
+	KH2Sora.BossDimEvents(b, { out(106, 2, 10) }); check.near(dark(108), 96, 1e-6, "the Flash is over, the last phase is not")
+	-- his Block: the act that begins has a light of its own while the last one's still goes
+	KH2Sora.BossDimEvents(b, { light(110, 3, 48, 10) }); check.near(dark(111), 36, 1e-6)
+	KH2Sora.BossDimEvents(b, { out(112, 3, 10), light(112, 4, 48, 10) }); check.near(dark(112 + 5 * G), 96 * (88 / 128) ^ 2, 1e-6); check.near(dark(113), 36, 1e-6)
+	KH2Sora.BossDimEvents(b, { out(114, 1, 0) }); check.near(dark(114 + 1.01 * G), 48, 1e-6, "0, 1 or 2 GFR = the next frame (EXE)")
+	KH2Sora.BossDimEvents(b, { out(115, 9, 30), out(115, 4, 10) }); check.eq(dark(116), 128, "the end of one nobody has: nothing")
+end)
+
+check.run("Meteor's violet: each colour for itself, on top of the dark of the last phase", function()
+	fresh()
+	local b = {}; me.boss = b
+	local v = light(103, 2, 0, 60); v.r, v.g, v.b = 64, 48, 80
+	KH2Sora.BossDimEvents(b, { light(101, 1, 96, 30), v })
+	now = 105; local r, g, bl = KH2Sora.BossDim()
+	check.near(r, 48, 1e-6); check.near(g, 36, 1e-6); check.near(bl, 60, 1e-6)
+end)
+
+check.run("the dark of the last phase outlives a picture without his fight (a full update), not the end of it", function()
+	fresh()
+	local b = {}; me.boss = b
+	KH2Sora.BossDimEvents(b, { light(101, 1, 96, 30) }); check.near(dark(103), 96, 1e-6)
+	me.boss = nil; check.eq(dark(103 + G), 128); check.eq(dark(103 + 3 * G), 128)
+	me.boss = b; check.near(dark(103 + 4 * G), 96, 1e-6, "here again: it was sent only once")
+	me.boss = nil; dark(104); dark(104.6); me.boss = b; check.eq(dark(104.7), 128, "half a second without it: over")
+end)
+
+check.run("Sephiroth beaten, or the last fighter: he is out at once, his light goes as KH2's: 30 GFR into the end scene; it stays for the game over. Axel's too; a boss without a row: gone at once", function()
+	for _, how in ipairs({ "won", "lost" }) do
+		for name, stays in pairs({ sephiroth = true, axel = true, somebody = false }) do
+			fresh()
+			local b, scene, down = { GetBossName = function() return name end }, nil, 0
+			KH2Sora.BossScene = function(p) check.eq(p, me); return scene end
+			KH2Sora.DownT0 = function() return down end
+			me.boss = b
+			KH2Sora.BossDimEvents(b, { light(101, 1, 96, 30) }); check.near(dark(103), 96, 1e-6)
+			me.boss = nil
+			if how == "won" then
+				scene = 0; KH2Sora.BossDimEvents(b, { out(103, 1, 30) })
+				check.near(dark(103 + 15 * G), stays and 112 or 128, 1e-6, name); check.eq(dark(104), 128)
+				if stays then
+					fresh(); KH2Sora.BossScene = function() return 5 end
+					KH2Sora.BossDimEvents(b, { light(101, 1, 96, 30) }); check.eq(dark(103), 128, "only one who had it: a light of a scene he comes into is not his")
+				end
+			else
+				down = 103; check.near(dark(103.5), stays and 96 or 128, 1e-6, name); check.near(dark(106), stays and 96 or 128, 1e-6)
+				-- KH2's game over is slow, his light's way out with it: 8 GFR at full speed, then a tenth
+				b.GetSlow = function() return 106 end
+				KH2Sora.BossDimEvents(b, { out(106, 1, 10) })
+				if stays then check.near(dark(106 + 18 * G), 96 + 32 * 0.9, 1e-6); check.eq(dark(106 + 30 * G), 128) end
+				down = 0; check.eq(dark(107), 128)
+			end
+		end
+	end
 end)
 
 check.run("gone at once when the fight ends in the dark: he is removed, the map cleaned, this player out, the fight won; a new fight begins bright", function()

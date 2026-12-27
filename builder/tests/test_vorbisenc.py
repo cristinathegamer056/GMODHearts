@@ -36,15 +36,15 @@ class PartTests(unittest.TestCase):
         size = [2048, 2048, 256, 256, 256, 2048, 256, 2048, 2048]
         n = sum((a + b) // 4 for a, b in zip(size, size[1:]))
         x = np.random.default_rng(1).normal(0, 1, n + 4096)
-        y, c = np.zeros(len(x)), 1024
+        y, c, kind = np.zeros(len(x)), 1024, {s: ve._Kind(s, 48000) for s in (2048, 256)}
         for k, s in enumerate(size):
             if k:
                 c += (size[k - 1] + s) // 4
             w = ve._window(s, size[k - 1] if k else s, size[k + 1] if k + 1 < len(size) else s)
-            spec = ve._matrix(s) @ (x[c - s // 2:c + s // 2] * w)
+            spec = ve._lines(kind[s], (x[c - s // 2:c + s // 2] * w)[None, None])[0, 0]
             i, q = np.arange(s), np.arange(s // 2)
             y[c - s // 2:c + s // 2] += w * (np.cos(2 * np.pi / s * (i[:, None] + 0.5 + s / 4) * (q + 0.5)) @ spec)
-        self.assertLess(np.abs(y - x)[1024:1024 + n].max(), 1e-4)
+        self.assertLess(np.abs(y - x)[1024:1024 + n].max(), 1e-9)
 
     def test_coupling(self):
         q = np.array(np.meshgrid(np.arange(-9, 10), np.arange(-9, 10))).reshape(2, -1)
@@ -100,6 +100,24 @@ class PartTests(unittest.TestCase):
             self.assertAlmostEqual(sum(2.0 ** -k for k in n if k), 1.0)          # every code used, as decoders want
             words = [format(int(c), "0%db" % k)[::-1] for c, k in zip(ve._codes(n), n) if k]
             self.assertFalse(any(a != b and b.startswith(a) for a in words for b in words))
+
+
+class SameEverywhereTests(unittest.TestCase):
+    def test_every_kind_of_processor_gives_the_same_file(self):
+        """numpy and the OpenBLAS in it work another way on another processor, and can be told to. A short sound's file is seldom
+        different then (a song's was), so the numbers in front of the rounding are compared as well"""
+        code = ("import sys, hashlib; sys.dont_write_bytecode = True; sys.path.insert(0, %r); import test_vorbisenc as t;"
+                "x = t.np.random.default_rng(6).normal(0, 0.1, (2, 300, 2048)); k = t.ve._Kind(2048, 48000);"
+                "spec = t.ve._lines(k, x); db = k.model.threshold_db((spec ** 2).mean(0), 14.5);"
+                "print(*(hashlib.md5(b).hexdigest() for b in (t.ve.encode(t.sound(96000), 48000), spec.tobytes(), db.tobytes())))") % HERE
+        got = {}
+        # Nehalem: the plainest one, runs on every PC. Without X86_V3 numpy's own sums may differ in a float64's last bit: the file may not
+        for name, more in (("this PC", {}), ("Nehalem", {"OPENBLAS_CORETYPE": "Nehalem"}), ("old", {"NPY_DISABLE_CPU_FEATURES": "X86_V3"})):
+            r = subprocess.run([sys.executable, "-c", code], env=dict(os.environ, **more), capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            got[name] = r.stdout.split()
+        self.assertEqual(got["Nehalem"], got["this PC"])
+        self.assertEqual(got["old"][0], got["this PC"][0])
 
 
 @unittest.skipUnless(os.path.isfile(VGM), "not the kit's python")

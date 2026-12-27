@@ -10,7 +10,7 @@
 --   Where: KH2's bone word: b%03d = his body's bone, else the second part's (KH2Sora.BossBone); 0x4000 = his drawn place and
 --     facing (KH2Sora.BossPlace); an unbound one = a point of boss space, whose origin is the ring's centre:
 --     NetworkVars of his entity (core/ring.lua Ring.of). Without them those are not drawn and one line says so.
---     bind_other: on that entity's place and facing (his one such element, 70, is bound to 0x4000), as long as this client sees
+--     bind_other: on that entity: its bone, its place and facing (0x4000) or its middle, as long as this client sees
 --     that entity, whether it sees him or not.
 --     One tied at its start only, first drawn after a long frame: where he was at its start (Play.stood, a warp or snap between).
 --   On the Sora he holds (plan 5 Task 6, D-BOSS-21): a player with NW2Int "kh2sora_cap" > 0 and a valid NW2Entity
@@ -79,7 +79,7 @@ local BossCmd = need("kh2sora/core/bosscmd.lua")
 local BossGen = need("kh2sora/core/bossgen.lua")
 local Params = need("kh2sora/core/params.lua")
 
-local cvBosses = GetConVar("kh2sora_feature_bosses")
+local cvBosses, cvEnemies = GetConVar("kh2sora_feature_bosses"), GetConVar("kh2sora_feature_enemies")
 local cvFx = GetConVar("kh2sora_feature_fx")
 local cvDebug = GetConVar("kh2sora_debug_fx")
 
@@ -94,7 +94,7 @@ local EPS = 1e-4 -- frames: FX.frames floors the time
 local function debug() return cvDebug ~= nil and cvDebug:GetBool() end
 local function his(ent) return ent.kh2sora_boss or ent.kh2sora_ally end -- a boss, or a weapon of one
 local function on()
-	return cvBosses ~= nil and cvBosses:GetBool() and cvFx ~= nil and cvFx:GetBool() and KH2Sora.FX ~= nil
+	return (cvBosses ~= nil and cvBosses:GetBool() or cvEnemies ~= nil and cvEnemies:GetBool()) and cvFx ~= nil and cvFx:GetBool() and KH2Sora.FX ~= nil
 		and KH2Sora.FX.draw ~= nil and KH2Sora.BossDrawn ~= nil
 end
 local said = {}
@@ -330,7 +330,11 @@ local function apply(ent, S, rec)
 	if what == "start" then
 		if inst.on then -- a hit: on the struck one as he is drawn now
 			local who = Entity(inst.on)
-			if IsValid(who) and not who:IsDormant() then Play.hit_at(inst, who.kh2sora_boss and KH2Sora.BossPlace(who) or KH2Sora.FX.place(who)) else inst.nobody = true end
+			if IsValid(who) and not who:IsDormant() then
+				local FXP = KH2Sora.FX
+				local at = not who.kh2sora_boss and FXP.struck and who:IsPlayer() and KH2Sora.IsSora(who) and FXP.struck(who, { x = inst.way[1], y = inst.way[2], z = inst.way[3] })
+				if at then inst.origin = { x = at.x, y = at.y, z = at.z } else Play.hit_at(inst, who.kh2sora_boss and KH2Sora.BossPlace(who) or FXP.place(who)) end
+			else inst.nobody = true end
 		end
 		gone(ent, S, old)
 		if KH2Sora.Smear and not S.who and (ent == LocalPlayer() or not ent:IsPlayer()) then -- his own passes over the picture, or those on the Sora he holds: his screen only
@@ -401,6 +405,13 @@ local function floorFx(ent, S, t)
 		F.seen[id] = true
 	end
 end
+-- black feathers as he appears and as he is beaten: the player's own extra (cl_bossmood.lua), on this screen only and without a sound
+local FEATHERS = 0x200000 -- its handle: over the server's and the fire's
+local function feathers(ent, S, t)
+	if not (ent.kh2sora_boss and KH2Sora.BossMoodFeathers) then return end
+	local id, t0 = KH2Sora.BossMoodFeathers(ent, t, S.q.scene)
+	if id then apply(ent, S, { op = BossFxNet.OP.bind, handle = FEATHERS, id = id, t = t0 }) end
+end
 local function advance(ent, S, t)
 	local slow = ent.GetSlow and ent:GetSlow() or 0 -- D-BOSS-83: he has beaten the last one
 	if slow > 0 then Play.slow(S.q, slow) end
@@ -414,6 +425,7 @@ local function advance(ent, S, t)
 		gone(ent, S, Play.few(S.q, p and (y - p.y) * Units.KHCM_PER_UNIT or 0, p and (p.x - x) * Units.KHCM_PER_UNIT or 0))
 	end
 	floorFx(ent, S, t)
+	feathers(ent, S, t)
 	Play.sweep(S.q, t)
 	for _, inst in ipairs(Play.unseen(S.q, hidden, ent)) do
 		if debug() then KH2Sora.Log("FX boss lost ent=%d h=%d id=%d why=unseen", ent:EntIndex(), inst.handle, inst.id) end
@@ -512,6 +524,20 @@ end
 -- boss.<name>.hit, EXE; a build from before has none: nothing shows). Each gets a handle of its own, below the server's
 -- .. and what burns on the struck one's body (header): one handle a fighter
 local hitN = 0
+local parries = {} -- the blows a held one's own Keyblade stops (BossFxNet.PARRY), until the moment they are drawn: { t, ent, x, y, z }
+local function parryDue(t)
+	for i = #parries, 1, -1 do
+		local r = parries[i]
+		if r.t <= t then
+			table.remove(parries, i)
+			local ply = Entity(r.ent)
+			if IsValid(ply) and not ply:IsDormant() and t - r.t < 1 then
+				local at = KH2Sora.FX.place(ply)
+				KH2Sora.FX.deflect(ply, Vector(at.x + r.x, at.y + r.y, at.z + r.z))
+			end
+		end
+	end
+end
 local BODY = 0x20000
 local function hitElements(ent, recs)
 	local map, out = nil, nil
@@ -523,6 +549,7 @@ local function hitElements(ent, recs)
 				map = set and { body = type(set.hit_body) == "table" and set.hit_body or NONE, [false] = type(set.hit) == "table" and set.hit or NONE, [true] = type(set.hit_off) == "table" and set.hit_off or NONE } or false
 			end
 			local id = map and map[rec.off == true][rec.id]
+			if rec.id == BossFxNet.PARRY then parries[#parries + 1], id = rec, nil end
 			if not out then -- (from the first one on: a list without those that show nothing)
 				out = {}
 				for k = 1, i - 1 do out[k] = recs[k] end
@@ -549,6 +576,18 @@ function KH2Sora.BossFxEvents(ent, recs)
 	for _, rec in ipairs(recs) do Play.push(S.q, rec) end
 end
 
+-- where the effect of that handle (core/bossfxnet.lua's count) is drawn now, one that stands at a place of its own | nil
+function KH2Sora.BossFxAt(ent, handle)
+	local S = handle ~= 0 and IsValid(ent) and per[ent] or nil
+	local x, y, z = nil, nil, nil
+	if S then x, y, z = Ring.of(ent) end
+	if not x then return nil end
+	for _, inst in ipairs(S.q.live) do
+		if inst.handle == handle and inst.at then return Vector(Ring.to_gmod({ x = x, y = y, z = z }, inst.at[1], inst.at[2], inst.at[3])) end
+	end
+	return nil
+end
+
 local left = {} -- what the hits of those who are gone still show (Play.hits_left)
 function KH2Sora.BossFxDrop(ent)
 	for ply, C in pairs(caps) do
@@ -562,7 +601,7 @@ function KH2Sora.BossFxDrop(ent)
 	FX.clear(fxp, function(inst) return inst.owner == ent end)
 	if q then -- the blow that ended the fight
 		local index = S.index
-		left[#left + 1] = { q = q, el = S.el, names = S.names, tails = S.tails, ribbons = {}, layer = S.layer, name = S.name, index = index,
+		left[#left + 1] = { q = q, el = S.el, names = S.names, tails = S.tails, ribbons = {}, layer = S.layer, name = S.name, index = index, mob = ent.kh2sora_mob,
 			-- (in his place: he is no entity any more)
 			who = { EntIndex = function() return index end, IsPlayer = function() return false end, IsDormant = function() return true end } }
 	end
@@ -604,13 +643,14 @@ hook.Add("Think", "kh2sora_bossfx", function()
 	end
 	was = true
 	screenW, screenH = ScrW(), ScrH()
-	for _, ent in ipairs(KH2Sora.BossList()) do
+	for _, ent in ipairs(KH2Sora.BossAll()) do
 		if IsValid(ent) and ent.kh2sora_boss and per[ent] == nil then setup(ent) end
 	end
 	for _, ent in ipairs(KH2Sora.BossList(true)) do
 		if IsValid(ent) and per[ent] == nil then setup(ent) end
 	end
 	local t, busy, urgent = KH2Sora.BossDrawnTime(), false, false
+	if parries[1] then parryDue(t) end
 	for ent, S in pairs(per) do
 		if not IsValid(ent) then
 			KH2Sora.BossFxDrop(ent)
@@ -689,9 +729,16 @@ function boneOf(ent, inst, t)
 	if inst.other then who = Entity(inst.other) end
 	if who ~= ent then
 		if not IsValid(who) then return nil end
-		-- on another object only its own place (0x4000): his element 70 (DATA), or its middle; another bone word would stand there too (GUESS)
+		-- on another object: its own bone (EXE asks the owner's body; DATA Sephiroth's 20 to 22: Sora's chest and head), its place (0x4000:
+		-- element 70 of Roxas) or its middle. A body that has no such bone (no Sora): the middle too (ours)
 		local at, root = rootOf(who)
-		if inst.row.bone == BODY_BONE then at = Vector(at.x, at.y, at.z + BODY_UP) end
+		local b = FxDrive.bone_name(inst.row.bone)
+		b = b and b:sub(1, 1) == "b" and b or nil
+		if b and who:IsPlayer() and KH2Sora.IsSora(who) then
+			local p, basis = KH2Sora.FX.bone_at(who, b, true)
+			if p then return p, basis or root end
+		end
+		if b or inst.row.bone == BODY_BONE then at = Vector(at.x, at.y, at.z + BODY_UP) end
 		return at, root
 	end
 	local b = FxDrive.bone_name(inst.row.bone)
@@ -856,6 +903,8 @@ local function show(ent, S, inst, t, seen, ring)
 	if have == 0 then return end
 	if frame >= have then frame = have - 1 end -- not decoded that far: the newest there is
 	if S.floor then E.lie = true end
+	local share = BossGen.SHARE[S.name]
+	if share and share[inst.id] then E.shared = true end -- (many at once: core/fxshare.lua)
 	if not E.flow and not FxDrive.visible(E) then return end
 	if inst.at and not ring then
 		return once("ring", "FX boss no ring from the server: effects at a point are not drawn")
@@ -886,6 +935,7 @@ local function before(a, b) -- KH2's order; the same key: as they started
 end
 
 local function away(e) return KH2Sora.TownArenaHides ~= nil and KH2Sora.TownArenaHides(e) end -- (he fights in Twilight Town's hidden arena, and I am not there; or the other way round)
+local function offGlass(mob) return mob and KH2Sora.ArenaSkip ~= nil end -- (a Heartless while this screen shows KH2's arena of a boss: it is on the map outside)
 local function picture()
 	if not was or not on() or notInWater("boss", hisPlaces) then return end
 	local t = KH2Sora.BossDrawnTime()
@@ -894,7 +944,7 @@ local function picture()
 	for ent, S in pairs(per) do
 		if S and IsValid(ent) then
 			advance(ent, S, t)
-			if #S.q.live > 0 and not away(ent) then
+			if #S.q.live > 0 and not away(ent) and not offGlass(ent.kh2sora_mob) and not (ent.kh2sora_mob and KH2Sora.MobShows and not KH2Sora.MobShows(ent)) then
 				local seen, ring = not ent:IsDormant(), ringOf(ent)
 				S.cut = math.max(S.cut, KH2Sora.BossCut(ent))
 				for _, inst in ipairs(S.q.live) do show(ent, S, inst, t, seen, ring) end
@@ -903,7 +953,7 @@ local function picture()
 	end
 	for _, S in ipairs(left) do
 		advance(S.who, S, t)
-		for _, inst in ipairs(S.q.live) do show(S.who, S, inst, t, true, nil) end
+		for _, inst in ipairs(offGlass(S.mob) and {} or S.q.live) do show(S.who, S, inst, t, true, nil) end
 	end
 	capAll() -- (the hold's NW2 vars may have changed since the Think)
 	for ply, C in pairs(caps) do

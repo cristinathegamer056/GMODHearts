@@ -164,3 +164,52 @@ check.run("test_seq_still_keeps_no_frames", function()
 	end
 	check.eq(low < 40, true, ("%.1f KB kept"):format(low))
 end)
+
+-- KH2's own way from a row's first value to its last one (EXE): two numbers of the row itself. Only for the groups that ask for it: the bosses' command signs
+local function sign(a, b, linear) -- a side of the triangle as DATA tt0field 'fiel' 58 has it: pivot 50 -> 300 and seen -> gone in 32 frames
+	local r = {}; for i = 1, 37 do r[i] = 0 end
+	r[1], r[2], r[3], r[4] = (linear and 1 or 0) + 0x59910 - 0x10, 0, 0, 32
+	r[11], r[12] = 50, 300
+	for i = 19, 24 do r[i] = 1 end
+	r[26], r[28] = a, b
+	r[35], r[36], r[37] = 1, 0x8000f000, 0x0000f000
+	return { v = 1, sheets = { mark = { file = "x", w = 64, h = 64 } }, seqs = { mark = { sprites = { [0] = { 0, 0, 8, 2, 0, 0, 0x80808080, 0x80808080, 0x80808080, 0x80808080 } },
+		parts = { [0] = { -4, -1, 4, 1, 0 } }, sgroups = { [0] = { 0, 1 } }, anims = { [0] = r, [1] = { unpack(r) } }, agroups = { [58] = { 0, 1, 1, 0, 0, 0 }, [5] = { 1, 1, 1, 0, 0, 0 } } } } }
+end
+local function foot(d, ag, f) local q = HudSeq.quads(d, "mark", ag, f)[1]; return (q.y[1] + q.y[3]) / 2, q.c[1][4] end
+check.run("a group that asks for it: KH2's own curve, by its row's two numbers; every other group as before, also of the same art", function()
+	for _, c in ipairs({ { 1, 1, 0.875 }, { 0, 0, 0.125 }, { 0, 1, 0.5 }, { 0.302839, 0.425867, 0.125 + 0.375 * (0.302839 + 0.425867) } }) do
+		local d = sign(c[1], c[2]); HudSeq.exact(d, "mark", 58)
+		local y, al = foot(d, 58, 16); near(y, 50 + 250 * c[3], "half of the time: " .. c[3]); near(al, 0.5 * 0 + (1 - c[3]) * 1, "its colour goes the same way")
+		near((foot(d, 58, 0)), 50); near((foot(d, 58, 32)), 300)
+		near((foot(d, 5, 16)), 175, "the other group: the sine as ever"); near((foot(d, 5, 8)), 50 + 250 * (math.sin(-math.pi / 4) + 1) / 2)
+	end
+	local d = sign(1, 1, true); HudSeq.exact(d, "mark", 58); near((foot(d, 58, 16)), 175, "a linear row stays linear")
+	d = sign(nil, nil); HudSeq.exact(d, "mark", 58); near((foot(d, 58, 16)), 175, "a build without the two numbers")
+	d = sign(1, 1); near((foot(d, 58, 16)), 175); HudSeq.exact(d, "mark", 58); near((foot(d, 58, 16)), 50 + 250 * 0.875, "asked for after a picture was drawn: no old one is kept")
+	HudSeq.exact(d, "mark", 999); HudSeq.exact(d, "nothing", 58); HudSeq.exact(nil, "mark", 58)
+end)
+check.run("asked for in one file, drawn by another: Garry's Mod's include gives each its own copy of this module", function()
+	local name = "kh2sora.core.hudseq"
+	package.loaded[name] = nil
+	local drawer = require(name)
+	package.loaded[name] = HudSeq
+	check.eq(drawer ~= HudSeq, true)
+	local d = sign(1, 1); HudSeq.exact(d, "mark", 58)
+	local q = drawer.quads(d, "mark", 58, 16)[1]; near((q.y[1] + q.y[3]) / 2, 50 + 250 * 0.875, "cl_bosshud.lua asks, cl_hud.lua draws")
+end)
+check.run("the bosses' sign as KH2's footage has it: 60 frames a second, half of the HUD's size", function()
+	local d = sign(1, 1); HudSeq.exact(d, "mark", 58)
+	local unit = require("kh2sora.core.hudlayout").frame(1280, 720).unit * 0.5
+	-- FOOTAGE, px from its middle to its foot at 1280 x 720, 30 pictures a second: Sephiroth's Block twice (PS3), Reversal (PS4)
+	for name, px in pairs({ block1 = { 46, 80, 118, 146, 176, 200, 204, 236 }, block2 = { 34, 76, 104, 130, 156, 173, 195, 208 }, reversal = { 58, 94, 126, 158, 180, 191 } }) do
+		local best = 1e9
+		for p = -1, 2, 0.125 do
+			local e = 0
+			for i, r in ipairs(px) do local f = math.max(0, p + 2 * (i - 1)); local lo = math.floor(f); local a, b = (foot(d, 58, lo)), (foot(d, 58, math.min(32, lo + 1)))
+				e = e + ((a + (b - a) * (f - lo)) * unit - r) ^ 2 end
+			best = math.min(best, math.sqrt(e / #px))
+		end
+		check.eq(best < 12.5, true, name .. ": " .. best .. " px off")
+	end
+end)

@@ -2,6 +2,7 @@
 rem GMODHearts Setup: double-click this file. It builds Sora from your own Kingdom Hearts II into your own Garry's Mod.
 rem Without options it opens a window (this console is then minimised). -Console = the same as text. If the window cannot open, Setup goes on as text by itself.
 rem Options (from a command prompt), always as text: -KH2 "<folder>"  -PS2Iso "<file>"  -GMod "<folder>"  -NoMusic  -WhatIf
+rem   -Deck "E:\"  makes no Sora, but a copy of the one you have for your own Steam Deck, on a USB stick or SD card
 setlocal
 if not exist "%~dp0tools\Setup.ps1" goto nozip
 if /i "%~1"=="-Console" goto console

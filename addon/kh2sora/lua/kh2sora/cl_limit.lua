@@ -251,6 +251,8 @@ local function dimNow()
 		local x, y, z = KH2Sora.BossDim()
 		if x then r, g, b = (r or 128) * x / 128, (g or 128) * y / 128, (b or 128) * z / 128 end
 	end
+	local k = KH2Sora.BossMoodRoom and KH2Sora.BossMoodRoom() or 1 -- the player's own extra near Sephiroth's end (cl_bossmood.lua)
+	if k < 1 then r, g, b = (r or 128) * k, (g or 128) * k, (b or 128) * k end
 	return r, g, b
 end
 function KH2Sora.MapDim() -- -> r, g, b (1 = as it is) | nil: not darker (the glass platform, cl_arena.lua)
@@ -270,7 +272,7 @@ hook.Add("PreDrawOpaqueRenderables", "kh2sora_limit_dim", function(depth, sky, s
 		cam.End2D()
 	end)
 	render.OverrideBlend(false)
-	if not ok then dim.w = 0; if KH2Sora.DriveDark then KH2Sora.DriveDark.w = 0 end; if KH2Sora.BossDimDrop then KH2Sora.BossDimDrop() end; KH2Sora.Log("LIMIT dim failed: %s", tostring(err)) end
+	if not ok then dim.w = 0; if KH2Sora.DriveDark then KH2Sora.DriveDark.w = 0 end; if KH2Sora.BossDimDrop then KH2Sora.BossDimDrop() end; if KH2Sora.BossMoodDrop then KH2Sora.BossMoodDrop() end; KH2Sora.Log("LIMIT dim failed: %s", tostring(err)) end
 end)
 
 hook.Add("Think", "kh2sora_limit", function()

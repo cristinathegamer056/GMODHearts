@@ -86,11 +86,14 @@ end
 local DRIFT_LOG = 1 -- u: a held NPC this far from where the driver put it was moved by something else (debug line)
 
 -- a catch's pull on ent standing at pos (u): KH cm per GFR as a GMod vector in u
-local function catchVel(ent, pos, by, hold, swirl)
-	local from = pos + (ent:WorldSpaceCenter() - ent:GetPos())
+local function placeOf(by)
 	local to = by.GetStepPos and by:GetStepPos() or by:GetPos()
 	if to:DistToSqr(by:GetPos()) > 128 * 128 then to = by:GetPos() end -- no fresh step position (just spawned)
-	local d = to - from
+	return to
+end
+local function catchVel(ent, pos, by, hold, swirl)
+	local from = pos + (ent:WorldSpaceCenter() - ent:GetPos())
+	local d = placeOf(by) - from
 	local k = M.from_gmod(d.x, d.y, d.z)
 	local x, y, z = React.catch_vel(k.x, k.y, k.z, hold, swirl)
 	local gx, gy, gz = M.to_gmod({ x = x, y = y, z = z })
@@ -144,7 +147,12 @@ end
 
 function KH2Sora.ReactStart(ply, ent, kind, plan, row, dir, src)
 	local label = plan and plan.kind or "none"
-	if kind == "boss" then return "boss" end -- plan 2 Task 7: a boss reacts by his own script (sv_boss.lua), never pushed
+	if kind == "boss" then -- plan 2 Task 7: a boss reacts by his own script (sv_boss.lua), never pushed
+		if ent.kh2sora_mob and plan and plan.kind == "catch" and src then -- (an ordinary enemy whirls round him in KH2's own way, while his attack is there)
+			KH2Sora.MobCatch(ent, row, plan.swirl, function() return IsValid(ply) and KH2Sora.AttackLive(ply, src.swing, src.stop) and placeOf(ply) or nil end)
+		end
+		return "boss"
+	end
 	if living(kind) then
 		if KH2Sora.IsDead(ent) then
 			local dr = drives[ent]

@@ -13,7 +13,7 @@ cannot be shown (`kh2sora_chat_up 0` = always in the chat). The console has it t
 |---|---|---|
 | `BECOME 1 model=kleiner fallback=1` (Sora shows as Kleiner or an ERROR model) | This PC has no GMODHearts build (no `models\kh2sora\sora_body.mdl` in the addon). | Run `Setup.cmd`, restart Garry's Mod. |
 | `GMODHearts is not built on this server yet, ...` or `The GMODHearts build on this server is incomplete ...` (players get the message `This server has no GMODHearts build ...`) | The server has no complete build: Sora does not work there for anyone. | Run `Setup.cmd` on the server, or copy the `addons\kh2sora` folder you built on your own PC to it; restart the server. |
-| `BOSS axel none (no gen/boss_axel.lua in this server's build: run Setup.cmd again)` | The build of this game or server has no Data Axel: he is not on the page **Boss battles**. Everything else, Data Roxas too, works without him. | Run `Setup.cmd` again. If Setup says at its end that he could not be made, follow that line. |
+| `BOSS axel none (no gen/boss_axel.lua in this server's build: run Setup.cmd again)` | The build of this game or server has no Data Axel (`BOSS sephiroth none`: no Sephiroth): he is not on the page **Boss battles**. Everything else, Data Roxas too, works without him. | Run `Setup.cmd` again. If Setup says at its end that he could not be made, follow that line. |
 | `COSTUME no wi in this PC's build: drawn as normal Sora (run Setup again)` (or `nm`, `xm`, `tr`) | Your build is from before the costumes, or this one could not be made; a player who wears it is drawn in Sora's normal clothes. Everything else works. | Get the newest GMODHearts, run `Setup.cmd` and restart Garry's Mod. If Setup itself says that a costume is missing, one of its files in your Kingdom Hearts II is changed (by a mod, for example) or incomplete: let the Epic Games Launcher (**Manage > Verify**) or Steam (**Properties > Installed Files > Verify**) repair the game first, then delete the `build` folder and run `Setup.cmd` again. Which file it is: look before you delete `build`, in `build\kh2.work\logs\_kh2costumes.log`, at the lines that start with `DIFF` or `NOT FOUND` (from a PS2 disc: in `build\kh2-ps2.work\logs\build-kh2.log`, the line `not on this disc or not the original files`). |
 | `HUD costume portraits wi: ...: Sora's are shown for it` | This costume's pictures for the health bar are missing. | Run `Setup.cmd` again. |
 | `combat: no combo data (gen/combat.lua missing): no attacks` | The build has no combo table. | Run `Setup.cmd` again. |
@@ -60,11 +60,14 @@ Try these in this order, one at a time:
 at once.
 
 **Steam Deck and Linux:** we have not tested them. One player told us that GMODHearts runs on a Steam Deck, sometimes well and sometimes slowly, from one start to
-the next. Setup itself needs Windows.
+the next. Setup itself needs Windows. **To take your Sora to your own Deck:** after Setup, press **Copy for my Steam Deck** in its window (or type `Setup.cmd -Deck "E:\"`) and choose a USB stick or SD card. In the
+Deck's Desktop Mode open the folder on it and double-click **Copy GMODHearts to this Deck**. If a double-click does nothing, see `READ-ME-FIRST.txt` beside it, way 2. The copy is made from your own game: please do not share it.
 **Its controls:** GMODHearts reads the Deck's buttons through Garry's Mod and gives them Kingdom Hearts II's places. We could not try it on a Deck. In Steam's
 controller settings for Garry's Mod choose a **Gamepad** layout: with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. Connect a controller before you start Garry's Mod: it may not look for one later. A attacks and B jumps; for the other way
 round set **Control scheme** to **Japanese** in the GMODHearts settings, or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest: put those keys on the Deck's back buttons in
 Steam. The Menu button always opens Garry's Mod's menu. For the GMODHearts settings hold **L1** and press **View**; **Abilities** is in there too. View alone is the item menu.
+**With Proton:** the copy for your Deck brings our controller file along (`garrysmod/lua/bin/gmcl_kh2pad_win64.dll`) if your PC has it. It is only used when you choose, in Steam for Garry's Mod, a Proton version (**Properties > Compatibility**)
+and **x86-64** (**Properties > Betas**), with a **Gamepad** layout. We have not tested it on a Deck; one player told us that the controls feel better. Without Proton everything works as described above. If it goes wrong, untick the box under **Compatibility**.
 If something is wrong, type `kh2sora_debug_pad 1`, hold the button or stick for a second, and send us the console lines with `PAD raw`. `kh2sora_debug_nopad 1` gives you Garry's
 Mod's own controls back until you restart the game.
 
@@ -74,7 +77,7 @@ Setup's window says the same as the lines below in a few plain words, with a but
 | In the window | Cause | Fix |
 |---|---|---|
 | No window opens, only text | Windows could not open it (a PC with strict rules, for example). | Nothing to do: Setup works the same as text. `Setup.cmd -Console` starts it that way. |
-| `Setup ended before it was done` | Something closed Setup: a restart, a log-off, the small black window being closed, an antivirus or another program. | **Try again**: finished parts are kept. If it happens again, look into the quarantine of your antivirus. |
+| `Setup ended before it was done` | Something closed Setup: a restart, a log-off, an antivirus or another program. | **Try again**: finished parts are kept. If it happens again, look into the quarantine of your antivirus. |
 | `Your Sora was made from your PS2 disc` | An update found the PC game, but not the disc image of last time. | Choose the image again, or **Use the PC game now**. |
 | `This folder is in OneDrive` | OneDrive would upload the build files and can lock them. | Move the GMODHearts folder to `C:\Games\GMODHearts`. |
 | `Another program holds a file` | A virus scanner, a backup or Explorer's preview has a file of the installed addon open. | Close it or wait a moment, then **Try again**. |

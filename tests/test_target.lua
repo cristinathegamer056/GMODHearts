@@ -159,3 +159,10 @@ check.run("auto_down_and_time_form", function()
 	local _, hold = Target.auto(low, SORA, 0, 1, 0, true, 2, 500, 8, 300)
 	check.eq(hold, 6)
 end)
+
+-- D-GC-11: whom Retaliating Slash goes to when a high throw left the auto target's height
+check.run("near", function()
+	local t = { cand(3, 400, 0), cand(2, 0, 200), cand(1, 0, -200), cand(4, 50, 0, nil, { alive = false }), cand(5, 60, 0, nil, { noauto = true }) }
+	check.eq(Target.near(t, { x = 0, y = 70, z = 0 }).id, 1, "the nearest living one; equal: the lower id")
+	check.eq(Target.near({}, SORA), nil)
+end)

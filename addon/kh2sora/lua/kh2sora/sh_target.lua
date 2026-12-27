@@ -49,6 +49,12 @@ local function P(k) return Params[k].value end
 -- Dead for combat: players not Alive(); others Health() <= 0 with a max health (many NextBots report 0 / 0 while alive,
 -- so 0 health with no max health counts as alive). Used by sh_target row(), sv_combat kindOf / applyHit, sv_react.
 function KH2Sora.IsDead(ent)
+	if ent.kh2sora_mob then -- beaten in this very tick, not there yet, leaving: the server's own record; a client has its HP (0 until it is there)
+		if SERVER and KH2Sora.MobUp then return not KH2Sora.MobUp(ent) end
+		local hp = ent.GetBossHp and ent:GetBossHp()
+		return hp ~= nil and hp <= 0
+	end
+	if ent.kh2sora_orb then return ent.kh2sora_gone == true end -- (Shadow Flare's: no health at all, and the engine's maximum may still be above 0)
 	if Actor.boss(ent) then return ent.kh2sora_done == true end -- his HP is his script's sheet (sv_boss.lua), not GMod's health
 	if ent:IsPlayer() then return not ent:Alive() or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(ent) > 0 end -- (D-BOSS-80: beaten, not yet GMod's death)
 	return ent:Health() <= 0 and ent:GetMaxHealth() > 0
@@ -103,14 +109,15 @@ end
 local known = setmetatable({}, { __mode = "k" }) -- ent -> "player" | true | false
 local young = setmetatable({}, { __mode = "k" }) -- ent -> when first seen: a client may learn a scripted entity's class a little after it came
 local YOUNG = 2 -- s: until then a "no" is asked again
-local BODY_CLASS = "kh2sora_boss" -- (the one class with ent.kh2sora_boss)
+local BODY_CLASS, MOB_CLASS = "kh2sora_boss", "kh2sora_mob" -- (the classes with ent.kh2sora_boss)
 local plyList, otherList, listAt, listFrame = {}, {}, nil, nil
 local count, scanAt, unsure = -1, 0, false
 local AGAIN = 0.25 -- s: looked through anew at the latest (another addon can keep our OnEntityCreated from being called, and the count can stay the same by chance)
 local function isBody(ent)
+	if ent.kh2sora_orb then return false end -- (at once: a "no" that is asked again for YOUNG s means a look through all entities each time)
 	local k = known[ent]
 	if k == nil then
-		k = Actor.is(ent) or ent:GetClass() == BODY_CLASS
+		k = Actor.is(ent) or ent:GetClass() == BODY_CLASS or ent:GetClass() == MOB_CLASS
 		if not k and CLIENT then
 			unsure = true
 			local now, t = CurTime(), young[ent]
@@ -140,8 +147,14 @@ function KH2Sora.Bodies()
 end
 hook.Add("OnEntityCreated", "kh2sora_bodies", function() listAt = nil end)
 local FAR = 128 -- u on top of his size: the engine's own box of him may be larger than his body (GUESS, more than any seen)
+local ORB_R = 20 -- cm: DATA B_EX360.mdlx collision row 0 (type 3, a ball on the object itself)
 local function row(ent, kind)
 	if kind == "boss" then return bossRow(ent) end
+	if kind == "orb" then
+		local c = Actor.place_now(ent)
+		local k = M.from_gmod(c.x, c.y, c.z)
+		return { id = ent:EntIndex(), x = k.x, y = k.y, z = k.z, r = ORB_R, h = ORB_R, alive = true, kind = "orb", ent = ent }
+	end
 	local c = ent:LocalToWorld(ent:OBBCenter())
 	local k = M.from_gmod(c.x, c.y, c.z)
 	local mn, mx = ent:OBBMins(), ent:OBBMaxs()
@@ -194,8 +207,18 @@ end
 
 -- he holds this fighter: attached to him, no target for him (EXE). The others keep their lock (KH2 has one player: ours)
 local function heldBy(ply) return ply.GetNW2Int ~= nil and ply:GetNW2Int("kh2sora_cap", 0) > 0 end
+-- Sephiroth's Shadow Flare orbs (entities/kh2sora_bossorb.lua puts each one in KH2Sora.Orbs): KH2's lock-on, auto target and attacks take them as any enemy (object 2322 is of type 3 and has a
+-- target ball: EXE). Nobody's body: not in Bodies(), so nothing pushes or is pushed.
+--   KH2Sora.OrbFor(ply, ent) -> bool    ent is one of his fight's orbs, and not hit yet
+KH2Sora.Orbs = KH2Sora.Orbs or setmetatable({}, { __mode = "k" })
+function KH2Sora.OrbFor(ply, ent)
+	if not IsValid(ent) or ent.kh2sora_gone then return false end
+	local b = ent:GetBoss()
+	return IsValid(b) and KH2Sora.BossOf(ply) == b
+end
 local function kindOf(ply, ent)
 	if ent == ply or not IsValid(ent) then return nil end
+	if ent.kh2sora_orb then return KH2Sora.OrbFor(ply, ent) and not heldBy(ply) and "orb" or nil end
 	if ent:IsPlayer() then
 		-- duel plan task 2: everyone with kh2sora_pvp 1, else only my current duel opponent (server table on the server,
 		-- NW2 kh2sora_duel_opp on the client: sh_duel.lua)
@@ -207,6 +230,7 @@ local function kindOf(ply, ent)
 		return (not KH2Sora.IsFriendly(ply, ent) and not KH2Sora.IsNeutral(ply, ent)) and "npc" or nil
 	end
 	if ent.IsNextBot and ent:IsNextBot() then return "nextbot" end
+	if ent.kh2sora_mob then return Actor.lockable(ent) and not KH2Sora.IsDead(ent) and not heldBy(ply) and not KH2Sora.BossOf(ply) and "boss" or nil end -- (an ordinary enemy: everybody's but who is in a boss's fight)
 	if Actor.boss(ent) and Actor.lockable(ent) and KH2Sora.BossOf(ply) == ent and not heldBy(ply) then return "boss" end
 	return nil
 end
@@ -226,7 +250,7 @@ function KH2Sora.TargetCands(ply, pos, keep_ent)
 	local rad = Units.khcm_to_u(math.max(KH2Sora.LockRange()) + CAND_MARGIN)
 	local may = KH2Sora.MayTarget(ply, pos, rad)
 	local cands, byId = {}, {}
-	if #may == 0 and not IsValid(keep_ent) then return cands, byId end
+	if #may == 0 and not IsValid(keep_ent) and next(KH2Sora.Orbs) == nil then return cands, byId end
 	local function add(ent)
 		local kind = kindOf(ply, ent)
 		if kind and KH2Sora.TownWorld and KH2Sora.TownApart(ply, ent) then return end -- (Twilight Town: in another area, not to be seen from here)
@@ -237,6 +261,7 @@ function KH2Sora.TargetCands(ply, pos, keep_ent)
 		end
 	end
 	for i = 1, #may do add(may[i]) end
+	for orb in pairs(KH2Sora.Orbs) do if IsValid(orb) and pos:DistToSqr(orb:GetPos()) <= rad * rad then add(orb) end end
 	if IsValid(keep_ent) then add(keep_ent) end
 	-- FindInSphere's order is not guaranteed to match between client and server: sort by id so ties pick the same
 	table.sort(cands, function(a, b) return a.id < b.id end)

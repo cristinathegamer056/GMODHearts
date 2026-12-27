@@ -332,7 +332,7 @@ class Lists(unittest.TestCase):
             with open(os.path.join(BUILDER, "arena", n), encoding="utf-8") as f:
                 return json.load(f)["files"]
         pc, ps2 = rows("kh2_glass.json"), rows("ps2_glass.json")
-        rx = lambda rows: [r for r in rows if "/tt20.map" not in r[0]]   # noqa: E731   (Data Axel's room: test_boss_axel.py)
+        rx = lambda rows: [r for r in rows if "/tt20.map" not in r[0] and "/hb01.map" not in r[0]]   # noqa: E731   (Data Axel's room: test_boss_axel.py; Sephiroth's: test_boss_sephiroth.py)
         self.assertEqual([r[0] for r in rx(pc)], [glassbake.MAP] + [glassbake.HD % k for k in range(22)])
         self.assertEqual([(r[0], r[1]) for r in rx(ps2)], [(glassbake.MAP, "000eh/map/jp/eh21.map")])
         self.assertTrue(all(len(r[-1]) == 64 and r[-2] > 0 for r in pc + ps2))

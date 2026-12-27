@@ -2,8 +2,10 @@
 -- (cl_menu.lua) and the page "Boss battles" of the GMODHearts settings (core/setmenu.lua). Pure: no GMod globals (tests/test_bosspage.lua).
 -- A new boss needs nothing here: the server's list says who there is (sv_boss.lua).
 --   BossPage.fights(list, dev) -> { { name, mode, label } .. }   list = Global2 "kh2sora_boss_list" ("name=Label;..."); a Data fight per boss,
---       with dev (kh2sora_debug_tools 1) his Story one too, where he has it (core/bossgen.lua MODES)
+--       with dev (kh2sora_debug_tools 1) his Story one too, where he has it (core/bossgen.lua MODES); the one fight of a boss KH2 has only once always (ONLY)
 --   BossPage.command(name, mode) -> { command, arg .. }          the server decides (core/bossspawn.lua) and answers in the chat
+--   BossPage.help(name) -> text                                  what the settings say about calling him
+--   BossPage.warn(name, label) -> text | nil                     the spawn menu's line over his button: his light flashes
 --   BossPage.refused(who, admin) -> nil | text                   who = Global2 "kh2sora_boss_who" ("admins" | "all")
 --   BossPage.why(e) -> nil | text                                e = { who, admin, fight (Global2 "kh2sora_boss_on"), sora, down, duel }; the bosses'
 --       own switch: core/hostset.lua. In the server's order; what a client cannot know (no room for the ring) is the chat line's
@@ -22,16 +24,22 @@ BossPage.NONE = "No boss is in the server's build yet."
 BossPage.NOBODY = "Become Sora or Roxas first."
 BossPage.DOWN = "Not while you are down."
 BossPage.HELP = "The boss appears where you are looking. You fight, and so does every other Sora or Roxas inside the ring when it forms. One fight at a time on a server."
+-- bright, flashing light: said before he is called (Sephiroth plan Task 14; in his fight: cl_bosswarn.lua). Shorter then: both have to fit into the line at the bottom
+local OUT = "f that can harm you, leave this fight out." -- (after an "i" or an "I")
+local HOW = " He appears where you are looking. Every Sora or Roxas inside the ring fights when it forms."
+local LIGHT = { sephiroth = "bright, flashing light", axel = "bright, flickering fire" }
+function BossPage.help(name) return LIGHT[name] and LIGHT[name]:gsub("^b", "B") .. ": i" .. OUT .. HOW or BossPage.HELP end
+function BossPage.warn(name, label) return LIGHT[name] and label .. ": " .. LIGHT[name] .. ". I" .. OUT or nil end
 
-local function add(out, name, mode, word, label)
+local function add(out, name, mode, label)
 	local has = BossGen.MODES[name]
-	if not has or has[mode] then out[#out + 1] = { name = name, mode = mode, label = word .. " " .. label } end
+	if not has or has[mode] then out[#out + 1] = { name = name, mode = mode, label = BossGen.fight_label(name, mode, label) } end
 end
 function BossPage.fights(list, dev)
 	local out = {}
 	for name, label in list:gmatch("([%w_]+)=([^;]+)") do
-		add(out, name, "data", "Data", label)
-		if dev then add(out, name, "story", "Story", label) end
+		add(out, name, "data", label)
+		if dev or BossGen.ONLY[name] == "story" then add(out, name, "story", label) end
 	end
 	return out
 end

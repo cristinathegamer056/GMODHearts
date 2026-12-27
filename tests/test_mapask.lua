@@ -230,6 +230,23 @@ check.run("ask.town: a trace that meets things too (bullets) does not meet the b
 	end
 end)
 
+check.run("ask.town: a line within a line (the engine works a body out in its middle, and his feet ask for the ground): the outer one keeps its own filter; review 2026-12-26", function()
+	local r, depth, after
+	r = walled(realm({ map = function(a)
+		if not depth then
+			depth = true
+			check.eq(a.filter(BRUSH), false)
+			r.KH.MapLine({ start = V(0, 0, 0), endpos = V(100, 0, 0), town = "attack", mask = "SOLID", filter = function() return true end })
+			after = { a.filter(GROUND), a.filter(PROP), a.filter(BRUSH) }
+		end
+		return MISS(a)
+	end }), { attack = true })
+	local mine = function(e) return e ~= BRUSH end
+	local ask = { start = V(0, 0, 0), endpos = V(100, 0, 0), town = "attack", mask = "SOLID", filter = mine }
+	r.KH.MapLine(ask)
+	check.eq(after[1], false) check.eq(after[2], true) check.eq(after[3], false, "what the asker leaves out stays left out") check.eq(ask.filter, mine)
+end)
+
 -- ------------------------------------------------------------------ 2. the places
 -- cut: the lines of the file from `a` up to (without) `b`; tail = what ends them here
 local function cut(r, file, a, b, tail, vars)
@@ -473,6 +490,7 @@ local MAY = {
 	["core/shots.lua"] = { 1, "Shots.stops: what of the things ends a bullet; the map and our walls: MapLine (town = attack)" },
 	["sh_move.lua"] = { 1, "an NPC pushed aside: his own mask, given to MapHull" },
 	["sv_town.lua"] = { 1, "how high the test command's area stands on another map: asked before our ground is there, and the one just taken away must not answer" },
+	["sv_mobworld.lua"] = { 1, "MobLine: one line for the map, the town's ground and what players have put there (its filter says which)" },
 	["sh_debug.lua"] = { 1, "liftFor: a brush's own model for the test lift, no trace" },
 }
 check.run("BRUSHONLY and SOLID_BSP stand nowhere else", function()

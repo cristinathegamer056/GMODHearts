@@ -32,7 +32,8 @@ try {
     Put "$pl\addon\kh2sora\maps\gm_test_town.bsp" 'map'
     Put "$pl\builder\x.py" 'pass'
     # the builder's list of bosses, with one more whose effects are not recorded yet (an empty keep)
-    Put "$pl\builder\boss\__init__.py" ''; Put "$pl\builder\boss\roster.py" ([IO.File]::ReadAllText("$repo\builder\boss\roster.py").Replace("FILES = [`"ai.bdx`"", "BOSSES = {'roxas': BOSSES['roxas'], 'axel': BOSSES['roxas']._replace(fx='bmade', keep=[], hands={}, fx_hands={})}`nFILES = [`"ai.bdx`""))
+    Put "$pl\builder\boss\pickboss.py" ([IO.File]::ReadAllText("$repo\builder\boss\pickboss.py")); Put "$pl\builder\hud\__init__.py" ''; Put "$pl\builder\hud\picklooks.py" '_run = None'   # (whose sound files; all it takes of picklooks)
+    Put "$pl\builder\boss\__init__.py" ''; Put "$pl\builder\boss\mobs.py" ([IO.File]::ReadAllText("$repo\builder\boss\mobs.py")); Put "$pl\builder\boss\roster.py" ([IO.File]::ReadAllText("$repo\builder\boss\roster.py").Replace("FILES = [`"ai.bdx`"", "MOBS, BOSSES = ('shadow', 'soldier', 'dusk'), {'roxas': BOSSES['roxas'], 'axel': BOSSES['roxas']._replace(fx='bmade', keep=[], hands={}, fx_hands={})}`nFILES = [`"ai.bdx`""))
     foreach ($f in 'kit.json', 'python\python.exe', 'dotnet\dotnet.exe', 'vgmstream\vgmstream-cli.exe') { Put "$pl\kit\$f" '{}' }
     $setup = "$pl\tools\Setup.ps1"
 
@@ -166,7 +167,7 @@ foreach ($case in @(@('crash', 3, $true), @('held', 0, $true), @('fine', 0, $fal
     Check 'setup_cmd run from inside the zip says unzip first' ($r.Code -eq 2 -and $r.Out -match 'unzip|extract')
 
     # fake build scripts: the order of the steps, what is copied, what a second run does
-    Put "$pl\tools\Build-KH2.ps1" 'param($KH2,$PS2Iso,$Out,$Kit,$Work,$Music,$FacesFrom); [IO.File]::WriteAllText("$PSScriptRoot\music.txt","music=$Music"); [IO.File]::WriteAllText("$PSScriptRoot\faces.txt","faces=$FacesFrom"); [IO.Directory]::CreateDirectory($Out) | Out-Null; [IO.File]::WriteAllText("$Out\skel.txt","s"); [IO.File]::WriteAllText("$Out\build-info.txt","source: PC x y"); Write-Output "[progress] 1/2 sora_model 3 s"; Write-Output "glass platform: another copy, used"; Write-Output "wall of fire: small pictures, used"; Write-Output "Twilight Town: the Test Square cannot be made"; if ($PS2Iso) { Write-Output "Build-KH2: making the music from the disc" }; Add-Content "$PSScriptRoot\calls.txt" "build"; if (Test-Path "$PSScriptRoot\fail.txt") { Write-Output "Build-KH2: FAILED: boom"; exit 1 }; exit 0'
+    Put "$pl\tools\Build-KH2.ps1" 'param($KH2,$PS2Iso,$Out,$Kit,$Work,$Music,$FacesFrom); [IO.File]::WriteAllText("$PSScriptRoot\music.txt","music=$Music"); [IO.File]::WriteAllText("$PSScriptRoot\faces.txt","faces=$FacesFrom"); [IO.Directory]::CreateDirectory($Out) | Out-Null; [IO.File]::WriteAllText("$Out\skel.txt","s"); [IO.File]::WriteAllText("$Out\build-info.txt","source: PC x y"); Write-Output "[progress] 1/2 sora_model 3 s"; Write-Output "glass platform: another copy, used"; Write-Output "wall of fire: small pictures, used"; if (Test-Path "$PSScriptRoot\own.txt") { Write-Output (Get-Content "$PSScriptRoot\own.txt") }; Write-Output "Twilight Town: the Test Square cannot be made"; if ($PS2Iso) { Write-Output "Build-KH2: making the music from the disc" }; Add-Content "$PSScriptRoot\calls.txt" "build"; if (Test-Path "$PSScriptRoot\fail.txt") { Write-Output "Build-KH2: FAILED: boom"; exit 1 }; exit 0'
     Add-Content "$pl\tools\Build-KH2.ps1" "`n`$OptForms = @('wisdom', 'final')"
     Put "$pl\tools\Convert-Sora.ps1" 'param($GMod,$Bake,$Kit,$Work,$KH2,$Out); $o=$(if ($Out) { $Out } else { "$GMod\garrysmod\addons\kh2sora" }); if (Test-Path -LiteralPath "$o\sound\kh2sora") { Remove-Item -LiteralPath "$o\sound\kh2sora" -Recurse }; New-Item -ItemType Directory -Force "$o\sound\kh2sora" | Out-Null; [IO.File]::WriteAllText("$o\sound\kh2sora\a.wav","a"); New-Item -ItemType Directory -Force "$o\models\kh2sora","$o\lua\kh2sora\gen" | Out-Null; [IO.File]::WriteAllText("$o\models\kh2sora\sora_body.mdl","m"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\combat.lua","c"); [IO.File]::WriteAllText("$o\lua\kh2sora\gen\final_combat.lua","c"); if (Test-Path "$PSScriptRoot\glass.txt") { [IO.File]::Copy("$PSScriptRoot\glass.txt","$o\lua\kh2sora\gen\arena.lua",$true) }; if (-not (Test-Path "$PSScriptRoot\nohud.txt")) { [IO.File]::WriteAllText("$o\lua\kh2sora\gen\hud.lua","h") }; Write-Output "recordall: 3 files (0 heavy, run alone), 1 at a time"; Write-Output "FILE obj/X.a.us   sora   ok (7 s)"; $beat = [bool]$env:GMODHEARTS_BEAT; Write-Output "convert: root motion x"; if ($beat) { Start-Sleep 3 }; Write-Output "convert: fx: x draws nothing"; Write-Output "convert: fx: ok"; Write-Output "convert: glass platform: packing"; if ($beat) { Start-Sleep 3 }; 1, 2 | ForEach-Object { Write-Output "convert: run `"C:\Games\GMODHearts\bin\win64\studiomdl.exe`" -nop4 $_.qc" }; if ($beat) { Start-Sleep 2 }; Add-Content "$PSScriptRoot\calls.txt" "convert code=$(Test-Path -LiteralPath "$GMod\garrysmod\addons\kh2sora\lua\autorun\kh2sora_init.lua")"; exit 0'
     # what the converter makes of the bosses: tools\gen\*. Setup asks the kit's python who there is: the core of the real kit's one (no kit on this PC = left out)
@@ -193,7 +194,7 @@ foreach ($case in @(@('crash', 3, $true), @('held', 0, $true), @('fine', 0, $fal
     Check 'setup builds, copies the code, converts' ($r.Code -eq 0 -and $calls -eq 'build,convert code=False' -and $r.Out.Contains("Setup done: GMODHearts built into $dst"))
     Check 'progress lines' ($r.Out -match 'part 1 of 2 done' -and $r.Out -match 'effects: 1 of 3 ready')
     Check 'a form that could not be built is named, a built one is not' ($r.Out.Contains('(Wisdom Form could not be made') -and $r.Out -notmatch 'Final Form')
-    Check-Bosses 'end: bosses that could not be built are named' ($r.Out -match '(?m)^\(The boss fight against Roxas, Axel could not be made\. To try again' -and $r.Out -notmatch 'Light effects of')
+    Check-Bosses 'end: bosses that could not be built are named' ($r.Out -match '(?m)^\(The boss fight against Roxas, Axel could not be made\. The game''s files may be changed or incomplete, .*To try again' -and $r.Out -notmatch 'Light effects of')
     Check 'end: several parts missing: no line says that everything else works' ($r.Out -match '(?m)^\(Wisdom Form could not be made\. To try again' -and $r.Out -match 'takes place on the normal map\. Another' -and $r.Out -notmatch 'everything else')
     Check 'what the build says about the glass platform is shown as it is' ($r.Out -match '(?m)^\s+glass platform: another copy, used')
     Check 'what the build says about Axel''s wall of fire is shown as it is' ($r.Out -match '(?m)^\s+wall of fire: small pictures, used')
@@ -220,6 +221,13 @@ foreach ($case in @(@('crash', 3, $true), @('held', 0, $true), @('fine', 0, $fal
     Check 'end: only one of the arenas there: the other one is named' ($r.Out -match "glass platform for the fight against Roxas could not be made" -and $r.Out -notmatch 'fight against Axel could not be made')
     Check-Bosses 'end: a boss whose model could not be made is named, one with a model is not' ($r.Out -match '(?m)^\(The look of the boss Axel could not be made: in that fight you see a stand-in figure\.' -and $r.Out.Contains("delete the folder $pl\build and start Setup again. Details:"))
     Check-Bosses 'end: a boss''s own weapon without a model is named, one with a model is not' ($r.Out -match "(?m)^\(The look of the boss's own weapons roxas_dark could not be made: when they fight for you, you do not see them\. To try again, delete the folder" -and $r.Out -notmatch 'roxas_light|everything else')
+    # Sephiroth's room has a file of its own, gen\arena_sephiroth.lua: missed only in a build that has him
+    Check 'end: a build without Sephiroth: no word about his room' ($r.Out -notmatch 'Sephiroth')
+    Put "$pl\tools\gen\boss_sephiroth.lua"; Put "$pl\tools\glass.txt" 'return {v=1,axel={r=830},roxas={r=1250}}'; $r = Run-Ps $setup @()
+    Check 'end: Sephiroth without his room: named, the others not' ($r.Out -match "KH2's room for the fight against Sephiroth could not be made; that fight takes place on the normal map" -and $r.Out -notmatch 'fight against (Axel|Roxas) could not')
+    Put "$pl\tools\gen\arena_sephiroth.lua" 'return {v=1,sephiroth={r=1522}}'; $r = Run-Ps $setup @()
+    Check 'end: Sephiroth with his room: no word' ($r.Out -notmatch 'fight against \w+ could not')
+    Remove-Item "$pl\tools\gen\boss_sephiroth.lua", "$pl\tools\gen\arena_sephiroth.lua"; Remove-Item "$dst\lua\kh2sora\gen\boss_sephiroth.lua", "$dst\lua\kh2sora\gen\arena_sephiroth.lua" -ErrorAction SilentlyContinue
     Put "$pl\tools\bossmdl\axel.mdl"; Put "$pl\tools\bossmdl\roxas_dark.mdl"; Remove-Item "$pl\tools\gen\fx.lua"
     Put "$pl\tools\glass.txt" 'return {v=1,roxas={r=1250}}'; $r = Run-Ps $setup @()
     Check-Bosses 'end: without any light effects Setup does not say that everything else works' ($r.Out -notmatch 'everything else' -and $r.Out -match 'The Keyblade light effects could not be made' -and $r.Out -match '(?m)^\(Light effects of the boss Roxas are missing; the fight works without them\. To try again' -and $r.Out -notmatch 'look of')
@@ -230,6 +238,12 @@ foreach ($case in @(@('crash', 3, $true), @('held', 0, $true), @('fine', 0, $fal
     Check 'end: with switches on the settings page Setup names the page' ($r.Code -eq 0 -and $r.Out.Contains('Utilities > GMODHearts > Open GMODHearts settings > "Features on / off"') -and $r.Out -notmatch 'kh2sora_feature_')
     Check-Bosses 'end: no word about the bosses when they are whole' ($r.Code -eq 0 -and $r.Out -notmatch 'Light effects of|boss fight against|look of the boss')
     Check-Bosses 'end: no word about the skateboard when it is there' ($r.Out -notmatch 'skateboard')
+    # a Heartless or Nobody that could not be made (a KH2 mod in its files) and what the build says of it
+    $rosterM = "$pl\builder\boss\roster.py"; $keepM = [IO.File]::ReadAllText($rosterM); [IO.File]::WriteAllText($rosterM, "$keepM`nBOSSES.update(shadow=BOSSES['roxas'], soldier=BOSSES['roxas'])`n")
+    Put "$pl\tools\gen\boss_shadow.lua"; Put "$pl\tools\own.txt" 'bosses and enemies: the files of Soldier are not all there'; $r1 = $r; $r = Run-Ps $setup @()
+    Check-Bosses 'end: an enemy that could not be made is named, one that is there is not, and no boss' ($r.Code -eq 0 -and $r.Out -match '(?m)^\(Of the Heartless and Nobodies, Soldier could not be made\. The game''s files may be changed or incomplete, for example by a mod: .*To try again, start Setup again\.' -and $r.Out -notmatch 'boss fight against|everything else')
+    Check-Bosses 'what the build says about the files of bosses and enemies is shown as it is' ($r.Out -match '(?m)^\s+bosses and enemies: the files of Soldier are not all there')
+    [IO.File]::WriteAllText($rosterM, $keepM); Remove-Item "$pl\tools\gen\boss_shadow.lua", "$pl\tools\own.txt"; Remove-Item "$dst\lua\kh2sora\gen\boss_shadow.lua" -ErrorAction SilentlyContinue; $r = $r1
     Check-Bosses 'end: one part alone missing: everything else works' ($r.Out -match '(?m)^\(Wisdom Form could not be made; everything else works\. To try again')
     Put "$pl\tools\gen\wisdom_combat.lua"; Remove-Item "$pl\tools\gen\board.lua"; $r = Run-Ps $setup @()
     Check-Bosses 'end: a skateboard that could not be made is named' ($r.Code -eq 0 -and $r.Out -match '(?m)^\(KH2''s skateboard could not be made; everything else works\. The game''s files may be changed or incomplete, .*To try again, delete the folder')
@@ -278,6 +292,46 @@ foreach ($case in @(@('crash', 3, $true), @('held', 0, $true), @('fine', 0, $fal
     Check-Bosses 'town: a day whose pictures are packed, and the packed file is missing: that day has none' ($r.Code -eq 0 -and (Get-TownLines).Count -eq 1 -and (Get-TownLines)[0] -match $noPics5)
     Put "$pl\tools\townpack\tt05.dat"; $r = Run-Wide
     Check-Bosses 'town: a day whose pictures are packed: no word' ($r.Code -eq 0 -and -not (Get-TownLines).Count)
+    # the Heartless and Nobodies (roster.MOBS): one that could not be made is named, and the next Setup makes it
+    $rosterAt = "$pl\builder\boss\roster.py"; $rosterWas = [IO.File]::ReadAllText($rosterAt); [IO.File]::WriteAllText($rosterAt, "$rosterWas`nBOSSES = dict(BOSSES, shadow=BOSSES['roxas']._replace(fx='mshad', hands={}, fx_hands={}), dusk=BOSSES['roxas']._replace(fx='mdusk', hands={}, fx_hands={}))`n")
+    $fxWas = [IO.File]::ReadAllText("$pl\tools\gen\fxdrive.lua"); [IO.File]::WriteAllText("$pl\tools\gen\fxdrive.lua", $fxWas.Replace('el={', 'el={[8]="mshad.1",[9]="mdusk.1",'))
+    foreach ($k in 'shadow', 'dusk') { Put "$pl\tools\gen\boss_$k.lua"; Put "$pl\tools\bossmdl\$k.mdl" }; $r = Run-Wide
+    Check-Bosses 'enemies: no word when they are whole' ($r.Code -eq 0 -and $r.Out -notmatch '(?i)enem(y|ies)|Shadow|Dusk') $r.Out
+    Remove-Item "$pl\tools\gen\boss_dusk.lua"; $r = Run-Wide
+    Check-Bosses 'enemies: one could not be made: named, everything else works' ($r.Out -match '(?m)^\(Of the Heartless and Nobodies, Dusk could not be made; everything else works\. The game''s files may be changed.* To try again, start Setup again\. If that does not help, delete the folder .+ first\. Details:' -and $r.Out -notmatch 'boss fight against|Shadow') $r.Out
+    Remove-Item "$pl\tools\gen\boss_shadow.lua"; $r = Run-Wide
+    Check-Bosses 'enemies: two of them: one line' ($r.Out -match '(?m)^\(Of the Heartless and Nobodies, Shadow, Dusk could not be made; everything else works\. .*To try again, start Setup again\.') $r.Out
+    foreach ($k in 'shadow', 'dusk') { Put "$pl\tools\gen\boss_$k.lua" }; Remove-Item "$pl\tools\bossmdl\shadow.mdl"; [IO.File]::WriteAllText("$pl\tools\gen\fxdrive.lua", $fxWas.Replace('el={', 'el={[8]="mshad.1",')); $r = Run-Wide
+    Check-Bosses 'enemies: without its look, and without light effects' ($r.Out -match '(?m)^\(The look of the enemy Shadow could not be made: you see a stand-in figure\. To try again, start Setup again\.' -and $r.Out -match '(?m)^\(Light effects of the enemy Dusk are missing; it fights without them\. To try again, start Setup again\.' -and $r.Out -notmatch 'everything else') $r.Out
+    Put "$pl\tools\bossmdl\shadow.mdl"; [IO.File]::WriteAllText("$pl\tools\gen\fxdrive.lua", $fxWas); [IO.File]::WriteAllText($rosterAt, $rosterWas); Remove-Item "$pl\tools\gen\boss_shadow.lua", "$pl\tools\gen\boss_dusk.lua", "$pl\tools\bossmdl\shadow.mdl", "$pl\tools\bossmdl\dusk.mdl"
+    # who has no sounds, or only a part of them (gen\sounds.lua, its line boss=): a missing or changed sound file in the player's KH2 costs only those
+    [IO.File]::WriteAllText($rosterAt, "$rosterWas`nBOSSES = dict(BOSSES, shadow=BOSSES['roxas']._replace(keep=[]), dusk=BOSSES['roxas']._replace(keep=[]))`n"); foreach ($k in 'shadow', 'dusk') { Put "$pl\tools\gen\boss_$k.lua"; Put "$pl\tools\bossmdl\$k.mdl" }
+    $bank = @{ roxas = 'se/se393.win32.scd#1', 'voice/us/battle/n_roxas.win32.scd#1'; axel = 'se/se262.win32.scd#1', 'voice/us/battle/n_axel_re.win32.scd#1'; shadow = @('se/se201.win32.scd#1'); dusk = @('se/se214.win32.scd#1') }
+    function Run-Heard([string[]]$Without) { Put "$pl\tools\gen\sounds.lua" ("return {`nboss={" + (($bank.Keys | ForEach-Object { "[`"$_`"]={" + (($bank[$_] | Where-Object { $Without -notcontains $_ } | ForEach-Object { "[1]=`"$_`"" }) -join ',') + '}' }) -join ',') + "},`nfiles={[`"se/se214.win32.scd#1`"]={}},`n}`n"); return (Run-Wide) }
+    $r = Run-Heard @()
+    Check-Bosses 'sounds: no word when all have theirs' ($r.Code -eq 0 -and $r.Out -notmatch 'will have no') $r.Out
+    $r = Run-Heard $bank.roxas
+    Check-Bosses 'sounds: a boss without any: named, why, and everything else works' ($r.Out -match '(?m)^\(The boss Roxas will have no sounds, because a sound file is missing or changed in your KH2; everything else works\. Let your launcher verify or repair the game, then start Setup again\. If that does not help, delete the folder .+ first\. Details:' -and [regex]::Matches($r.Out, 'will have no').Count -eq 1) $r.Out
+    $r = Run-Heard @($bank.roxas[0], $bank.axel[1], $bank.dusk[0])
+    Check-Bosses 'sounds: only the effects, only the voice, an enemy (another table of the file has its sounds)' ($r.Out -match '(?m)^\(The boss Roxas will have no sound effects, because' -and $r.Out -match '(?m)^\(The boss Axel will have no voice, because' -and $r.Out -match '(?m)^\(The enemy Dusk will have no sounds, because' -and $r.Out -notmatch 'everything else') $r.Out
+    $r = Run-Heard @($bank.roxas + $bank.axel + $bank.shadow)
+    Check-Bosses 'sounds: several: one line' ($r.Out -match '(?m)^\(The boss Roxas, the boss Axel and the enemy Shadow will have no sounds, because a sound file' -and [regex]::Matches($r.Out, 'will have no').Count -eq 1) $r.Out
+    Remove-Item "$pl\tools\gen\boss_shadow.lua"; $r = Run-Heard $bank.shadow
+    Check-Bosses 'sounds: who could not be made at all is named for that alone' ($r.Out -match 'Nobodies, Shadow could not be made; everything else works' -and $r.Out -notmatch 'will have no') $r.Out
+    [IO.File]::WriteAllText($rosterAt, $rosterWas); Remove-Item "$pl\tools\gen\sounds.lua", "$pl\tools\gen\boss_dusk.lua", "$pl\tools\bossmdl\shadow.mdl", "$pl\tools\bossmdl\dusk.mdl"; Remove-Item "$dst\lua\kh2sora\gen\sounds.lua" -ErrorAction SilentlyContinue
+    # its step 1 failed for one of them: the data does not count as finished, so the next Setup builds again; when all are there it is finished
+    $buildAt = "$pl\tools\Build-KH2.ps1"; $buildWas = [IO.File]::ReadAllText($buildAt); function Get-Calls { $x = (Get-Content "$pl\tools\calls.txt") -join ' '; Remove-Item "$pl\tools\calls.txt"; return $x }
+    foreach ($who in 'enemy dusk', 'boss axel') {
+        [IO.File]::WriteAllText($buildAt, $buildWas.Replace('Write-Output "[progress] 1/2', "Write-Output 'Build-KH2: WARNING ${who}: its bake failed (exit 1); this build has no $($who.Split(' ')[1]), see x.log'; Write-Output `"[progress] 1/2")); $r = Run-Wide; [void](Get-Calls)
+        $r = Run-Wide; $two = Get-Calls; [IO.File]::WriteAllText($buildAt, $buildWas); $r = Run-Wide; $three = Get-Calls; $r = Run-Wide; $four = Get-Calls
+        Check "a failed $($who.Split(' ')[0]): the next Setup tries again, until it is there" ($two -match '^build' -and $three -match '^build' -and $four -notmatch 'build' -and $r.Out -match 'already built') "$two / $three / $four"
+    }
+    # a mod in an enemy's effects or sounds alone: it is made, without them; the next Setup fetches the files again (pickboss.py), so its step 1 must run
+    [IO.File]::WriteAllText($buildAt, $buildWas.Replace('Write-Output "[progress] 1/2', 'Write-Output "bosses and enemies: the files of Dusk are not all there or not the original ones"; Write-Output "[progress] 1/2')); $r = Run-Wide; [void](Get-Calls)
+    $r = Run-Wide; $two = Get-Calls; [IO.File]::WriteAllText($buildAt, $buildWas); $r = Run-Wide; [void](Get-Calls); $r = Run-Wide; $three = Get-Calls   # (the same script twice: a changed one builds anyway)
+    Check 'changed files of bosses and enemies: the next Setup fetches them again' ($two -match '^build' -and $three -notmatch 'build') "$two / $three"
+    [IO.File]::WriteAllText($buildAt, $buildWas.Replace('Write-Output "[progress] 1/2', 'Write-Output "Build-KH2: WARNING enemy dusk: no capture_a (it is kept; Sora does not move in its reaction command), see x.log"; Write-Output "[progress] 1/2')); $r = Run-Wide; [void](Get-Calls); $r = Run-Wide
+    Check 'an enemy that is kept, only without an extra: the data is finished' ((Get-Calls) -notmatch 'build') $r.Out; [IO.File]::WriteAllText($buildAt, $buildWas); $r = Run-Wide; [void](Get-Calls)
     # files that are there and cannot be read at the end: they count as there, and Setup says all its last lines. (The bosses' list, asked just before, puts a folder of that
     # name in the place of each: access denied, as from a program that holds it)
     $roster = "$pl\builder\boss\roster.py"; $keepRoster = [IO.File]::ReadAllText($roster)
@@ -312,7 +366,7 @@ foreach ($case in @(@('crash', 3, $true), @('held', 0, $true), @('fine', 0, $fal
     $r = Run-Wide; Check 'a part is missing, no word of a full drive: none is said' ($r.Code -eq 0 -and $r.Out -match "(?m)^\(KH2's skateboard could not be made" -and $r.Out -match '(?m)^\(The boss fight against Axel could not' -and $r.Out -notmatch 'drive was')
     [IO.File]::WriteAllText("$pl\tools\Convert-Sora.ps1", $conv1.Replace('Write-Output "recordall:', 'Write-Output "convert: WARNING board: [Errno 28] kein Platz"; Write-Output "recordall:')); $r = Run-Wide
     Check 'a part is missing, the drive was full: every line says that first' ($r.Code -eq 0 -and $r.Out -match "(?m)^\(KH2's skateboard could not be made\. The drive was probably full: free some space first\. If that does not help, the game's files may be changed" -and
-        $r.Out -match '(?m)^\(The boss fight against Axel could not be made\. The drive was probably full: free some space first\. To try again' -and
+        $r.Out -match '(?m)^\(The boss fight against Axel could not be made\. The drive was probably full: free some space first\. If that does not help, the game''s files may be changed' -and
         $r.Out -match '(?m)^\(Wisdom Form could not be made\. The drive was probably full: free some space first\. To try again' -and
         $r.Out -match "(?m)^\(KH2's glass platform .* on the normal map\. The drive was probably full: free some space first\. If that does not help, another program may have held" -and
         [regex]::Matches($r.Out, 'could not be made').Count -eq [regex]::Matches($r.Out, 'could not be made.*The drive was probably full').Count)

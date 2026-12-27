@@ -17,7 +17,7 @@ local function world(o)
 	_G.FrameNumber = function() return W.frame end
 	_G.RunConsoleCommand = function(...) error("a console command: " .. table.concat({ ... }, " ")) end
 	_G.hook = { Add = function(ev, id, fn) W.hooks[ev .. "/" .. id] = fn end }
-	_G.util = { IsBinaryModuleInstalled = function() return W.module end }
+	_G.util = { IsBinaryModuleInstalled = function(n) if W.installed then return W.installed(n) end return W.module end }
 	_G.kh2pad = nil
 	package.loaded.kh2pad = nil
 	package.preload.kh2pad = function()
@@ -56,6 +56,19 @@ check.run("with the module: its values, Garry's Mod's pad is never asked, no bin
 	check.eq(p.lx, 0.1); check.eq(p.r2, 0.4); check.eq(p.buttons, 0x80); check.eq(W.reads, 0)
 	check.eq(W.hooks["PlayerBindPress/kh2sora_pad"], nil); check.eq(K.PadBind(114), false); check.eq(K.PadKey(114), false)
 	check.eq(K.EnginePad(), false); check.eq(K.EnginePadTurns(), false); check.eq(K.PadName(), "DualSense")
+end)
+
+-- The copy for a Steam Deck brings the Windows module along. Garry's Mod itself (lua/includes/extensions/util.lua) looks for gmcl_kh2pad_<this system>.dll
+check.run("only the Windows module there: Linux never loads it and keeps Garry's Mod's own pad, 64-bit Windows (Proton) loads it, 32-bit does not", function()
+	for _, c in ipairs({ { "linux64", false }, { "linux", false }, { "linux32", false }, { "win32", false }, { "win64", true } }) do
+		local asked = {}
+		world({ linux = c[1]:find("linux") ~= nil, installed = function(name)
+			local f = "lua/bin/gmcl_" .. name .. "_" .. c[1] .. ".dll"
+			asked[#asked + 1] = f
+			return f == "lua/bin/gmcl_kh2pad_win64.dll"
+		end })
+		check.eq(#asked, 1, c[1]); check.eq(KH2Sora.Pad.Loaded, c[2], c[1]); check.eq(_G.kh2pad ~= nil, c[2], c[1] .. ": required"); check.eq(KH2Sora.EnginePad(), not c[2], c[1])
+	end
 end)
 
 check.run("without it: the same table from Garry's Mod, one reading a frame, Xbox pictures", function()

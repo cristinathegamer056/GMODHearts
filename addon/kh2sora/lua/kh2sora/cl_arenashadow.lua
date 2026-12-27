@@ -3,7 +3,7 @@
 -- How: each fighter is drawn once more, all white, on a page of our own (seen from above, core/arenashadow.lua TILE). The floor's pieces that take a shadow
 -- mark the screen as they are drawn (stencil 1); the page is made a little soft, as KH2's edges are; then each silhouette is laid on the floor under him and takes its part of the light that is there.
 --   KH2Sora.ArenaShadow = { take(o, list), mark(on), lay(o, push, pop), clean() }
---     take     o = the arena (cl_arena.lua: place, surf, flat), list = { { ent | at = its place, kind, draw = fn }, .. } -> how many shadows there are
+--     take     o = the arena (cl_arena.lua: place, surf, flat), list = { { ent | at = its place, kind, draw = fn, dark = of the ground's colour, 0 .. 1 | nil: 1 }, .. } -> how many shadows there are
 --     mark     what is drawn from here on takes shadows | false: does not | nil: leaves the floor's marks as they are
 --     lay      after the solid floor. Axel: before its lights, which take none; Roxas: after his glass's glow, else that lights them up again (seen: 0.61 of
 --              the light left under one, KH2 0.49 to 0.57; its glow is made of the picture that has them already)
@@ -198,7 +198,7 @@ function A.take(o, list)
 		local x, y = dx * c + dy * s, dy * c - dx * s -- in the arena's own directions
 		if not none and x * x + y * y < (p.r + Shadow.HALF) ^ 2 then
 			local floor = p.z + o.surf.z(x, y)
-			local strong = Shadow.strength(Shadow.lift(at.z, hips and hips.z, floor), math.sqrt((at.x - eye.x) ^ 2 + (at.y - eye.y) ^ 2 + (at.z - eye.z) ^ 2)) * (f.alpha or 1)
+			local strong = Shadow.strength(Shadow.lift(at.z, hips and hips.z, floor), math.sqrt((at.x - eye.x) ^ 2 + (at.y - eye.y) ^ 2 + (at.z - eye.z) ^ 2), f.dark) * (f.alpha or 1)
 			if strong > 0 then
 				if not onPage then
 					A.forget() -- (the town's)

@@ -8,6 +8,7 @@
 --   Server owned: clients only read NW2 kh2sora_mp (Int), kh2sora_mpmax (Int, 0 = no pool), kh2sora_mpcharge (Float: the part
 --     of MP Charge still to run in steps of 1/200, 0 = not charging), written on change.
 --   MPGain(ply, n) -> added, mp (MP Rage, sv_mpabil.lua; that file's MpRate is MP Charge's speed, its MpCharge the log of a charge)
+--   MPOrb(ply, n) -> added (an MP orb, sv_prize.lua; EXE): while MP Charge runs it is that much shorter instead, itemMpGfr a point, a Limit or not
 --   MPOn() / MPOf(ply) / MPSpend(ply, cost, why) -> started | nil, "nopool" / "charge" (nothing taken, no log) / MPRefund(ply, cost, started) / MPFill(ply, why) /
 --     MPPause(ply, on) (a running Limit) / MPSet(ply, n) (debug) / MPReset(ply, reason) (sh_player_class.lua).
 -- Logs: kh2sora: MP spend ply=%d cost=%d mp=%d charge=%d why=%s | MP refund ply=%d mp=%d | MP charge done ply=%d |
@@ -16,6 +17,7 @@ if not SERVER then return end
 KH2Sora = KH2Sora or {}
 
 local MP = include("kh2sora/core/mp.lua")
+local Params = include("kh2sora/core/params.lua")
 assert(MP, "kh2sora: core/mp.lua did not load")
 
 local function flag(name)
@@ -93,6 +95,21 @@ function KH2Sora.MPGain(ply, n)
 	return add, m.mp
 end
 
+local function chargeDone(ply)
+	KH2Sora.Log("MP charge done ply=%d", ply:EntIndex())
+	if KH2Sora.MpCharge then KH2Sora.MpCharge(ply, false) end
+end
+
+function KH2Sora.MPOrb(ply, n)
+	local m = KH2Sora.MPOf(ply)
+	if not m then return 0 end
+	if not MP.charging(m) then return (KH2Sora.MPGain(ply, n)) end
+	local done = MP.tick(m, n * Params.itemMpGfr.value, false, 1)
+	publish(ply, m)
+	if done then chargeDone(ply) end
+	return 0
+end
+
 function KH2Sora.MPSet(ply, n)
 	local m = KH2Sora.MPOf(ply)
 	if not m then return end
@@ -124,10 +141,7 @@ hook.Add("Tick", "kh2sora_mp", function()
 		if m and MP.charging(m) and not (KH2Sora.TownPassing and KH2Sora.TownPassing(ply)) then -- (in the dark between two areas of Twilight Town it stands, as the form's time does)
 			local done = MP.tick(m, gfr, ply.kh2sora_mp_paused, KH2Sora.MpRate and KH2Sora.MpRate(ply) or nil)
 			publish(ply, m)
-			if done then
-				KH2Sora.Log("MP charge done ply=%d", ply:EntIndex())
-				if KH2Sora.MpCharge then KH2Sora.MpCharge(ply, false) end
-			end
+			if done then chargeDone(ply) end
 		end
 	end
 end)

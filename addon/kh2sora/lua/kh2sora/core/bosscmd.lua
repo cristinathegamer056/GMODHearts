@@ -77,7 +77,7 @@
 --     line between them, looking at their middle. me / boss = feet {x, y, z}; yaw = his GMod facing (used when on one spot)
 --   BossCmd.release_spot(px, py, bx, by, rp, rb, yaw) -> x, y   where a released fighter stands (flat): out of the boss's
 --     body (rp + rb + RELEASE_GAP from his centre), along the line from the boss; on one spot: back from his facing. Ours
--- No other core file: the client loads this one for hud_shows / NAME / hold_frame. A fight = core/bossfight.lua's table (fight.f[id]
+-- No other core file but the names in core/mobrows.lua: the client loads this one for hud_shows / NAME / hold_frame. A fight = core/bossfight.lua's table (fight.f[id]
 -- .in_fight = rule 5's "still in").
 local BossCmd = {}
 
@@ -97,8 +97,15 @@ BossCmd.NOTHING = { [104] = true } -- DATA 03system cmd 104: Execute 0
 -- the prompt on the target while a command is offered: groups of tt0field 'fiel' (DATA 03system cmd Mark: 675 = 5 -> EXE table EXE = 58; its going =
 -- id - 1; "PUSH!" = 77 and the button 30 high on it: EXE). 672 (The End) is a menu row, no reaction: none
 -- Axel's: Mark 3 / 4 / 8 -> 54 / 56 / 64 in the same table; EXE puts a button and a "PUSH!" (64: 80) on 58 to 66 only, so 54 and 56 have none
-BossCmd.MARK = { [675] = { on = 58, off = 57, push = 77, button = 30 },
-	[444] = { on = 54, off = 53 }, [490] = { on = 56, off = 55 }, [443] = { on = 64, off = 63, push = 80, button = 30, at = { 666, 550, 150 } } }
+BossCmd.MARK = { [675] = { on = 58, off = 57, push = 77, button = 30, curve = true },
+	[664] = { on = 58, off = 57, push = 77, button = 30, curve = true }, -- (Sephiroth's Block: DATA cmd Mark 5, as 675.
+	-- curve: KH2's own way through its frames (core/hudseq.lua exact). With it every sign is the marks' half size at 60 frames a second: FOOTAGE, two Blocks (PS3), Reversal, Burst Frontier,
+	-- Clear Light (PS4). With the sine Block had looked 1.5 x as wide as a half at each picture: it was only further on)
+	[444] = { on = 54, off = 53, curve = true }, [490] = { on = 56, off = 55, curve = true },
+	[443] = { on = 64, off = 63, push = 80, button = 30, curve = true, at = { 666, 550, 150 } },
+	-- Heartless and Nobodies: Mark 1 (24) and 2 -> 50 and 52 in the same table: the big triangle that closes round it, no button and no "PUSH!". FOOTAGE (PS4, Cyclone and
+	-- three Reversals, by the distance of its lines): the marks' half size and KH2's own curve at 60 frames a second, as the bosses' signs (decided, 2026-12-26, beside KH2)
+	[24] = { on = 50, off = 49, curve = true }, [34] = { on = 52, off = 51, curve = true }, [69] = { on = 52, off = 51, curve = true }, [331] = { on = 52, off = 51, curve = true } }
 -- at: the sign's place, cm to his left, up, ahead: KH2 puts it on the type 3 collision row of the command's own group (EXE,
 -- EXE). Only group 21 has one (DATA B_EX110_LV99.mdlx row 38: 666, -430, -150, ph 120), and Sora is there by then (FOOTAGE,
 -- 57.68 s); else his lock-on part, group 0
@@ -106,8 +113,16 @@ BossCmd.MARK = { [675] = { on = 58, off = 57, push = 77, button = 30 },
 function BossCmd.combo(row) return row ~= nil and row.flags ~= nil and math.floor(row.flags / 8) % 2 == 1 end
 BossCmd.LIT = 1.03 -- s a used command stays in the slot (PUBLIC: measured twice, +-0.03; KH2's rule not traced)
 BossCmd.LIT_OF = { [444] = 1.23, [443] = 3.2 } -- those that stay longer (FOOTAGE: Data Axel, 1.23 once and 1.2 twice until the next one took its place; 3.2 three times)
+-- .. and one that stays while Sora is in these motions of the boss's file, then goes with them, whatever time that is. Block: 252 waits for the blow, 253 stops it (FOOTAGE: five times,
+-- 82 to 84 GFR after the blow; DATA N_HB630.mset 253: 80)
+BossCmd.LIT_HELD = { [664] = { [252] = true, [253] = true } }
 BossCmd.NAME = { [672] = "The End", [675] = "Reversal", [104] = "?", -- PUBLIC (header)
-	[444] = "Burst Frontier", [490] = "Overtaker", [443] = "Clear Light" } -- Axel's, PUBLIC
+	[444] = "Burst Frontier", [490] = "Overtaker", [443] = "Clear Light", -- Axel's, PUBLIC
+	[664] = "Block" } -- Sephiroth's, PUBLIC
+-- Heartless and Nobodies: each kind's own (core/mobrows.lua cmds: 69 and 24 Reversal, 34 Cyclone, 331 Wind Dance), so a later kind needs no line here
+local MobRows
+if include then MobRows = include("kh2sora/core/mobrows.lua") else MobRows = require("kh2sora.core.mobrows") end
+for _, r in pairs(MobRows.ROWS) do for id, name in pairs(r.cmds) do BossCmd.NAME[id] = name end end
 
 local function state(fight)
 	local s = fight.cmd

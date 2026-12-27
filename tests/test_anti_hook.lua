@@ -205,3 +205,115 @@ check.run("dash_predicted", function()
 		end
 	end
 end)
+
+-- ---------------------------------------------------------------- F310 (D-AF-11): Square in the window after a swing
+-- Attack, then `key` at GFR `at` of that swing; the box stays in front of him unless miss. -> the box
+local function swing_square(W, p, at, miss, n, key)
+	local e = W.box({ pos = V(p.pos.x + 30, p.pos.y, p.pos.z) })
+	local done
+	for i = 1, n or 260 do
+		e.pos = V(p.pos.x + (miss and 3000 or 30), p.pos.y, p.pos.z)
+		local c = i <= 3 and press(IN_ATTACK) or {}
+		if not done and i > 3 and Pack.mode_name(p:GetMode()) == "attack" and p:GetModeGFR() >= at then c, done = press(key or IN_SPEED), true end
+		W.tick({ [p] = c })
+	end
+	check.eq(done, true, "pressed")
+	return e
+end
+local function hits(W, id) return W.count("HIT .* atkp=" .. id .. " ") end
+
+check.run("f310_from_a_swing: with and without kh2sora_feature_abilities_c, all its hits, up and down again", function()
+	for _, c in ipairs({ 0, 1 }) do
+		local W = world(true, { kh2sora_feature_abilities_c = c })
+		local p = W.player({ id = 1 }); drive(W, p)
+		local top, tick = 0, W.tick
+		W.tick = function(t) tick(t); top = math.max(top, p.pos.z) end
+		swing_square(W, p, 30)
+		check.eq(W.count("SWING a300"), 1); check.eq(W.count("SWING a310"), 1, "abilities_c " .. c); check.eq(W.count("SWING a322"), 0)
+		check.eq(hits(W, 542), 1, "9..19"); check.eq(hits(W, 543), 9, "26..94, Interval 8"); check.eq(hits(W, 544), 2, "94..120: Power 20, Interval 6, then its SubId 1, Power 100, Interval 0")
+		check.near(top / Units.khcm_to_u(1), 67.7, 3, "its root lifts him from GFR 94 on"); check.eq(p.pos.z, 0, "and he comes down")
+		check.eq(Pack.mode_name(p:GetMode()), "idle"); check.eq(W.count("ERROR"), 0)
+	end
+end)
+
+check.run("f310_refused: too early, after a miss, and standing it is the dash; nothing is kept for later", function()
+	for name, t in pairs({ early = { 14 }, miss = { 30, true } }) do
+		local W = world(true)
+		local p = W.player({ id = 1 }); drive(W, p)
+		swing_square(W, p, t[1], t[2], 110)
+		check.eq(W.count("SWING a300"), 1, name); check.eq(W.count("SWING a310"), 0, name); check.eq(W.count("SWING a322"), 0, name)
+	end
+	local W = world(true)
+	local p = W.player({ id = 1 }); drive(W, p)
+	for _ = 1, 3 do W.tick({ [p] = press(IN_SPEED) }) end
+	check.eq(W.count("SWING a322"), 1); check.eq(W.count("SWING a310"), 0)
+end)
+
+check.run("f310_then: Attack goes on from the ground before GFR 94 and from the air after it; Square again while no finisher is due", function()
+	for _, t in ipairs({ { 80, IN_ATTACK, "a300" }, { 104, IN_ATTACK, "a33" }, { 80, IN_SPEED, "a310" }, { 104, IN_SPEED, nil } }) do
+		local W = world(true)
+		local p = W.player({ id = 1 }); drive(W, p)
+		local e = W.box({ pos = V(30, 0, 0) })
+		local step, before = 0, nil
+		for i = 1, 320 do
+			e.pos = V(p.pos.x + 30, p.pos.y, p.pos.z)
+			local c = i <= 3 and press(IN_ATTACK) or {}
+			local g = p:GetModeGFR()
+			if step == 0 and i > 3 and g >= 30 then c, step = press(IN_SPEED), 1
+			elseif step == 1 and W.count("SWING a310") == 1 and g >= t[1] and g < 120 then c, step, before = press(t[2]), 2, W.count("SWING ") end
+			W.tick({ [p] = c })
+			if step == 2 and W.count("SWING ") > before then break end
+		end
+		check.eq(step, 2)
+		check.eq(W.count("SWING "), before + (t[3] and 1 or 0), "at " .. t[1] .. " key " .. t[2])
+		if t[3] == "a310" then check.eq(W.count("SWING a310"), 2) elseif t[3] then check.eq(W.count("SWING " .. t[3]) >= 1, true, t[3]) end
+	end
+end)
+
+check.run("f310_others: four players, Anti's Square is his alone; the same swing and press in base Sora and in another form start nothing", function()
+	local W = world(true)
+	local P, E = {}, {}
+	for i = 1, 4 do P[i] = W.player({ id = i, pos = V(0, 2000 * i, 0) }); if i <= 2 then drive(W, P[i]) end; E[i] = W.box({ pos = V(30, 2000 * i, 0) }) end
+	local done = {}
+	for t = 1, 260 do
+		local c = {}
+		for i, p in ipairs(P) do
+			E[i].pos = V(p.pos.x + 30, p.pos.y, p.pos.z)
+			c[p] = t <= 3 and press(IN_ATTACK) or {}
+			if i ~= 2 and t > 3 and not done[i] and p:GetModeGFR() >= 30 then c[p], done[i] = press(IN_SPEED), true end
+		end
+		W.tick(c)
+	end
+	check.eq(W.count("SWING a310"), 1); check.eq(W.count("ERROR"), 0)
+	for _, h in ipairs(E[1].hits) do check.eq(h.by, P[1]) end
+	check.eq(#E[1].hits, 2 + 12, "a300's two before GFR 30, then F310's own"); check.eq(#E[2].hits, 7, "the whole a300")
+end)
+
+check.run("f310_predicted: the client starts and moves it on the same command as the server", function()
+	local S, C = world(true), world(false)
+	C.globals = S.globals
+	S.use()
+	local p = S.player({ id = 1 })
+	C.use()
+	local q = C.player({ id = 1 })
+	S.use(); drive(S, p)
+	local e, f, pressed, seen = S.box({ id = 100, pos = V(30, 0, 0) }), C.box({ id = 100, pos = V(30, 0, 0) }), false, false
+	for i = 1, 200 do
+		S.use(); e.pos = V(p.pos.x + 30, p.pos.y, p.pos.z); f.pos = e.pos
+		local c = i <= 3 and press(IN_ATTACK) or {}
+		if not pressed and i > 3 and p:GetModeGFR() >= 30 then c, pressed = press(IN_SPEED), true end
+		C.use()
+		for k, v in pairs(p.nv) do q.nv[k] = v end
+		q.pos, q.old, C.tickn = p.pos, p.old, S.tickn
+		if q.nv.AutoTarget == e then q.nv.AutoTarget = f end
+		C.tick({ [q] = c }); local a = C.snapshot(q)
+		if a.AutoTarget == f then a.AutoTarget = e end
+		S.use(); S.tick({ [p] = c })
+		a.KS_connected = p.nv.KS_connected -- (that he hit is the server's word; the client has it from the next tick on)
+		seen = seen or S.count("SWING a310") == 1
+		for k, v in pairs(S.snapshot(p)) do
+			if type(v) == "number" and type(a[k]) == "number" then check.near(v, a[k], 1e-9, k .. " tick " .. i) else check.eq(v, a[k], k .. " tick " .. i) end
+		end
+	end
+	check.eq(seen, true)
+end)

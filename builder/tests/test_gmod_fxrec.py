@@ -60,6 +60,9 @@ class Fake:
 
 
 class FxRecTests(unittest.TestCase):
+    # Heartless and Nobodies (test_mobs.py): every element of their files (DATA PAX)
+    MOBS = {"M_EX020.a.us": [2, 3, 4], "M_EX990.a.us": list(range(18)), "M_EX010.a.us": list(range(11)), "M_EX420.a.us": list(range(2, 14))}
+
     def test_keep_list(self):
         base = {"W_EX010.a.us": [0, 1, 2, 3, 10], "00effect.bar:system": [0, 1, 2, 3, 4, 11, 12, 13]}
         sora = list(range(0, 28)) + list(range(30, 57)) + [110, 111]   # the whole PAX table (57, DATA; formfx3)
@@ -72,7 +75,7 @@ class FxRecTests(unittest.TestCase):
         want = dict(base, **{"P_EX100.a.us": sora, "P_EX100_BTLF.a.us": valor, "P_EX100_MAGF.a.us": wisdom,
                              "P_EX100_ULTF.a.us": final, "P_EX100_TRIF.a.us": master, "P_EX100_KH1F.a.us": limit,
                              "P_EX100_HTLF.a.us": anti, "B_EX390.a.us": self.ROXAS, "W_EX010_ROXAS_LIGHT.a.us": self.KB_LIGHT,
-                             "W_EX010_ROXAS_DARK.a.us": self.KB_DARK, "B_EX110_LV99.a.us": self.AXEL}, **{f: [0, 1, 2, 3, 10] for f in KB_FILES})
+                             "W_EX010_ROXAS_DARK.a.us": self.KB_DARK, "B_EX110_LV99.a.us": self.AXEL, "N_HB630.a.us": list(range(64)), **self.MOBS}, **{f: [0, 1, 2, 3, 10] for f in KB_FILES})
         self.assertEqual({k: v for k, v in fxrec.keep_list().items() if not k.endswith(".mag")}, want)
         k = fxrec.keep_list()
         k["W_EX010.a.us"].append(99)   # a copy: callers cannot change the list
@@ -81,7 +84,7 @@ class FxRecTests(unittest.TestCase):
         self.assertEqual({p: v for p, v in kj["elements"].items() if "_" not in p or p == "w_ex010"},
                          {"w_ex010": [0, 1, 2, 3, 10], "system": [0, 1, 2, 3, 4, 11, 12, 13], "sora": sora, "valor": valor, "wisdom": wisdom, "final": final,
                           "master": master, "limit": limit, "anti": anti, "bex390": self.ROXAS, "rxkbl": self.KB_LIGHT,
-                          "rxkbd": self.KB_DARK, "bex110": self.AXEL})
+                          "rxkbd": self.KB_DARK, "bex110": self.AXEL, "nhb630": list(range(64)), "mex020": [2, 3, 4], "mex990": list(range(18)), "mex010": list(range(11)), "mex420": list(range(2, 14))})
 
     # plan 5 Task 3: Roxas the boss and his two Keyblades. The ids his motions and script name (DATA roxas.json fx.ids), the
     # death burst 0, the script's L1761 ranges and his capture motions' effects
@@ -144,7 +147,7 @@ class FxRecTests(unittest.TestCase):
     def test_a_keyblade_that_cannot_be_recorded_costs_only_itself(self):
         """its file is left out of the recording with a warning (the addon shows the Kingdom Key's then); any other file's failure stops it"""
         optional = fxrec.keep_json()["optional"]
-        self.assertEqual(optional, ["w_ex010_" + st for st, _i, _n in forms.KEYBLADES if st != "00"] + ["bex390", "rxkbl", "rxkbd", "bex110"])   # and the bosses'
+        self.assertEqual(optional, ["w_ex010_" + st for st, _i, _n in forms.KEYBLADES if st != "00"] + ["bex390", "rxkbl", "rxkbd", "bex110", "nhb630", "mex020", "mex990", "mex010", "mex420"])   # and the bosses'
         rows = [("obj/a", "sora", "ok", 1), ("obj/n", "w_ex010_n0", "RUN FAILED (see x)", 1), ("obj/b", "w_ex010_10", "skipped (done)", 0)]
         self.assertEqual(recordall.sort_out(rows, optional), (0, {"w_ex010_n0"}))
         self.assertEqual(recordall.sort_out(rows, []), (1, set()))
@@ -168,8 +171,9 @@ class FxRecTests(unittest.TestCase):
         new = fxrec.record_list()
         self.assertTrue(new.startswith(old))
         self.assertEqual(new[len(old):].split("\n"), ["obj/B_EX390.a.us bex390", "obj/W_EX010_ROXAS_LIGHT.a.us rxkbl",
-                                                      "obj/W_EX010_ROXAS_DARK.a.us rxkbd", "obj/B_EX110_LV99.a.us bex110", ""],
-                         "behind Roxas', whose pictures keep their numbers")
+                                                      "obj/W_EX010_ROXAS_DARK.a.us rxkbd", "obj/B_EX110_LV99.a.us bex110", "obj/N_HB630.a.us nhb630",
+                                                      "obj/M_EX020.a.us mex020", "obj/M_EX990.a.us mex990", "obj/M_EX010.a.us mex010", "obj/M_EX420.a.us mex420", ""],
+                         "behind Roxas' and Axel's, whose pictures keep their numbers")
 
     # magic task 3: the 18 spell effect files, every element of each file's PAX table (DATA PAX), cast-glow tails
     MAG_IDS = {"FIRE": list(range(0, 13)), "BLIZZARD": list(range(0, 8)), "THUNDER": list(range(0, 5)), "CURE": list(range(0, 5)),
@@ -199,7 +203,7 @@ class FxRecTests(unittest.TestCase):
     def test_keep_magic_tails(self):
         kj = fxrec.keep_json()
         want = {"%s_%d.0" % (sp, lv): ats for sp, ats in self.MAG_TAILS.items() for lv in (1, 2, 3)}
-        self.assertEqual({k: v for k, v in kj["tails"].items() if not k.startswith(("bex390.", "rxkb", "bex110."))}, want)
+        self.assertEqual({k: v for k, v in kj["tails"].items() if not k.startswith(("bex390.", "rxkb", "bex110.", "nhb630."))}, want)
         for k in [k for k in kj["tails"] if not k.startswith("rxkb")]:   # (Roxas' own: test_keep_roxas_tails)
             self.assertIn(0, kj["elements"][k.split(".")[0]])
 
@@ -212,6 +216,8 @@ class FxRecTests(unittest.TestCase):
         forms' effect files (page counts: DATA, the package's remastered table, kh2pick probe) is in kit/kh2_files.json"""
         with open(os.path.join(BUILDER, "sorabuild", "kit", "kh2_files.json"), encoding="utf-8") as f:
             names = {e[0] for e in json.load(f)["files"]}
+        with open(os.path.join(BUILDER, "boss", "kh2_bosses.json"), encoding="utf-8") as f:
+            bosses = {e[0] for e in json.load(f)["files"]}
         pages = {"P_EX100": 9, "P_EX100_BTLF": 5, "P_EX100_MAGF": 3, "P_EX100_ULTF": 11, "P_EX100_TRIF": 6, "P_EX100_KH1F": 10,
                  "P_EX100_HTLF": 4}
         for n, c in pages.items():
@@ -227,7 +233,7 @@ class FxRecTests(unittest.TestCase):
         # plan 5 Task 3: Roxas and his Keyblades, exactly the pages the packages have (DATA kh2pick probe: -46 / -6 / -8 are not there)
         for d, c in (("kh2_fifth/remastered/obj/B_EX390.a.us", 46), ("kh2_sixth/remastered/obj/W_EX010_ROXAS_LIGHT.a.us", 6),
                      ("kh2_sixth/remastered/obj/W_EX010_ROXAS_DARK.a.us", 8), ("kh2_fifth/remastered/obj/B_EX110_LV99.a.us", 21)):
-            self.assertEqual({n for n in names if n.startswith(d + "/")}, {"%s/-%d.dds" % (d, i) for i in range(c)})
+            self.assertEqual({n for n in bosses if n.startswith(d + "/")}, {"%s/-%d.dds" % (d, i) for i in range(c)})
 
     def test_kit_list_header_matches_its_files(self):
         with open(os.path.join(BUILDER, "sorabuild", "kit", "kh2_files.json"), encoding="utf-8") as f:
@@ -271,10 +277,10 @@ class FxRecTests(unittest.TestCase):
         # only the kept files of the list match the --only filter
         names = [ln.split()[0] for ln in fxrec.record_list().splitlines() if ln.strip() and not ln.startswith("#")]
         self.assertEqual(sorted(n for n in names if re.search(c[c.index("--only") + 1], n) and not n.startswith("magic/")),
-                         sorted(["obj/" + f for f in KB_FILES] + ["00effect.bar", "obj/B_EX110_LV99.a.us", "obj/B_EX390.a.us", "obj/P_EX100.a.us", "obj/P_EX100_BTLF.a.us", "obj/P_EX100_HTLF.a.us", "obj/P_EX100_KH1F.a.us",
+                         sorted(["obj/" + f for f in KB_FILES] + ["00effect.bar", "obj/B_EX110_LV99.a.us", "obj/B_EX390.a.us", *["obj/" + f for f in self.MOBS], "obj/M_EX990.a.us", "obj/N_HB630.a.us", "obj/P_EX100.a.us", "obj/P_EX100_BTLF.a.us", "obj/P_EX100_HTLF.a.us", "obj/P_EX100_KH1F.a.us",
                           "obj/P_EX100_MAGF.a.us", "obj/P_EX100_TRIF.a.us", "obj/P_EX100_ULTF.a.us",
                           "obj/W_EX010_ROXAS_DARK.a.us", "obj/W_EX010_ROXAS_LIGHT.a.us"]))
-        self.assertEqual(len([n for n in names if re.search(c[c.index("--only") + 1], n)]), 31 + 23)
+        self.assertEqual(len([n for n in names if re.search(c[c.index("--only") + 1], n)]), 32 + 23 + 5)   # (M_EX990 is in files82.txt too, under a name nobody keeps)
 
     def test_run_writes_bin_and_json(self):
         with tempfile.TemporaryDirectory() as t:

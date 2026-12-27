@@ -414,7 +414,7 @@ check.run("sh_gen.lua: the server neither hashes nor names the town's tables at 
 	local W, told, asked = new({ map = "gm_construct" }), {}, {}
 	local G = setmetatable({
 		file = {
-			Find = function() return { "blade.lua", "extra.lua", "town_tt04.lua", "town_tt04_pic.lua", "town_tt05.lua" } end,
+			Find = function() return { "blade.lua", "extra.lua", "town_tt04.lua", "town_tt04_pic.lua", "town_tt05.lua", "arena_sephiroth.lua" } end,
 			Read = function(p) asked[p] = true return "return {}" end, Exists = function() return true end,
 		},
 		SetGlobal2String = function(k, v) told[k] = v end, GetGlobal2String = function(_, d) return d end,
@@ -422,7 +422,7 @@ check.run("sh_gen.lua: the server neither hashes nor names the town's tables at 
 	G.KH2Sora = { Log = W.KH2Sora.Log }
 	setfenv(assert(loadfile("addon/kh2sora/lua/kh2sora/sh_gen.lua")), G)()
 	check.eq(told["kh2sora_gen:kh2sora/gen/blade.lua"] ~= nil, true); check.eq(told["kh2sora_gen:kh2sora/gen/extra.lua"] ~= nil, true, "what lies there is told")
-	for _, list in ipairs({ told, asked }) do for k in pairs(list) do check.eq(k:find("town_", 1, true), nil, k) end end
+	for _, list in ipairs({ told, asked }) do for k in pairs(list) do check.eq(k:find("town_", 1, true), nil, k); check.eq(k:find("arena_", 1, true), nil, k .. ": 1.2 MB nobody asks the server for") end end
 end)
 
 -- ---- another day (plan Task 12). The made-up tt05 has a stage of 35 u, x and y from -200 to 200

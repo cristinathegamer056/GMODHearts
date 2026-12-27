@@ -88,6 +88,13 @@ check.run("Names of places: the saved 2 and 3 are shown as such, each choice sen
 	for _, o in ipairs(row("townnames").options(env)) do check.eq(line(row("townnames").args(env, o[1])), "kh2sora_town_names " .. o[1]) end
 end)
 
+check.run("Feet on stairs and slopes: our softer way, exactly KH2, off; the console's 3 is shown only while it is chosen", function()
+	for v, want in pairs({ ["1"] = "Our softer way", ["2"] = "Exactly as in Kingdom Hearts II", ["0"] = "Off", ["3"] = "Both feet when standing", ["9"] = "Our softer way", x = "Our softer way" }) do
+		fresh({ kh2sora_feet = v }); local r = row("feet"); check.eq(M.entry(r, r.get(env), env), want, v); check.eq(#r.options(env), v == "3" and 4 or 3, v)
+	end
+	for _, o in ipairs(row("feet").options(env)) do check.eq(line(row("feet").args(env, o[1])), "kh2sora_feet " .. o[1]) end
+end)
+
 check.run("Name tags: grey with the host's switch off; between the command menu and the own portraits, with a picture of their own; reset; grey beside an older Spike", function()
 	local ON = { kh2sora_feature_nametags = "1", kh2sora_feature_hud = "1", kh2sora_nametags = "0", kh2sora_nametag_look = "GLASS" }
 	local function open(t)
@@ -356,7 +363,7 @@ end)
 
 check.run("the bosses' texts hold for every boss: Axel's ring is said, a level row names no single boss", function()
 	fresh()
-	check.eq(row("boss_ring").help:find("Data Axel's ring always has KH2's size.", 1, true) ~= nil, true)
+	check.eq(row("boss_ring").help:find("Data Axel's and Sephiroth's rings always have KH2's size.", 1, true) ~= nil, true)
 	for _, id in ipairs({ "boss_level", "sora_level_data", "power_boosts", "boss_max", "boss_admins" }) do
 		local t = M.say(row(id).help, env); check.eq(t:find("Roxas'", 1, true) or t:find("Data Roxas", 1, true) or t:find("Axel", 1, true), nil, id)
 	end
@@ -534,4 +541,24 @@ check.run("the Sandlot's day: a host's list on the page Gameplay; grey where it 
 	env.town_here = false; grey("Only on the Twilight Town map."); env.town_here, env.town_days = nil, nil; grey("Only on the Twilight Town map.")
 	env.town_here, env.town_days, env.may_set = true, "0 1", false; grey(M.WHY_SET); env.may_set = true
 	cv.kh2sora_feature_town = "0"; for _, x in ipairs(M.list({ cat = 6, query = "", cur = 1, first = 1 }, rows, env)) do check.eq(x.id == "town_day", false) end
+end)
+
+-- Sephiroth plan Task 19 (decided, 2026-12-26): three extras of ours, each off at the start, each with its own row
+check.run("the extras of Sephiroth's fight: three rows beside the start scene's, off; not there while the host has no Sephiroth; the camera grey without the scene", function()
+	local OFF = { kh2sora_boss_entrance = "kh2", kh2sora_boss_feathers = "0", kh2sora_boss_mood = "0", kh2sora_boss_intro = "1" }
+	local function open(t) fresh(OFF); for k, v in pairs(t or {}) do cv[k] = v end; local d = env.def; env.def = function(n) return OFF[n] or d(n) end end
+	open(); local at = {}; for i, r in ipairs(rows) do at[r.id] = i end
+	check.eq(at.bossentrance, at.bossintro + 1); check.eq(at.bossfeathers, at.bossentrance + 1); check.eq(at.bossmood, at.bossfeathers + 1)
+	for _, id in ipairs({ "bossentrance", "bossfeathers", "bossmood" }) do
+		local r = row(id); check.eq(r.cat, "screen"); check.eq(r.host, nil); check.eq(r.head, row("bossintro").head); check.eq(M.why(r, env), nil)
+		check.eq((r.label .. r.help):find("Sephiroth", 1, true) ~= nil, true); check.eq(r.help:find("Not from Kingdom Hearts II", 1, true) ~= nil, true, id); check.eq(r.help:find("Only on your own screen", 1, true) ~= nil, true, id)
+		open({ kh2sora_feature_sephiroth = "0" }); local seen = false; for _, x in ipairs(M.list(go("bossintro") and st, rows, env)) do seen = seen or x.id == id end; check.eq(seen, false); open()
+	end
+	local e, f, m = row("bossentrance"), row("bossfeathers"), row("bossmood")
+	check.eq(M.entry(e, e.get(env), env), "KH2's own"); check.eq(line(e.args(env, "own")), "kh2sora_boss_entrance own"); check.eq(f.get(env), 0); check.eq(line(f.args(env, 1)), "kh2sora_boss_feathers 1")
+	local o = {}; for i, c in ipairs(m.options(env)) do o[i] = c[1] .. "=" .. c[2] end; check.eq(table.concat(o, " | "), "0=Off | 1=Song and room | 2=Only the song | 3=Only the room"); check.eq(line(m.args(env, "3")), "kh2sora_boss_mood 3")
+	for v, want in pairs({ ["1.0"] = "1", ["9"] = "0", x = "0", ["2"] = "2" }) do cv.kh2sora_boss_mood = v; check.eq(m.get(env), want, v) end
+	open({ kh2sora_boss_intro = "0" }); check.eq(type(M.why(row("bossentrance"), env)), "string"); check.eq(M.why(row("bossmood"), env), nil)
+	open({ kh2sora_boss_entrance = "own", kh2sora_boss_feathers = "1", kh2sora_boss_mood = "2" }); local sent = {}; for _, c in ipairs(M.reset(rows, "screen", env)) do sent[line(c)] = true end
+	check.eq(sent["kh2sora_boss_entrance kh2"] and sent["kh2sora_boss_feathers 0"] and sent["kh2sora_boss_mood 0"], true, "reset")
 end)

@@ -57,10 +57,30 @@ end)
 -- So one picture is kept a step while a lens runs, whatever the frame rate, in two textures by turns: this step's and the one that is shown
 local keptTex, keptW, keptH, lastMat = {}, nil, nil, nil
 local function step(l, now) return math.floor((now - l.t0) * 30 + 1e-4) end
-local function keep(now)
+-- An afterimage (the dash of Sephiroth's Flash, D-BOSS-270) shows that picture as well. The two textures are for one at a time: a lens before it, and of
+-- several afterimages the last one that began
+local function keeper()
+	local last
 	for _, l in ipairs(live) do
-		local i = step(l, now)
-		if l.e.b and l.kept ~= i and l.e.b[i + 1] then
+		if l.e.b then return nil end
+		if l.e.p then last = l end
+	end
+	return last
+end
+local FAR = 2000 -- units, ours: from there an afterimage is a few pixels high, and no picture is kept for it
+local function in_sight(l)
+	local p = l.where()
+	if not p then return false end
+	local e, F = EyePos(), EyeAngles():Forward()
+	local x, y, z = p.x - e.x, p.y - e.y, p.z - e.z
+	return x * F.x + y * F.y + z * F.z > 0 and x * x + y * y + z * z < FAR * FAR
+end
+local function keep(now)
+	local after = keeper()
+	if after and not in_sight(after) then after.kept, after.shown, after = nil, nil, nil end
+	for _, l in ipairs(live) do
+		local i, of = step(l, now), l.e.b or l == after and l.e.p
+		if of and l.kept ~= i and of[i + 1] then
 			local w, h = ScrW(), ScrH()
 			if keptW ~= w or keptH ~= h then
 				for k = 0, 1 do keptTex[k] = GetRenderTarget("kh2sora_smear_last" .. k .. "_" .. w .. "x" .. h, w, h) end
@@ -135,6 +155,18 @@ local function place(pos, axes, yaw, x, y, z)
 	FX.build_batch(one, batch, pos, yaw or 0, V, V, false, 1, 1, axes)
 	return { x = one[1], y = one[2], z = one[3] }
 end
+-- the texture with the newest picture of a step before this one | nil
+local function before(l, now, w, h)
+	if keptW ~= w or keptH ~= h or not l.kept then return nil end
+	if l.kept < step(l, now) then return keptTex[l.turn] end
+	return l.shown and keptTex[1 - l.turn] or nil
+end
+local function use_last(tex)
+	lastMat = lastMat or CreateMaterial("kh2sora_smear_last", "UnlitGeneric", { ["$basetexture"] = "_rt_FullFrameFB", ["$translucent"] = 1,
+		["$vertexcolor"] = 1, ["$vertexalpha"] = 1, ["$nocull"] = 1, ["$nofog"] = 1 })
+	lastMat:SetTexture("$basetexture", tex)
+	render.SetMaterial(lastMat)
+end
 local function passes(now, heat) -- heat: only those that go on (Axel's burning floor), else only the others
 	local w, h = ScrW(), ScrH()
 	local ang = EyeAngles()
@@ -151,10 +183,13 @@ local function passes(now, heat) -- heat: only those that go on (Axel's burning 
 		render.SetMaterial(mat)
 	end
 	local function ahead(p) return (p.x - eye.x) * F.x + (p.y - eye.y) * F.y + (p.z - eye.z) * F.z end
+	local after = not heat and keeper()
+	if after and not in_sight(after) then after = nil end
 	for _, l in ipairs(live) do
-		local discs, balls
-		if (l.on ~= nil) == heat then discs, balls = Smear.at(l.e, l.on and Smear.round(l.e, (now - l.t0) * 60) or (now - l.t0) * 60) end
-		if discs or balls then
+		local discs, balls, old
+		if (l.on ~= nil) == heat then discs, balls, old = Smear.at(l.e, l.on and Smear.round(l.e, (now - l.t0) * 60) or (now - l.t0) * 60) end
+		old = old and l == after and before(l, now, w, h) and old
+		if discs or balls or old then
 			local pos, axes, yaw = l.where()
 			if pos then
 				local n = 0
@@ -163,19 +198,17 @@ local function passes(now, heat) -- heat: only those that go on (Axel's burning 
 					if ahead(p) > NEAR then n = Smear.disc(buf, p, R, U, discs[i + 3] * cm, discs[i + 4] * cm, discs[i + 5] * cm, discs[i + 6], n) end
 				end
 				if n > 0 then now_() draw(MATERIAL_QUADS, n / POINTS * #QUADS / 4, discs4, n, w, h, l.on ~= nil) end
+				n = 0
+				for i = 1, old and #old or 0, 7 do
+					local p = place(pos, axes, yaw, old[i], old[i + 1], old[i + 2])
+					if ahead(p) > NEAR then n = Smear.disc(buf, p, R, U, 0, 0, old[i + 5] * cm, old[i + 6], n) end
+				end
+				if n > 0 then use_last(before(l, now, w, h)) draw(MATERIAL_QUADS, n / POINTS * #QUADS / 4, discs4, n, w, h, true) end -- (wide: he may stand at the screen's edge)
 				if balls then
 					local p = place(pos, axes, yaw, balls[1], balls[2], balls[3])
-					local last = nil -- the texture with the newest picture of a step before this one
-					if keptW == w and keptH == h and l.kept then
-						if l.kept < step(l, now) then last = keptTex[l.turn] elseif l.shown then last = keptTex[1 - l.turn] end
-					end
+					local last = before(l, now, w, h)
 					if ahead(p) > balls[4] * cm + NEAR then
-						if last then
-							lastMat = lastMat or CreateMaterial("kh2sora_smear_last", "UnlitGeneric", { ["$basetexture"] = "_rt_FullFrameFB", ["$translucent"] = 1,
-								["$vertexcolor"] = 1, ["$vertexalpha"] = 1, ["$nocull"] = 1, ["$nofog"] = 1 })
-							lastMat:SetTexture("$basetexture", last)
-							render.SetMaterial(lastMat)
-						else now_() end
+						if last then use_last(last) else now_() end
 						n = Smear.ball(buf, p, balls[4] * cm, balls[5] * cm, balls[6], R, U, F)
 						draw(MATERIAL_TRIANGLES, n / 3, balls3, n, w, h)
 					end

@@ -260,9 +260,10 @@ local function boss_told(o)
 	_G.file = { Exists = function() return o.model ~= false end }
 	_G.KH2Sora = { OwnLine = function(l) chat[#chat + 1] = l end, Log = function(f, ...) log[#log + 1] = string.format(f, ...) end, IsSora = function() return true end,
 		GenLoad = { known = function() return known(o.own or "match", "aa") end, waiting = function() return o.waiting or 0 end },
-		BossDrawn = function(e) check.eq(e, boss); assert(e:GetBossName()); if o.drawn then return false, o.drawn end; return true end }
+		BossDrawn = function(e) if e.mob then return e.as == nil, e.as end; check.eq(e, boss); assert(e:GetBossName()); if o.drawn then return false, o.drawn end; return true end }
+	_G.KH2Sora.MobEnts = o.mobs
 	dofile("addon/kh2sora/lua/kh2sora/cl_buildtell.lua")
-	for k = 1, 3 do if k == o.late then boss.GetBossName = named end for _, n in ipairs({ "kh2sora_buildtell", "kh2sora_buildtell_boss" }) do if ticks[n] then ticks[n]() end end end
+	for k = 1, 3 do if k == o.late then boss.GetBossName = named end for _, n in ipairs({ "kh2sora_buildtell", "kh2sora_buildtell_boss", "kh2sora_buildtell_mob" }) do if ticks[n] then ticks[n]() end end end
 	return chat, log, ticks
 end
 check.run("a boss known before he has his functions: it waits for them, no error, then the line", function()
@@ -286,5 +287,15 @@ check.run("no build at all: only the line that says so, never 'your build has no
 	said = boss_told({ drawn = "standin", own = "differ" })
 	check.eq(#said, 2); check.eq(said[1], NoBuild.mine_chat("differ")); check.eq(said[2], NoBuild.boss_chat("Axel"))
 	check.eq(find(said[1], "Everything else works"), false, "not true beside the second line")
+end)
+-- (audit of 1ea68843: he saw a stand-in for each Heartless, without effects and sounds, and nobody told him why)
+check.run("Heartless and Nobodies his own build lacks: he reads it once, when he sees one; a full build, one out of sight, no build at all: nothing of it", function()
+	local function ent(as, away) return { mob = true, as = as, GetBossName = function() return "dusk" end, IsDormant = function() return away == true end } end
+	local said, log = boss_told({ fighter = false, mobs = { ent(nil), ent("standin"), ent("standin") } })
+	check.eq(#said, 1); check.eq(said[1], NoBuild.mob_chat()); check.eq(log[1], "BUILD own=nomob")
+	check.eq(find(said[1], "Heartless and Nobodies") and find(said[1], "stand-in") and find(said[1], "run Setup on your PC") and find(said[1], "restart Garry's Mod"), true, said[1])
+	check.eq(#boss_told({ fighter = false, mobs = { ent(nil) } }), 0); check.eq(#boss_told({ fighter = false, mobs = { ent("standin", true) } }), 0); check.eq(#boss_told({ fighter = false, mobs = { ent("wait"), ent("stock") } }), 0)
+	check.eq(#boss_told({ fighter = false, mobs = {} }), 0); check.eq(#boss_told({ fighter = false, waiting = 1, mobs = { ent("standin") } }), 0)
+	said = boss_told({ fighter = false, own = "missing", model = false, mobs = { ent("standin") } }); check.eq(#said, 1); check.eq(said[1], NoBuild.mine_chat("missing"))
 end)
 os.time = realTime

@@ -50,12 +50,16 @@ local function target(ply)
 end
 
 -- every target of `near` for him, sorted by key: both realms draw the same ones
-local function targets(ply, near)
-	local out = {}
-	for _, e in ipairs(near) do
-		local r = KH2Sora.TargetRow(ply, e)
+-- (and Shadow Flare's orbs within rad of mid: not solid, so the engine's sphere may leave them out)
+local function targets(ply, near, mid, rad)
+	local out, has = {}, {}
+	local function add(e)
+		local r = not has[e] and KH2Sora.TargetRow(ply, e)
+		has[e] = true
 		if r and r.alive then out[#out + 1] = { key = r.id, x = r.x, y = r.y, z = r.z } end
 	end
+	for _, e in ipairs(near) do add(e) end
+	for e in pairs(KH2Sora.Orbs or {}) do if IsValid(e) and (e:GetPos() - mid):Length() <= rad then add(e) end end
 	table.sort(out, function(a, b) return a.key < b.key end)
 	return out
 end
@@ -70,8 +74,9 @@ function KH2Sora.LimitCtx(ply, mode, form, motion, seq, list)
 		local shots = false
 		for _, p in ipairs(list) do shots = shots or p.kind == "shot" end
 		local reach = shots and Params.lshotRange.value or Params.judgmentRadius.value
-		ctx.near = ents.FindInSphere(gm(mid), Units.khcm_to_u(rad + reach) + MARGIN)
-		if shots then ctx.cands = targets(ply, ctx.near) end
+		local c, far = gm(mid), Units.khcm_to_u(rad + reach) + MARGIN
+		ctx.near = ents.FindInSphere(c, far)
+		if shots then ctx.cands = targets(ply, ctx.near, c, far) end
 	end
 	return ctx
 end

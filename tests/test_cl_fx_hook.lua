@@ -18,7 +18,7 @@ local function pack(names, flags)
 	end
 	return head .. data
 end
-local FILES = { ["fx/limit.dat"] = pack({ "limit.20", "limit.23", "limit.35" }), ["fx/drive.dat"] = pack({ "sora.15" }), ["fx/master.dat"] = pack({ "master.1", "master.2" }),
+local FILES = { ["fx/limit.dat"] = pack({ "limit.20", "limit.23", "limit.35", "limit.58" }), ["fx/drive.dat"] = pack({ "sora.15" }), ["fx/master.dat"] = pack({ "master.1", "master.2" }),
 	["fx/vlight.dat"] = pack({ "valor.5" }, 2), ["fx/valor.dat"] = pack({ "valor.1" }), ["fx/ground.dat"] = pack({ "sora.30", "sora.31", "sora.42" }),
 	["fx/air.dat"] = pack({ "sora.35" }) }
 local GEN = {
@@ -33,7 +33,7 @@ local GEN = {
 		packs = { limit = { file = "fx/limit.dat" }, drive = { file = "fx/drive.dat" }, master = { file = "fx/master.dat" }, valor = { file = "fx/valor.dat" }, vlight = { file = "fx/vlight.dat" },
 			ground = { file = "fx/ground.dat" }, air = { file = "fx/air.dat" } },
 		ground = { a314 = { "sora.30", "sora.31" }, a315 = { "sora.30" } }, air = { a343 = { "sora.35" } }, bodyhit = { [2] = "sora.42" },
-		pack_of = { ["limit.20"] = "limit", ["limit.23"] = "limit", ["limit.35"] = "limit", ["sora.15"] = "drive", ["master.1"] = "master", ["master.2"] = "master", ["valor.1"] = "valor", ["valor.5"] = "vlight",
+		pack_of = { ["limit.20"] = "limit", ["limit.23"] = "limit", ["limit.35"] = "limit", ["limit.58"] = "limit", ["sora.15"] = "drive", ["master.1"] = "master", ["master.2"] = "master", ["valor.1"] = "valor", ["valor.5"] = "vlight",
 			["sora.30"] = "ground", ["sora.31"] = "ground", ["sora.42"] = "ground", ["sora.35"] = "air" },
 		change = {}, revert = { "sora.15" }, triggers = { a314 = { { 24, "sora.31" }, { 28, "sora.30" } }, a343 = { { 0, "sora.35" } } },
 		forms = { anti = { elements = { "sora.42" }, triggers = {}, hit = { [2] = "sora.42" } }, limit = { elements = { "limit.20" }, triggers = {}, code = { charge = "limit.20", shot = "limit.23", arcanum = { "limit.20", "limit.35" } } },
@@ -336,6 +336,25 @@ check.run("code_started", function()
 	FxPlay.spawn(p, "l", {}, 0, 0, nil, { e = e, owner = a, tag = "x", cap = 4 }); FxPlay.spawn(p, "n", {}, 0, 0, nil, { e = { frames = { {} } }, owner = a, tag = "x", cap = 4 })
 	FxPlay.spawn(p, "o", {}, 0, 0, nil, { e = e, owner = a, tag = "y", cap = 4 })
 	check.eq(FxPlay.cut(p, a, "x", 0, 0.25, true), 2, "every element of the tag, not the loops only"); check.eq(FxPlay.cut(p, a, "y", 0, 0), 1)
+end)
+
+check.run("on_the_screen_of_who_does_it", function() -- limit.58 hangs on the camera: nobody else's
+	cv.kh2sora_feature_drive = 1; logs = {}
+	local Forms, LIMIT, gen = require("kh2sora.core.forms"), 3, GEN["kh2sora/gen/fxdrive.lua"]
+	local def, code, was = Forms.DEFS[LIMIT], gen.forms.limit.code, _G.LocalPlayer
+	Forms.DEFS[LIMIT] = def or { key = "limit", hands = 1 }
+	code.over = { "limit.58", "limit.35" }
+	local a, b = sora(1, LIMIT), sora(2, LIMIT)
+	local old = { _G.EyePos, _G.EyeAngles, _G.render }
+	_G.LocalPlayer, _G.EyePos = function() return a end, function() return Vector(1, 2, 3) end
+	_G.EyeAngles = function() return { Right = function() return Vector(0, -1, 0) end, Up = function() return Vector(0, 0, 1) end, Forward = function() return Vector(1, 0, 0) end } end
+	_G.render = _G.render or {}
+	players = { a, b }; run(1)
+	KH2Sora.FX.code(a, "over", nil, "v"); KH2Sora.FX.code(b, "over", nil, "v"); run(0.1)
+	check.eq(count("spawn ply=1 elem=limit.58 bone=camera"), 1); check.eq(count("spawn ply=2 elem=limit.58"), 0); check.eq(count("spawn ply=[12] elem=limit.35"), 2)
+	_G.LocalPlayer, code.over = was, nil
+	_G.EyePos, _G.EyeAngles, _G.render = old[1], old[2], old[3]
+	a.form, b.form = 0, 0; players = {}; run(187); Forms.DEFS[LIMIT] = def
 end)
 
 -- fxsmooth: decoded ahead of the Drive, read piece by piece, drawn between KH2's steps when the player wants it
@@ -775,6 +794,7 @@ check.run("solid_and_sight", function()
 	hit = true
 	KH2Sora.FX.draw(FxPlay.frames(p, 0), true)
 	check.eq(p.live[1].over, nil, "a wall before it")
+	p.live[1].view = true; KH2Sora.FX.draw(FxPlay.frames(p, 0), true); check.eq(p.live[1].over, true, "what hangs on the camera: nothing is before it, also under a low ceiling"); p.live[1].view = nil
 	E.over = nil; p.live[1].over = true
 	KH2Sora.FX.draw(FxPlay.frames(p, 0), true)
 	check.eq(p.live[1].over, true, "not asked: left alone")
@@ -1272,6 +1292,12 @@ check.run("grey_knows_whose", function()
 	local n, m = 1, 1
 	a.GetBlockSeq, a.GetBlockDir, a.GetSparkSeq, a.GetSparkDir = function() return n end, function() return Vector(1, 0, 0) end, function() return m end, function() return Vector(1, 0, 0) end
 	players = { a }; think(); think(); n = 2; think(); check.eq(by("sys11"), a, "Guard"); m = 2; think(); check.eq(by("sys13"), a, "deflect")
+	-- Sephiroth's Block: a blow every 4 GFR on his Keyblade: a spark each, in a pool of their own, the sound at most every 10 GFR (FOOTAGE)
+	local snds, was = 0, KH2Sora.Sound
+	KH2Sora.Sound = { play_effect = function(_, el) check.eq(el, "sys13"); snds = snds + 1; return el end }
+	local function own() local k = 0 for _, i in ipairs(KH2Sora.FX.live()) do if i.owner == a and i.pool == "parry" then k = k + 1 end end return k end
+	for i = 1, 13 do KH2Sora.FX.deflect(a, Vector(i, 0, 40)); check.eq(own(), i); now = now + 4 / 60 end
+	check.eq(snds, 5); KH2Sora.Sound = was
 	-- his hit's
 	KH2Sora.CombatGen = { atkp = { [1] = { effect = 1, power = 5 } } }
 	a.mode, a.base, a.atk, a.frame = 12, "a300", 0, 12; KH2Sora.FX.on_hit(a, Vector(1, 2, 3), nil, 0, false, 1, false, 0)

@@ -40,6 +40,11 @@ BONS = [("RewardId", "B"), ("CharacterId", "B"), ("HpIncrease", "B"), ("MpIncrea
         ("ItemSlotUpgrade", "B"), ("AccessorySlotUpgrade", "B"), ("ArmorSlotUpgrade", "B"), ("BonusItem1", "H"),
         ("BonusItem2", "H"), (None, "4x")]
 BTLV = [("Id", "i"), ("ProgressFlag", "i"), ("Levels", "19B"), (None, "5x")]
+# what an enemy leaves (mobs T6; PUBLIC OpenKH Przt; checked on the PC's and the disc's file: v2, 184 rows, 8 + 184 x 24 = 4424 = the entry size; the counts are
+# the nine kinds of EXE in order, read by EXE)
+PRZT = [("Id", "H"), ("SmallHp", "B"), ("BigHp", "B"), ("BigMunny", "B"), ("MediumMunny", "B"), ("SmallMunny", "B"), ("SmallMp", "B"),
+        ("BigMp", "B"), ("SmallDrive", "B"), ("BigDrive", "B"), (None, "x"), ("Item1", "H"), ("Item1Percent", "H"), ("Item2", "H"),
+        ("Item2Percent", "H"), ("Item3", "H"), ("Item3Percent", "H")]
 FMLV_COLS = ["Form", "Level", "Growth", "Ability", "Exp"]
 PRTY = ["WalkSpeed", "RunSpeed", "JumpHeight", "TurnSpeed", "HangHeight", "HangMargin", "StunTime", "MpChargeTime",
         "UpDownSpeed", "DashSpeed", "Acceleration", "Brake", "Subjective"]
@@ -201,6 +206,8 @@ TABLES = {
     "fmlv": (BATTLE, ("fmlv",), read_fmlv),
     "bons": (BATTLE, ("bons",), plain(BONS)),
     "btlv": (BATTLE, ("btlv",), plain(BTLV)),
+    # what a beaten enemy leaves
+    "przt": (BATTLE, ("przt",), plain(PRZT)),
     # how they move
     "prty": (SYSTEM, ("pref", "prty"), read_prty),
     "fmab": (SYSTEM, ("pref", "fmab"), read_fmab),

@@ -44,6 +44,7 @@ function ENT:SetupDataTables()
 	self:NetworkVar("Int", 4, "MBlend")
 	-- 1 while his script hides his Keyblades (Sora has them; core/bossdraw.lua, D-BOSS-56)
 	self:NetworkVar("Int", 7 + KEEP, "MHide")
+	self:NetworkVar("Int", 9 + KEEP, "PStep") -- how often an ordinary enemy's places are sent (core/bossclock.lua); a boss's: 0, every frame
 	-- what may be done with him now (core/actor.lua's bits, sv_boss.lua): lock-on, auto target, body, immovable; the predicted move asks them
 	self:NetworkVar("Int", 5, "BodyBits")
 	-- his places, one per KH2 frame (core/bossclock.lua: sv_boss.lua sendPlace -> cl_boss.lua)
@@ -59,6 +60,9 @@ function ENT:SetupDataTables()
 	-- how much of him is seen: his last fade (core/bossdraw.lua BossDraw.alpha)
 	self:NetworkVar("Float", 11, "FadeT")
 	self:NetworkVar("Int", 8 + KEEP, "Fade")
+	-- the pull of his pillars (core/pull.lua, sh_move.lua): since when (server time, told before it begins; 0 = none), and its middle
+	self:NetworkVar("Float", 12, "PullT0")
+	self:NetworkVar("Vector", KEEP, "PullPos")
 	for i = 0, KEEP - 1 do
 		self:NetworkVar("Vector", i, "PP" .. i)
 		self:NetworkVar("Int", 7 + i, "PA" .. i)
@@ -113,7 +117,7 @@ if CLIENT then
 			if not (KH2Sora and KH2Sora.BossFxEvents) then return end
 			local idx, recs = BossFxNet.read(reader)
 			local ent = Entity(idx)
-			if IsValid(ent) and (ent:GetClass() == "kh2sora_boss" or ent:GetClass() == "kh2sora_bossally") then KH2Sora.BossFxEvents(ent, recs) end
+			if IsValid(ent) and (ent:GetClass() == "kh2sora_boss" or ent:GetClass() == "kh2sora_bossally" or ent.kh2sora_mob) then KH2Sora.BossFxEvents(ent, recs) end
 		end)
 		-- all the boss's events as text (sv_boss.lua sends them with kh2sora_debug_boss 1 only)
 		net.Receive("kh2sora_boss_ev", function()

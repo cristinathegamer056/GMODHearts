@@ -12,7 +12,11 @@
 --           costumes, roxas_outfits = { [key] = bool } (this build's for Sora, for Roxas; nil = none), form_clothes (this build has Roxas's), anti_form (it has Anti Form), spike_tags (another addon's names are up), other_mode (not Sandbox nor made from it),
 --           boards = { [deck] = bool } (this build's; nil = no skateboard), board_on = he rides, board_no = why he cannot get on (core/board.lua WHY),
 --           bosses, boss_who, boss_fight, boss_in (I am in it), boss_others (somebody else is), down, duel (the page "Boss battles": core/bosspage.lua) }
---   The page "Boss battles" has no fixed rows: one per fight in the server's list (env.bosses), found by the search too; over them, while a fight is on, the ways out of it. A row with call = true
+--           songs() -> { { file, why } .. } the player's own songs (cl_ownsong.lua), song_test() -> the boss whose song is tried now,
+--           enemies, enemy_who: Heartless and Nobodies stand on that page too, under the bosses (core/mobpage.lua)
+--   The page "Boss battles" has no fixed rows: one per fight in the server's list (env.bosses), found by the search too; over them, while a fight is on, the ways out of it; under them the
+--     host's difficulty for all bosses, the row of the page Gameplay once more (twin = true: the search has the other one), and the
+--     player's own songs (songRows). A row with call = true
 --     (it calls a boss, or ends a fight) needs a press of its own: not the one that opened the menu, turned the page or left the search box (ev.hold = a confirm
 --     button is down), and not one meant for a boss who has just gone from under the cursor
 --   row.on = a switch without which the row is not there at all; row.anyway = the reset of its page takes it back also while it is grey
@@ -25,21 +29,24 @@
 --     cat (a page's number), drop (an entry of the open list), n = steps at once, to = a slider's new value
 --     out = { run = { command .. } | nil, sound, close, set = { row, value }, later = send it when it stands still }
 --   SetMenu.hold(st, new, held, now) -> "tap" | "hold" | nil      one button with two meanings
-local HostSet, Forms, MenuStyle, Magic, Character, Costume, BossPage, NameTag, Town, Board
+local HostSet, Forms, MenuStyle, Magic, Character, Costume, BossPage, NameTag, Town, Board, OwnSong
+local MobPage, MobCap, Difficulty -- Heartless and Nobodies
 if include then
 	NameTag = include("kh2sora/core/nametag.lua")
 	Character, Costume = include("kh2sora/core/character.lua"), include("kh2sora/core/costume.lua")
 	HostSet, Forms = include("kh2sora/core/hostset.lua"), include("kh2sora/core/forms.lua")
 	MenuStyle, Magic = include("kh2sora/core/menustyle.lua"), include("kh2sora/core/magic.lua")
-	BossPage = include("kh2sora/core/bosspage.lua")
+	BossPage, OwnSong = include("kh2sora/core/bosspage.lua"), include("kh2sora/core/ownsong.lua")
 	Town, Board = include("kh2sora/core/town.lua"), include("kh2sora/core/board.lua")
+	MobPage, MobCap, Difficulty = include("kh2sora/core/mobpage.lua"), include("kh2sora/core/mobcap.lua"), include("kh2sora/core/difficulty.lua")
 else
 	NameTag = require("kh2sora.core.nametag")
 	Character, Costume = require("kh2sora.core.character"), require("kh2sora.core.costume")
 	HostSet, Forms = require("kh2sora.core.hostset"), require("kh2sora.core.forms")
 	MenuStyle, Magic = require("kh2sora.core.menustyle"), require("kh2sora.core.magic")
-	BossPage = require("kh2sora.core.bosspage")
+	BossPage, OwnSong = require("kh2sora.core.bosspage"), require("kh2sora.core.ownsong")
 	Town, Board = require("kh2sora.core.town"), require("kh2sora.core.board")
+	MobPage, MobCap, Difficulty = require("kh2sora.core.mobpage"), require("kh2sora.core.mobcap"), require("kh2sora.core.difficulty")
 end
 
 local SetMenu = {}
@@ -67,7 +74,8 @@ SetMenu.GROUPS = {
 	{ "Keyblades and abilities", "keyblades", "abilities_a", "abilities_b", "abilities_c", "support" },
 	{ "Magic and items", "magic", "curefriends", "magic2", "reflectrepel", "mpabil", "formmagic", "items" },
 	{ "Players and weapons", "duel", "pvp", "costumes", "formclothes", "nametags", "weapons" },
-	{ "Bosses", "bosses", "axel" }, -- plan 2 Task 7
+	{ "Bosses", "bosses", "axel", "sephiroth", "bossvisit" }, -- plan 2 Task 7
+	{ "Heartless and Nobodies", "enemies", "town_enemies" }, -- plan 2026-12-26 heartless-nobodies, T7
 	{ "Speed", "fastcode" },
 }
 
@@ -85,6 +93,24 @@ local function serverSet(env) return string.lower(env.str("kh2sora_keyblade")) e
 local function shortcuts(env) return Magic.shortcuts(env.str("kh2sora_magic_shortcuts"), isOn(env)("kh2sora_feature_magic2")) end
 
 SetMenu.MUSIC = { { "-1", "Only in boss fights" }, { "1", "Always" }, { "0", "Off" } } -- kh2sora_music (cl_music.lua); the first = how it starts
+
+-- one of the two difficulties (core/difficulty.lua), its numbers beside the names
+local function difficulty(name, r)
+	local cvar = "kh2sora_" .. name
+	r.kind, r.id, r.host, r.cvar, r.words = "list", name, true, cvar, "beginner standard proud critical easy hard damage"
+	r.get = function(env) return ("%d"):format(Difficulty.clean(env.str(cvar))) end
+	r.options = function()
+		local o = {}
+		for i, d in ipairs(Difficulty.LIST) do o[i] = { tostring(i - 1), d.label, hint = ("theirs %d %%, yours %d %%"):format(d.taken, d.dealt) } end
+		return o
+	end
+	r.args = function(_, v) return { "kh2sora_menu_" .. name, v } end
+	return r
+end
+local function bossDifficulty()
+	return difficulty("boss_difficulty", { label = "Boss difficulty", need = "bosses",
+		help = "How hard every boss hits, and on Beginner and Critical how hard you hit him. A change counts from the next fight on. Not for Heartless and Nobodies." })
+end
 
 function SetMenu.rows()
 	local R, cat, head = {}, nil, nil
@@ -151,6 +177,15 @@ function SetMenu.rows()
 		why = function(env) return isOn(env)("kh2sora_keyblade_lock") and "The host gives everyone the same Keyblade." or nil end,
 		back = function(env) return { { "kh2sora_menu_keyblade", serverSet(env) }, { "kh2sora_my_keyblade", "" } } end }) -- none of his own again
 	own("check", "crown", "Wear the crown", "kh2sora_crown", { help = "The little crown on Sora's head." })
+	add("list", "feet", "Feet on stairs and slopes", { cvar = "kh2sora_feet", on = "kh2sora_feature_feet", words = "knee leg stand float ground hill step",
+		help = "The foot on the higher step is raised and the knee bends. Our softer way: gentler, and the whole shoe lies on the step or slope. In Kingdom Hearts II the shoe stays level, and its tip may go into the ground. Only on your own screen.",
+		get = function(env) local n = tonumber(env.str("kh2sora_feet")) return n and n >= 0 and n <= 3 and tostring(math.floor(n)) or "1" end,
+		options = function(env)
+			local o = { { "1", "Our softer way" }, { "2", "Exactly as in Kingdom Hearts II" }, { "0", "Off" } }
+			if tonumber(env.str("kh2sora_feet")) == 3 then table.insert(o, 3, { "3", "Both feet when standing" }) end -- (chosen in the console)
+			return o
+		end,
+		args = function(_, v) return { "kh2sora_feet", v } end })
 	own("check", "float", "Sora floats when beaten", "kh2sora_float", { help = "As on Kingdom Hearts II's Game Over screen. Off: he falls as a ragdoll. Only for you, and everyone sees it." })
 	own("check", "face", "Faces move", "kh2sora_face", { hint = "they blink and speak", help = "Sora, Roxas and Axel blink, and their mouths move when they speak." })
 	add("button", "welcome", "Welcome", { button = "Show the welcome", leaves = true, words = "Show the welcome tutorial help controls buttons new player start cards", -- cl_welcome.lua
@@ -261,7 +296,9 @@ function SetMenu.rows()
 	own("check", "smooth", "Smoother KH2 effects", "kh2sora_fx_smooth",
 		{ help = "Draws Kingdom Hearts II's effects between their own 30 steps a second. Off is how the game looks." })
 	own("slider", "fxbright", "Brightness of the light effects", "kh2sora_fx_bright", { lo = 40, hi = 100, step = 5,
-		help = "100 is as in Kingdom Hearts II. Lower it if bright maps or Data Axel's fire blind you: the fire gets softer, but it still flickers. Only on your own screen." })
+		help = "100 is as in Kingdom Hearts II. Lower it if bright maps, Data Axel's fire or Sephiroth's pillars and meteors blind you: they get softer, but they still flicker. Only on your own screen." })
+	own("slider", "enemy_effects", "Enemies with effects at once", "kh2sora_enemy_effects", { on = "kh2sora_feature_enemies", lo = 0, hi = 60, words = "heartless nobodies slow lag performance speed fps", -- cl_mob.lua
+		help = "Of how many Heartless and Nobodies you see the effects, the nearest first. Lower it if many of them make your PC slow. Only on your own screen." })
 	own("check", "fastcode", "More room for fast code", "kh2sora_fast_code",
 		{ help = "Makes Kingdom Hearts II's effects run much faster. It counts for all your addons. Switch it off if another addon has trouble. Only for the 64-bit Garry's Mod." })
 	add("list", "standin", "Model for Soras without a build", { cvar = "kh2sora_standin_model",
@@ -279,7 +316,7 @@ function SetMenu.rows()
 	head = "Boss fights" -- each player's own (the host's are on the page Gameplay)
 	-- cl_arena.lua makes and reads the setting
 	add("list", "bossarena", "Boss arena", { cvar = "kh2sora_boss_arena", words = "bosses floor stage",
-		help = "Where you see a boss fight: in the boss's own arena (Roxas: stained glass in the dark, Axel: a room of fire), or on your map. In the hidden arena you always see the boss's own arena. It works at once. Only on your own screen.",
+		help = "Where you see a boss fight: in the boss's own arena (Roxas: stained glass, Axel: a room of fire, Sephiroth: The Dark Depths), or on your map. In the hidden arena you always see the boss's own arena. Works at once, on your screen only.",
 		why = function(env) return env.def("kh2sora_boss_arena") == nil and "This version has no boss arenas." or nil end,
 		get = function(env) return tonumber(env.str("kh2sora_boss_arena")) == 0 and "0" or "1" end,
 		options = function() return { { "1", "Boss's own arena" }, { "0", "Normal map" } } end,
@@ -309,6 +346,20 @@ function SetMenu.rows()
 		args = function(_, v) return { "kh2sora_town_names", v } end })
 	own("check", "bossintro", "Camera shot when a boss fight starts", "kh2sora_boss_intro",
 		{ help = "KH2's own camera shots before the boss attacks. Any action button skips them. Only for you. Off: you are still put in front of him, and he takes no damage for the first 5 seconds." })
+	-- the extras of Sephiroth's fight, ours: cl_bossmood.lua makes the settings
+	add("list", "bossentrance", "Sephiroth's entrance", { cvar = "kh2sora_boss_entrance", on = "kh2sora_feature_sephiroth", words = "camera start scene sword",
+		help = "The camera when his fight starts: Kingdom Hearts II's own, or ours, which goes up along his sword to his face. Not from Kingdom Hearts II. Only on your own screen.",
+		why = function(env) return num(env, "kh2sora_boss_intro") == 0 and "Only with the camera shot when a boss fight starts." or nil end,
+		get = function(env) return env.str("kh2sora_boss_entrance") == "own" and "own" or "kh2" end,
+		options = function() return { { "kh2", "KH2's own" }, { "own", "Along his sword" } } end,
+		args = function(_, v) return { "kh2sora_boss_entrance", v } end })
+	own("check", "bossfeathers", "More feathers for Sephiroth", "kh2sora_boss_feathers", { on = "kh2sora_feature_sephiroth", words = "black wing effects",
+		help = "Black feathers also fall when his fight starts and when he is beaten. Not from Kingdom Hearts II. Only on your own screen." })
+	add("list", "bossmood", "Sephiroth's last moments", { cvar = "kh2sora_boss_mood", on = "kh2sora_feature_sephiroth", words = "music song volume louder dark darker room mood",
+		help = "When he has little health left, his song gets a little louder, up to your own music volume, and the room a little darker. Not from Kingdom Hearts II. Only on your own screen.",
+		get = function(env) local n = num(env, "kh2sora_boss_mood") return n >= 1 and n <= 3 and tostring(math.floor(n)) or "0" end,
+		options = function() return { { "0", "Off" }, { "1", "Song and room" }, { "2", "Only the song" }, { "3", "Only the room" } } end,
+		args = function(_, v) return { "kh2sora_boss_mood", v } end })
 	own("check", "bosshints", "Hints in a boss fight", "kh2sora_boss_hints", { words = "tips help axel fire floor beat",
 		help = "When a boss is down to his last health and your hits no longer beat him, a message tells you once in the fight what to do. Only for you." })
 
@@ -379,18 +430,36 @@ function SetMenu.rows()
 		options = function() return { { "-1", "Automatic" }, { "0", "Everyone" }, { "1", "Only admins" } } end,
 		args = function(_, v) return { "kh2sora_menu_boss_admins", v } end,
 		help = "Automatic: everyone in a game that a player hosts, only admins on a dedicated server. Everyone in the ring can fight him, whoever called him." })
+	local hard = bossDifficulty()
+	add(hard.kind, hard.id, hard.label, hard)
 	own("slider", "boss_level", "Level of a Story boss", "kh2sora_boss_level", { host = true, dev = true, need = "bosses", cmd = "kh2sora_menu_boss_level", lo = 1, hi = 99,
 		help = "How strong a Story boss is. It starts at 49. Data bosses always stay at 99." })
 	own("slider", "sora_level", "Sora's level in Story fights", "kh2sora_sora_level", { host = true, dev = true, need = "bosses", cmd = "kh2sora_menu_sora_level", lo = 1, hi = 99,
 		help = "Sora's own Strength and Defense from Kingdom Hearts II for that level, only against Story bosses." })
 	own("slider", "sora_level_data", "Sora's level in Data fights", "kh2sora_sora_level_data", { host = true, need = "bosses", cmd = "kh2sora_menu_sora_level_data", lo = 1, hi = 99,
-		help = "Sora's own Strength, Defense and health from Kingdom Hearts II for that level. At a low level a Data boss's hits take far more of your health: 99 by default." })
+		help = "Sora's own Strength, Defense and health from Kingdom Hearts II for that level. At a low level a Data boss's hits take far more of your health: 99 by default. It counts against Sephiroth too." })
 	own("slider", "power_boosts", "Power Boosts", "kh2sora_power_boosts", { host = true, need = "bosses", cmd = "kh2sora_menu_power_boosts", lo = 0, hi = 100,
 		help = "Kingdom Hearts II's item: +1 Strength each, for every Sora, only in boss fights. 0 is a Sora who used none. Against a Data boss at level 99 the first few (5 with the Kingdom Key) and all over about 25 change nothing." })
 	own("slider", "boss_ring", "Size of the boss ring", "kh2sora_boss_ring", { host = true, need = "bosses", cmd = "kh2sora_menu_boss_ring", lo = 200, hi = 3000, drag = 50,
-		help = "The ring's radius. Fighters cannot leave it, and other players cannot come in. Data Axel's ring always has KH2's size." })
+		help = "The ring's radius. Fighters cannot leave it, and other players cannot come in. Data Axel's and Sephiroth's rings always have KH2's size." })
 	own("slider", "boss_max", "Most fighters in one ring", "kh2sora_boss_max", { host = true, need = "bosses", cmd = "kh2sora_menu_boss_max", lo = 1, hi = 8,
 		help = "The player who calls the boss, and the Sora and Roxas players nearest the boss when the ring forms. The others watch from outside." })
+	head = "Heartless and Nobodies" -- plan 2026-12-26 heartless-nobodies, T7 and T21 (sv_mobcall.lua sets them). Not there while they are switched off
+	local ENEMIES = "kh2sora_feature_enemies"
+	own("slider", "enemy_level", "Level of the enemies", "kh2sora_enemy_level", { host = true, on = ENEMIES, cmd = "kh2sora_menu_enemy_level", lo = 1, hi = 99,
+		help = "Kingdom Hearts II's own strength and health for that level. It starts at 1. A change counts for those who come from now on. They do not get more health when more players fight." })
+	add("list", "enemy_difficulty", "Enemy difficulty", difficulty("enemy_difficulty", { on = ENEMIES,
+		help = "How hard Heartless and Nobodies hit, and on Beginner and Critical how hard you hit them. Not for bosses." }))
+	add("list", "enemy_limit", "How many at once", { host = true, on = ENEMIES, cvar = "kh2sora_enemy_limit", words = "limit most number enemies",
+		get = function(env) return env.str("kh2sora_enemy_limit") end,
+		options = function() return { { tostring(MobPage.KH2), ("Like KH2 (%d)"):format(MobPage.KH2) }, { "100", "100" }, { "200", "200" } } end,
+		args = function(_, v) return { "kh2sora_menu_enemy_limit", v } end,
+		help = ("Strong enemies take more room than weak ones, as in Kingdom Hearts II: %d is 3 to 6 of them. More can make the game slow. Never more than %d enemies."):format(MobPage.KH2, MobCap.HEADS) })
+	add("list", "enemy_admins", "Who can call them", { host = true, on = ENEMIES, cvar = "kh2sora_enemy_admins", words = "admins spawn enemies",
+		get = function(env) return ("%d"):format(num(env, "kh2sora_enemy_admins")) end,
+		options = function() return { { "-1", "Automatic" }, { "0", "Everyone" }, { "1", "Only admins" } } end,
+		args = function(_, v) return { "kh2sora_menu_enemy_admins", v } end,
+		help = "Automatic: everyone in a game that a player hosts, only admins on a dedicated server. They attack every player, whoever called them." })
 	head = "Twilight Town" -- town plan Task 12 (sv_town.lua). Not there while the town is switched off
 	add("list", "town_day", "The Sandlot", { host = true, on = "kh2sora_feature_town", cvar = "kh2sora_town_day", words = "twilight town struggle stage",
 		get = function(env) return num(env, "kh2sora_town_day") ~= 0 and "1" or "0" end,
@@ -449,12 +518,41 @@ function SetMenu.rows()
 	return R
 end
 
+-- the player's own songs, below the fights: a row for each boss in the server's list who has one (OwnSong.SHOWN), then the folder; never sent to anybody
+local function songRows(list, out)
+	local n = #out
+	local function add(r)
+		r.cat, r.head, r.need = "bosses", "Your own music", "music"
+		out[#out + 1] = r
+	end
+	local function off(env) return num(env, "kh2sora_music") == 0 and "KH2 music is off (page Music and sound)." or nil end
+	for _, b in ipairs(OwnSong.SHOWN) do
+		if (";" .. list):find(";" .. b[1] .. "=", 1, true) then
+			local cvar = OwnSong.cvar(b[1])
+			add({ kind = "list", id = "song_" .. b[1], label = "Song in " .. b[2] .. "'s fight", cvar = cvar, words = "own custom music track mp3 ogg wav file", why = off,
+				help = "Kingdom Hearts II's own, or a song of yours from the folder below. Use music you own. Only you hear it. Videos and streams with it can be claimed.",
+				get = function(env) return env.str(cvar) end,
+				options = function(env) return OwnSong.options(env.songs and env.songs() or {}, env.str(cvar)) end,
+				args = function(_, v) return { cvar, v } end })
+			add({ kind = "button", id = "song_test_" .. b[1], label = "Try your song", words = "own custom music test play listen", args = function() return { "kh2sora_song_test", b[1] } end,
+				button = function(env) return env.song_test and env.song_test() == b[1] and "Stop" or "Play 15 seconds" end,
+				help = "Plays the song you picked, at your own music volume. With a text file for the loop you hear the place where it goes back.",
+				why = function(env) return off(env) or env.str(cvar) == "" and "Pick one of your own songs first." or env.boss_in and "Not during a boss fight." or nil end })
+		end
+	end
+	if #out > n then
+		add({ kind = "button", id = "song_folder", label = "The folder for your songs", button = "Show where it is", words = "own custom music mp3 ogg wav file", args = function() return { "kh2sora_song_folder" } end,
+			help = "Put .mp3, .ogg or .wav files there: garrysmod, data, kh2sora, music. The button makes the folder and tells you the way in a message. The readme in it says more." })
+	end
+end
+
 -- the page "Boss battles": the rows for the server's list as it is now (made again only when it changes)
 local calls, callsFor = {}, nil
 local function bossRows(env)
 	local list = env.bosses or ""
 	local ways = BossPage.ways({ fight = env.boss_fight, fights = env.boss_in, others = env.boss_others, admin = env.may_set })
-	local k = list .. (env.dev and "|dev" or "")
+	local mobs = env.enemies or "" -- Heartless and Nobodies (Global2 kh2sora_enemy_list: empty while they are switched off): under the bosses, so that a controller has them too
+	local k = list .. (env.dev and "|dev" or "") .. "|" .. mobs
 	for _, w in ipairs(ways) do k = k .. "|" .. w.id end
 	if k == callsFor then return calls end
 	calls, callsFor = {}, k
@@ -463,9 +561,26 @@ local function bossRows(env)
 	end
 	for _, f in ipairs(BossPage.fights(list, env.dev)) do
 		calls[#calls + 1] = { kind = "button", id = "boss_" .. f.name .. "_" .. f.mode, label = f.label, cat = "bosses", need = "bosses", button = "Start the fight", leaves = true, call = true,
-			help = BossPage.HELP, args = function() return BossPage.command(f.name, f.mode) end,
+			help = BossPage.help(f.name), args = function() return BossPage.command(f.name, f.mode) end,
 			why = function(e) return BossPage.why({ who = e.boss_who, admin = e.may_set, fight = e.boss_fight, sora = e.sora, down = e.down, duel = e.duel }) end }
 	end
+	if list ~= "" then
+		local r = bossDifficulty()
+		r.cat, r.twin = "bosses", true
+		calls[#calls + 1] = r
+	end
+	if mobs ~= "" then for _, r in ipairs(calls) do r.head = "Bosses" end end
+	songRows(list, calls) -- (under the bosses, over the enemies: they have a heading of their own)
+	if mobs == "" then return calls end
+	for _, g in ipairs(MobPage.groups(mobs)) do
+		for _, m in ipairs(g.kinds) do
+			calls[#calls + 1] = { kind = "button", id = "enemy_" .. m.name, label = m.label, cat = "bosses", head = g.label, button = "Call one", leaves = true, call = true, words = MobPage.TITLE,
+				help = MobPage.HELP, args = function() return MobPage.command(m.name) end,
+				why = function(e) return MobPage.refused(e.enemy_who, e.may_set) or e.down and MobPage.line("down") or nil end }
+		end
+	end
+	calls[#calls + 1] = { kind = "button", id = "enemy_clear", label = "Remove all", cat = "bosses", head = MobPage.TITLE, button = "Remove all", leaves = true, call = true,
+		help = "Sends Heartless and Nobodies away: the host and admins all of them, everybody else those he called.", args = function() return MobPage.CLEAR end }
 	return calls
 end
 
@@ -521,7 +636,7 @@ function SetMenu.find(rows, query, env)
 		if all then out[#out + 1] = r end
 	end
 	for _, c in ipairs(SetMenu.CATS) do -- in the pages' order
-		for _, r in ipairs(c.key == "bosses" and bossRows(env) or rows) do if r.cat == c.key and SetMenu.there(r, env) then try(r) end end
+		for _, r in ipairs(c.key == "bosses" and bossRows(env) or rows) do if r.cat == c.key and not r.twin and SetMenu.there(r, env) then try(r) end end
 	end
 	return out
 end
@@ -562,6 +677,7 @@ function SetMenu.follow(st, list)
 	if st.on_id and st.on_cur == st.cur and st.on_key == pageKey(st) and #list > 0 and not (r and r.id == st.on_id) then
 		st.lost = true
 		for i, x in ipairs(list) do if x.id == st.on_id then st.cur, st.lost = i, nil end end
+		if st.lost and st.cur > 1 and list[st.cur] and list[st.cur].twin then st.cur = st.cur - 1 end -- (the last boss went: on the one before him, not on their difficulty)
 	end
 	st.cur = math.max(1, math.min(st.cur, #list))
 	anchor(st, list)

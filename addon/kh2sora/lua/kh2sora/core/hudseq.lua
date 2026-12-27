@@ -39,6 +39,7 @@ local A_FLAGS, A_SG, A_F0, A_F1 = 1, 2, 3, 4
 local A_TX0, A_TX1, A_TY0, A_TY1, A_PX0, A_PX1, A_PY0, A_PY1 = 5, 6, 7, 8, 9, 10, 11, 12
 local A_RX0, A_RX1, A_RY0, A_RY1, A_RZ0, A_RZ1 = 13, 14, 15, 16, 17, 18
 local A_SC0, A_SC1, A_SX0, A_SX1, A_SY0, A_SY1 = 19, 20, 21, 22, 23, 24
+local A_EA, A_EB = 26, 28 -- the way from the first value to the last one (HudSeq.exact)
 local A_BX0, A_BX1, A_BY0, A_BY1, A_BXN, A_BYN = 29, 30, 31, 32, 33, 34
 local A_BLEND, A_COL0, A_COL1 = 35, 36, 37
 -- agroup row columns
@@ -158,10 +159,19 @@ local function part(data, seq, c, p, out)
 	out[#out + 1] = q
 end
 
+-- KH2's own curve (EXE, words 0x19 and 0x1B of the row, float): with t = the plain share and u = 1 - t,
+-- 1 - (u^3 + 3 u^2 t (1 - a) + 3 u t^2 (1 - b)). a = b = 1: off at once, slower and slower (1 - u^3); 0 and 0: t^3. The sine below is OpenKH's guess: the HUD was made and tried with
+-- it, so only a group that is asked for here (the command signs over bosses and enemies: user, 2026-12-26, "Yes, exactly like KH2") goes KH2's way
+-- The note is on the row itself (row.exact): each file that includes this one has a copy of its own of everything here, the art is one for all
 -- how far an animation is at frame f: the plain share, the eased one
 local function progress(a, f)
 	local span = a[A_F1] - a[A_F0]
 	local delta = span ~= 0 and (f - a[A_F0]) / span or 0 -- OpenKH: NaN for a 1-frame anim; 0 here
+	local ea, eb = a[A_EA], a[A_EB]
+	if a.exact and ea and eb and not has(a[A_FLAGS], F_LINEAR) then
+		local u = 1 - delta
+		return delta, 1 - (u * u * u + 3 * u * u * delta * (1 - ea) + 3 * u * delta * delta * (1 - eb))
+	end
 	return delta, has(a[A_FLAGS], F_LINEAR) and delta or (math.sin(delta * math.pi - math.pi / 2) + 1) / 2
 end
 
@@ -249,6 +259,15 @@ local function build(data, seq, ag, f, out, an) -- out / an: the tables to fill
 	local anchor = nil
 	for _, a in ipairs(anims) do anchor = anim(data, seq, ctx, a, out, anchor) end
 	return out, anchor
+end
+
+-- HudSeq.exact(data, seq, ag): this group goes KH2's own way from now on (its rows: progress). Before its first picture: only what this copy of the file kept is forgotten
+function HudSeq.exact(data, seq, ag)
+	local rows = type(data) == "table" and HudData.anims(data, seq, ag) or nil
+	if not rows then return end
+	for _, a in ipairs(rows) do a.exact = true end
+	local kept = qcache[data] and qcache[data][seq]
+	if kept then kept[ag] = nil end
 end
 
 function HudSeq.quads(data, seq, ag, f)

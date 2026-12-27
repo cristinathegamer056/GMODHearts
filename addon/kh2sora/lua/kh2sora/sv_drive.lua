@@ -50,6 +50,8 @@
 --   Kill hooks OnNPCKilled / PlayerDeath: the attacker a Sora (not the victim himself), the victim a living kind
 --     (Drive.fills: npc / nextbot / player / sora, as the hit gain) -> Orbs.drop(victim:GetMaxHealth(), is_player) orbs at
 --     the victim's centre (KH2Sora.OrbDrop; with orbMax live ones no more come, as in KH2: Orbs.room). Each is thrown up its own way (core/orbs.lua).
+--   KH2Sora.OrbSpawn(pos, drops) -> made     drops = Orbs.prizes' list: any sort whose switch is on, out of the one list of 256 (sv_prize.lua: HP and MP too)
+--   KH2Sora.OrbOn(sort) -> bool     Drive: kh2sora_feature_drive; HP: kh2sora_feature_enemies; MP: that and KH2Sora.MPOn()
 --   KH2Sora.OrbTake(ply, big): the one gain path (gainPts, as KH2Sora.DriveHit) with Orbs.points(big): in a form
 --     the orb gives form time (Drive.gain_form, EXE); a full gauge takes it for 0 (EXE). Each orb entity calls it once (server only; Orbs.taker gives one taker).
 --   kh2sora: ORB drop victim=%s small=%d big=%d by=%d     (by = the attacker's EntIndex)
@@ -330,28 +332,42 @@ function KH2Sora.OrbDraw(ply)
 	return d and d.items.draw or 0
 end
 
+local cvEnemies = GetConVar("kh2sora_feature_enemies")
+function KH2Sora.OrbOn(sort)
+	if sort == Orbs.DRIVE then return on() end
+	return cvEnemies ~= nil and cvEnemies:GetBool() and (sort ~= Orbs.MP or KH2Sora.MPOn())
+end
+
+function KH2Sora.OrbSpawn(pos, drops)
+	local room, made = Orbs.room(#liveOrbs(), math.huge), 0
+	for _, d in ipairs(drops) do
+		for _ = 1, KH2Sora.OrbOn(d.sort) and d.n or 0 do
+			if made >= room then return made end -- KH2's list is full
+			local e = ents.Create(ORB)
+			if not IsValid(e) then
+				KH2Sora.Log("ORB ERROR could not create %s", ORB)
+				return made
+			end
+			e.kh2sora_drop = true
+			e:SetPos(pos)
+			e:SetBig(d.big)
+			if d.sort ~= Orbs.DRIVE then e:SetSort(d.sort) end
+			e:Spawn()
+			if IsValid(e) then
+				orbs[#orbs + 1] = e
+				made = made + 1
+			end
+		end
+	end
+	return made
+end
+
 -- small + big orbs at pos (a Vector); victim = a class name for the log, by = the attacker's EntIndex. -> orbs made
 function KH2Sora.OrbDrop(pos, small, big, victim, by)
 	if not on() then return 0 end
 	small, big = math.max(0, math.floor(small or 0)), math.max(0, math.floor(big or 0))
-	local n = Orbs.room(#liveOrbs(), small + big) -- KH2 fills its list small ones first
-	if n == 0 then return 0 end
-	local made = 0
-	for i = 1, n do
-		local e = ents.Create(ORB)
-		if not IsValid(e) then
-			KH2Sora.Log("ORB ERROR could not create %s", ORB)
-			break
-		end
-		e.kh2sora_drop = true
-		e:SetPos(pos)
-		e:SetBig(i > small)
-		e:Spawn()
-		if IsValid(e) then
-			orbs[#orbs + 1] = e
-			made = made + 1
-		end
-	end
+	if Orbs.room(#liveOrbs(), small + big) == 0 then return 0 end
+	local made = KH2Sora.OrbSpawn(pos, { { sort = Orbs.DRIVE, big = false, n = small }, { sort = Orbs.DRIVE, big = true, n = big } }) -- KH2 fills its list small ones first
 	KH2Sora.Log("ORB drop victim=%s small=%d big=%d by=%d", tostring(victim), small, big, by or -1)
 	if cvTools and cvTools:GetBool() and isvector(pos) then
 		KH2Sora.Log("ORB drop at=%.1f,%.1f,%.1f", pos.x, pos.y, pos.z) -- debug (fix 1): the drop spot
@@ -397,10 +413,14 @@ end)
 
 local function removeOrbs()
 	for _, e in ipairs(ents.FindByClass(ORB)) do
-		e.taken = true
-		e:Remove()
+		if (e.sort or Orbs.DRIVE) == Orbs.DRIVE then -- (HP and MP orbs have their own switches)
+			e.taken = true
+			e:Remove()
+		end
 	end
-	orbs = {}
+	local keep = {}
+	for _, e in ipairs(orbs) do if (e.sort or Orbs.DRIVE) ~= Orbs.DRIVE then keep[#keep + 1] = e end end
+	orbs = keep
 end
 hook.Add("PostCleanupMap", "kh2sora_drive_orbs", function() orbs = {} end)
 

@@ -28,6 +28,7 @@ function Ehud.kind(ent)
 	if ent:IsPlayer() then return "player" end
 	if ent:IsNPC() then return "npc" end
 	if ent.IsNextBot and ent:IsNextBot() then return "nextbot" end
+	if ent.kh2sora_mob then return "npc" end -- (Heartless, Nobodies: the enemy bar; sv_mob.lua keeps their Health)
 	if ent.kh2sora_boss then return "boss" end -- (his bar is cl_bosshud.lua's, locked or not: Ehud.shows says no)
 	return "other"
 end

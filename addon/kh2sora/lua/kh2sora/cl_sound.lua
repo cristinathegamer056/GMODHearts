@@ -298,10 +298,10 @@ function Sound.play_spell(target, elem)
 	return ok and r.key or nil
 end
 
-function Sound.play_key(target, key, class)
+function Sound.play_key(target, key, class, owner) -- owner: the Sora whose Keyblade makes it (its own bank)
 	if not (cvFeature and cvFeature:GetBool()) or not check() then return false end
 	if not seOn and class ~= "voice" then return false end
-	return emit(target, key, class)
+	return emit(target, key, class, nil, owner)
 end
 
 -- plan 5 Task 7 (cl_bosssnd.lua). boss(name) -> this build's section gen/sounds.lua boss.<name> { se, voice, trig, len } | nil, why ("wait" =

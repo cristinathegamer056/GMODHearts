@@ -13,7 +13,7 @@ File (all little-endian):
           method 2 = a payload over CHUNK bytes: { u32 length, such an LZMA block } for every CHUNK raw bytes, so that the client
           can stop between two blocks (master review I5; all packs together grow 10%)
 Payload of one element:
-  u8 flags (1 bound, 2 loop, 4 recorded given, 8 some batch has ages, 16 up given, 32 half: r, g, b are KH2's own numbers, 128 = full (fxdata.half); without it 255 = full), i16 bone, u16 frames, [u16 recorded], [3 x i16 up / 32767: the
+  u8 flags (1 bound, 2 loop, 4 recorded given, 8 some batch has ages, 16 up given, 32 half: r, g, b are KH2's own numbers, 128 = full (fxdata.half); without it 255 = full, 64 the ages are halves of a frame), i16 bone, u16 frames, [u16 recorded], [3 x i16 up / 32767: the
      axis its upright batches (flag 4) turn about, their oy is then the way FORWARD; a pack without it is older: oy = up], u32 qpos, u32 qoff, u32 quv
      a quantized value v means v * q / 65536 (KH cm for x,y,z and ox,oy; texture units for u,v)
   u8 ntex, ntex x { u8 length, name }   texture names of the element ("" = none: the drawing side's plain material)
@@ -23,7 +23,7 @@ Payload of one element:
      a second draw of an older build, not drawn any more
      (8: ox = the width across its way, signed, oy = 0; fxdata.ribbon_rows) + 128 = has ages
      then 7 planes of n i16 (x, y, z, ox, oy, u, v) and 4 planes of n u8 (r, g, b, a), with flag 128 one more: how long the point has been
-     left behind, in quarters of a 60 Hz frame (fxdata.batch_rows)
+     left behind, in quarters of a 60 Hz frame, up to 63.75; of an element that has older ones and no ribbon (D-BOSS-271) in halves (fxdata.batch_rows)
      mode bit 0 = the i16 planes are deltas (mod 65536) to the same planes of batch j of the previous frame (same n), else values as they
      are; bit 1 = one i8 follows the mode: how much further from the camera the batch counts in depth, cm (- = nearer; fxpush), the picture
      staying as it is; bit 2 = three i16 instead: that shift along the owner's axes (x, y, z as the corners');
@@ -48,6 +48,7 @@ I16 = 32767
 RIBBON = 8        # a batch flag of the recording
 AGED = 128        # ours: one more plane, u8 x n: the ages
 AGE_STEPS = 4     # a frame
+LONG, LONG_STEPS = 64, 2    # element flag, and then so many
 
 
 def gmod_lzma(raw):
@@ -133,6 +134,9 @@ def encode_element(frames, bound, bone, loop, recorded, texnames, up=None, half=
     if len(texs) > 254:
         raise ValueError("more than 254 textures in one element")
     flags = (1 if bound else 0) | (2 if loop else 0) | (4 if recorded else 0) | (8 if any(b[2] & AGED for f in fr for b in f) else 0) | (16 if up else 0) | (32 if half else 0)
+    steps = AGE_STEPS
+    if flags & 8 and not any(b[2] & RIBBON for f in fr for b in f) and max((v[11] for v in allv if len(v) > 11), default=0) * AGE_STEPS > 255:
+        flags, steps = flags | LONG, LONG_STEPS
     out = bytearray(struct.pack("<BhH", flags, bone, len(fr)))
     if recorded:
         out += struct.pack("<H", recorded)
@@ -174,7 +178,7 @@ def encode_element(frames, bound, bone, loop, recorded, texnames, up=None, half=
             for c in range(7, 11):
                 out += bytes(int(v[c]) for v in vs)
             if fl & AGED:
-                out += bytes(min(255, int(round(v[11] * AGE_STEPS))) for v in vs)
+                out += bytes(min(255, int(round(v[11] * steps))) for v in vs)
             if deep:
                 out += struct.pack(f"<{n}h", *(max(-I16, min(I16, int(round(v[12] * Q_ONE / qo)))) for v in vs))
             cur.append(planes)
@@ -227,7 +231,7 @@ def decode_element(p):
     """payload -> {"bound", "loop", "bone", "recorded"?, "frames": [[(tex, blend, flags, [11-tuples][, push])]]} (mirror of core/fxpack.lua)"""
     flags, bone, nf = struct.unpack_from("<BhH", p, 0)
     q = 5
-    e = {"bound": bool(flags & 1), "loop": bool(flags & 2), "bone": bone}
+    e, steps = {"bound": bool(flags & 1), "loop": bool(flags & 2), "bone": bone}, LONG_STEPS if flags & LONG else AGE_STEPS
     if flags & 32:
         e["half"] = True
     if flags & 4:
@@ -266,7 +270,7 @@ def decode_element(p):
                 planes.append(w)
             cols = [p[q + c * n:q + (c + 1) * n] for c in range(4)]
             q += 4 * n
-            old = [(p[q + i] / AGE_STEPS,) for i in range(n)] if fl & AGED else [()] * n
+            old = [(p[q + i] / steps,) for i in range(n)] if fl & AGED else [()] * n
             q += n if fl & AGED else 0
             if deep:
                 old = [(o[0] if o else 0, z * qo / Q_ONE) for o, z in zip(old, struct.unpack_from(f"<{n}h", p, q))]

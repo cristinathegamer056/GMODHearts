@@ -132,7 +132,7 @@ class Record(unittest.TestCase):
             for _s, rows in f or []:
                 rows[:, 8] = 3
             return f
-        with mock.patch.dict(c.G, rec=src, pax={"obj/made": pax}), mock.patch.object(c, "TRAILS", set(range(256))):
+        with mock.patch.dict(c.G, rec=src, pax={"obj/made": pax}), mock.patch.object(c, "trails", lambda _fx: True):
             job = ("made.21", "obj/made", 21, None, 0)
             got = c.one(job)
             self.assertEqual(got[1], "PASS", got)
@@ -184,6 +184,92 @@ class Record(unittest.TestCase):
         self.assertEqual(sum("left out" in ln for ln in lines), 2)
         with self.assertRaises(ValueError):
             self.record({}, [21])
+
+
+class Whole(unittest.TestCase):
+    """an element of a boss's row `whole`: a ribbon of the kind the recorder cannot place, drawn by our player in both builds"""
+
+    def setUp(self):
+        self.raw = made.Play().ribbon(_09=2, _11=1)
+        self.pax = ppp.Pax(self.raw)
+
+    def drawn(self, body, n):
+        from gmod import fxtrail
+        return [(b[0], b[2], len(rows), int(fxtrail.rows_of(rows)[:, 8].max())) for f in fxtrail.frames_of(body, n, {}) for b, rows in f]
+
+    def test_only_when_asked(self):
+        for whole, want in ((False, []), (True, [(ppprec.NO_TEX, 9, 12, 4)])):
+            body, n, _raw, _cut = ppprec.one(self.pax, {}, 21, whole=whole)
+            self.assertEqual(self.drawn(body, n)[:1], want)
+
+    def test_on_the_recordings_picture(self):
+        """a PC recording holds a scrap of it or nothing: the scrap tells the picture's number"""
+        class Src:
+            def __init__(self, frames):
+                self.f = frames
+
+            def frames(self, name):
+                return self.f
+        n = ppprec.one(self.pax, {}, 21)[1]
+        with mock.patch.object(ppp.Player, "frame", self.pictured(ppp.Player.frame)):
+            scrap = [[]] * (n - 1) + [[((42,) + (0,) * 43, [(0,) * 14] * 3)]]
+            self.assertEqual({d[0] for d in self.drawn(ppprec.whole(Src(scrap), "made.21", self.pax, 21), n)}, {42})
+            for bad, why in (([[]] * n, "no picture"), (scrap[1:], "frames")):
+                with self.assertRaisesRegex(ValueError, why):
+                    ppprec.whole(Src(bad), "made.21", self.pax, 21)
+
+    def test_two_pictures_are_refused(self):
+        """our player uses two: the scrap's one number would go to both"""
+        n = ppprec.one(self.pax, {}, 21)[1]
+        src = mock.Mock(frames=lambda _n: [[]] * (n - 1) + [[((42,) + (0,) * 43, [(0,) * 14] * 3)]])
+        with mock.patch.object(ppp.Player, "frame", self.pictured(ppp.Player.frame, made.TEX0 + 1)), self.assertRaisesRegex(ValueError, "2 pictures of its own"):
+            ppprec.whole(src, "made.21", self.pax, 21)
+
+    @staticmethod
+    def pictured(play, *more):
+        """every draw on the made-up page; more: drawn once more on each of these"""
+        def frame(pl):
+            f = play(pl)
+            return f and [((t,) + tuple(s[1:]), rows) for t in (made.TEX0, *more) for s, rows in f]
+        return frame
+
+    def test_the_rows_name_them(self):
+        from boss import roster
+        self.assertEqual({b: r.whole for b, r in roster.BOSSES.items() if r.whole}, {"sephiroth": (44,)})
+        self.assertEqual(roster.SORA_WHOLE, {"obj/P_EX100_HTLF.a.us": (17,)})
+        self.assertEqual([roster.whole(rel) for rel in ("obj/N_HB630.a.us", "obj/B_EX390.a.us", "obj/P_EX100.a.us", "obj/P_EX100_HTLF.a.us")], [(44,), (), (), (17,)])
+
+    def test_the_convert_plays_them(self):
+        """a recorded element of any file with such a row, a boss's or Sora's; one that cannot be is said and keeps the recording's"""
+        from boss import roster
+        src, lines, asked = mock.Mock(effects=dict.fromkeys(["made.21", "made.21~6", "made.22", "bad.21", "gone.21"]), own={}), [], []
+
+        def whole(_src, name, _pax, ident, tail=None):
+            asked.append((name, ident, tail))
+            if name.startswith("bad"):
+                raise ValueError("2 pictures")
+            return "ours"
+        rows = {n: {"file": "obj/" + n.split(".")[0]} for n in src.effects}
+        with mock.patch.object(roster, "whole", lambda rel: (21,)), mock.patch.object(ppprec, "whole", whole), \
+                mock.patch.object(fxdata, "in_extract", lambda _kh2, rel: None if rel == "obj/gone" else self.raw):
+            fxdata.play_whole(src, "kh2", rows, lines.append)
+        self.assertEqual(asked, [("made.21", 21, None), ("made.21~6", 21, 6), ("bad.21", 21, None)])
+        self.assertEqual(src.own, {"made.21": "ours", "made.21~6": "ours"})
+        self.assertEqual([(s.startswith("WARNING fx: "), n in s) for s, n in zip(lines, ("bad.21", "gone.21"))], [(True, True)] * 2)
+        self.assertEqual(len(lines), 2)
+
+    def test_a_disc_build_asks_the_rows(self):
+        from boss import roster
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(roster, "whole", lambda rel: (21,) if rel == "obj/made" else ()):
+            for rel, raw in (("obj/made", self.raw), ("obj/other", self.raw), (ppprec.COMMON, made.dpd([]))):
+                p = os.path.join(t, "kh2_first", "original", *rel.split("/"))
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "wb") as f:
+                    f.write(raw)
+            b = os.path.join(t, "a.bin")
+            ppprec.record(t, b, b + ".json", {"made": "obj/made", "other": "obj/other"}, {"elements": {"made": [21], "other": [21]}, "tails": {}}, jobs=1, log=lambda s: None)
+            src = fxdata.Phf2(b)
+            self.assertEqual([any(src.frames(n)) for n in ("made.21", "other.21")], [True, False])
 
 
 class KeepList(unittest.TestCase):

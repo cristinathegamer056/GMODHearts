@@ -84,7 +84,16 @@ RUNTIME_VOICES = ("20",)
 RUNTIME_KEYS = ("se/se500.win32.scd#10",)
 # The bosses' own banks (builder/boss/roster.py), every playable sound: no sfx tool knows them (plan 5 Task 7; DATA B_EX390.a.us types 31 / 34: Roxas,
 # 67 + 22 on the PC). builder/gmod/sounddata.py boss_section. "loop" is kept on them (se393 #63). SE_BANK: object -> the bank number of its .a.us (type 31)
-SE_BANK = {"B_EX390": 393, "B_EX110_LV99": 262}
+# Heartless and Nobodies (builder/boss/mobs.py) the same way; they have no voice bank
+SE_BANK = {"B_EX390": 393, "B_EX110_LV99": 262, "N_HB630": 363, "M_EX020": 201, "M_EX990": 214, "M_EX010": 200, "M_EX420": 236}
+# TRACK_BANKS: the PC banks whose sounds are played by their tracks (../scdtracks.py), where that is more than their first clip (its needs): several clips at once, KH2's
+# dice, a random pitch, a late start. Sephiroth's, Roxas', Axel's, se000, the one for all (a boss's defeat, Sora's, spells), and the four enemies'
+# (Shadow, Dusk, Soldier, Neoshadow: nearly every sound of theirs has a random pitch). LONG: {an endless sound with a
+# start of its own: s}, made so long that it outlasts its effect: the client could only begin it again from the start. DATA Sephiroth's script, run offline:
+# Meteor's (his element 36) lives 763 GFR in every run, + 0.5 s to go out. Roxas' (his element 16, a beam): left over in his files, only acts whose motion 212
+# he has not got begin it (DATA B_EX390.bdx, .mset), so its length is ours
+TRACK_BANKS = tuple("se/se%s.win32.scd" % n for n in ("363", "393", "262", "000", "201", "214", "200", "236"))
+LONG = {"se/se363.win32.scd#27": 14, "se/se393.win32.scd#63": 6}
 RUNTIME_BANKS = ()
 for _b in roster.BOSSES.values():
     if _b.obj in SE_BANK:
@@ -343,9 +352,16 @@ def mine(kh2, tables, effects, system, trigdir, sumdata, work, keep=False, cache
         r = dict(full[k])
         loop = r.pop("_loop_flag") and (k in sys_keys or not LOOP_ONLY_SYSTEM or k.split("#")[0] in RUNTIME_BANKS)
         e = {x: r[x] for x in ("file", "rate", "channels", "volume")}
-        if loop:
+        if k in LONG:
+            e["long"] = LONG[k]
+        elif loop:
             e["loop"] = True
         e.update({x: r[x] for x in ("scd", "stream", "subsong", "codec")})
+        bank, _, i = k.partition("#")
+        if bank in TRACK_BANKS and e["codec"] == "adpcm":
+            import scdtracks
+            if k in LONG or scdtracks.needs(cache.get(bank)[1].d, int(i)):
+                e.update(codec="scdtracks", rate=scdtracks.RATE)
         sounds[k] = e
     sha = {}
     if getattr(cache, "is_ps2", False):

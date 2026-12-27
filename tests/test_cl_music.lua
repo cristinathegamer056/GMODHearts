@@ -677,12 +677,15 @@ check.run("the town, a channel of its pair dies: boss songs go on", function()
 	fight(ROXAS); check.eq(chan("066_i") and chan("066_i").st, 1)
 end)
 
-check.run("the town, a boss's song fails (does not open, or dies): one try a fight, then the town's music again, the next fight plays it", function()
+check.run("the town, a boss's song fails (does not open, or dies again after it was started again): no more tries in that fight, then the town's music again, the next fight plays it", function()
 	for _, how in ipairs({ "open", "dies" }) do
 		townBoot(); local bad = failing({ how == "open" and "066_l" or nil }); frames(2); loaded(); frames(5)
 		fight(ROXAS)
-		if how == "dies" then chan("066_i").gone = true end
-		frames(120); check.eq(#files, 6, how); check.eq(said("ERROR"), 1, how); check.eq(KH2Sora.MusicStatus(), "Error, see the console", how)
+		if how == "dies" then
+			chan("066_i").gone = true; frames(3); loaded(); frames(5); check.eq(chan("066_i") and chan("066_i").st, 1, "once more"); check.eq(said("ERROR"), 0)
+			chan("066_i").gone = true
+		end
+		frames(120); check.eq(#files, how == "dies" and 8 or 6, how); check.eq(said("ERROR"), 1, how); check.eq(KH2Sora.MusicStatus(), "Error, see the console", how)
 		bad[1] = nil
 		fight(nil); check.eq(chan("052_i") and chan("052_i").st, 1, how); check.eq(alive(), 4, how)
 		fight(ROXAS); check.eq(chan("066_i") and chan("066_i").st, 1, how); check.eq(alive(), 2, how)
@@ -735,4 +738,16 @@ end)
 check.run("an init line makes the setting: on at the start, saved, 0 or 1", function()
 	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local s = f:read("*a"); f:close()
 	check.eq(s:find('CreateClientConVar("kh2sora_town_music", "1", true, false,', 1, true) ~= nil, true)
+end)
+
+-- Sephiroth plan Task 19: his song a little louder near his end (cl_bossmood.lua)
+check.run("the feeling's part of the volume: on a boss's song only, on top of the slider; it goes out from where it was", function()
+	bossBoot(); cvars.kh2sora_music_volume = 0.6
+	local x = 0.9
+	KH2Sora.BossMoodSong = function() return x end
+	frames(2); loaded(); frames(5); check.near(chan("052_i").vol, 0.45, 1e-6, "the world's music: as it is")
+	me.boss = ROXAS; frames(1); loaded(); frames(2); check.near(chan("066_i").vol, 0.45 * 0.9, 1e-6)
+	x = 1; frames(1); check.near(chan("066_i").vol, 0.45, 1e-6, "his slider, no more")
+	x = 0.9; frames(1); me.boss, x = nil, 1; frames(3)
+	local v = chan("066_i").vol; check.eq(v <= 0.45 * 0.9, true, "the fight is lost: no step up in what fades out"); check.eq(v > 0.3, true)
 end)

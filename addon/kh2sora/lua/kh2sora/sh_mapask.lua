@@ -77,10 +77,10 @@ local function not_ground(ent)
 	return own == nil or own(ent)
 end
 local function walls(set, ask)
-	local filter = ask.filter
+	local filter, was = ask.filter, own -- (was: the engine may work a body out in the middle of a line, and what hangs on it asks another: cl_feet.lua)
 	if ask.mask and (filter == nil or type(filter) == "function") then own, ask.filter = filter, not_ground end
 	local tr = first(util.TraceLine, ask) or ask.output
-	own, ask.filter = nil, filter
+	own, ask.filter = was, filter
 	local a, b = ask.start, ask.endpos
 	local t, kind, nx, ny, nz = KH2Sora.TownRay(set, a, b)
 	if not t or tr.StartSolid or tr.Hit and tr.Fraction <= t then return tr end

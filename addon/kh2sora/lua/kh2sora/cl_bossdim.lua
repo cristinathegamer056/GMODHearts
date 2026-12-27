@@ -2,27 +2,34 @@
 -- script L8996, L9506; EXE). Only the map and his room, no figure and no effect: KH2 multiplies the map's colour.
 -- The records come from the server (core/bossfxnet.lua `light`; cl_bossfx.lua -> cl_bosssnd.lua hand them on, whatever the effects' and sounds' switches are)
 -- and count at the drawn time, as all of him. This file only knows how dark it is; cl_limit.lua multiplies it with a Limit's and a Drive's and paints it, KH2Sora.MapDim gives the product to the glass and the room (cl_arena.lua).
--- On the screens of his fighters only (a watcher builds on the same map): KH2Sora.BossOf. Gone with that at once, however the fight ends.
+-- Several at once: each comes and goes by itself and all are multiplied (EXE): Sephiroth's Flash (48) or Meteor (64, 48, 80) in his last phase (96).
+-- On the screens of his fighters only (a watcher builds on the same map): KH2Sora.BossOf. Gone with that at once, however the fight ends; a boss of core/bossgen.lua LIGHT_STAYS keeps
+-- his for the end scene and the game over, as KH2 does. A light is sent once: for KEEP s without the fight (a full update) it is only not shown, and here again after that.
 --   KH2Sora.BossDimEvents(ent, recs)    a message of his; everything but `light` is passed over
 --   KH2Sora.BossDim() -> r, g, b of 128 | nil = as it is
 --   KH2Sora.BossDimDrop()               the light that is on now is gone; the next one counts again
 if not CLIENT then return end
 KH2Sora = KH2Sora or {}
 local OP = include("kh2sora/core/bossfxnet.lua").OP
+local BossGen, Play = include("kh2sora/core/bossgen.lua"), include("kh2sora/core/bossfxplay.lua")
 
 local FULL = 128
-local his = nil -- { ent, recs = those still to come, on = the light that is on, from, to = { r, g, b }, t, n = GFR }
+local KEEP = 0.5 -- s (ours)
+local his = nil -- { ent, recs = those still to come, on = { [handle] = { c = { r, g, b }, a -> b = how much of it, 0 .. 1, t0, n = GFR } }, gone = since when his fight is not here, scene (Play.age's) }
 
 local function mine(ent)
 	local me = LocalPlayer()
-	return IsValid(ent) and IsValid(me) and KH2Sora.BossOf(me) == ent
+	if not (IsValid(ent) and IsValid(me)) then return false end
+	if KH2Sora.BossOf(me) == ent then return true end
+	return his ~= nil and his.ent == ent and ent.GetBossName ~= nil and BossGen.LIGHT_STAYS[ent:GetBossName()] == true
+		and (KH2Sora.BossScene ~= nil and KH2Sora.BossScene(me) ~= nil or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0)
 end
 
 function KH2Sora.BossDimEvents(ent, recs)
 	for _, rec in ipairs(recs) do
 		if rec.op == OP.light then
 			if not mine(ent) then return end
-			if not his or his.ent ~= ent then his = { ent = ent, recs = {}, from = { FULL, FULL, FULL }, to = { FULL, FULL, FULL }, t = 0, n = 1 } end
+			if not his or his.ent ~= ent then his = { ent = ent, recs = {}, on = {} } end
 			his.recs[#his.recs + 1] = rec
 		end
 	end
@@ -30,29 +37,36 @@ end
 
 function KH2Sora.BossDimDrop() his = nil end -- cl_limit.lua: the paint failed
 
-local function colour(h, t)
-	local k = math.max(0, math.min(1, (t - h.t) * 60 / h.n))
-	local a, b = h.from, h.to
-	return a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k
-end
+local function weight(h, l, t) return l.a + (l.b - l.a) * math.min(1, Play.age(l, t, h.scene) / l.n) end
+local function gfr(n) return n > 2 and n or 1 end -- (EXE)
 
 function KH2Sora.BossDim()
 	local h = his
 	if not h then return nil end
-	if not mine(h.ent) then
-		his = nil
+	local t = KH2Sora.BossDrawnTime()
+	local ok = mine(h.ent)
+	if h.gone and t - h.gone >= KEEP then ok = false end
+	if not ok then
+		h.gone = h.gone or t
+		if t - h.gone >= KEEP then his = nil end
 		return nil
 	end
-	local t = KH2Sora.BossDrawnTime()
+	h.gone = nil
+	local slow = h.ent.GetSlow and h.ent:GetSlow() or 0
+	if slow > 0 then Play.slow(h, slow) end
 	while h.recs[1] and h.recs[1].t <= t do
 		local rec = table.remove(h.recs, 1)
-		if not rec.out or rec.handle == h.on then -- (the end of a light another one has replaced: nothing)
-			h.from = { colour(h, rec.t) } -- from where it is (EXE)
-			h.to, h.t, h.n = { rec.r, rec.g, rec.b }, rec.t, rec.n > 2 and rec.n or 1 -- (EXE)
-			h.on = not rec.out and rec.handle or nil
+		local l = h.on[rec.handle]
+		if not rec.out then h.on[rec.handle] = { c = { rec.r, rec.g, rec.b }, a = 0, b = 1, t0 = rec.t, n = gfr(rec.n) } -- (EXE)
+		elseif l then l.a, l.b, l.t0, l.n = weight(h, l, rec.t), 0, rec.t, gfr(rec.n) end -- from where it is (EXE)
+	end
+	local r, g, b = FULL, FULL, FULL
+	for handle, l in pairs(h.on) do
+		local w = weight(h, l, t)
+		if w <= 0 and l.b == 0 then h.on[handle] = nil else
+			r, g, b = r * (1 + (l.c[1] / FULL - 1) * w), g * (1 + (l.c[2] / FULL - 1) * w), b * (1 + (l.c[3] / FULL - 1) * w)
 		end
 	end
-	local r, g, b = colour(h, t)
 	if r == FULL and g == FULL and b == FULL then return nil end
 	return r, g, b
 end

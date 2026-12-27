@@ -22,8 +22,11 @@
 --   The points = where to aim at anybody: a boss's lock-on part, moved as his box is (sv_boss.lua: where his body is drawn; along the
 --       world's axes, so his yaw does not turn it); anybody else's WorldSpaceCenter, in both
 --   Actor.point_at(ent, pos)                 a boss's point if he stood at pos (cl_boss.lua)
-local Units
-if include then Units = include("kh2sora/core/units.lua") else Units = require("kh2sora.core.units") end
+-- Heartless and Nobodies (entities/kh2sora_mob.lua) are bosses for every question here, with their own rows (core/mobrows.lua). ent.kh2sora_mob is for who
+-- means the one boss of a fight
+local Units, Mobs
+if include then Units, Mobs = include("kh2sora/core/units.lua"), include("kh2sora/core/mobrows.lua").ROWS
+else Units, Mobs = require("kh2sora.core.units"), require("kh2sora.core.mobrows").ROWS end
 
 local Actor = {}
 
@@ -40,9 +43,13 @@ local ROWS = { roxas = { ph = 90, r = 50, h = 70, w = 500, target = { up = 72, r
 	hurt = { r = 25, { bone = "b178", x = 0 }, { bone = "b006", x = 18 }, { bone = "b015", x = 18 }, { bone = "b002", x = 26 }, { bone = "b119", x = 7 } } },
 	-- Axel: DATA B_EX110_LV99.mdlx collision (push: ph 120, r 60, h 100; target: bone 96, 4 along it, r 50, h 80); 00objentry 0x9C4 +0x50 = 500.
 	-- up: GUESS-light, as Roxas': DATA pose.bin, 121 cm over his place when he stands (115 to 125), 75 to 166 in his other motions. No hurt yet: the hull
-	axel = { ph = 120, r = 60, h = 100, w = 500, target = { up = 121, r = 50, h = 80, bone = "b096", x = 4 } } }
+	axel = { ph = 120, r = 60, h = 100, w = 500, target = { up = 121, r = 50, h = 80, bone = "b096", x = 4 } },
+	-- Sephiroth: DATA N_HB630.mdlx collision (push: ph 120, r 70, h 110; target: bone 161, r 30, h 100); 00objentry 0x8B6 +0x50 = 1000. up: GUESS-light, as theirs:
+	-- DATA pose.bin, 141 cm over his place when he stands (138 to 142), 76 to 236 in his other motions. No hurt here: the gen has it
+	sephiroth = { ph = 120, r = 70, h = 110, w = 1000, target = { up = 141, r = 30, h = 100, bone = "b161", x = 0 } } }
 -- a boss without a row yet: as Roxas (a man-size body; 500 = most of KH2's bosses, DATA 00objentry). GUESS until his own row is here
 local DEFAULT = ROWS.roxas
+for name, r in pairs(Mobs) do ROWS[name] = r end
 
 function Actor.boss(ent) return ent ~= nil and ent.kh2sora_boss == true end
 
@@ -83,6 +90,7 @@ function Actor.point_now(ent)
 end
 
 function Actor.point_drawn(ent)
+	if ent.kh2sora_orb and CLIENT and KH2Sora and KH2Sora.BossCenter then return KH2Sora.BossCenter(ent) end -- (Shadow Flare's: its light)
 	if not Actor.boss(ent) then return ent:WorldSpaceCenter() end
 	return CLIENT and KH2Sora and KH2Sora.BossCenter and KH2Sora.BossCenter(ent) or Actor.point_at(ent, ent:GetPos())
 end

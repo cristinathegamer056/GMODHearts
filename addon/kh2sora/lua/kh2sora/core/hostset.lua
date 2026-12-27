@@ -94,10 +94,19 @@ HostSet.ROWS = {
 	{ key = "weapons", switch = "kh2sora_feature_weapons", label = "Garry's Mod weapons",
 		help = "Sora can hold and use them. Still being tested." },
 	-- plan 2 Task 7 (Organization XIII bosses, shared base; spec 2026-12-20-org13-bosses-design.md)
-	{ key = "bosses", switch = "kh2sora_feature_bosses", label = "Organization XIII bosses",
+	{ key = "bosses", switch = "kh2sora_feature_bosses", label = "Boss fights",
 		help = "Players call a boss on the page Boss battles or in the spawn menu and fight him in a ring, alone or with friends. On a dedicated server only admins can call one. The page Gameplay changes that." },
 	{ key = "axel", switch = "kh2sora_feature_axel", label = "Data Axel", needs = "bosses",
-		help = "Players can call him too: a fight in a room of fire, with bright, flickering light. Off: only Data Roxas." },
+		help = "Players can call him too: a fight in a room of fire, with bright, flickering light. Off: nobody can call him." },
+	{ key = "sephiroth", switch = "kh2sora_feature_sephiroth", label = "Sephiroth", needs = "bosses",
+		help = "Players can call him too: Kingdom Hearts II's Sephiroth, with bright, flashing white light. Off: nobody can call him." },
+	{ key = "bossvisit", switch = "kh2sora_boss_visit", label = "Sephiroth visits who hides", needs = "sephiroth",
+		help = "With two or more fighters: whoever stays more than 12 metres away from him for 10 seconds gets a visit. Our own idea, Kingdom Hearts II does not have it." },
+	-- plan 2026-12-26 heartless-nobodies (T7)
+	{ key = "enemies", switch = "kh2sora_feature_enemies", label = "Heartless and Nobodies",
+		help = "Players call enemies from Kingdom Hearts II in the spawn menu or on the page Boss battles, and they attack every player. On a dedicated server only admins can call them. The page Gameplay has more." },
+	{ key = "town_enemies", switch = "kh2sora_town_enemies", label = "Enemies in Twilight Town", needs = "enemies",
+		help = "On the Twilight Town map, Kingdom Hearts II's own groups of Heartless and Nobodies stand where they are in the game." },
 	{ key = "fastcode", switch = "kh2sora_fast_code_server", label = "More room for fast code on the server",
 		help = "Boss fights cost the server less. It counts for all the server's addons. Switch it off if another addon has trouble." },
 }
@@ -134,12 +143,18 @@ HostSet.SETTINGS = {
 	{ cvar = "kh2sora_stance_range", lo = 3, hi = 50 }, -- metres (core/bstance.lua RANGE_LO / RANGE_HI)
 	-- plan 2 Task 7: the bosses (sv_boss.lua). Levels 1..99 (KH2's), the ring in GMod units (sv_ring.lua), fighters per ring
 	{ cvar = "kh2sora_boss_admins", lo = -1, hi = 1 },
+	{ cvar = "kh2sora_boss_difficulty", lo = 0, hi = 3 }, -- (core/difficulty.lua)
 	{ cvar = "kh2sora_boss_level", lo = 1, hi = 99 },
 	{ cvar = "kh2sora_sora_level", lo = 1, hi = 99 },
 	{ cvar = "kh2sora_sora_level_data", lo = 1, hi = 99 },
 	{ cvar = "kh2sora_power_boosts", lo = 0, hi = 100 },
 	{ cvar = "kh2sora_boss_ring", lo = 200, hi = 3000 },
 	{ cvar = "kh2sora_boss_max", lo = 1, hi = 8 },
+	-- plan 2026-12-26 heartless-nobodies: T7 (sv_mobcall.lua sets them), difficulty T21 (core/difficulty.lua)
+	{ cvar = "kh2sora_enemy_level", lo = 1, hi = 99 },
+	{ cvar = "kh2sora_enemy_difficulty", lo = 0, hi = 3 },
+	{ cvar = "kh2sora_enemy_limit", lo = 1, hi = 500 }, -- KH2's costs, not heads (core/mobcap.lua)
+	{ cvar = "kh2sora_enemy_admins", lo = -1, hi = 1 },
 	{ cvar = "kh2sora_town_day", lo = 0, hi = 1 }, -- Twilight Town: which day of the Sandlot stands (sv_town.lua)
 }
 for _, key in ipairs(Forms.ORDER) do

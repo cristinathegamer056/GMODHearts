@@ -34,7 +34,7 @@ Shadow.TOWN = 144 -- the town's tiles: its ground is cut to the picture, so it n
 Shadow.TOWN_MAX = 32 -- of the 49 there is room for (core/townshadow.lua MOST)
 -- KH2's picture is 64, 128 or 256 px (DATA 00objentry ShadowSize 1, 2, 3; EXE) over the model's own extent; ours over 386 cm.
 -- Seen side by side in the game (Roxas 277.4 and 277.8 s): with twice as many pixels ours was about half as soft
-Shadow.PX = { fighter = 128, axel = 64, weapon = 64 } -- ShadowSize: Sora, his forms and Roxas 2; Axel and Roxas' Keyblades 1
+Shadow.PX = { fighter = 128, axel = 64, weapon = 64, dusk = 64, soldier = 64 } -- ShadowSize: Sora, his forms and Roxas 2; Axel, Roxas' Keyblades, Dusk and Soldier 1
 -- its edges: five looks STEP pixels apart, their shares of 255. By eye beside the footage; KH2's own way not read (GUESS)
 Shadow.SOFT, Shadow.STEP = { 16, 64, 95, 64, 16 }, 1.5
 Shadow.NONE = { anti = true } -- forms without one: DATA 00objentry P_EX100_HTLF ShadowSize 0

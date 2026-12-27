@@ -4,6 +4,7 @@
 -- The group rules (spec our notes section 2, project decision) live here,
 -- not in KH2's script: the script asks for "the player" / its target and gets the fighter picked by rule 7.
 --   rule 4  fighters = the ids given to new (the Sora / Roxas players in the ring when it formed); no late join
+--           opts.open (an ordinary enemy, core/mobrun.lua): players come and go (BossFight.join, .out), nobody left is no end
 --   rule 5  out (dead / left / model / ring) is final until the fight ends; all out = "lost"
 --   rule 6  HP x (1 + 0.65 (n - 1)), n = fighters at the start, set once per sheet build
 --   rule 7  a new pick before each attack (held in between: re-picked at an act start, attack_new, target_search, or
@@ -11,6 +12,8 @@
 --           break-out ("revenge" act) the one whose hit filled the meter
 --           While the one who has used a reaction command is held (fight.used, core/bossrun.lua press) it is he, without dice: his command's act looks for
 --           "the player" when it begins, and in The End the boss may be 7.4 m from him by then
+--           An act that his blow on somebody begins (fight.face = { id, th = its thread }, core/bossrun.lua report_hit; Sephiroth's air combo, his bounce off a Block) is about that one, without dice.
+--           So are his choice and his visit to one who hides (core/bossrun.lua visit_start)
 --           While a chain of reaction commands runs (fight.chain, core/bosschain.lua) it is that chain's owner, without dice
 --   group   every fighter's hits fill ONE karma meter
 --   rule 8  reaction commands only to the fighter he is attacking; The End = his clash's override, only to the
@@ -56,6 +59,7 @@ BossFight.SHEET = BdxVM.SCRATCH + 0x300000 -- the boss's sheet (KH2: obj+0x5C0 p
 BossFight.SHEET_SIZE = 0x278
 BossFight.REVENGE = "revenge" -- the act KH2 starts at a break-out (EXE)
 
+-- tables.solo: an ordinary enemy's HP is the sheet's, however many players there are (D-MOB-2)
 function BossFight.hp_scale(n)
 	n = math.max(1, n or 1)
 	return 1 + BossFight.HP_STEP * (n - 1)
@@ -72,11 +76,12 @@ function BossFight.new(opts)
 		f = {}, ids = {}, by_handle = {}, n0 = 0,
 		karma = 0, karma_limit = BossFight.KARMA_LIMIT, last_hitter = nil, breakout_by = nil,
 		now = 0, pick = nil, pick_now = nil, pick_th = nil, need_pick = false, pick_breakout = false, rolls = 0, hp_zero = false, finisher = nil,
-		frametime = 1, attacks = {}, strikes = {}, teamwork = {},
+		frametime = 1, attacks = {}, strikes = {}, teamwork = {}, open = opts.open, slots = 0, -- (slots: handles given so far)
 	}
 	for i, id in ipairs(opts.fighters or {}) do
 		if not fight.f[id] then
 			local h = BossFight.FIGHTER0 + 16 * i
+			fight.slots = i
 			fight.f[id] = { id = id, handle = h, in_fight = true }
 			fight.ids[#fight.ids + 1] = id
 			fight.by_handle[h] = id
@@ -87,7 +92,17 @@ function BossFight.new(opts)
 end
 
 -- rule 4: the set is closed once the ring formed (an out fighter cannot come back either)
+-- open: true, and whether he is new. Who was in before has his old handle again (his script may still know it), anybody else one never used
 function BossFight.join(fight, id)
+	if fight.open then
+		local f = fight.f[id]
+		if f then f.in_fight, f.why = true, nil; return true, false end
+		fight.slots = fight.slots + 1
+		f = { id = id, handle = BossFight.FIGHTER0 + 16 * fight.slots, in_fight = true }
+		fight.f[id], fight.by_handle[f.handle] = f, id
+		fight.ids[#fight.ids + 1] = id
+		return true, true
+	end
 	fight.log("kh2sora: boss join refused " .. tostring(id) .. " (late)")
 	return false, "late"
 end
@@ -123,6 +138,7 @@ end
 
 function BossFight.state(fight)
 	if fight.hp_zero then return "won" end
+	if fight.open then return "on" end
 	for _, id in ipairs(fight.ids) do if fight.f[id].in_fight then return "on" end end
 	return "lost"
 end
@@ -156,8 +172,9 @@ function BossFight.repick(fight) fight.need_pick = true end
 -- break-out starts or ends. The dice (P_LAST) are rolled only at such a re-pick. `now` is kept for the log only.
 function BossFight.pick_target(fight, now)
 	fight.pick_now = now or fight.now
-	local c = fight.chain
-	local one = c and c.id or fight.used
+	local c, fc = fight.chain, fight.face
+	if fc and fc.th ~= act_mark(fight) then fight.face, fc = nil, nil end
+	local one = c and c.id or fight.used or fc and fc.id
 	if one and where(fight, one) then
 		fight.pick, fight.pick_th, fight.need_pick, fight.pick_breakout = one, act_mark(fight), false, false
 		return one
@@ -308,7 +325,7 @@ function BossFight.set_sheet(fight, vm, row)
 	if not lv then fight.log("kh2sora: boss sheet: no level row " .. tostring(lvn)); return 0 end
 	local a = BossFight.SHEET
 	for i = 0, BossFight.SHEET_SIZE - 4, 4 do poke(vm, a + i, 0) end
-	local scale = BossFight.hp_scale(fight.n0)
+	local scale = fight.tables.solo and 1 or BossFight.hp_scale(fight.n0)
 	for i = 0, 31 do
 		local base = ceil_div((e.hp[i + 1] or 0) * lv[1], 100)
 		local hp = math.floor(base * scale + 0.5) -- rule 6, once (our rounding)

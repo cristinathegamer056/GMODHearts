@@ -49,7 +49,7 @@ def _size(p):
 
 def pick_list(kit, image, work, lst, name, parts, words, run=_run):
     """fetch an optional list's files from the PC version into <work>/kh2 (costume/pickcostumes.py too). name: log, marker and temporary list;
-    parts(rows) -> {label: [rows]}, asked for alone when kh2pick breaks off; words = its line for "partly", "crash" and "no tool" ({log}, {rc}, {bad}, {e})
+    parts(rows) -> {label: [rows]}, asked for alone when kh2pick breaks off; words = its line for "partly", "crash" (none: the caller says it) and "no tool" ({log}, {rc}, {bad}, {e})
     -> "done" (nothing to do) | "ok" | "partly" (some missing / different) | "crash" | "no tool" """
     dst, log = os.path.join(work, "kh2"), os.path.join(work, "logs", name + ".log")
     mark, one = os.path.join(work, "done", name), os.path.join(work, "logs", name + "_one.json")
@@ -74,7 +74,8 @@ def pick_list(kit, image, work, lst, name, parts, words, run=_run):
                 f.write(tag + "\n")
             return "ok"
         if rc == 1:                           # a listed file is missing or its sha256 differs
-            print(words["partly"].format(log=log))
+            if words.get("partly"):
+                print(words["partly"].format(log=log))
             return "partly"
         bad = []
         for label, some in parts(rows).items():
@@ -82,7 +83,8 @@ def pick_list(kit, image, work, lst, name, parts, words, run=_run):
                 json.dump({"files": some}, f)
             if run([exe, image, one, dst], env, log) not in (0, 1):
                 bad.append(label)
-        print(words["crash"].format(rc=rc, bad=", ".join(bad) or "none", log=log))
+        if words.get("crash"):
+            print(words["crash"].format(rc=rc, bad=", ".join(bad) or "none", log=log))
         return "crash"
     except OSError as e:
         print(words["no tool"].format(e=e))

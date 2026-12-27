@@ -8,15 +8,19 @@
 --   Hem.body() -> { chest, back, hips, hipR, kneeR, hipL, kneeL } of matrices to fill (Hem.JOINTS = their bones; "knee" = half way down the thigh)
 --   Hem.own(seq) -> bend | nil                 his own move `seq` whose hem is turned: chest against back in HIS body there (3 x 3, DATA)
 --   Hem.turn(out, body, bend, w) -> 3 x 3      the turn of a hem that hangs on the chest, so that it hangs on the back as in his body; w = 0 .. 1 of it
+--   Hem.hangs(seq, form) -> { back, front, always } | false   his own move `seq` (form = he is in a Drive Form: only the glides) in which the hem goes along with his low back (HANG below): how for the back's corners
+--     and for the front's (Hem.part(i) = 1 | 2); always = 1: all of it, 0: as far as he bends (Hem.bent(body) -> 0 .. 1)
+--   Hem.carry(out, body, q, w, m) -> m         hem bone m carried along so, turned and moved; q = one of those two; w = 0 .. 1 of it
 --   Hem.state() -> st                          what a player's hem did a picture ago (one for his physics model)
 --   Hem.tick(st, t)                            a picture at the time t (seconds); asked again in the same picture it counts from the last one again
 --   Hem.lean(out, body, st) -> 3 x 3           Hem.turn for Hem.IDLE's bend, at most FAST a second
 --   Hem.loose(out, turn, body, rest, now) -> m a hem bone in a move he lacks: rest (against the chest) turned so (Hem.lean's), SWING of what the physics
 --     makes of it (now)
---   Hem.clear(out, body, m, len, i, st, most) -> m   hem bone i lifted outwards until its stick is out of the body: up fast, down slowly; not seen for half a
---     second: at once; most = no further than that (radians), then up slowly too; 0 = let it be: what lift there is sinks away
+--   Hem.clear(out, body, m, len, i, st, most, all) -> m   hem bone i lifted outwards until its stick is out of the body: up fast, down slowly; not seen for half a
+--     second: at once; most = no further than that (radians), a small one (under 20 degrees): up slowly too; 0 = let it be: what lift there is sinks away. all = the nine as they hang before
+--     any of them is lifted (false: one that is let be): then the cloth between him and his neighbours is looked at, too
 --   Hem.most(seq, i) -> radians | nil         that for the hem bone i in his own move `seq`; nil = as far as it takes
---   Hem.lift(body, m, len, i) -> angle, ox, oy, oz   how far (radians), and towards where (across the stick); no memory in it
+--   Hem.lift(body, m, len, i, all) -> angle, ox, oy, oz   how far (radians), and towards where (across the stick); no memory in it
 --   Hem.size(m) -> how large the player is (SetModelScale is in every bone)   Hem.times(out, m, s) -> m, all twelve numbers times s: divided by his size
 --     the bones are those of the same body at its own size, so everything here is worked out there and put back
 --   Hem.front(out, body, f, now) -> m           f = Hem.FRONT[i]: a bone of the black shirt's front edge (below), hung on the low back joint; `now` = as it stands
@@ -42,7 +46,7 @@ Hem.FRONT = {
 }
 
 -- DATA (P_EX110.mset, the mean over each motion; it moves at most 13 degrees round it. In his faster moves the bend changes too much for one number: those
--- hang on the chest as before until a build brings every frame)
+-- hang on the chest)
 local OWN = {
 	idle = { 0.9940, 0.1075, 0.0183, -0.1060, 0.9919, -0.0707, -0.0257, 0.0684, 0.9973 },
 	bidle = { 0.9970, 0.0047, 0.0775, 0.0062, 0.9902, -0.1394, -0.0774, 0.1395, 0.9872 },
@@ -52,6 +56,35 @@ local OWN = {
 }
 Hem.IDLE = OWN.idle
 function Hem.own(seq) return OWN[string.match(seq or "", "^(.-)_b%d+$") or seq or ""] end
+
+-- The jump and the landing: KH2's Roxas stays upright there, Sora's chest goes 60 to 75 degrees forward over his hips and stands 26 cm away from where Roxas' is. The hem
+-- went with it and left his whole back bare (decided, 2026-12-26: black shirt through the white jacket when he jumps). A turn alone left it up there: it has to MOVE
+-- with the low back too. DATA (P_EX110.mset, his jump from GFR 8 on, where he hangs still: 2 to 6 degrees, 2 cm): the chest against the low back in HIS body, 3 x 4.
+-- His four front corners 65 % of the way to his idle's (ours): else his bent belly comes through them. The more he bends, the more of it: no step, no clock
+local BACKS = { 0.9848, 0.0660, -0.1604, 0.4781, -0.1456, 0.8169, -0.5581, 10.3613, 0.0942, 0.5730, 0.8141, 5.2697 }
+local FORES = { 0.9935, 0.1042, -0.0460, 0.7776, -0.1125, 0.9617, -0.2500, 11.3511, 0.0182, 0.2536, 0.9671, 2.2130 }
+-- The High Jump: after the flip he rises with his arms out, bent by 25 degrees only, but his hips tilt away under the jacket: it ended in an arch over his low back, half
+-- of it bare (decided, 2026-12-26); in the glides (his battle run's hem: Character.air) all of it. KH2 gives Roxas no such moves. So nearly his idle's place (DATA), turned by
+-- up to 8 degrees and moved by up to 2 cm (ours): fitted by numbers for the least black from behind, the cloth at about its length, all the way through the flip and the
+-- lean of the glides; the back a little outwards, in the glides 1.8 cm more: he lies in the air there
+local FLIPB = { 0.9998, -0.0152, 0.0140, 0.6176, 0.0143, 0.9979, 0.0629, 11.6793, -0.0149, -0.0627, 0.9979, 0.3100 }
+local FLIPF = { 0.9956, 0.0925, 0.0125, 0.6058, -0.0928, 0.9954, 0.0256, 12.5297, -0.0101, -0.0266, 0.9996, 1.0513 }
+local GLIDEB = { 0.9998, -0.0152, 0.0140, 0.6176, 0.0143, 0.9979, 0.0629, 11.6793, -0.0149, -0.0627, 0.9979, -0.3900 }
+local BENDS, GLIDE = { BACKS, FORES, 0 }, { GLIDEB, FLIPF, 1 }
+local HANG, KNOWN = { jump = BENDS, land = BENDS, fall = BENDS, hjump = { FLIPB, FLIPF, 1 }, glide = GLIDE, glide_l = GLIDE, glide_r = GLIDE }, {}
+function Hem.hangs(seq, form)
+	if not seq then return false end
+	local k = KNOWN[seq]
+	if k == nil then k = HANG[string.match(seq, "^(.-)_b%d+$") or seq] or false; KNOWN[seq] = k end
+	return (not form or k == GLIDE) and k
+end
+local UPRIGHT, BENT = 20, 50 -- degrees between chest and low back (their y is up)
+function Hem.bent(b)
+	local c, a = b.chest, b.back
+	local w = (math.deg(math.acos(math.max(-1, math.min(1, c[2] * a[2] + c[6] * a[6] + c[10] * a[10])))) - UPRIGHT) / (BENT - UPRIGHT)
+	w = math.min(math.max(w, 0), 1)
+	return w * w * (3 - 2 * w)
+end
 
 function Hem.body()
 	local b = {}
@@ -92,12 +125,14 @@ local function about(o, x, y, z, s, c)
 end
 
 local EYE = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }
-function Hem.turn(o, body, q, w)
+function Hem.turn(o, body, q, w, place) -- place: q is 3 x 4 (HANG)
 	local a, b = body.back, body.chest
+	local q1, q2, q3, q4, q5, q6, q7, q8, q9 = q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9]
+	if place then q4, q5, q6, q7, q8, q9 = q[5], q[6], q[7], q[9], q[10], q[11] end
 	-- back * bend * chest^-1
-	local t1, t2, t3 = a[1] * q[1] + a[2] * q[4] + a[3] * q[7], a[1] * q[2] + a[2] * q[5] + a[3] * q[8], a[1] * q[3] + a[2] * q[6] + a[3] * q[9]
-	local t4, t5, t6 = a[5] * q[1] + a[6] * q[4] + a[7] * q[7], a[5] * q[2] + a[6] * q[5] + a[7] * q[8], a[5] * q[3] + a[6] * q[6] + a[7] * q[9]
-	local t7, t8, t9 = a[9] * q[1] + a[10] * q[4] + a[11] * q[7], a[9] * q[2] + a[10] * q[5] + a[11] * q[8], a[9] * q[3] + a[10] * q[6] + a[11] * q[9]
+	local t1, t2, t3 = a[1] * q1 + a[2] * q4 + a[3] * q7, a[1] * q2 + a[2] * q5 + a[3] * q8, a[1] * q3 + a[2] * q6 + a[3] * q9
+	local t4, t5, t6 = a[5] * q1 + a[6] * q4 + a[7] * q7, a[5] * q2 + a[6] * q5 + a[7] * q8, a[5] * q3 + a[6] * q6 + a[7] * q9
+	local t7, t8, t9 = a[9] * q1 + a[10] * q4 + a[11] * q7, a[9] * q2 + a[10] * q5 + a[11] * q8, a[9] * q3 + a[10] * q6 + a[11] * q9
 	local d1, d2, d3 = t1 * b[1] + t2 * b[2] + t3 * b[3], t1 * b[5] + t2 * b[6] + t3 * b[7], t1 * b[9] + t2 * b[10] + t3 * b[11]
 	local d4, d5, d6 = t4 * b[1] + t5 * b[2] + t6 * b[3], t4 * b[5] + t5 * b[6] + t6 * b[7], t4 * b[9] + t5 * b[10] + t6 * b[11]
 	local d7, d8, d9 = t7 * b[1] + t8 * b[2] + t9 * b[3], t7 * b[5] + t8 * b[6] + t9 * b[7], t7 * b[9] + t8 * b[10] + t9 * b[11]
@@ -115,14 +150,34 @@ function Hem.turn(o, body, q, w)
 	return about(o, x / l, y / l, z / l, math.sin(ang), math.cos(ang))
 end
 
+local W1 = {}
+function Hem.carry(o, body, q, w, m)
+	local a, c, x, y, z = body.back, body.chest, m[4], m[8], m[12]
+	Hem.turn(W1, body, q, 1, true)
+	local dx, dy, dz = x - c[4], y - c[8], z - c[12]
+	local u = a[1] * q[4] + a[2] * q[8] + a[3] * q[12] + a[4] + W1[1] * dx + W1[2] * dy + W1[3] * dz
+	local v = a[5] * q[4] + a[6] * q[8] + a[7] * q[12] + a[8] + W1[4] * dx + W1[5] * dy + W1[6] * dz
+	local t = a[9] * q[4] + a[10] * q[8] + a[11] * q[12] + a[12] + W1[7] * dx + W1[8] * dy + W1[9] * dz
+	if w < 1 then Hem.turn(W1, body, q, w, true) end
+	Hem.spin(o, W1, m)
+	o[4], o[8], o[12] = x + (u - x) * w, y + (v - y) * w, z + (t - z) * w
+	return o
+end
+
 -- the body where the hem lies, measured on his mesh (DATA, bind pose) with a finger's width of cloth: two ellipses that widen downwards, one on the hips, one
 -- on the back; the thighs as round bars. Height from the joint, half width to the side, half depth
 local CM = 1 / 2.54
-local GAP = 1.6 * CM -- (1.2 until 2026-12-26: his hem has two corners at the back with a straight edge between, and the shirt a corner of its own in the middle of it, which
--- came 4 mm through as he walked: user)
-local HIPS = { -3 * CM, 3 * CM, 15 * CM, 16.6 * CM + GAP, 10.8 * CM + GAP, 10.8 * CM + GAP, 8.6 * CM + GAP } -- from, wide until, to; wide x, z; narrow x, z
+local GAP = 1.6 * CM
+-- round the corners of his shirt (DATA, bind pose: its edge, its belt line). b003's own x points AHEAD, its z to his side: until 2026-12-26 this oval lay across him, too deep and too narrow
+local HIPS = { -3 * CM, 3 * CM, 15 * CM, 13.35 * CM + GAP, 17.6 * CM + GAP, 9.55 * CM + GAP, 11.4 * CM + GAP, 0, 0.75 * CM } -- from, wide until, to; wide x, z; narrow x, z; its middle: -, ahead (1.5 cm longer to the front than the shirt: else his right front panel sank into its edge in the battle stance)
 local BACK = { 0, 0, 14 * CM, 10.8 * CM + GAP, 8.6 * CM + GAP, 9.5 * CM + GAP, 8.4 * CM + GAP }
 local THIGH = 10.8 * CM + GAP
+-- the shirt's waist, a ring of corners on the belly joint, 6 cm under the seam the hem's sticks start from (DATA, bind pose; its middle lies a little ahead of the joint)
+local WAIST = { -2.5 * CM, -2.5 * CM, 8 * CM, 10 * CM, 8.2 * CM, 10 * CM, 8.2 * CM, 0.75 * CM }
+-- The cloth between two sticks is straight: both outside of him, it can still cut across a corner of the shirt. So its middle is looked at as well, without the finger's width
+local NEXT = { { 5, 9 }, { 3 }, { 2, 4 }, { 3, 5 }, { 4, 1 }, { 7 }, { 6, 8 }, { 7, 9 }, { 8, 1 } } -- who hangs beside whom (the jacket is open between 2 and 6)
+local HIGH, DEEP = { 0.35, 0.5 }, { 0.65, 0.95 } -- how far down the sticks: at the waist, over the hips
+local SIDE = { [4] = 5, [5] = 4, [8] = 9, [9] = 8 } -- at the waist 3 mm more here: he twists there
 -- outwards for each hem bone, across its stick in its own x, y (DATA: where its cloth lies round him as he stands). In the bone's own axes, so that the way out
 -- turns with the hem and not with a back that whirls away under it
 local OUT = { { -0.9998, -0.0212 }, { 0.9259, -0.3778 }, { 0.4859, -0.8740 }, { -0.3297, -0.9441 }, { -0.8252, -0.5649 }, { 0.9693, 0.2460 },
@@ -131,12 +186,12 @@ local OUT = { { -0.9998, -0.0212 }, { 0.9259, -0.3778 }, { 0.4859, -0.8740 }, { 
 -- how deep a point lies in a trunk (its ellipse, cut off flat above and below) or in a thigh; below 0 = outside. uy, uz = "up" in the joint's own axes (DATA)
 local function trunk(m, s, uy, uz, x, y, z)
 	local dx, dy, dz = x - m[4], y - m[8], z - m[12]
-	local side = m[1] * dx + m[5] * dy + m[9] * dz
+	local side = m[1] * dx + m[5] * dy + m[9] * dz - (s[9] or 0)
 	local ly, lz = m[2] * dx + m[6] * dy + m[10] * dz, m[3] * dx + m[7] * dy + m[11] * dz
-	local h, fore = uy * ly + uz * lz, uy * lz - uz * ly
+	local h, fore = uy * ly + uz * lz, uy * lz - uz * ly - (s[8] or 0)
 	local f = h <= s[2] and 0 or h >= s[3] and 1 or (h - s[2]) / (s[3] - s[2])
 	local rx, rz = s[4] + (s[6] - s[4]) * f, s[5] + (s[7] - s[5]) * f
-	return math.min((1 - math.sqrt((side / rx) ^ 2 + (fore / rz) ^ 2)) * rz, h - s[1], s[3] - h)
+	return math.min((1 - math.sqrt((side / rx) ^ 2 + (fore / rz) ^ 2)) * math.min(rx, rz), h - s[1], s[3] - h)
 end
 local function thigh(a, b, x, y, z) -- b = half way to the knee
 	local ax, ay, az = a[4], a[8], a[12]
@@ -150,11 +205,24 @@ local function deep(b, x, y, z)
 	return math.max(trunk(b.hips, HIPS, -0.9986, 0.0537, x, y, z), trunk(b.back, BACK, 1, 0, x, y, z), thigh(b.hipR, b.kneeR, x, y, z), thigh(b.hipL, b.kneeL, x, y, z))
 end
 
+-- how deep the cloth half way between a stick (from p along x, y, z) and its neighbour (q, l long) lies
+local function between(b, px, py, pz, x, y, z, q, l, more)
+	local d = -1e9
+	for r = 1, 2 do
+		local f = HIGH[r]
+		d = math.max(d, more + trunk(b.belly, WAIST, 1, 0, (px + x * f + q[4] + q[3] * l * f) / 2, (py + y * f + q[8] + q[7] * l * f) / 2, (pz + z * f + q[12] + q[11] * l * f) / 2))
+		f = DEEP[r]
+		local u, v, w = (px + x * f + q[4] + q[3] * l * f) / 2, (py + y * f + q[8] + q[7] * l * f) / 2, (pz + z * f + q[12] + q[11] * l * f) / 2
+		d = math.max(d, trunk(b.hips, HIPS, -0.9986, 0.0537, u, v, w) - GAP, trunk(b.back, BACK, 1, 0, u, v, w) - GAP)
+	end
+	return d
+end
+
 -- A push to the nearest place outside flipped from one side of a thigh to the other between two pictures (review, 2026-12-24: more than 20 degrees in 211 of
 -- his 315 moves). So the stick only ever swings OUTWARDS, over what it is in at the start and as far as that goes; the first BAND of depth count little by
 -- little. FAR in STEPS: the angle is a sum, so it has no steps itself
 local STEPS, FAR, BAND = 12, math.rad(110), 1 * CM
-function Hem.lift(b, m, len, i)
+function Hem.lift(b, m, len, i, all)
 	local a, px, py, pz, dx, dy, dz = OUT[i], m[4], m[8], m[12], m[3], m[7], m[11]
 	local ox, oy, oz = m[1] * a[1] + m[2] * a[2], m[5] * a[1] + m[6] * a[2], m[9] * a[1] + m[10] * a[2]
 	local angle, w = 0, 1
@@ -162,7 +230,14 @@ function Hem.lift(b, m, len, i)
 		local s, e = math.sin(FAR * k / STEPS) * len, math.cos(FAR * k / STEPS) * len
 		local x, y, z = dx * e + ox * s, dy * e + oy * s, dz * e + oz * s
 		-- its tip and its middle (the cloth between the sticks)
-		w = math.min(w, math.max(deep(b, px + x, py + y, pz + z), deep(b, px + x * 0.6, py + y * 0.6, pz + z * 0.6)) / BAND)
+		local d = math.max(deep(b, px + x, py + y, pz + z), deep(b, px + x * 0.6, py + y * 0.6, pz + z * 0.6))
+		if all and d < BAND * w then -- (deeper already: no need to look)
+			for n = 1, #NEXT[i] do
+				local j = NEXT[i][n]
+				if all[j] then d = math.max(d, between(b, px, py, pz, x, y, z, all[j], Hem.BONES[j][2], SIDE[i] == j and 0.3 * CM or 0)) end
+			end
+		end
+		w = math.min(w, d / BAND)
 		if w <= 0 then break end
 		angle = angle + w * FAR / STEPS
 	end
@@ -181,13 +256,19 @@ end
 -- his four front corners where a raised thigh would throw them up once a stride, up to 78 degrees: a stiff flap in front of his belly (review, 2026-12-26). A
 -- little of it keeps his sides clean from behind (12 degrees: nearly all there is to gain). In the jump it gains nothing: KH2's as it is
 local FRONTS, STRIDE, FLAP = { [2] = true, [3] = true, [6] = true, [7] = true }, { run = true, nrun = true, brun = true, land = true, climb = true }, math.rad(12)
+local CALM = math.rad(20) -- a limit under this is one of the strides: up slowly as well
+local HIGHEST = math.rad(55) -- in his other own moves: about where they stood before the cloth between two corners was looked at; higher is a blade in front of him (guard, item)
+function Hem.part(i) return FRONTS[i] and 2 or 1 end
 local BASE = {} -- move -> its name without the blend
 function Hem.most(seq, i)
-	if not FRONTS[i] or not seq then return nil end
+	if not seq then return nil end
 	local n = BASE[seq]
 	if not n then n = string.match(seq, "^(.-)_b%d+$") or seq; BASE[seq] = n end
-	if n == "jump" or n == "hjump" then return 0 end
-	return (STRIDE[n] or string.sub(n, 1, 6) == "board_") and FLAP or nil
+	if n == "hover" then return 0 end -- hangs as it is (Character.air; the user likes it)
+	if n == "hjump" or HANG[n] == GLIDE then return 0 end -- its place is fitted (HANG): a lift from there threw one corner of his back up to his shoulder
+	if not FRONTS[i] then return nil end
+	if n == "jump" then return 0 end
+	return (STRIDE[n] or string.sub(n, 1, 6) == "board_") and FLAP or HIGHEST
 end
 function Hem.tick(st, t)
 	if st.t == t then return end
@@ -224,13 +305,13 @@ function Hem.lean(o, body, st)
 	return o
 end
 
-function Hem.clear(o, body, m, len, i, st, most)
+function Hem.clear(o, body, m, len, i, st, most, all)
 	local zx, zy, zz = m[3], m[7], m[11]
 	local was = st.was[i]
 	local angle, ox, oy, oz = 0, 0, 0, 0
-	if most ~= 0 or was > 0 then angle, ox, oy, oz = Hem.lift(body, m, len, i) end
+	if most ~= 0 or was > 0 then angle, ox, oy, oz = Hem.lift(body, m, len, i, all) end
 	if most then angle = math.min(angle, most) end
-	if not st.new then angle = math.max(math.min(angle, was + (most and SLOW or FAST) * st.dt), was - SLOW * st.dt) end
+	if not st.new then angle = math.max(math.min(angle, was + (most and most < CALM and SLOW or FAST) * st.dt), was - SLOW * st.dt) end
 	st.lift[i] = angle
 	if angle > 1e-6 then return Hem.spin(o, about(D, zy * oz - zz * oy, zz * ox - zx * oz, zx * oy - zy * ox, math.sin(angle), math.cos(angle)), m) end
 	for k = 1, 12 do o[k] = m[k] end

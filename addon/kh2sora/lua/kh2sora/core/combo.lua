@@ -55,6 +55,9 @@
 --     range 11 / 50 only, the first eligible Id of Combo.SQUARE_IDS (37 Finishing Leap, 12 Upper Slash, 38 Horizontal Slash; eligible by
 --     the counters BEFORE the gate), then the gate. why = "free" (no window, a free range: the caller goes on to Guard / roll) |
 --     "nowindow" | "noeligible" | "refused". cs changes only with an entry.
+--     By EXE to the letter: a plain row never where a finisher is due (EXE), and only a landed swing counts: Combo Master is not
+--     asked, that is for Attack (EXE) (D-GC-9). ctx.form: the form's own rows
+--     ctx.guard: he can guard now: a row that plays a form's Guard counts (Limit's Id 12, motion 173) and its entry's name is "guard"
 --   ctx.reflect in Combo.press = the attack press in Reflect (EXE: playing motion 42 -> Id 39 Counterguard, when eligible)
 --     -> entry, "reflect"; else the pick as always.
 --   Combo.retaliate(cs, ctx) -> entry, "blow" | nil, "noeligible"   Square in a blow (EXE): Id 40, d74 = d75 = 1. When in the
@@ -322,9 +325,16 @@ local function first(S, marks, cur, form, miss)
 	return fallback, fallback ~= nil
 end
 
-local function make_entry(idx, e)
+-- the name a set knows a row's motion by: 173 is a form's Guard (Limit's K322) where the set has one under that name
+local ID_GUARD_MOTION = 173
+local function row_name(S, e, guard)
+	if guard and e.motion == ID_GUARD_MOTION and S.motion.guard then return "guard" end
+	return motion_name(e.motion)
+end
+
+local function make_entry(idx, e, name)
 	return {
-		idx = idx, id = e.id, name = motion_name(e.motion), slot = e.slot or e.motion * 4,
+		idx = idx, id = e.id, name = name or motion_name(e.motion), slot = e.slot or e.motion * 4,
 		air = bit.band(e.flag, FL_AIR) ~= 0 or e.jump > 0,
 		finisher = bit.band(e.flag, FL_FINISHER) ~= 0,
 		jump = e.jump, jmax = e.jmax, jmin = e.jmin, smin = e.smin, smax = e.smax, distadj = e.distadj,
@@ -375,10 +385,10 @@ local function pick_ctx(cs, ctx, info)
 end
 
 -- the row with this Id when it can be played now (never one without its motion: Combo.can_end), else nil
-local function by_id(S, id, c, form)
+local function by_id(S, id, c, form, guard)
 	local idx = S.by_id[id]
 	local e = idx and S.ptya[idx]
-	if e and eligible(e, c) and Combo.can_end(motion_name(e.motion), form) then return idx, e end
+	if e and eligible(e, c) and Combo.can_end(row_name(S, e, guard), form) then return idx, e end
 	return nil
 end
 
@@ -389,12 +399,14 @@ function Combo.square(cs, ctx)
 	local S = set_of(ctx.form)
 	local info = Combo.motion_info(ctx.motion, ctx.gfr or 0, ctx.form, ctx.own)
 	if not info.allow_combo and not info.allow_finisher then return nil, info.free and "free" or "nowindow" end
+	if info.free then cs.d74, cs.d75 = 1, 1 end -- both at once (the wall rebound from GFR 40): he counts anew before he asks (EXE)
 	local c = pick_ctx(cs, ctx, info)
 	for _, id in ipairs(Combo.SQUARE_IDS) do
-		local idx, e = by_id(S, id, c, ctx.form)
+		local idx, e = by_id(S, id, c, ctx.form, ctx.guard)
+		if idx and bit.band(e.flag, FL_FINISHER) == 0 and (c.allow_fin or c.d74 >= c.max) then idx = nil end
 		if idx then
-			if not Combo.gate(cs, ctx) then return nil, "refused" end
-			return make_entry(idx, e), "square"
+			if not ctx.connected or not Combo.gate(cs, ctx) then return nil, "refused" end
+			return make_entry(idx, e, row_name(S, e, ctx.guard)), "square"
 		end
 	end
 	return nil, "noeligible"

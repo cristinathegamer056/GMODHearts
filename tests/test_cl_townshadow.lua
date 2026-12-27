@@ -192,6 +192,17 @@ check.run("others: NPCs, NextBots, a boss with his weapons, the beaten one, blad
 	KH2Sora.BossAlpha, KH2Sora.BossDraw, KH2Sora.LimitThrown = function() return 0.5 end, function() did[#did + 1] = "fading boss" end, nil
 	for _, e in ipairs(all) do e.removed = e ~= boss end all = { boss } picture(1) check.eq(laid[1].g, 32, "a boss that fades") check.eq(text():find("fading boss", 1, true) ~= nil, true)
 end)
+check.run("Heartless and Nobodies: a Dusk has one, a Shadow and a Neoshadow none (DATA 00objentry); of forty Dusks the nearest have theirs, and I keep mine", function()
+	load()
+	local function mob(kind, x, y) return thing("kh2sora_mob", x, y, 0, { kh2sora_boss = true, kh2sora_mob = true, name = kind, GetBossName = function() return kind end, Draw = function(s) s:DrawModel() end }) end
+	all = { me, mob("shadow", 200, 0), mob("dusk", 200, 100), mob("neoshadow", 200, -100) }
+	picture(1) check.eq(text():find("dusk", 1, true) ~= nil, true) check.eq(text():find("shadow", 1, true), nil) check.eq(text():find("me", 1, true) ~= nil, true)
+	load() for i = 1, 40 do all[i + 1] = mob("dusk", 110 + 12 * i, 0) end
+	for _ = 1, 60 do picture() end
+	local n = 0 for i = 2, 41 do if all[i].drawn then n = n + 1 end end
+	check.eq(n, 31, "with mine 32") check.eq(all[2].drawn > 0, true) check.eq(all[41].drawn, nil) check.eq(me.drawn > 0, true) check.eq(#logs, 2, table.concat(logs, " | "))
+end)
+
 check.run("a prop: its foot counts, its picture is as wide as it is; at rest it is made once a second, pushed at once", function()
 	load() local crate = thing("prop_physics", 200, 0, 30, { half = 30 }) all = { crate }
 	picture() check.eq(where(), "148..252 -52..52 z0.1 g64") for _ = 1, 30 do picture() end check.eq(crate.drawn, 1) check.eq(#laid > 0, true, "it still has it")

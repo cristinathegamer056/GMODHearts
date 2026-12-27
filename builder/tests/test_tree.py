@@ -113,10 +113,10 @@ class Tree(unittest.TestCase):
         wanted = build_steps()
         self.assertEqual(wanted, ["sora_model", "sora_mp", "sora_hits", "sounds_build", "gmod_skel", "gmod_bodyvol", "form_valor", "form_master"])
         self.assertEqual(opt_forms(), ["wisdom", "limit", "final", "anti", "roxas"])
-        self.assertEqual(bosses(), ["roxas", "axel"])
+        self.assertEqual(bosses(), ["roxas", "axel", "sephiroth"])
         self.assertEqual(ps_list("OptSteps"), ["floating"])
         self.assertEqual((ps_list("Costumes"), ps_list("CostumeKb")), (["nm", "xm", "tr", "wi"], ["nm", "tr", "wi"]))
-        wanted = wanted + ["form_" + f for f in opt_forms()] + ["boss_" + b for b in bosses()] + ps_list("OptSteps")
+        wanted = wanted + ["form_" + f for f in opt_forms()] + ["boss_" + b for b in bosses()] + ["mob_" + m for m in ps_list("Mobs")] + ps_list("OptSteps")
         wanted += ["costume_" + c for c in ps_list("Costumes")] + ["costume_kb_" + w for w in ps_list("CostumeKb")] + ["costume_voice_" + c for c in ps_list("CostumeVoice")] + ["leap", "board"]   # (leap: after the town is fetched, only with its file; board: on its own line, a WARNING)
         run = sorabuild.order(steps, wanted)   # raises SystemExit on an unknown step or a loop
         self.assertEqual(set(run), set(steps), "a copied step nothing needs (trim it) or a needed one missing")

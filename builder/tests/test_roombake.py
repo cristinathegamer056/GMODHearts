@@ -357,7 +357,7 @@ class BesideRoxas(Temp):
             os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p, "wb") as f:
                 f.write(b"changed")
-        self.assertEqual((glassbake.changed(self.root, True), glassbake.changed(self.root, True, True)), ([glassbake.MAP], [roombake.MAP]))
+        self.assertEqual((glassbake.changed(self.root, True), glassbake.changed(self.root, True, "axel")), ([glassbake.MAP], [roombake.MAP]))
 
 
 class Convert(Temp):

@@ -209,7 +209,7 @@ class Wired(unittest.TestCase):
         self.assertNotIn("board", form)
 
     def test_a_failure_costs_only_the_board(self):
-        each = self.conv[self.conv.index("def each(todo"):self.conv.index("def vtex1(")]
+        each = self.conv[self.conv.index("def each(todo"):self.conv.index("def vtf1(")]
         self.assertIn('"board"', each)
         self.assertIn('if "board" in failed:', self.conv)
 

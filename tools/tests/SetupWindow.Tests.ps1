@@ -95,6 +95,10 @@ try {
     $f2 = $found.Clone(); $f2.update = $true; $f2.last = 'disc'; $f2.music = $false; Play-Check @((J $f2)); Play-Run @('exit 0'); [void](Open-Window)
     Check 'last time from the disc: it asks which one' ((See 'made from your PS2 disc') -and (Get-Commands) -eq 'My PS2 disc image..., Use the PC game now, Close') "$(Get-Commands)`n$(Get-Words)"; Save-Picture 'last-disc'
     Press 'Use the PC game now'; Check 'then the usual page' (See 'Update GMODHearts') (Get-Words); Press 'Update my Sora!'; [void](Wait-For { (Get-Args) -match 'run\|' }); Check 'without music last time: without it again' ((Get-Args) -match 'run\|.*music=False') (Get-Args); Close-It; [void](End-It)
+    # ---- installed, but nothing says from which game
+    $f2 = $found.Clone(); $f2.update = $true; $f2.last = ''; Play-Check @((J $f2)); Play-Run @('exit 0'); [void](Open-Window)
+    Check 'nothing says which game it was: it asks, in the words of the text way' ((See 'Setup cannot tell from which game your Sora was made') -and (Get-Commands) -eq 'My PS2 disc image..., Use the PC game now, Close') "$(Get-Commands)`n$(Get-Words)"; Save-Picture 'last-unknown'
+    Press 'Use the PC game now'; Check 'then the usual page' (See 'Update GMODHearts') (Get-Words); Close-It; [void](End-It)
     Play-Check @((J $found))
     foreach ($c in @('runs', 'Garry''s Mod is running', 'Try again, Close'), @('lock', 'still running', 'Try again, Close'), @('held', 'Another program', 'Try again, Close')) {
         Play-Run @((J ($stop + @{ page = $c[0] })), 'exit 2'); [void](Open-Window); Press 'Make my Sora!'
@@ -107,6 +111,9 @@ try {
     # ---- as text, with everything that was chosen here
     $keepCmd = [IO.File]::ReadAllText("$pl\Setup.cmd"); [IO.File]::WriteAllText("$pl\Setup.cmd", "@echo %*> `"%~dp0tools\text.txt`"`r`n@exit`r`n"); [void](Open-Window); [void](See 'Make my'); Press 'With KH2*music'; Press 'Make my Sora!'; Press 'Go on here'; [void](See 'Setup ended')
     Press 'Go on as text'; $x = Wait-For { if (Test-Path "$pl\tools\text.txt") { [IO.File]::ReadAllText("$pl\tools\text.txt") } }; Check 'Go on as text: with the folders, without music, with the yes to OneDrive' ("$x" -match '^-Console ' -and "$x".Contains("-GMod `"$gmEx`"") -and "$x" -match ' -NoMusic' -and "$x" -match ' -AllowOneDrive') "$x"; Check 'and the window goes' (End-It); [IO.File]::WriteAllText("$pl\Setup.cmd", $keepCmd)
+    # (the same from a page that comes before the games are shown: Setup had already chosen the disc of last time, and no music)
+    [IO.File]::WriteAllText("$pl\Setup.cmd", "@echo %*> `"%~dp0tools\text2.txt`"`r`n@exit`r`n"); $x = $stop.Clone(); $x.page = 'kit'; $x.kh = ''; $x.iso = $isoEx; $x.music = $false; Play-Check @((J $x), 'exit 2'); [void](Open-Window); [void](See 'builder kit')
+    Press 'Go on as text'; $x = Wait-For { if (Test-Path "$pl\tools\text2.txt") { [IO.File]::ReadAllText("$pl\tools\text2.txt") } }; Check 'Go on as text from the kit page: the disc of last time, without music again' ("$x".Contains("-PS2Iso `"$isoEx`"") -and "$x" -notmatch '-KH2' -and "$x" -match ' -NoMusic') "$x"; [void](End-It); [IO.File]::WriteAllText("$pl\Setup.cmd", $keepCmd)
     # ---- the music box: a click of the player stays, whatever a new look finds
     Play-Check @((J $found)); Play-Run @((J ($stop + @{ page = 'gmod' })), 'exit 2'); [void](Open-Window); [void](See 'Make my'); Press 'With KH2*music'; Press 'Make my Sora!'; [void](See 'Where is your Garry'); Press 'Look again'; [void](See 'Make my')
     Check 'the music box stays as the player set it' ((Get-Button 'With KH2*music').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off'); Close-It; [void](End-It)
@@ -143,21 +150,35 @@ try {
     $env:UITEST_MODELS = '60'; $was = Get-Tree $gmod; [void](Open-Window); [void](See 'my Sora!' 20); Press '*my Sora!'; [void](See 'Now: the models' 40); $there = Test-Path -LiteralPath "$gmod\garrysmod\models\kh2sora"; Press 'Stop'; [void](See 'Stop for now'); Press 'Stop'
     Check 'the real Setup, stopped while it makes the models: when the page says nothing was changed, that is so' ($there -and (See 'was not changed' 15) -and (Get-Tree $gmod) -eq $was -and -not (Test-Path -LiteralPath "$gmod\garrysmod\models\kh2sora")) (Get-Words); Press 'Close'; [void](End-It); $env:UITEST_MODELS = $null
     $was = Get-Tree $gmod; $env:UITEST_BUILD = '60'; Remove-Item -LiteralPath "$pl\build" -Recurse
-    [void](Open-Window); [void](See 'my Sora!' 20); Press '*my Sora!'; [void](See 'Now: Sora' 20); Start-Sleep 1; $n = (Get-Left).Count; $p.Kill()
-    Check 'the window is killed: Setup and its programs end, nothing was changed' ($n -ge 3 -and [bool](Wait-For { -not (Get-Left).Count } 6) -and (Get-Tree $gmod) -eq $was) "$n before; left: $((Get-Left).CommandLine)"
+    [void](Open-Window); [void](See 'my Sora!' 20); Press '*my Sora!'; [void](See 'Now: Sora' 20); Start-Sleep 1; $n = @(Get-Left).Count; $p.Kill()
+    Check 'the window is killed: Setup and its programs end, nothing was changed' ($n -ge 3 -and [bool](Wait-For { -not @(Get-Left).Count } 6) -and (Get-Tree $gmod) -eq $was) "$n before; left: $((Get-Left).CommandLine)"
     $env:UITEST_BUILD = '15'; [void](Open-Window); [void](See 'my Sora!' 20); Press '*my Sora!'; [void](See 'Now: Sora' 20); Start-Sleep 1; $k = Get-Left | Where-Object { $_.CommandLine -match 'tools\\Setup\.ps1' -and $_.CommandLine -notmatch '-Check' } | Select-Object -First 1; Stop-Process -Id $k.ProcessId -Force
     Check 'Setup is killed: the window says so, nothing was changed' ((See 'Setup ended' 10) -and (See 'was not changed') -and (Get-Tree $gmod) -eq $was) (Get-Words); $env:UITEST_BUILD = $null
     Press 'Try again'; Check 'and Try again makes it whole' (See 'Sora is ready!' 60) (Get-Words); Close-It; [void](End-It)
 
+    # ---- the console it came from goes away in the middle of the copy (somebody closes the minimised black window): the copy is finished
+    Put "$root\closecon.ps1" @'
+param([uint32]$Of)   # closes the console window of a process, as its X does
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Con { [DllImport("kernel32.dll")] static extern bool FreeConsole(); [DllImport("kernel32.dll")] static extern bool AttachConsole(uint p); [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b); public static bool Close(uint p) { FreeConsole(); if (!AttachConsole(p)) return false; IntPtr h = GetConsoleWindow(); FreeConsole(); return PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); } }'
+if ([Con]::Close($Of)) { exit 0 } else { exit 1 }
+'@
+    $env:UITEST_BUILD = $null; Put "$pl\addon\kh2sora\lua\zz_con.lua" 'con'; Put "$pl\addon\kh2sora\maps\big.bsp"; [IO.File]::WriteAllBytes("$pl\addon\kh2sora\maps\big.bsp", (New-Object byte[] 120MB)); $held = "$gmod\garrysmod\gmodhearts-new\lua\zz_con.lua"
+    $i = New-Object Diagnostics.ProcessStartInfo 'conhost.exe', "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File `"$pl\tools\SetupWindow.ps1`""; $i.WindowStyle = 'Minimized'; [void][Diagnostics.Process]::Start($i)
+    $script:win = $null; $p = Wait-For { $q = Get-Left | Where-Object { $_.Name -eq 'powershell.exe' -and $_.CommandLine -match 'SetupWindow\.ps1' } | Select-Object -First 1; if ($q) { Get-Process -Id $q.ProcessId } }; $script:win = Wait-For { Find-Window } 40
+    [void](See 'my Sora!' 20); Press '*my Sora!'; $h = Wait-For { try { [IO.File]::Open($held, 'Open', 'Read', 'Read') } catch { $null } } 60 10; $locked = See 'Please wait a moment' 20
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\closecon.ps1" $p.Id; $closed = $LASTEXITCODE -eq 0; $goneFirst = $p.WaitForExit(12000); if ($h) { $h.Close() }; [void](Wait-For { -not @(Get-Left).Count } 30)
+    Check 'its console is gone in the middle of the copy: the copy is finished' ($h -and $locked -and $closed -and $goneFirst -and (Test-Path -LiteralPath "$dst\lua\zz_con.lua") -and -not (Test-Path -LiteralPath "$gmod\garrysmod\gmodhearts-new")) "held $([bool]$h) locked $locked closed $closed window gone first $goneFirst"
+    Remove-Item "$pl\addon\kh2sora\maps\big.bsp"
+
     # ---- Setup.cmd (its windows are minimised; the one of the fallback is seen for a moment)
     # (only one of this test: another GMODHearts window may be open on this PC)
-    function Find-Clicked { $ids = @(Get-Left | ForEach-Object { $_.ProcessId }); return ($AE::RootElement.FindAll('Children', $c) | Where-Object { $ids -contains $_.Current.ProcessId } | Select-Object -First 1) }
+    function Find-Clicked { $ids = @(Get-Left | ForEach-Object { $_.ProcessId }); try { return ($AE::RootElement.FindAll('Children', $c) | Where-Object { $ids -contains $_.Current.ProcessId } | Select-Object -First 1) } catch { return $null } }
     $c = New-Object Windows.Automation.AndCondition (New-Object Windows.Automation.PropertyCondition ($AE::NameProperty), 'GMODHearts Setup'), (New-Object Windows.Automation.PropertyCondition ($AE::FrameworkIdProperty), 'WPF')
     Start-Process "$pl\Setup.cmd" -WindowStyle Minimized; $script:win = Wait-For { Find-Clicked } 40
-    Check 'a double-click on Setup.cmd opens the window' ($win -and (See 'my Sora!' 20)) (Get-Words); if ($win) { Close-It }; Check 'and nothing stays behind' ([bool](Wait-For { -not (Get-Left).Count } 8)) "$((Get-Left).CommandLine)"
+    Check 'a double-click on Setup.cmd opens the window' ($win -and (See 'my Sora!' 20)) (Get-Words); if ($win) { Close-It }; Check 'and nothing stays behind' ([bool](Wait-For { -not @(Get-Left).Count } 8)) "$((Get-Left).CommandLine)"
     $keepTemp = $env:TEMP; $env:TEMP = "$root\t & p"; [void][IO.Directory]::CreateDirectory($env:TEMP); Remove-Item -LiteralPath $dst -Recurse; Start-Process "$pl\Setup.cmd" -WindowStyle Minimized; $script:win = Wait-For { Find-Clicked } 40; [void](See 'my Sora!' 20); if ($win) { Close-It }
-    Start-Sleep 4; Check 'a temp folder with an ampersand: closing the window starts no second Setup' ($win -and [bool](Wait-For { -not (Get-Left).Count } 4) -and -not (Test-Path -LiteralPath $dst)) "$((Get-Left).CommandLine)"; $env:TEMP = $keepTemp
+    Start-Sleep 4; Check 'a temp folder with an ampersand: closing the window starts no second Setup' ($win -and [bool](Wait-For { -not @(Get-Left).Count } 4) -and -not (Test-Path -LiteralPath $dst)) "$((Get-Left).CommandLine)"; $env:TEMP = $keepTemp
     Put "$pl\tools\window\look.xaml" 'damaged'; Start-Process "$pl\Setup.cmd" -WindowStyle Minimized
-    Check 'the window cannot open: Setup goes on as text' ([bool](Wait-For { Test-Path -LiteralPath "$dst\gmodhearts-setup.txt" } 60)); [void](Wait-For { -not (Get-Left).Count } 20)
+    Check 'the window cannot open: Setup goes on as text' ([bool](Wait-For { Test-Path -LiteralPath "$dst\gmodhearts-setup.txt" } 60)); [void](Wait-For { -not @(Get-Left).Count } 20)
 } finally { Get-Left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Remove-Pc }
 if ($fail) { Write-Host "$fail failed"; exit 1 } else { Write-Host 'all passed'; exit 0 }

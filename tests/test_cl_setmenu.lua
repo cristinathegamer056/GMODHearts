@@ -273,6 +273,22 @@ check.run("Boss battles by pad: one page to the right; the menu closes, then the
 	press(PAD.down); S.clear(); S.pad.buttons = PAD.circle; S.frame(); check.eq(K.SetMenuOpen(), false); check.eq(table.concat(ran, "|"), "kh2sora_boss_spawn axel data")
 	check.eq(at("SETTINGS close") < at("SETTINGS send kh2sora_boss_spawn axel data"), true); check.eq(S.sound(), "decide"); check.eq(K.Pad.Read().buttons, 0, "no swing"); S.pad.buttons = 0; S.frame()
 end)
+check.run("Heartless and Nobodies by pad: under the bosses on that page; the screen goes, the command goes out", function()
+	bossPage("roxas=Roxas"); g2.kh2sora_enemy_list = "shadow=Shadow;dusk=Dusk"; S.frame(); check.eq(drawn("enemy_dusk") ~= nil, true); check.eq(drawn("enemy_clear") ~= nil, true)
+	for _ = 1, 3 do press(PAD.down) end; S.clear(); press(PAD.circle); check.eq(K.SetMenuOpen(), false); check.eq(table.concat(ran, "|"), "kh2sora_enemy dusk")
+end)
+check.run("the bosses' difficulty by pad: up from the first boss, confirm, one down, confirm; the page stays open and shows what the server has", function()
+	local M = require("kh2sora.core.setmenu")
+	for _, page in ipairs({ "bosses", "play" }) do
+		if page == "bosses" then bossPage("roxas=Roxas;axel=Axel"); press(PAD.up) else fresh(); open(); go("boss_difficulty") end
+		cvars.kh2sora_boss_difficulty = 1; S.frame(); S.paint()
+		check.eq(M.CATS[ui.st.cat].key, page); local r = M.list(ui.st, ui.rows, K.SetMenuEnv)[ui.st.cur]; check.eq(r.id, "boss_difficulty"); check.eq(M.entry(r, M.value(ui.st, r, K.SetMenuEnv), K.SetMenuEnv), "Standard")
+		S.clear(); press(PAD.circle); S.paint(); press(PAD.down); press(PAD.circle); S.frame(5)
+		check.eq(table.concat(ran, "|"), "kh2sora_menu_boss_difficulty 2"); check.eq(K.SetMenuOpen(), true)
+		cvars.kh2sora_boss_difficulty = 2; S.frame(); check.eq(M.entry(r, M.value(ui.st, r, K.SetMenuEnv), K.SetMenuEnv), "Proud"); cvars.kh2sora_boss_difficulty = 1
+	end
+	bossPage("roxas=Roxas"); me.admin = false; S.frame(); press(PAD.up); S.clear(); press(PAD.circle); check.eq(#ran, 0); check.eq(S.sound(), "error", "a guest cannot"); me.admin = true
+end)
 check.run("Boss battles by mouse, and by keys", function()
 	bossPage("roxas=Roxas;axel=Axel"); S.paint(); local x, y = spot(function(h) return h.row and h.row.id == "boss_axel_data" end); click(x, y)
 	check.eq(K.SetMenuOpen(), false); check.eq(ran[1], "kh2sora_boss_spawn axel data")
@@ -287,7 +303,7 @@ check.run("Boss battles: confirm held since before the page calls nobody", funct
 end)
 check.run("Boss battles: what this client knows about why not, and it follows while the page is open", function()
 	local P, BS, M = require("kh2sora.core.bosspage"), require("kh2sora.core.bossspawn"), require("kh2sora.core.setmenu")
-	local function why() S.frame(); S.paint(); local l = M.list(ui.st, ui.rows, K.SetMenuEnv); return M.why(l[#l], K.SetMenuEnv) end
+	local function why() S.frame(); S.paint(); for _, r in ipairs(M.list(ui.st, ui.rows, K.SetMenuEnv)) do if r.id == "boss_roxas_data" then return M.why(r, K.SetMenuEnv) end end error("no row of his") end
 	bossPage("roxas=Roxas"); check.eq(why(), nil)
 	g2.kh2sora_boss_on = "1"; check.eq(why(), BS.refuse_line("fight"))
 	local function first() S.frame(); return M.list(ui.st, ui.rows, K.SetMenuEnv)[1].id end
@@ -345,4 +361,20 @@ check.run("the skateboard: on from his page, off again; why not under the row; t
 	built = nil; fresh(); open(); go("board"); S.clear(); press(PAD.circle); check.eq(#ran, 0); S.paint()
 	cvars.kh2sora_feature_board = 0; fresh(); cvars.kh2sora_feature_board = 0; K.BoardsBuilt = function() error("nothing is read while the host has it off") end; open(); go("board"); S.paint()
 	K.BoardMode, K.BoardRefuse, K.BoardsBuilt, K.BoardPreview = nil, nil, nil, nil; fresh(); open(); go("board"); S.paint()
+end)
+check.run("an open list: a long name with a reason why it is grey is cut, so that the reason stays inside the list; so does a long name with a hint", function()
+	fresh(); cvars.kh2sora_test_plainmenu = 1; open(); go("keyblade"); press(PAD.circle)
+	local real, at, px = draw.SimpleText, {}, 20
+	local sf, gs = surface.SetFont, surface.GetTextSize
+	surface.SetFont = function(f) px = tonumber(f:match("%d+$")) or px end; surface.GetTextSize = function(t) return #t * px * 0.5, px end
+	draw.SimpleText = function(t, f, x) at[#at + 1] = { t, x, x + #t * tonumber(f:match("%d+$")) * 0.5 } end
+	local long, why = ("My favourite song from a very long album "):rep(2), "rename it with plain letters and numbers"
+	for _, o in ipairs({ { "a", long, grey = why }, { "a", long, hint = why }, { "a", long }, { "a", "Short", grey = why } }) do
+		ui.st.drop.options, ui.st.drop.cur, ui.st.drop.first = { o, { "b", "Other" } }, 1, 1; at = {}; S.paint()
+		local name, reason
+		for _, t in ipairs(at) do if t[1]:sub(1, 2) == o[2]:sub(1, 2) then name = t elseif t[1] == why then reason = t end end
+		check.eq(name ~= nil, true); check.eq(name[3] < 1745, true, "the name"); check.eq(reason ~= nil, o.grey ~= nil or o.hint ~= nil)
+		if reason then check.eq(reason[3] <= 1745, true, "the reason ends at " .. reason[3]); check.eq(name[3] <= reason[2], true, "not over each other") end
+	end
+	draw.SimpleText, surface.SetFont, surface.GetTextSize, cvars.kh2sora_test_plainmenu = real, sf, gs, 0
 end)

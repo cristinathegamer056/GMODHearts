@@ -1,13 +1,19 @@
--- KH2 Drive orbs as pure logic (drive task 8). Units: KH cm, GFR (KH Y up: dy is the vertical axis). No GMod globals.
+-- KH2's Drive, HP and MP orbs as pure logic (drive task 8, mobs T6). Units: KH cm, GFR (KH Y up: dy is the vertical axis). No GMod globals.
 -- Under GMod: local Orbs = include("kh2sora/core/orbs.lua").
 --   Orbs.drop(max_hp, is_player) -> small, big   the orbs a kill drops: the first Params.orbTiers row with max_hp <= maxHp
 --     (the victim's GetMaxHealth() in GMod HP, GUESS); a killed player = row 1; no max_hp = row 1.
---   Orbs.points(big) -> points   orbBig / orbSmall (EXE): the caller adds them with Drive.gain
+--   Orbs.DRIVE, .HP, .MP = 0, 1, 2; Orbs.SORTS[sort] = { gives = { small, big }, radius = { small, big } cm, elem (its look), land, get (its sounds) }.
+--     Everywhere below a sort that is left out is a Drive orb. Munny is left out (wish: it has no use here)
+--   Orbs.prizes(rows, id) -> { { sort, big, n }, .. }   what row `id` of 00battle przt drops, in KH2's order (EXE); rows = the build's gen/prize.lua,
+--     { [id] = { HP small, big, MP small, big, Drive small, big } }. An id it has not: row 72 (EXE)
+--   Orbs.radius(big, sort) -> cm   its middle over its lowest point
+--   Orbs.points(big, sort) -> points   (EXE): KH2 HP, MP, or Drive points, which the caller adds with Drive.gain
 --     (with a full gauge he still takes the orb for 0, EXE; in a form it is form time, in Anti Form it costs time: Drive.gain_form, EXE).
 --   Orbs.in_reach(dx, dy, dz, draw) -> bool   orb minus Sora's feet: horizontal sqrt(dx^2 + dz^2) <= orbReach + draw x drawReach
 --     (draw = his Draw copies, master task 7; nil = 0) and
 --     |dy| <= orbReachH (EXE via Kairi).
---   Orbs.taker(orb, soras) -> index | nil   orb = { x, y, z }, soras = list of { x, y, z, draw } (feet): the nearest Sora in his own reach
+--   Orbs.taker(orb, soras) -> index | nil   orb = { x, y, z, sort }, soras = list of { x, y, z, draw, nohp } (feet): the nearest Sora in his own reach;
+--     nohp = he walks over HP orbs (Anti Form, EXE)
 --     (squared 3D distance); a tie -> the lowest index, so one orb has exactly one taker (Review Focus 4).
 --   Orbs.room(live, adding) -> n   how many of the new ones still come: KH2's list holds orbMax, what is too much never appears.
 -- How one flies (our notes: KH2's own code; it runs once per GFR, speeds are cm per 1/30 s):
@@ -52,8 +58,30 @@ function Orbs.drop(max_hp, is_player)
 	return t.small, t.big
 end
 
-function Orbs.points(big)
-	return big and P("orbBig") or P("orbSmall")
+-- radius, sounds EXE (se000: HP 12 / 16, MP 13 / 17, Drive 30 / 31); gives EXE
+Orbs.DRIVE, Orbs.HP, Orbs.MP = 0, 1, 2
+Orbs.SORTS = {
+	[0] = { gives = { P("orbSmall"), P("orbBig") }, radius = P("orbRadius"), elem = "orb", land = "orb_land", get = "orb_get" },
+	{ gives = { 1, 5 }, radius = { 12.6, 27 }, elem = "hporb", land = "hporb_land", get = "hporb_get" },
+	{ gives = { 1, 3 }, radius = { 16, 28.8 }, elem = "mporb", land = "mporb_land", get = "mporb_get" },
+}
+
+function Orbs.points(big, sort)
+	return Orbs.SORTS[sort or 0].gives[big and 2 or 1]
+end
+
+function Orbs.radius(big, sort)
+	return Orbs.SORTS[sort or 0].radius[big and 2 or 1]
+end
+
+local ORDER = { Orbs.HP, Orbs.MP, Orbs.DRIVE }
+local UNKNOWN = 72 -- EXE: the row for an id that is not there
+function Orbs.prizes(rows, id)
+	local r, out = rows[id] or rows[UNKNOWN], {}
+	for i = 1, r and #ORDER * 2 or 0 do
+		if r[i] > 0 then out[#out + 1] = { sort = ORDER[math.ceil(i / 2)], big = i % 2 == 0, n = r[i] } end
+	end
+	return out
 end
 
 function Orbs.in_reach(dx, dy, dz, draw)
@@ -65,7 +93,7 @@ function Orbs.taker(orb, soras)
 	local best, bd = nil, math.huge
 	for i, s in ipairs(soras) do
 		local dx, dy, dz = orb.x - s.x, orb.y - s.y, orb.z - s.z
-		if Orbs.in_reach(dx, dy, dz, s.draw) then
+		if Orbs.in_reach(dx, dy, dz, s.draw) and not (s.nohp and orb.sort == Orbs.HP) then
 			local d = dx * dx + dy * dy + dz * dz
 			if d < bd then -- strict: a tie keeps the lower index
 				best, bd = i, d

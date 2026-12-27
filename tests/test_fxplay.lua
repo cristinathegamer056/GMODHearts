@@ -618,6 +618,21 @@ check.run("fxplay_left_behind: a particle, the owner turned meanwhile, and no lo
 	for v = 0, 2 do for k = 1, 9 do check.near(buf[v * 9 + k], want[v + 1][v * 9 + k], 1e-3, "v" .. v .. " " .. k) end end
 end)
 
+-- D-BOSS-271: Sephiroth's smoke lives up to 96 GFR, one of a loop 117
+check.run("fxplay_left_behind: ages in halves reach two seconds back, whatever the frame rate", function()
+	local p = (s16(0) .. s16(0) .. s16(0) .. s16(0) .. s16(0)):rep(3)
+	local b = { tex = "t", blend = 0, flags = 129, n = 3, p = p, c = (s16(0) .. s16(0) .. "\255\255\255\255"):rep(3), a = string.char(0, 120, 255), per = 2, q = ONE }
+	for _, fps in ipairs({ 30, 60, 300 }) do
+		local inst, buf = {}, {}
+		for i = 0, 3 * fps do
+			local f = { pos = { x = 60 * i / fps, y = 0, z = 0 }, yaw = 0, alpha = 1, inst = inst, t = i / fps, u = 0, hz = 60 }
+			FX.trace(f)
+			FX.draw_batch(buf, b, f, { x = 0, y = -1, z = 0 }, UP)
+		end
+		for v, e in pairs({ [0] = 0, [1] = 60, [2] = 127.5 }) do local x = at(buf, v) check.near(x / K, 180 - e, 0.05, fps .. " fps, " .. e .. " frames ago") end
+	end
+end)
+
 check.run("fxplay_left_behind: a start again on another clock forgets the old way", function()
 	local inst = {}
 	FX.trace({ pos = { x = 500, y = 0, z = 0 }, yaw = 0, inst = inst, t = 50 })

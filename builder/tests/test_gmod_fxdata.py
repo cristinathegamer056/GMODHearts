@@ -1350,11 +1350,25 @@ class CameraParts(unittest.TestCase):
         rows = self.rows(9, rib_strip(line, 6, [0, 3, 6], fade=0))
         old = self.rows(1, [vert(1, 2, 3, 4, 5, 0, .5, .5)] * 3)
         p, _ = fxpack.encode_element([[("a", 0, 9, rows), ("b", 0, 1, old)], [("a", 0, 9, rows), ("b", 0, 1, old)]], False, 0, False, 0, None)
+        self.assertFalse(p[0] & 64)
         for f in fxpack.decode_element(p)["frames"]:
             self.assertEqual((f[0][2], f[1][2]), (9 | fxpack.AGED, 1))
             self.assertEqual(len(f[0][3]), 24)
             self.assertEqual([v[11] for v in f[0][3][:2]], [0, 3])
             self.assertEqual(len(f[1][3][0]), 11)
+
+    def test_what_stays_behind_longer(self):
+        """D-BOSS-271: a byte of quarters ends at 63.75 frames. An element with an older corner has all its ages in halves (element flag 64), up to
+        127.5; never one with a ribbon, whose curve counts in quarters"""
+        def ages(*old, fl=1, also=()):
+            rows = self.rows(fl, [(*vert(1, 2, 3, 4, 5, 0, .5, .5)[:8], a, 0, 16384, 8192, 4096, 32767) for a in old])
+            p, _ = fxpack.encode_element([[("b", 0, fl, rows), *also]], False, 0, False, 0, None)
+            return p[0] & 64, [v[11] for v in fxpack.decode_element(p)["frames"][0][0][3]]
+        self.assertEqual(ages(0, 20, 63), (0, [0, 20, 63]))
+        self.assertEqual(ages(0, 65, 117), (64, [0, 65, 117]))
+        self.assertEqual(ages(0, 96, 300), (64, [0, 96, 127.5]))
+        ribbon = ("a", 0, 9, self.rows(9, rib_strip([(0, 0, 0), (10, 0, 0), (20, 5, 0)], 6, [0, 3, 6], fade=0)))
+        self.assertEqual(ages(0, 65, 90, also=[ribbon]), (0, [0, 63.75, 63.75]))
 
 
 class Depth(unittest.TestCase):
@@ -1582,26 +1596,23 @@ class Kiseki(unittest.TestCase):
 class Textures(unittest.TestCase):
     def test_tga_and_clamp(self):
         with tempfile.TemporaryDirectory() as d:
-            made = []
-
-            def vtex(txts, outdir):
-                made.append((sorted(os.path.basename(t) for t in txts), outdir))
-                for t in txts:
-                    open(os.path.join(outdir, os.path.splitext(os.path.basename(t))[0] + ".vtf"), "wb").write(b"vtf")
-            r, gen, _ = run_build(make_bake(os.path.join(d, "bake")), os.path.join(d, "addon"), vtex=vtex)
+            r, gen, _ = run_build(make_bake(os.path.join(d, "bake")), os.path.join(d, "addon"), vtfs=True)
             src = os.path.join(d, "addon", "work", "materialsrc", "kh2sora", "fx")
             self.assertEqual(sorted(os.listdir(src)), ["fx0.tga", "fx0.txt", "fx1.tga", "fx1.txt"])
             self.assertEqual(open(os.path.join(src, "fx0.tga"), "rb").read()[18:22], bytes((10, 20, 30, 255)))   # BGRA texels as they are
             self.assertIn('"clamps" "1"', open(os.path.join(src, "fx0.txt")).read())   # the sparks' batch clamps u and v
             self.assertNotIn("clamp", open(os.path.join(src, "fx1.txt")).read())
-            self.assertEqual(made[0][1], os.path.join(d, "addon", "materials", "kh2sora", "fx"))
-            self.assertTrue(os.path.isfile(os.path.join(made[0][1], "fx0.vtf")))
+            mats = os.path.join(d, "addon", "materials", "kh2sora", "fx")
+            self.assertEqual(sorted(os.listdir(mats)), ["fx0.vtf", "fx1.vtf"])
+            flags = [struct.unpack_from("<I", open(os.path.join(mats, n), "rb").read(), 20)[0] for n in ("fx0.vtf", "fx1.vtf")]
+            self.assertEqual([f & 0xC for f in flags], [0xC, 0])
 
     def test_no_compile_writes_sources_only(self):
         with tempfile.TemporaryDirectory() as d:
             r, gen, _ = run_build(make_bake(os.path.join(d, "bake")), os.path.join(d, "addon"))
             self.assertTrue(os.path.isfile(os.path.join(d, "addon", "work", "materialsrc", "kh2sora", "fx", "fx0.tga")))
             self.assertTrue(os.path.isfile(os.path.join(gen, "fx.lua")))
+            self.assertFalse(os.path.isdir(os.path.join(d, "addon", "materials")))
 
 
 class NoFx(unittest.TestCase):

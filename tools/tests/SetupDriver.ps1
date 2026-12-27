@@ -3,7 +3,7 @@
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $AE = [Windows.Automation.AutomationElement]; $all = [Windows.Automation.Condition]::TrueCondition
 function Wait-For([scriptblock]$What, [double]$Seconds = 20, [int]$Every = 100) { $end = [DateTime]::UtcNow.AddSeconds($Seconds); while ([DateTime]::UtcNow -lt $end) { $x = & $What; if ($x) { return $x }; Start-Sleep -Milliseconds $Every }; return $null }
-function Find-Window { $c = New-Object Windows.Automation.PropertyCondition ($AE::ProcessIdProperty), $p.Id; return ($AE::RootElement.FindAll('Children', $c) | Where-Object { $_.Current.Name -like 'GMODHearts*' -and $_.Current.FrameworkId -eq 'WPF' } | Select-Object -First 1) }
+function Find-Window { $c = New-Object Windows.Automation.PropertyCondition ($AE::ProcessIdProperty), $p.Id; try { return ($AE::RootElement.FindAll('Children', $c) | Where-Object { $_.Current.Name -like 'GMODHearts*' -and $_.Current.FrameworkId -eq 'WPF' } | Select-Object -First 1) } catch { return $null } }   # (any window of this PC that closes meanwhile breaks the look: whoever asks looks again)
 function Open-Window([string]$More = '', [string]$Tools = "$pl\tools") {
     $i = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', "-NoProfile -STA -ExecutionPolicy Bypass -File `"$Tools\SetupWindow.ps1`" $More"
     $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.RedirectStandardOutput = $true

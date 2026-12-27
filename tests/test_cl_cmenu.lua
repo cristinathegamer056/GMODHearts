@@ -832,6 +832,17 @@ check.run("test_cl_cmenu_drive_dim_live", function() -- D-HUD-65: at once with t
 	check.eq(("%d%d%d%d%d%d"):format(a, b, c, d, e, f), "010010", "full, low, full, beaten but not drawn yet, drawn, over")
 end)
 
+check.run("test_cl_cmenu_anew", function() -- after a boss's start scene (cl_boss.lua, cl_hud.lua HudAnew): its groups begin again, the page and the cursor stay
+	fresh()
+	local HS, n = require("kh2sora.core.hudseq"), 0
+	local restart0 = HS.restart
+	local function frame() n = 0; hooks["HUDPaint/kh2sora_cmenu"](); return n end
+	HS.restart = function(...) n = n + 1; return restart0(...) end
+	frame(); m.cur = 3; frame(); check.eq(frame(), 0, "it runs on")
+	S.CMenuAnew(); check.eq(frame() >= 3, true, "back, title, cursor: " .. n); check.eq(m.cur, 3); check.eq(frame(), 0, "once")
+	HS.restart = restart0
+end)
+
 check.run("test_cl_cmenu_drive_rows_fresh", function() -- the rows as cl_drive.lua makes them (core/drivemenu.lua): what they hang on changes, and the menu shows it
 	fresh()
 	local CM, DM, pts0 = require("kh2sora.core.cmenu"), require("kh2sora.core.drivemenu"), me.GetDrivePts

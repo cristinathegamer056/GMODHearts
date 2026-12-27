@@ -271,7 +271,7 @@ class Made(unittest.TestCase):
         self.assertEqual(failed, {})
         d = c.blade_mat_dir(self.args.out)
         self.assertTrue(os.path.isfile(os.path.join(d, "cos_tr_g0.vtf")))
-        self.assertGreater(os.path.getsize(os.path.join(d, "cos_tr_g0.vtf")), 1000, "ours, not vtex's")
+        self.assertGreater(os.path.getsize(os.path.join(d, "cos_tr_g0.vtf")), 1000, "a small one's own file")
         costumes.drop(self.args, "tr", "x", self.gen)
         self.assertNotIn("glow", self.text(self.gen, "costumes.lua"))
         self.assertFalse([m for m in os.listdir(d) if "_tr_" in m])
@@ -405,20 +405,23 @@ class Made(unittest.TestCase):
         _, jobs = self.worlds(self.blades(100), nm=self.blades(130))
         self.assertEqual((jobs, os.listdir(self.gen)), ([], []))
 
-    # ---- compile_jobs with a made-up vtex and studiomdl
+    # ---- compile_jobs with a made-up picture writer and studiomdl
     def compile(self, jobs, fail=(), stop=None):
         def run(cmd, cwd):
             last = os.path.basename(cmd[-1])
             if last in fail:
                 raise SystemExit("boom " + last)
-            if last.endswith(".txt"):
-                open(os.path.join(cmd[cmd.index("-outdir") + 1], last.replace(".txt", ".vtf")), "w").close()
-                return
             name = re.search(r'\$modelname "([^"]+)\.mdl"', self.text(cmd[-1])).group(1)
             p = os.path.join(self.args.game, "models", *name.split("/"))
             os.makedirs(os.path.dirname(p), exist_ok=True)
             for e in (".dx80.vtx", ".dx90.vtx", ".mdl", ".vvd"):
                 open(p + e, "w").close()
+
+        def make(txt, outdir):
+            last = os.path.basename(txt)
+            if last in fail:
+                raise ValueError("boom " + last)
+            open(os.path.join(outdir, last.replace(".txt", ".vtf")), "w").close()
         names = {m: len(b) for j in jobs for m, b in j["models"]}
         failed, moved, real = {}, [0], shutil.move
 
@@ -427,7 +430,7 @@ class Made(unittest.TestCase):
                 raise KeyboardInterrupt
             moved[0] += 1
             return real(a, b)
-        with mock.patch.object(c, "run", run), mock.patch.object(shutil, "move", move), \
+        with mock.patch.object(c, "run", run), mock.patch.object(c.plainvtf, "make", make), mock.patch.object(shutil, "move", move), \
                 mock.patch.object(c, "mdl_header", lambda p: {"numbones": names[os.path.relpath(p, os.path.join(self.args.game, "models", "kh2sora")).replace("\\", "/")[:-4]],
                                                               "hull_min": 0, "hull_max": 0}):
             c.compile_jobs(self.args, jobs, failed=failed)

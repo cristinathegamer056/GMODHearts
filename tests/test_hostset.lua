@@ -282,6 +282,21 @@ check.run("the restore line says what the ConVars hold afterwards, not what was 
 	check.eq(logs[1]:find("host values hud=0 drive=1 ", 1, true) ~= nil and logs[1]:find("kh2sora_roll_level=1", 1, true) ~= nil, true, logs[1])
 end)
 
+check.run("Heartless and Nobodies: on at the start, those in Twilight Town off, their switch needs the other; the four numbers have the limits and starts of their ConVars, and are kept", function()
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	check.eq(HostSet.get("enemies").switch, "kh2sora_feature_enemies"); check.eq(HostSet.get("town_enemies").switch, "kh2sora_town_enemies"); check.eq(HostSet.get("town_enemies").needs, "enemies")
+	for n, v in pairs({ kh2sora_feature_enemies = "1", kh2sora_town_enemies = "0" }) do check.eq(init:match('CreateConVar%("' .. n .. '", "(%d)", FCVAR_REPLICATED'), v, n) end
+	for _, k in ipairs({ "enemies", "town_enemies" }) do check.eq(HostSet.get(k).help:find("being made"), nil, k) end
+	check.eq(HostSet.why("town_enemies", on("kh2sora_town_enemies")), "The host has switched this off (Heartless and Nobodies).")
+	for cvar, want in pairs({ kh2sora_enemy_level = { 1, 99, "1" }, kh2sora_enemy_difficulty = { 0, 3, "1" }, kh2sora_enemy_limit = { 1, 500, "50" }, kh2sora_enemy_admins = { -1, 1, "-1" } }) do
+		local s = HostSet.setting(cvar)
+		check.eq(s ~= nil and s.lo == want[1] and s.hi == want[2], true, cvar)
+		local d, lo, hi = init:match('CreateConVar%("' .. cvar .. '", "([^"]+)", FCVAR_REPLICATED, "[^"]*", (%-?%d+), (%d+)%)')
+		check.eq(d, want[3], cvar); check.eq(tonumber(lo), want[1], cvar); check.eq(tonumber(hi), want[2], cvar)
+		check.eq(HostSet.decode(HostSet.encode({ [cvar] = tostring(want[2]) }))[cvar], tostring(want[2])); check.eq(next(HostSet.decode(cvar .. " " .. want[2] + 1 .. "\n")), nil)
+	end
+end)
+
 check.run("the stance distance and the always full switch are kept like the other settings, the menu's limits are the rule's", function()
 	local BS = require("kh2sora.core.bstance")
 	local r = HostSet.setting("kh2sora_stance_range"); check.eq(r.lo, BS.RANGE_LO); check.eq(r.hi, BS.RANGE_HI)
@@ -296,7 +311,7 @@ check.run("Data Axel: a switch of his own under the bosses', on from the start",
 	check.eq(r and r.key, "axel"); check.eq(r.needs, "bosses")
 	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
 	check.eq(init:match('CreateConVar%("kh2sora_feature_axel", "(%d)", FCVAR_REPLICATED'), "1"); check.eq(r.help:find("being made"), nil)
-	check.eq(HostSet.why("axel", on("kh2sora_feature_axel")), "The host has switched this off (Organization XIII bosses).")
+	check.eq(HostSet.why("axel", on("kh2sora_feature_axel")), "The host has switched this off (Boss fights).")
 end)
 check.run("the world costumes and the names over players are on for everybody from the start (costumes plan Task 11)", function()
 	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
@@ -311,4 +326,18 @@ check.run("Anti Form in the Drive list: the host's switch lets it, each player's
 	check.eq(init:match('CreateClientConVar%("kh2sora_anti_pick", "(%d)", true, true'), "0", "saved, and the server hears it")
 	local r = HostSet.by_switch("kh2sora_feature_antipick"); check.eq(r and r.key, "antipick"); check.eq(r.needs, "anti")
 	check.eq(HostSet.why("antipick", on("kh2sora_feature_antipick", "kh2sora_feature_drive")), "The host has switched this off (Anti Form).")
+end)
+
+check.run("Sephiroth: a switch of his own under the bosses', on at the start", function()
+	local r = HostSet.by_switch("kh2sora_feature_sephiroth")
+	check.eq(r and r.key, "sephiroth"); check.eq(r.needs, "bosses")
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	check.eq(init:match('CreateConVar%("kh2sora_feature_sephiroth", "(%d)", FCVAR_REPLICATED'), "1"); check.eq(r.help:find("being made"), nil); check.eq(r.help:find("flashing", 1, true) ~= nil, true, "the light is named")
+end)
+
+check.run("Sephiroth visits who hides (the user's own idea, not KH2): a host's switch under his, off at the start", function()
+	local r = HostSet.by_switch("kh2sora_boss_visit")
+	check.eq(r and r.key, "bossvisit"); check.eq(r.needs, "sephiroth"); check.eq(r.help:find("Kingdom Hearts II", 1, true) ~= nil, true, "it says that KH2 has it not")
+	local f = assert(io.open("addon/kh2sora/lua/autorun/kh2sora_init.lua", "rb")); local init = f:read("*a"); f:close()
+	check.eq(init:match('CreateConVar%("kh2sora_boss_visit", "(%d)", FCVAR_REPLICATED'), "0")
 end)
