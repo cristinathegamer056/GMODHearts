@@ -208,6 +208,12 @@ pictures on this page show.
 
 Then start Garry's Mod, hold **Q**, open **Utilities > GMODHearts** and press **Become Sora**.
 
+> **Do you use other addons?** For your first start with GMODHearts, switch them off. Some addons change the player's character, movement, camera or animations too, and then Sora can have the wrong body or jump around.
+> 1. In Garry's Mod's main menu open **Addons** and press **Disable All**.
+> 2. Look into the folder `GarrysMod\garrysmod\addons` too: addons in there stay on. Move them somewhere else for now, but keep `kh2sora`.
+> 3. Start Garry's Mod again and become Sora.
+> 4. Everything fine? Switch your addons on again, a few at a time. If something goes wrong, the last ones you switched on are the reason. Please tell us which addon it was!
+
 **Update:** unzip the new version over the old one and run `Setup.cmd` again.
 
 **Steam Deck (not tested by us):** run Setup on a Windows PC, then press **Copy for my Steam Deck** in its window. More in the [player guide](docs/PLAYER_GUIDE.md), section 8.
@@ -396,6 +402,8 @@ Every option is in the game: **Q > Utilities > GMODHearts > Open GMODHearts sett
 [their own page](docs/SETTINGS.md).
 
 ## Troubleshooting
+Something looks wrong with Sora? Try it without your other addons first: see **Do you use other addons?** under [Install](#install).
+
 Sora is an ERROR model, doesn't attack or is silent? Close Garry's Mod and run `Setup.cmd` again. It builds what is missing.
 
 <details>
