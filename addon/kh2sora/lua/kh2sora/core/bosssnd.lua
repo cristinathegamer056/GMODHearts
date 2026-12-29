@@ -81,6 +81,29 @@ BossSnd.AROUND, BossSnd.OVER = 1.25, 400 -- so many times the ring's radius, u o
 function BossSnd.near(x, y, z, rx, ry, rz, r)
 	return (x - rx) ^ 2 + (y - ry) ^ 2 <= (r * BossSnd.AROUND) ^ 2 and math.abs(z - rz) <= BossSnd.OVER
 end
+-- An ordinary enemy's clip (a boss's stay as the user heard and approved them). KH2 plays Sora's and an enemy's sounds by one rule: full up to 560 KH cm from the listener, nothing
+-- from 3550 on, straight between (EXE with 560 and 10 * 142 * 2.5, EXE; the curve EXE; its entries' own 0 and 30 are written over). The
+-- listener is taken to be the camera (GUESS). In Source the player's own sounds have no place and come full from both sides, a sound with a place is halved on each (snd_dma.cpp, PUBLIC;
+-- measured: 7 dB less at 2 m), so an enemy was 7 dB too low and lay under the song. Here: the volume that makes up for both. What a full
+-- one with a place still lacks comes flat, as the player's own (measured: the two add up
+-- exactly; the first time a clip is played at all their starts fall 10 to 20 ms apart, 3 dB less. Neither util.PrecacheSound nor playing it unheard before changes that).
+BossSnd.FULL, BossSnd.SILENT, BossSnd.PLACED = 560, 3550, 0.5
+BossSnd.ENEMY_LEVEL = 80 -- dB (ours): Source's curve nearest to that line, for who moves while it sounds
+local CM = 2.54
+function BossSnd.reach(cm) return math.max(0, math.min(1, 1 - (cm - BossSnd.FULL) / (BossSnd.SILENT - BossSnd.FULL))) end
+-- how much of a clip with a place Source leaves at d units, straight ahead (snd_refdb 60, snd_refdist 36, over 0.5 bent towards 1)
+function BossSnd.source(level, d)
+	local g = 1 / math.max(0.1, d * 10 ^ ((60 - level) / 20) / 36)
+	if g > 0.5 then g = 1 - 0.5 * (0.5 / g) ^ 2.2 end
+	return g * BossSnd.PLACED
+end
+-- vol: its own, kh2sora_snd_gain in it; d: units from the listener; stays: it goes on and he may come nearer -> level, its volume at its place, the volume of the flat one beside it (0, 0: not heard)
+function BossSnd.enemy(vol, d, stays)
+	local k = BossSnd.reach(d * CM)
+	if stays then k = math.max(k, 0.05) end
+	local want, most = vol * k, BossSnd.source(BossSnd.ENEMY_LEVEL, d)
+	return BossSnd.ENEMY_LEVEL, math.min(1, want / most), math.max(0, want - most)
+end
 BossSnd.VOICE_GAP = 3 -- GFR (FOOTAGE: 10 comes 1.5 after 17's clip and is lost, twice 2.3 to 2.9 after it on a slow PC and is heard)
 local START = SndTrig.RESUME_START -- GFR: a start is seen this late at most when the frame says so
 local RECS = 8 -- as cl_boss.lua

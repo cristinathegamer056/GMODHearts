@@ -150,6 +150,14 @@ check.run("HUD H1 task 6: Sound.play_ui plays the ui row 2D; nothing for a missi
 	check.eq(#played2d, 1, "only the one play")
 end)
 
+check.run("a clip of the disc without a length (KH2's own empty sound: Data Axel's cues 0 to 3 there) is no clip; one whose length nobody measured is", function()
+	local k = "se/se262.win32.scd#0"
+	DATA.files[k] = { file = "kh2sora/se/se262/000.wav", dur = 0 }
+	check.eq(KH2Sora.Sound.clip(k), nil)
+	DATA.files[k].dur = nil; check.eq(KH2Sora.Sound.clip(k), "kh2sora/se/se262/000.wav")
+	DATA.files[k] = nil
+end)
+
 check.run("hud2: Sound.loop_ui keeps a ui sound going (2D) until stop_ui", function()
 	local log = {}
 	_G.CreateSound = function(_, path)
@@ -295,4 +303,23 @@ check.run("the voice of Timeless River: his own lines there, else the normal cli
 	check.eq(say(speaker("none", "roxas"), 1), "kh2sora/rx1.wav")
 	DATA.costume = nil; dofile("addon/kh2sora/lua/kh2sora/cl_sound.lua"); check.eq(say(speaker("wi"), 1), "kh2sora/v1.wav", "a build without them")
 	file.Exists = was
+end)
+-- the user, 2026-12-28 (as Roxas): "when sora quick runs, makes a grunt sound twice". Roxas has no row 36 (Quick Run, pri 0), so his row 7 speaks for it: with row 36's
+-- priority, else it cuts the roll's shout (row 7, pri 1) 10 GFR after that began (EXE: a playing voice of a higher priority stays)
+check.run("a Quick Run out of a roll: one shout, as Sora and as Roxas; from a stand his shout is heard", function()
+	local S = "voice/us/battle/hb0_sora.win32.scd#"
+	DATA.files[S .. 9], DATA.files["rx#28"] = { file = "kh2sora/v9.wav", dur = 0.429 }, { file = "kh2sora/rx28.wav", dur = 0.239 }
+	DATA.vtbl = { [7] = { pri = 1, choices = { { key = S .. 9, w = 0 } } }, [36] = { pri = 0, choices = { { key = S .. 9, w = 0 } } } }
+	DATA.roxas_vtbl = { [7] = { pri = 1, choices = { { key = "rx#28", w = 0 } } } }
+	KH2Sora.CostumeOf, KH2Sora.CharacterOf = nil, function(p) return p.who end
+	dofile("addon/kh2sora/lua/kh2sora/cl_sound.lua")
+	for who, clip in pairs({ sora = "kh2sora/v9.wav", roxas = "kh2sora/rx28.wav" }) do
+		local p = { sora = true, who = who, EntIndex = function() return 7 end, IsPlayer = function() return true end, IsDormant = function() return false end,
+			EmitSound = function(_, path) played[#played + 1] = path end }
+		played, now = {}, now + 100
+		KH2Sora.Sound.play_voice(p, 7); check.eq(played[1], clip, who .. ": the roll")
+		now = now + 10 / 60; KH2Sora.Sound.play_voice(p, 36); check.eq(#played, 1, who .. ": no second shout")
+		now = now + 100; KH2Sora.Sound.play_voice(p, 36); check.eq(played[2], clip, who .. ": a Quick Run without a roll")
+		now = now + 10 / 60; KH2Sora.Sound.play_voice(p, 7); check.eq(#played, 3, who .. ": a higher row still wins")
+	end
 end)

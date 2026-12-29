@@ -1191,6 +1191,29 @@ check.run("block_reflect", function()
 	check.eq(t.mode, "idle", "end at 70")
 end)
 
+-- user, 2026-12-28 (Sephiroth's fast blows): "sora only blocks some of the hits". A blow every `every` GFR from in front, Square mashed: none gets through
+-- (slower ones can: at 44 the second meets the new Guard before its window at 6 and the third after its end at 37. That gap is KH2's own data)
+check.run("fast blows against a mashed Guard: every one is stopped", function()
+	local Guard = require("kh2sora.core.guard")
+	for _, every in ipairs({ 14, 20, 26, 34 }) do
+		local s, seq, t, first, through, n = in_guard(), 0, 0, nil, 0, 0
+		steps_to(s, 10)
+		for i = 1, 300 do
+			local inp = i % 4 == 0 and gpress() or {}
+			if t % every == 0 then
+				local r, kind = Guard.decide({ mode = s.mode, gfr = s.gfr, inv = s.guard_inv, face = s.yaw, pos = { x = 0, y = 0 } },
+					{ type = Guard.DMG.SLASH, has_source = true, src = { x = math.sin(s.yaw), y = math.cos(s.yaw) } })
+				n = n + 1
+				if r ~= "block" then through, first = through + 1, first or t end
+				if kind == "window" then seq = seq + 1; inp.block = { seq = seq, dir = { x = -math.sin(s.yaw), y = -math.cos(s.yaw) } } end
+			end
+			Loco.step(s, inp, GROUND)
+			t = t + GSTEP
+		end
+		check.eq(through, 0, string.format("a blow every %d GFR: %d of %d got through, the first at %s", every, through, n, tostring(first)))
+	end
+end)
+
 check.run("block_in_reflect", function()
 	local s = in_guard()
 	steps_to(s, 10)
@@ -1205,15 +1228,16 @@ check.run("block_in_reflect", function()
 	check.eq(s.block_done, 2)
 	check.eq(s.guard_inv, inv - GSTEP, "no new 80 frames")
 	check.near(s.yaw, yaw, 1e-12, "no new facing")
-	-- the 80 frames outlast the Reflect's window: a Guard pressed at its free frame blocks with no reaction
+	-- the 80 frames outlast the Reflect's window: a Guard pressed at its free frame blocks in full again, with 80 new ones (EXE does not look at +0xD70)
 	steps_to(s, 38)
 	Loco.step(s, gpress(), GROUND)
 	check.eq(s.mode, "guard")
 	check.eq(s.guard_inv > 0, true)
 	steps_to(s, 10)
 	Loco.step(s, { block = { seq = 3, dir = { x = 1, y = 0 } } }, GROUND)
-	check.eq(s.mode, "guard", "invulnerable: no reaction")
-	check.eq(s.block_result, "invuln")
+	check.eq(s.mode, "reflect", "a new Reflect")
+	check.eq(s.block_result, "window")
+	check.eq(s.guard_inv, Params.guardInvuln.value)
 	check.eq(s.block_done, 3)
 	-- a hit is refused while the 80 frames run (EXE)
 	check.eq(Loco.hit(s, { react = 3, ks1 = 32767, ks2 = 32767, dir = { x = 0, z = 1 }, low = false }), false)

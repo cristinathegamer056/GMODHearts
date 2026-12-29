@@ -14,6 +14,7 @@ lua/kh2sora/cl_abilmenu.lua
 lua/kh2sora/cl_arena.lua
 lua/kh2sora/cl_arenashadow.lua
 lua/kh2sora/cl_board.lua
+lua/kh2sora/cl_bodyshadow.lua
 lua/kh2sora/cl_bonemover.lua
 lua/kh2sora/cl_boss.lua
 lua/kh2sora/cl_bossdark.lua
@@ -118,6 +119,7 @@ lua/kh2sora/core/bdxcalls.lua
 lua/kh2sora/core/bdxvm.lua
 lua/kh2sora/core/blade.lua
 lua/kh2sora/core/board.lua
+lua/kh2sora/core/bodyshadow.lua
 lua/kh2sora/core/bodyvol.lua
 lua/kh2sora/core/bossally.lua
 lua/kh2sora/core/bossbody.lua
@@ -236,6 +238,7 @@ lua/kh2sora/core/mat3.lua
 lua/kh2sora/core/menustyle.lua
 lua/kh2sora/core/mobcap.lua
 lua/kh2sora/core/mobgen.lua
+lua/kh2sora/core/mobguard.lua
 lua/kh2sora/core/mobpage.lua
 lua/kh2sora/core/mobrc.lua
 lua/kh2sora/core/mobrows.lua
@@ -343,6 +346,7 @@ lua/kh2sora/sh_log.lua
 lua/kh2sora/sh_mapask.lua
 lua/kh2sora/sh_move.lua
 lua/kh2sora/sh_player_class.lua
+lua/kh2sora/sh_respawn.lua
 lua/kh2sora/sh_sheath.lua
 lua/kh2sora/sh_shoulderaim.lua
 lua/kh2sora/sh_soradown.lua

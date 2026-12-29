@@ -208,16 +208,56 @@ check.run("the receiver hands the records over; without BossFxEvents or the enti
 		msg(1234) -- no KH2Sora at all
 		_G.KH2Sora = {}
 		msg(1234) -- cl_bossfx.lua not there
-		KH2Sora.BossFxEvents = function(ent, recs) got[#got + 1] = { ent, recs } end
+		KH2Sora.BossFxEvents = function(ent, recs, late) got[#got + 1] = { ent, recs, late } end
 		msg(77) -- not on this client (yet)
 		msg(88) -- not a boss
 		check.eq(#got, 0)
 		msg(1234)
-		check.eq(#got, 1); check.eq(got[1][1], boss); check.eq(#got[1][2], #ALL)
+		check.eq(#got, 1); check.eq(got[1][1], boss); check.eq(#got[1][2], #ALL); check.eq(got[1][3], nil)
+		s = stream(); N.write(s.w, 1234, ALL); recv.kh2sora_boss_fxnow(1, nil)
+		check.eq(#got, 2); check.eq(#got[2][2], #ALL); check.eq(got[2][3], true, "told later")
 		for i, r in ipairs(ALL) do same(r, got[1][2][i], N.NAME[r.op]) end
 	end)
 	for _, k in ipairs({ "SERVER", "CLIENT", "AddCSLuaFile", "Vector", "ENT", "net", "include", "KH2Sora", "Entity", "IsValid" }) do _G[k] = keep[k] end
 	assert(ok, err)
+end)
+
+check.run("who has the entity only later: what still runs, as it was started and put; what is over, ends or stood somewhere is not told", function()
+	local FX0 = 1000
+	local loop, once = { loop = true, total = 60, flags = 0x245 }, { total = 480, flags = 0x10001 }
+	local stood = { loop = true, total = 380, flags = 0x83 }
+	local o, L = { fx = {} }, {}
+	local function ev(t, kind, n, row, ...)
+		local e = { kind, ... }
+		e.handle = FX0 + 16 * n
+		if row then o.fx[e.handle] = { row = row, age = 0 }; e.id = n; table.insert(e, 1 + 1, n) else table.insert(e, 1 + 1, e.handle) end
+		local r = N.record(e, t, FX0, function() return 7 end)
+		N.keep(L, r, e, o)
+	end
+	local function told(now)
+		local s = {}
+		for _, r in ipairs(N.running(L, now) or {}) do s[#s + 1] = ("%s%d@%.2f"):format(N.NAME[r.op], r.handle, r.t) end
+		return table.concat(s, " ")
+	end
+	local function age(g) for _, x in pairs(o.fx) do x.age = x.age + g end end
+	check.eq(N.running(L, 1), nil)
+	ev(10, "fx_bind", 1, loop) ev(10, "fx", 2, loop) ev(10, "fx_bind", 3, once) ev(10, "fx_bind", 4, stood) ev(10, "fx", 5, stood) ev(10, "fx_bind", 6, loop) ev(10, "fx_bind", 7, loop)
+	ev(10, "fx_set_pos", 2, nil, 1, 2, 3) age(60) ev(11, "fx_set_pos", 2, nil, 4, 5, 6) ev(11, "fx_unbind", 1)
+	ev(11, "fx_loop_end", 6) o.fx[FX0 + 16 * 7] = nil
+	check.eq(told(11), "bind1@10.00 unbind1@11.00 start2@10.00 set_pos2@11.00 bind3@10.00 start5@10.00")
+	local r = N.running(L, 11)[4]
+	check.eq(r.x, 4) check.eq(r.y, 5) check.eq(r.z, 6, "the newest place only")
+	age(361) check.eq(told(17.02), "bind1@10.00 unbind1@11.00 start2@10.00 set_pos2@11.00 start5@10.00", "less than a second of it is left")
+	check.eq(told(20.02), "bind1@13.00 unbind1@14.00 start2@13.00 set_pos2@14.00 start5@13.00", "it stood still for 3 s: as old as it is")
+	ev(18, "fx_bind", 8, loop) check.eq(L[7], nil, "nothing is kept of what is over")
+	-- the client: only what it does not have, waiting or drawn
+	local Play = require("kh2sora.core.bossfxplay")
+	local q = Play.new()
+	Play.step(q, { op = OP.bind, handle = 1, t = 10, id = 1 }, { loop })
+	Play.push(q, { op = OP.start, handle = 2, t = 10, id = 2 })
+	local new = N.unknown(q, N.running(L, 20))
+	check.eq(#new, 2) check.eq(new[1].handle, 5) check.eq(new[2].handle, 8) check.eq(new[1].late and new[2].late, true)
+	check.eq(Play.step(q, new[2], { [8] = loop }).late, true)
 end)
 
 check.run("a light's number is no effect's handle: the effects of that number go on, the sounds' queue too", function()

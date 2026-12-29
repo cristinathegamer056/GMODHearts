@@ -438,16 +438,19 @@ local function bossList(page, mine)
 end
 
 -- Heartless and Nobodies (plan 2026-12-26 heartless-nobodies, T7; core/mobpage.lua): a button with a picture for each kind the SERVER can call (Global2 "kh2sora_enemy_list", empty
--- while they are switched off or not in its build: then nothing of this is on the page), and "Remove all". One click = one; the menu stays open. The picture is GMod's own of the
+-- while they are switched off or not in its build: then nothing of this is on the page), and "Remove all". One click = as many as the slider says; the menu stays open. The picture is GMod's own of the
 -- model in this player's build; without it the name alone.
 local MobPage = include("kh2sora/core/mobpage.lua")
 local function mobNames() return GetGlobal2String and GetGlobal2String("kh2sora_enemy_list", "") or "" end
+local many = 1 -- how many one click calls (decided, 2026-12-28); the settings screen has a number for each kind
 local ICON = 64 -- px, as GMod's own small spawn icons
 local function mobButton(form, kind)
 	local b = form:Button(kind.label)
+	local about = MobPage.about(kind.name)
+	if about then b:SetTooltip(about) end
 	b.DoClick = function()
-		KH2Sora.Log("MENU enemy %s", kind.name)
-		RunConsoleCommand(unpack(MobPage.command(kind.name)))
+		KH2Sora.Log("MENU enemy %s%s", kind.name, many > 1 and " " .. many or "")
+		RunConsoleCommand(unpack(MobPage.command(kind.name, many)))
 	end
 	if KH2Sora.HasFile and KH2Sora.HasFile(kind.model) then
 		b:SetTall(ICON)
@@ -465,6 +468,9 @@ local function mobList(page, mine)
 	if #groups > 0 then
 		local f, buttons = group(page, MobPage.TITLE), {}
 		f:Help(MobPage.HELP)
+		local slider = f:NumSlider("How many per click", nil, 1, 20, 0)
+		slider:SetValue(many)
+		slider.OnValueChanged = function(_, v) many = MobPage.many(math.floor((tonumber(v) or 1) + 0.5)) end
 		for _, g in ipairs(groups) do
 			f:Help(g.label)
 			for _, kind in ipairs(g.kinds) do buttons[#buttons + 1] = mobButton(f, kind) end

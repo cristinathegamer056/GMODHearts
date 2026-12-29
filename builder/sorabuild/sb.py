@@ -71,13 +71,17 @@ def fxrec_cmd(clang, exe):
         FXREC_FLAGS[4:]
 
 
+SHARED_CS = {"sorabake": ("WinTrig.cs", "EmuMend.cs"), "partybake": ("WinTrig.cs",)}
+
+
 def src_files(tool):
     d = os.path.join(HERE, KIT_SRC[tool])
     if tool == "fxrec_boot":
         return [os.path.join(d, n) for n in FXREC_SRC]
     if tool == "kh2mot":
         return [os.path.join(d, n) for n in KH2MOT_SRC]
-    return sorted(os.path.join(d, n) for n in os.listdir(d) if os.path.isfile(os.path.join(d, n)))
+    return sorted(os.path.join(d, n) for n in os.listdir(d) if os.path.isfile(os.path.join(d, n))) + (
+        [os.path.join(HERE, "cs", "shared", n) for n in SHARED_CS.get(tool, ())])   # their csproj compiles them too
 
 
 PUBLIC_SRC = os.path.join(HERE, "kit", "public_src.json")

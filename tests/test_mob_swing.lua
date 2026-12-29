@@ -446,6 +446,173 @@ check.run("battle stance: an enemy near counts, also while nobody may lock on to
 	clean(r)
 end)
 
+-- ---------------------------------------------------------------- its own guard (core/mobguard.lua; Large Body's belly) and one that flies
+-- up(e): a ball of 95 cm at its middle, before it (core/bossobj.lua guards, a stand-in with the plan's shape)
+local function belly(r, down)
+	r.cores = r.cores or r.K.BossShare.load()
+	r.cores.BossObj.guards = function(o)
+		if down and down(o) then return {} end
+		return { { x = o.pos.x + math.sin(o.dir) * 30, y = o.pos.y - 100, z = o.pos.z + math.cos(o.dir) * 30, r = 95, h = 95, group = 7, atkp = 210 } }
+	end
+end
+local function guardWorld(o)
+	local r = world(o)
+	tick(r, 5)
+	belly(r)
+	return r
+end
+local function spare(f) -- (the cores may be shared by the worlds: no guard is left behind)
+	return function() local ok, err = pcall(f); require("kh2sora.core.bossobj").guards = nil; if not ok then error(err, 0) end end
+end
+local function done(r) r.cores.BossObj.guards = nil; clean(r) end
+
+check.run("a swing at the front of its guard: no damage, no gauge, no hit sound; he bounces off once and that attack meets nobody else; the others beside it are hit as ever", spare(function()
+	for _, af in ipairs({ 1, 0 }) do
+		local r = guardWorld({ cv = { kh2sora_feature_airfinish = af } })
+		local p, rang = r.players[1], 0
+		r.K.SoundSrv = setmetatable({ hit = function() rang = rang + 1 end }, { __index = function() return function() end end })
+		local e = r.mob(70, 0)
+		local seq = p.GetHitSeq and p:GetHitSeq() or 0
+		tick(r, 1, { keys = IN.ATTACK }); tick(r, 60)
+		check.eq(r.hp(e), 1000); check.eq(#logs(r, "DRIVE gain"), 0); check.eq(rang, 0); check.eq(#logs(r, "MOB hit"), 0)
+		check.eq(#logs(r, "guard=rebound"), 1, "airfinish " .. af .. ": " .. table.concat(logs(r, "guard="), " | "))
+		check.eq(p:GetHitSeq() - seq, 1)
+		done(r)
+	end
+end))
+
+check.run("two of them side by side, the guard of one: the attack that bounced hits neither from then on; without a guard both are hit", spare(function()
+	local r = guardWorld()
+	local a, b = r.mob(70, 10), r.mob(70, -10)
+	local ob = r.K.MobOf(b).run.boss
+	local was = r.cores.BossObj.guards
+	r.cores.BossObj.guards = function(o) return o == ob and {} or was(o) end
+	tick(r, 1, { keys = IN.ATTACK }); tick(r, 60)
+	check.eq(r.hp(a), 1000); check.eq(r.hp(b), 1000, table.concat(logs(r, "^HIT"), " | "))
+	done(r)
+	r = world(); tick(r, 5)
+	a, b = r.mob(70, 10), r.mob(70, -10)
+	tick(r, 1, { keys = IN.ATTACK }); tick(r, 60)
+	check.eq(r.hp(a) < 1000 and r.hp(b) < 1000, true); check.eq(r.players[1].kh2sora_bounced, nil)
+	clean(r)
+end))
+
+check.run("from behind, or with the guard down, or with a finisher of Type 1, it is hit; a row that goes on (RefactSelf 2) only sparks", spare(function()
+	local function swing(set, atk)
+		local r = guardWorld()
+		if atk then
+			local rows = r.K.CombatGen.atkp
+			for i = 1, 2 do local w = rows[i]; rows[i] = setmetatable(atk, { __index = w }) end
+		end
+		local e = r.mob(70, 0)
+		set(r, e)
+		tick(r, 1, { keys = IN.ATTACK }); tick(r, 60)
+		local hp, n, seq = r.hp(e), #logs(r, "guard="), r.players[1]:GetHitSeq()
+		done(r)
+		return hp, n, seq
+	end
+	local hp, n = swing(function(r) -- (its script turns to him all the time: so its face is turned here)
+		local was = r.K.MobGuards
+		r.K.MobGuards = function(...) local g = was(...); check.near(g.face.x, -1, 0.05, "it faces him"); g.face = { x = -g.face.x, y = -g.face.y }; return g end
+	end)
+	check.eq(hp < 1000, true, "behind"); check.eq(n, 0)
+	hp, n = swing(function(r) r.cores.BossObj.guards = function() return {} end end)
+	check.eq(hp < 1000, true, "down"); check.eq(n, 0)
+	hp, n = swing(function() end, { type = 1 })
+	check.eq(hp < 1000, true, "Type 1"); check.eq(n, 0)
+	local seq
+	hp, n, seq = swing(function() end, { type = 0, refself = 2 })
+	check.eq(hp, 1000, "goes on"); check.eq(n > 1, true, "each window meets it"); check.eq(seq, 0)
+end))
+
+check.run("what a stopped swing shows: the guard's own element at the ball's rim toward the blade (EXE), and system.13 only beside a row that goes on", spare(function()
+	for _, c in ipairs({ { 0, 0 }, { 2, 1 } }) do
+		local r = guardWorld()
+		local rows = r.K.CombatGen.atkp
+		for i = 1, 2 do rows[i] = setmetatable({ type = 0, refself = c[1] }, { __index = rows[i] }) end
+		r.def.tables.atkp[210] = { power = 0, react = 0, type = 2, effect = 4, refself = 2 }
+		local e, p = r.mob(70, 0), r.players[1]
+		local Net, met = r.cores.BossFxNet, {}
+		local was = Net.record
+		Net.record = function(ev, ...) if ev[1] == "hit" then met[#met + 1] = ev end return was(ev, ...) end
+		local seq = p:GetSparkSeq()
+		tick(r, 1, { keys = IN.ATTACK }); tick(r, 60)
+		Net.record = was
+		check.eq(#met > 0, true, "it shows"); check.eq(met[1][2], Net.MET + 4)
+		check.eq(met[1][3], r.K.MobOf(e).run.boss.handle, "at him")
+		local ball = V(-30 * CM, 0, 100 * CM)
+		check.near(math.sqrt((met[1][4] - ball.x) ^ 2 + (met[1][5] - ball.y) ^ 2 + (met[1][6] - ball.z) ^ 2), 95 * CM, 0.01, "on the rim")
+		check.eq(met[1][4] < ball.x, true, "toward Sora"); check.eq(p:GetSparkSeq() > seq, c[2] == 1, "system.13, RefactSelf " .. c[1])
+		done(r)
+	end
+end))
+
+check.run("spells go through it: Thunder and Fire", spare(function()
+	for _, slot in ipairs({ FIRE, THUNDER }) do
+		local r = guardWorld()
+		local e = r.mob(slot == FIRE and 60 or 150, 0)
+		press(r.players[1], slot); tick(r, 150)
+		check.eq(r.hp(e) < 1000, true, slot); done(r)
+	end
+end))
+
+check.run("Magnet and one that flies: let go it flies on where it is, motion 0, no hop, no fall; caught again too. One that walks falls as ever; a hit its script is done with whirls nobody", function()
+	for _, fly in ipairs({ true, false }) do
+		local r = world()
+		r.row.fly = fly or nil
+		tick(r, 5)
+		local e = r.mob(45, 0)
+		local o = r.K.MobOf(e).run.boss
+		if fly then o.pos.y = -100; r.cores.BossObj.fly(o, 0, 0, 0, 0, 0.9) end
+		local z
+		for i = 1, fly and 2 or 1 do
+			r.K.MPFill(r.players[1], "dbg"); press(r.players[1], MAGNET)
+			local seen
+			for _ = 1, 260 do tick(r, 1); local f = r.K.MobFight(e); if f.caught then seen = true elseif seen then break end end
+			check.eq(seen, true, "caught, time " .. i); check.eq(r.K.MobFight(e).caught, nil)
+		end
+		check.eq(o.flying ~= nil, fly); check.eq(o.motion.slot, fly and 0 or 4)
+		z = e.pos.z
+		tick(r, 120)
+		if fly then check.eq(o.flying ~= nil and o.flying.k, 0.9, "its own way of flying"); check.near(e.pos.z, z, 25); check.eq(e.pos.z > 10, true) else check.near(e.pos.z, 0, 0.1) end
+		clean(r)
+	end
+	local r = world(); tick(r, 5)
+	local e = r.mob(45, 0)
+	local R = r.cores.MobRun
+	local was = R.hit
+	R.hit = function(mob, ...) local out = was(mob, ...); mob.run.hit_done = true; return out end -- (core/bossrun.lua hit_boss says it after each hit)
+	press(r.players[1], MAGNET); tick(r, 170)
+	R.hit = was
+	check.eq(#hits(r, e), 1); check.eq(r.K.MobFight(e).caught, nil); check.near(e.pos.z, 0, 0.1)
+	clean(r)
+end)
+
+-- (KH2's whirl of one that walks is an action without the fly bit, EXE 0xE, so EXE throws it in an arc; the join's own fly took it for a flyer and it hung there)
+check.run("a finisher in Magnet's whirl: one that walks is thrown in an arc, lands and goes on; one that flies flies on in its own way", function()
+	for _, react in ipairs({ 4, 7 }) do for _, fly in ipairs({ false, true }) do
+		local r = world()
+		local p = r.players[1]
+		r.row.fly = fly or nil
+		tick(r, 5)
+		local e = r.mob(45, 0)
+		local o, f = r.K.MobOf(e).run.boss, r.K.MobFight(e)
+		if fly then o.pos.y = -100; r.cores.BossObj.fly(o, 0, 0, 0, 0, 0.9) end
+		press(p, MAGNET)
+		for _ = 1, 170 do tick(r, 1); if f.caught then break end end
+		tick(r, 30)
+		local what = react .. (fly and " flies" or " walks")
+		check.eq(f.caught ~= nil, true, what .. ": held"); check.eq(e.pos.z > 5, true)
+		r.K.BossTakeHit(e, p, { power = 1, react = react, ks1 = 30, ks2 = 20 }, nil, 0, nil, 0, 1)
+		tick(r, 1)
+		check.eq(f.caught, nil, what .. ": out of the whirl"); check.eq(o.flying ~= nil, fly, what)
+		tick(r, 300)
+		check.eq(o.flying ~= nil and o.flying.k or nil, fly and 0.9 or nil, what)
+		if fly then check.eq(e.pos.z > 10, true) else check.near(e.pos.z, 0, 0.1, what); check.eq(o.motion.slot, 0, what) end
+		clean(r)
+	end end
+end)
+
 -- ---------------------------------------------------------------- KH2's own scripts: KH2SORA_MOB_GEN = a folder of the build's gen tables (boss_shadow.lua, boss_dusk.lua)
 local dir = os.getenv("KH2SORA_MOB_GEN")
 if not dir then print("SKIP the real enemies (KH2SORA_MOB_GEN is not set)") else

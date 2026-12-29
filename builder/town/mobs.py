@@ -1,7 +1,7 @@
 """KH2's own groups of enemies in an area -> ground.json (bake.py): only where the area has some; for Lua gen/mobs/<area>.lua (gmod/towndata.py). Units and axes of Garry's Mod, the area's own middle.
 
   mobs   [{id, set, box, more, list}, ..]
-     id     KH2's number of the group         set    the list it stands in: b_00, b_10, b_20. KH2 has one of them on at a time (each program of the area names one)
+     id     KH2's number of the group         set    the list it stands in: b_00, b_10, b_20, b_21. KH2 has one of them on at a time (each program of the area names one)
      box    [x, y, z, yaw, half across, half along, half up, 1 = round]    whose feet are in it makes the group come. As an exit's; the 8th only where it is a cylinder
      more   [box, ..]   the group's other boxes, if it has some
      list   [[kind, x, y, z, yaw, delay], ..]     kind: core/mobrows.lua's name ; its feet (often high over the ground: it drops in) ; delay in KH2's frames of 1/60 s from the group's beginning
@@ -9,9 +9,10 @@ Which (DATA .ard, BAR type 12; a row: PUBLIC OpenKH SpawnPoint):
   a group    a row of kind 2 (EXE: while the player is in one of its boxes, EXE lets its things come). Box 0 = a box, 1 = a cylinder of two half widths (EXE,
              EXE)
   the delay  after each one KH2 waits that one's delay before the next (EXE: less by the frame step EXE, which is 1 for 1/60 s)
-  waves      byte +0x30 of a thing: a later wave comes when what is left of the ones before costs no more than byte +0x22 of the group (EXE). In the early sets none of our kinds is in a
+  waves      byte +0x30 of a thing: a later wave comes when what is left of the ones before costs no more than byte +0x22 of the group (EXE). In these sets none of our kinds is in a
              second wave (DATA), so only a group's first is taken
-SETS = the early visits (the user's design, 2026-12-26). In the Mansion Foyer b_20 belongs to the last one (DATA .ard "btl"): its name decides.
+SETS = the early visits (the user's design, 2026-12-26) and the late one, b_21 (hers, 2026-12-28: one more visit in the turn). The late one is after the days as Roxas:
+             core/mobtown.lua story. In the Mansion Foyer b_20 belongs to the last one (DATA .ard "btl"): its name decides.
 KINDS = what the mod has; any other thing is left out, and a group with nothing else.
 """
 import math
@@ -20,8 +21,9 @@ import struct
 from arena import kh2map
 from town import ground
 
-SETS = ("b_00", "b_10", "b_20")
-KINDS = {302: "shadow", 318: "dusk", 301: "soldier", 120: "neoshadow"}      # DATA 00objentry: M_EX020, M_EX990, M_EX010, M_EX420
+SETS = ("b_00", "b_10", "b_20", "b_21")
+KINDS = {302: "shadow", 318: "dusk", 301: "soldier", 120: "neoshadow",      # DATA 00objentry: M_EX020, M_EX990, M_EX010, M_EX420,
+         305: "knight", 317: "creeper", 310: "samurai", 312: "dancer"}              # M_EX760, M_EX880, M_EX910, M_EX930 (no Large Body and no flyer stands in the town)
 GROUP = 2
 BOXES = (0, 1)
 

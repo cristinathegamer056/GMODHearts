@@ -1,6 +1,13 @@
 -- Engine calls that only the scripts of Heartless and Nobodies name; each call's own function is its tag. Pure. Under LuaJIT, require("kh2sora.core.bdxcall.mob") registers into
 -- require("kh2sora.core.bdxcall"). Under GMod: include(this).install(BdxCall), after the other groups.
 -- Events of its object for the glue (core/mobrun.lua): { "prize", row }  { "shout", act, spread }
+--   { "freeze", on, id = the player }         every enemy but this one stands still (the Samurai's duel with that player; EXE), and goes on again. Once each. Whoever takes
+--       this enemy away meanwhile ends it himself: its script does not come to its word then
+--   { "carry", on, bone, id = the player }    he hangs on this enemy's bone (the Dancer's grab), and no more
+--   { "star", frames, id = the player }       nothing can hurt him for so long; an enemy's own: o.star_until, by its clock (BossObj o.clock)
+--   { "cmd_over", slot, cmd, handle }         a command put into a held player's menu, aimed at that enemy; ctx.cmd(slot, cmd, handle, player's handle) if there is one. slot 0 = the
+--       reaction command (KH2's 1), 1 to 4 the menu's rows (KH2's 3 to 6: EXE)
+--   and core/bdxcall/battle.lua's { "pattack", .. }
 -- Under Sephiroth's group (core/bdxcall/seph.lua) 1,309 is there already and stays his. 1,119 is put over core/bdxcall/obj.lua's: a world without steps (a boss's) answers 0 as before
 local BdxVM, BdxMath, BossObj, BossFight, BossFx
 if include then
@@ -16,9 +23,16 @@ local M = {}
 local function rd(vm, a) local v = b2f(peek(vm, a)); if v ~= v then poke(vm, a, 0); return 0 end return v end -- (KH2 zeroes a NaN part in place)
 local function by_handle(ctx, h)
 	if h == 0 then return nil end
-	return ctx.boss.handle == h and ctx.boss or ctx.world and ctx.world.obj and ctx.world.obj(h) or nil
+	return ctx.boss.handle == h and ctx.boss or ctx.world and ctx.world.obj and ctx.world.obj(h) or BdxMath.far(ctx, h)
 end
 local function obj(vm, ctx, a) return a ~= 0 and by_handle(ctx, peek(vm, a + 4)) or nil end
+
+local kind = BdxMath.kind
+-- objentry +0x4C by the kind's sheet: DATA 00objentry M_EX520 (56), M_EX780 (81). The scripts of the others do not ask
+local PART = { [56] = 1006, [81] = 1039 }
+
+-- the numbers a kind moves by (obj+0x128): walk, run, .. the turn at +12 (rad a GFR), the fall's cap at +16. DATA the class's own (EXE); its script writes the turn there
+local SPEC = BdxVM.SCRATCH + 0x378000
 
 -- the death effects that live now, over all enemies (EXE): four, the next one lets the oldest fade
 local DEAD, DEAD_FADE = 4, 4 -- how many; frames (EXE)
@@ -70,6 +84,99 @@ local DEFS = { -- { set, id, "EXE re:0x..", function(vm, a, ctx, th) .. end } (a
 	-- obj_shadow_move_start / _end(obj): bit 0x40 at obj+0x8C8. Who reads it was not found; ours: o.sunk, for whoever draws the shadow under it
 	{ 1, 104, "EXE", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.sunk = true end end },
 	{ 1, 105, "EXE", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.sunk = false end end },
+	{ 0, 60, "EXE", function() end }, -- assert(v): the game's own test build stops there; nothing in the one sold
+	-- area_area(): the area's number (EXE). They ask for one place of the story alone (Hollow Bastion's 8, the fight of the 1000): ours is none
+	{ 1, 24, "EXE", function() return { 0 } end },
+	{ 1, 59, "EXE", function(vm, a, ctx) -- obj_is_fly(obj): the action's flag bit 1, or the motion's range 24
+		local o = obj(vm, ctx, a[1])
+		return { o and (o.flying or o.motion.on[24]) and 1 or 0 }
+	end },
+	{ 1, 91, "EXE", function(vm, a, ctx) -- obj_star(obj, frames) (EXE, obj+0xD70): nothing hurts it so long; 0 ends it
+		local o, n = obj(vm, ctx, a[1]), b2f(a[2])
+		if not o then return end
+		local id = ctx.fight and BossFight.id_of(ctx.fight, o.handle)
+		if id then BossObj.event(ctx.boss, { "star", n, id = id })
+		else o.star_until = n > 0 and (o.clock or 0) + n or nil end
+	end },
+	{ 1, 97, "EXE", function(vm, a, ctx) -- obj_spec(obj) -> the address of its numbers (SPEC): what the script has written as the turn counts when its slice is over
+		local o = obj(vm, ctx, a[1])
+		if not o then return { SPEC + 0x4000 } end
+		vm.bdx_spec = vm.bdx_spec or { n = 0 }
+		local at = vm.bdx_spec[o]
+		if not at then
+			at = SPEC + 0x20 * vm.bdx_spec.n
+			vm.bdx_spec.n, vm.bdx_spec[o] = vm.bdx_spec.n + 1, at
+			for i, v in ipairs({ 2, 8, 160 }) do poke(vm, at + 4 * i - 4, f2b(v)) end
+			poke(vm, at + 16, f2b(16))
+			vm.after = vm.after or {}
+			vm.after[#vm.after + 1] = function(v)
+				local w = peek(v, at + 12)
+				if w ~= o.spec_turn then o.spec_turn, o.turn_speed = w, b2f(w) end
+			end
+		end
+		o.spec_turn = f2b(o.turn_speed)
+		poke(vm, at + 12, o.spec_turn)
+		return { at }
+	end },
+	{ 1, 99, "EXE", function(vm, a, ctx) -- obj_float_height(obj): how far it is over the floor, below 0 (y goes down); no floor: 0
+		local o, w = obj(vm, ctx, a[1]), ctx.world
+		local g = o and w and w.ground and w.ground(o.pos.x, o.pos.y, o.pos.z)
+		return { f2b(g and -math.max(0, g - o.pos.y) or 0) }
+	end },
+	{ 1, 124, "EXE", function(vm, a, ctx) -- obj_is_entry_fly(obj): a kind that flies for good (EXE, objentry +0x48 bit 3)
+		local k = obj(vm, ctx, a[1]) == ctx.boss and kind(ctx)
+		return { k and k.fly and 1 or 0 }
+	end },
+	{ 1, 129, "EXE", function(vm, a, ctx) -- obj_blow(obj, v) (EXE): off along v at v.w, up at v.y; no motion of its own
+		local o = obj(vm, ctx, a[1])
+		if not o then return end
+		local x, y, z, w = rd(vm, a[2]), rd(vm, a[2] + 4), rd(vm, a[2] + 8), rd(vm, a[2] + 12)
+		local l = math.sqrt(x * x + z * z)
+		if l > 0 then x, z = x / l, z / l end
+		BossObj.blow(o, x, z, y, w)
+	end },
+	{ 1, 130, "EXE", function(vm, a) -- obj_cmp(a, b): 0 = the same one
+		return { a[1] ~= 0 and a[2] ~= 0 and peek(vm, a[1] + 4) - peek(vm, a[2] + 4) or 0 }
+	end },
+	{ 1, 165, "EXE", function(vm, a, ctx, th) -- command_override(slot, cmd, target, x) (EXE): one row of the player's menu
+		local s = a[1]
+		s = s == 1 and 0 or s >= 3 and s <= 6 and s - 2 or nil
+		if not s then return end
+		local h = a[3] ~= 0 and peek(vm, a[3] + 4) or 0
+		BossObj.event(ctx.boss, { "cmd_over", s, a[2], h })
+		if ctx.cmd then ctx.cmd(s, a[2], h, th and th.hook_on or ctx.fight and BossFight.player(ctx.fight, ctx, th)) end
+	end },
+	{ 1, 167, "EXE", function(vm, a, ctx, th) -- obj_act_start_pri(obj, name) (EXE): only over an act that is worth no more
+		local o = obj(vm, ctx, a[1])
+		if not o or th and th.no_act then return end
+		local name = BdxMath.cstr(vm, a[2])
+		local row = o.acts[name]
+		if not row or o.act_lock or (o.act_prio or 0) > row.prio then return end
+		if ctx.act_start then ctx.act_start(o, name, th) else BossObj.act_start(o, name) end
+	end },
+	{ 1, 213, "EXE", function(vm, a, ctx) -- obj_part(obj) (EXE): objentry +0x4C
+		local mine = obj(vm, ctx, a[1]) == ctx.boss and kind(ctx)
+		return { mine and PART[mine.sheet] or 0 }
+	end },
+	{ 6, 24, "EXE", function(vm, a, ctx) -- obj_get_bg_press(obj): obj+0xA78, how far the map has pushed it back in its last move (no height)
+		local o = obj(vm, ctx, a[1])
+		local m, w = o and o.moved or { 0, 0, 0 }, o and o.wish_move or { 0, 0, 0 }
+		local at = BdxVM.SCRATCH + 16 * BdxMath.SLOT.strike
+		local on = o and not o.attach and not o.warp_now
+		for i, v in ipairs({ on and m[1] - w[1] or 0, 0, on and m[3] - w[3] or 0, 1 }) do poke(vm, at + 4 * i - 4, f2b(v)) end
+		return { at }
+	end },
+	-- obj_rc_stop_all(obj, a, b, other): every object but these two stands still; the duel's hook says it every frame, the glue hears it once. obj_stop_end_all(a) (EXE)
+	{ 6, 46, "EXE", function(vm, a, ctx)
+		if ctx.frozen then return end
+		ctx.frozen = true
+		local f = ctx.fight
+		local function id(p) return p ~= 0 and f and BossFight.id_of(f, peek(vm, p + 4)) or nil end
+		BossObj.event(ctx.boss, { "freeze", true, id = id(a[1]) or id(a[4]) })
+	end },
+	{ 6, 47, "EXE", function(vm, a, ctx)
+		if ctx.frozen then ctx.frozen = nil; BossObj.event(ctx.boss, { "freeze", false }) end
+	end },
 	{ 1, 119, "EXE", function(vm, a, ctx) -- obj_check_step(obj, v, up, down) (EXE): v.w cm along v
 		local o, step = obj(vm, ctx, a[1]), ctx.world and ctx.world.step
 		if not (o and step) then return { 0 } end

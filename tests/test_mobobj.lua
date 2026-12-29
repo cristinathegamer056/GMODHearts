@@ -107,7 +107,7 @@ end)
 check.run("flying (action 5), the frame after a range 3 ends, on the floor: it lands (EXE); above it: it flies on", function()
 	local m = { [0] = row(60, 0), [5] = row(20, 20), [9] = row(200, 0, { { 3, 0, 30, {} } }) }
 	local o = new(m, 0)
-	O.motion_start(o, 9, 0, 0); O.fly(o, 0, 0, 1, 4, 1)
+	O.motion_start(o, 9, 0, 0); O.fly(o, 0, 1, 1, 4, 1) -- (a little downward: lying exactly on the floor is no touch, EXE)
 	check.eq(play(o, flat(), 100), "9 5 0"); check.eq(o.flying, nil)
 	o = new(m, -200)
 	O.motion_start(o, 9, 0, 0); O.fly(o, 0, 0, 1, 4, 1)

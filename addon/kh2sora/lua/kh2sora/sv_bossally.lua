@@ -67,7 +67,7 @@ return function(M, D) -- D = { sendPlace, setRec, queueFx, flushFx }
 				a.shown = not o.hidden
 				local rec = M.BossDraw.anchor(o.def, a.rec, M.BossDraw.now(o), t)
 				if rec then a.rec, a.new = rec, true end
-				D.queueFx(a.ent, run, M.BossObj.drain(o), t, o.fx0)
+				D.queueFx(a.ent, run, M.BossObj.drain(o), t, o.fx0, o)
 			else M.BossObj.drain(o) end
 		end
 		if not M.BossRun.ally_swings(run) or not balls then return out end
@@ -114,7 +114,7 @@ return function(M, D) -- D = { sendPlace, setRec, queueFx, flushFx }
 			if IsValid(a.ent) then
 				local k = g > 0 and B.scale(g - 1) or 0
 				if k > 0 and not o.hidden then M.BossObj.begin(o, k, f.run.world) end
-				D.queueFx(a.ent, f.run, M.BossObj.drain(o), t, o.fx0)
+				D.queueFx(a.ent, f.run, M.BossObj.drain(o), t, o.fx0, o)
 				local st = M.BossDraw.now(o)
 				if st then st.speed = st.speed * B.scale(g) end
 				local rec = M.BossDraw.anchor(o.def, a.rec, st, t)

@@ -58,7 +58,8 @@ class Sequences(unittest.TestCase):
 
     def test_every_boss_of_the_roster(self):
         """Axel's come after Roxas'; a build without him costs only his"""
-        self.assertEqual(tuple(bosscap.BOSSES), ("roxas", "axel", "sephiroth", "shadow", "dusk", "soldier", "neoshadow"))
+        self.assertEqual(tuple(bosscap.BOSSES), ("roxas", "axel", "sephiroth", "shadow", "dusk", "soldier", "neoshadow",
+                                                   "largebody", "hookbat", "knocker", "thruster", "knight", "creeper", "samurai", "dancer"))
         d = bake({252: 3}, {252: 4})
         seqs, lines = self.run_it(d, bosses=bosscap.BOSSES)
         self.assertEqual((list(seqs), len([ln for ln in lines if ln.startswith("WARNING boss axel: ")])), (["roxas_cap252"], 1))

@@ -197,7 +197,7 @@ class Build(unittest.TestCase):
 
     def test_the_banks_played_by_their_tracks(self):
         import mine_sounds
-        self.assertEqual(mine_sounds.TRACK_BANKS, tuple("se/se%s.win32.scd" % n for n in ("363", "393", "262", "000", "201", "214", "200", "236")), "Sephiroth's, Roxas', Axel's, the one for all, and the four enemies'")
+        self.assertEqual(mine_sounds.TRACK_BANKS, tuple("se/se%s.win32.scd" % n for n in ("363", "393", "262", "000", "201", "214", "200", "236", "202", "205", "288", "252", "282", "255", "268", "269")), "Sephiroth's, Roxas', Axel's, the one for all, and the twelve enemies'")
         self.assertLessEqual({"se/se%d.win32.scd" % n for n in mine_sounds.SE_BANK.values()}, set(mine_sounds.TRACK_BANKS), "whoever fights is heard KH2's way")
         self.assertEqual(list(mine_sounds.LONG), [self.BANK + "#27", "se/se393.win32.scd#63"])
         self.assertGreater(mine_sounds.LONG[self.BANK + "#27"], 763 / 60 + 0.5, "Meteor's sound lives 763 GFR (his script, run offline) and goes out in 0.5 s")

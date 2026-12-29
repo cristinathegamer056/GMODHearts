@@ -13,7 +13,8 @@ local OP = {
 	["memcpy.sp"] = { 0x0002, "i16i16" }, ["memcpy.sp.d"] = { 0x0082, "i16i16" }, ["memcpy.wp"] = { 0x0042, "i16i16" },
 	mul = { 0x0086 }, div = { 0x00C6 }, land = { 0x0286 }, lor = { 0x02C6 }, ["cvt.w.s"] = { 0x0005 },
 	["cvt.s.w"] = { 0x0055 }, ["sltz.s"] = { 0x0195 }, ["sgez.s"] = { 0x0295 }, ["sub.s"] = { 0x0056 },
-	["div.s"] = { 0x00D6 },
+	["div.s"] = { 0x00D6 }, mod = { 0x0106 }, ["mod.s"] = { 0x0116 },
+	sin = { 0x0189 }, cos = { 0x01C9 }, degr = { 0x0209 }, radd = { 0x0249 },
 	b = { 0x0007, "rel16" }, beqz = { 0x0047, "rel16" }, bnez = { 0x0087, "rel16" },
 	jal32 = { 0x000B, "ssub_rel32" }, syscall = { 0x000A, "ssub_i16" },
 }
@@ -189,6 +190,29 @@ check.run("trigger table", function()
 	check.eq(prog.work_size, 64)
 end)
 
+check.run("words several machines have in common: from SHARED on, only with vm.shared, and nothing else of them", function()
+	local src = { "start", { "ret" } }
+	local a, b, c = run(src), run(src), run(src)
+	local at, last = BdxVM.SHARED, BdxVM.SHARED_END - 4
+	a.shared = {}; b.shared = a.shared
+	BdxVM.poke(a, at, 7); BdxVM.poke(b, last, 4294967295); BdxVM.poke(c, at, 9)
+	check.eq(BdxVM.peek(b, at), 7); check.eq(BdxVM.peek(a, last), -1); check.eq(BdxVM.peek(c, at), 9); check.eq(BdxVM.peek(a, at + 4), 0)
+	BdxVM.poke(a, at - 4, 5); BdxVM.poke(a, BdxVM.SHARED_END, 5); BdxVM.poke(a, BdxVM.WORK, 5)
+	check.eq(BdxVM.peek(b, at - 4), 0); check.eq(BdxVM.peek(b, BdxVM.SHARED_END), 0); check.eq(BdxVM.peek(b, BdxVM.WORK), 0)
+end)
+
+check.run("vm.after runs once a slice, when it is over", function()
+	local seen = {}
+	local function add(vm) BdxVM.poke(vm, BdxVM.WORK + 4, BdxVM.peek(vm, BdxVM.WORK)) end
+	local vm = run({ "start", { "syscall", 1, 5 }, { "push", 5 }, { "pop.wp", 0 }, { "ret" } }, nil, { [1] = { [5] = function(v)
+		v.after = { add, function() seen[#seen + 1] = 1 end }
+		return {}
+	end } })
+	BdxVM.trigger(vm, 0, {}, 100)
+	check.eq(#seen, 1); check.eq(BdxVM.peek(vm, BdxVM.WORK + 4), 5, "after all it did")
+	BdxVM.trigger(vm, 0, {}, 100); check.eq(#seen, 2)
+end)
+
 check.run("disasm spelling", function()
 	local _, prog = run({ "start", { "push.s", 0.75 }, { "push", -1 }, { "pop.wp", 8 }, { "syscall", 2, 76 },
 		{ "jal32", 4, "start" }, { "b", "start" } })
@@ -314,9 +338,9 @@ check.run("sub / div / sub.s / div.s take the top as right operand", function()
 	check.eq(binop("div.s", 7.0, 2.0, true), 3.5)
 end)
 
-check.run("div by zero gives 0 (GUESS)", function()
-	check.eq(binop("div", 7, 0), 0)
-	check.eq(binop("div.s", 7.0, 0.0, true), 0)
+check.run("div by zero leaves what was to be divided (EXE)", function()
+	check.eq(binop("div", 7, 0), 7)
+	check.eq(binop("div.s", 7.0, 0.0, true), 7)
 end)
 
 check.run("cvt.w.s int to float", function()
@@ -502,6 +526,57 @@ check.run("step budget: once spent, the rest wait (still live) until it is fille
 	local n = 0
 	for _, l in ipairs(log) do if l:find("^BDX step budget") then n = n + 1 end end
 	check.eq(n, 1, "one line")
+end)
+
+-- the script machine's sums as KH2 does them (EXE, group 9; every step rounded to a float)
+local PI, PIO2 = BdxVM.b2f(0x40490FDB), BdxVM.b2f(0x3FC90FDB)
+local function sum(op, x, y)
+	local src = { "start", { "push.s", x } }
+	if y then src[#src + 1] = { "push.s", y } end
+	src[#src + 1] = { op }; src[#src + 1] = { "pop.wp", 0 }; src[#src + 1] = { "ret" }
+	local vm = run(src)
+	BdxVM.trigger(vm, 0, {}, 100)
+	return BdxVM.b2f(BdxVM.peek(vm, BdxVM.WORK))
+end
+
+check.run("cos: exactly 0 for -90 degrees, else the wrapped angle's", function()
+	check.eq(sum("cos", -PIO2), 0)
+	check.eq(sum("cos", sum("degr", -90)), 0, "an angle made of degrees")
+	check.near(sum("cos", sum("degr", 270)), 0, 1e-6)
+	check.eq(sum("cos", PIO2) ~= 0, true, "+90 is not: a float's half pi")
+	check.near(sum("cos", PIO2), 7.55e-8, 1e-9, "(with the rounding of its floats)")
+	check.near(sum("cos", 0), 1, 1e-7)
+	check.near(sum("cos", 3), math.cos(3), 1e-6)
+	check.near(sum("cos", 7), math.cos(7), 1e-6, "wrapped")
+	check.near(sum("cos", -2), math.cos(2), 1e-6)
+end)
+
+check.run("sin wraps its angle first", function()
+	for _, x in ipairs({ 0, 1, -1, 3, 4, 7 }) do check.near(sum("sin", x), math.sin(x), 1e-6, x) end
+	check.near(sum("sin", 2 * PI), -2.384e-7, 1e-9, "a whole turn, with the rounding of its floats")
+end)
+
+check.run("degr wraps its answer into -pi .. pi, radd does not", function()
+	check.near(sum("degr", 90), math.pi / 2, 1e-6)
+	check.near(sum("degr", -90), -math.pi / 2, 1e-6)
+	check.near(sum("degr", 270), -math.pi / 2, 1e-6)
+	check.near(sum("degr", 360), 0, 1e-6)
+	check.near(sum("degr", 450), math.pi / 2, 1e-6)
+	check.near(sum("radd", 7), math.deg(7), 1e-4)
+end)
+
+check.run("a division by 0 leaves what was to be divided", function()
+	check.eq(sum("div.s", 2.5, 0), 2.5)
+	check.eq(sum("div.s", -7, 0), -7)
+	check.eq(sum("div.s", 5, 2), 2.5)
+	local function whole(x, y)
+		local vm = run({ "start", { "push", x }, { "push", y }, { "div" }, { "pop.wp", 0 }, { "ret" } })
+		BdxVM.trigger(vm, 0, {}, 100)
+		return BdxVM.peek(vm, BdxVM.WORK)
+	end
+	check.eq(whole(9, 0), 9)
+	check.eq(whole(-9, 2), -4)
+	check.eq(whole(9, -2147483648), 9, "the exe asks whether these bits are 0 as a float: -0 is")
 end)
 
 -- Opt-in: every instruction of a real script against Bdxio's text (labels, comments, data and push label names ignored).

@@ -1109,7 +1109,8 @@ def form_blade(bake, name, picked, poses=None, log=None, lines=None):
                                          weapon=forms.CHAINS[hand]["weapon"], poses=poses, hand=forms.CHAINS[hand]["root"],
                                          log=log and (lambda s, h=hand: log(f"{name} {h}: {s}")), body_win=f.get("body_win", False),
                                          lines=None if lines is None else lines.setdefault(f"{name}_{hand}", {}),
-                                         shapes=msetraw.body_shapes(bake, f["mset"]) if f.get("mset") else None)
+                                         shapes=msetraw.body_shapes(bake, f["mset"]) if f.get("mset") else None,
+                                         mset=f["mset"].replace("P_EX100", "W_EX010") if f.get("mset") else None)
             for i, hand in enumerate(f.get("chains", ("r", "l")))}
 
 
@@ -1539,7 +1540,7 @@ def build(args):
     combatdata.write_lua(cb, os.path.join(gen, "combat.lua"),
                          "ptya[idx 0-based, table order]; atkp[id] (SubId 0, subs = every SubId); motion[name] ranges (GFR, inclusive). Ref 28.4 / 28.5 / 29")
     bl = combatdata.build_blade(bake, slots, poses=lambda n, s: (pose.slot(s), slot_frames(n, s)) if kh2_file and s in kh2_file[1] else None, log=log,
-                                lines=args.hit_lines.setdefault("sora", {}))
+                                lines=args.hit_lines.setdefault("sora", {}), mset="W_EX010")
     db = combatdata.drivein_blade(bake, slot_frames("drivein", slots["drivein"])) if "drivein" in slots else None
     if db:   # formroot: read only with kh2sora_feature_formroot 1
         bl["drivein"] = db

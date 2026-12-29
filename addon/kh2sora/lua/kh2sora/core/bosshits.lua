@@ -99,10 +99,23 @@ function BossHits.armour_line(mode, def)
 	return ("armour def=%d general=%d%% (%s)"):format(d, g, table.concat(names, ", "))
 end
 
+-- What the struck one's own bank plays (EXE, before anything else of the hit; one immune to it: nothing): cue 0 or 1 in turn, 2 more for a blow. group = the attack's own
+-- reaction by BossObj.REACT_GROUP, n = how many times he was heard before -> cue | nil: an attack without a reaction
+local CRY = { [1] = 0, [3] = 0, [5] = 0, [4] = 2 }
+function BossHits.cry(group, n) return CRY[group] and CRY[group] + n % 2 end
+
 function BossHits.bracket(ent, row, pos)
 	row = row or {}
 	return { ent = ent, react = row.react or 0, ks1 = row.ks1 or 0, ks2 = row.ks2 or 0, type = row.type or 0,
 		unguardable = row.type == 1, pos = pos }
+end
+
+-- where a Guard sees the attack come from (its front test): a blow of his body or weapon (a motion window, r.motion) from him, wherever the
+-- blade touches (nil = the attacker's own place; EXE YS::ATTACK +0x10 = EXE: the target's place minus its owner's); an attack of his
+-- script from where it is (EXE YS::ATTACK_MAGIC +0x10 = EXE). A long blade's place lies beyond who is struck: as if from behind (decided, 2026-12-29)
+function BossHits.guard_from(r, at)
+	if r and r.motion then return nil end
+	return at
 end
 
 return BossHits

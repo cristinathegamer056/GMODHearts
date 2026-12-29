@@ -33,6 +33,10 @@ lua/kh2sora/gen/boss_<name>.lua (KH2-derived, git-ignored; read by the server: s
                                                             arg = which flinch (bossbake.py hurt_rows; core/bossobj.lua hurt);
                                                             shape = 0, h = 25 too: no ball but an upright ellipsoid, h up and down (Dusk; EXE,
                                                             EXE, core/bossbody.lua)
+    guards = {{bone = "b031", x, y, z, r, h, group, kind, atkp, angle}, ..},   what stops an attack while its collision group is on (DATA <obj>.mdlx type 13; EXE
+                                                            EXE): the Large Body's belly (group 7). kind = a hit's: 3 ball (h = r), 0 upright ellipsoid; atkp = the row
+                                                            of the guard, angle = that row's ReflectRange (degrees to each side). No such key = none that ever is on
+    motions[slot].guard = {x, y, z, ..}                     their middles, as hurt
     captures = {[slot] = {len =, loop_top =, name =, rg =, ft =}},   (plan 3 Task 5) another object's motions in his file
                                                             (DATA his mset's nested AR entries 252..256: Sora's halves of
                                                             his reaction commands); his script captures the player into
@@ -97,6 +101,7 @@ No bake data for the boss = an older gen file removed, one line, "none". A broke
 into one `WARNING boss <name>: ...` line: that convert has no such boss; the rest of the convert stands).
 """
 import json
+import math
 import os
 
 from . import rootmotion, skrp
@@ -200,9 +205,10 @@ ENTITY_BONE = 16384   # 0x4000: a collision row on the object itself (combatdata
 SHAPES = (0, 3)       # upright ellipsoid, sphere (EXE); others are not attack shapes of his
 
 
-def _hits(rows, cols, pose, fallback=None):
+def _hits(rows, cols, pose, fallback=None, empty=False):
     """motions[slot]["hits"] from the rows' rg windows and the attack rows; pose = skrp.Pose of this set (fallback: set 1's,
-    for a "same" slot)"""
+    for a "same" slot). empty = a window whose part has no attack row is none (EXE: an attack that finds no ball is over at once; the
+    Creeper's 235, part 0), else it is an error"""
     from .combatdata import bone_point
     parts = {}
     for c in cols:
@@ -215,6 +221,8 @@ def _hits(rows, cols, pose, fallback=None):
             atkp, g = p[0], p[1]
             n = p[2] if ty == 33 and len(p) > 2 else -1
             if g not in parts:
+                if empty:
+                    continue
                 raise ValueError("slot %d: window part %d has no attack row" % (slot, g))
             last = r["len"] if b < 0 else min(b, r["len"] + 1) - 1
             src = pose
@@ -246,7 +254,7 @@ def _hits(rows, cols, pose, fallback=None):
             r["hits"] = out
 
 
-def _blades(captures, cols, pose, roots):
+def _blades(captures, cols, pose, roots, turns=False):
     """captures[slot]["blade"]: the blade half's windows -> [{start, stop, atkp, group, shapes}], every shape a track. pose = capture_pose.bin's
     (Sora's bones, then the Keyblade's), roots = the captures' own; the held fighter stays put on the server, so his root's move is in the track"""
     from .combatdata import bone_point
@@ -255,7 +263,7 @@ def _blades(captures, cols, pose, roots):
         if "blade" not in r:
             continue
         root = roots.get(slot) or {k: [0.0] * (r["len"] + 1) for k in ("x", "y", "z", "yaw")}
-        if any(root["yaw"]):
+        if any(root["yaw"]) and not turns:   # (an enemy's: the track turns with him. No boss's does: DATA)
             raise ValueError("capture %d: it turns Sora while he throws, that is not handled" % slot)
         mats = pose.slot(slot)
         if len(mats) != r["len"] + 1 or len(root["z"]) != r["len"] + 1:
@@ -269,7 +277,9 @@ def _blades(captures, cols, pose, roots):
                 tr = {}
                 for f in range(a, len(mats) if b < 0 else min(b, len(mats))):
                     q = bone_point(mats, f, first + bone, (x, y, z))
-                    tr[f] = [round(q[0] + root["x"][f], 1), round(q[1] + ph + root["y"][f], 1), round(q[2] + root["z"][f], 1)]
+                    a_ = root["yaw"][f]   # + = to his left (the Large Body's Full Swing goes once round)
+                    sn, cs = (math.sin(a_), math.cos(a_)) if a_ else (0.0, 1.0)
+                    tr[f] = [round(q[0] * cs + q[2] * sn + root["x"][f], 1), round(q[1] + ph + root["y"][f], 1), round(q[2] * cs - q[0] * sn + root["z"][f], 1)]
                 shapes.append({"kind": sh, "r": rad, "h": h if sh == 0 else rad, "track": tr})
             if not shapes:
                 raise ValueError("capture %d: window part %d has no attack row" % (slot, p[1]))
@@ -308,23 +318,23 @@ def _captures(captures, src, row, d, name="", log=print):
     beaten, so a missing one raises. A Heartless or a Nobody can: one line, and its captures without them"""
     if roster.is_mob(name):
         plain = {s: {k: v for k, v in r.items() if k != "blade"} for s, r in captures.items()}
-        if not row.capture_roots:
+        if not row.capture_roots and not any("blade" in r for r in captures.values()):
             return plain
         try:
-            return _held(captures, src, row, d)
+            return _held(captures, src, row, d, name)
         except Exception as e:   # noqa: BLE001 (whatever it is: only this)
             log("WARNING enemy %s: %s: its reaction command moves nobody and its Keyblade hits nothing" % (name, e or type(e).__name__))
             return plain
-    return _held(captures, src, row, d) if roster.chain(row) else captures
+    return _held(captures, src, row, d, name) if roster.chain(row) else captures
 
 
-def _held(captures, src, row, d):
-    for f in roster.CAPTURE_FILES:
+def _held(captures, src, row, d, name=""):
+    for f in roster.CAPTURE_FILES[:2 if row.capture_roots or not roster.is_mob(name) else 1]:   # (the Armored Knight's Rising Sun: a blade, and no root)
         if not os.path.isfile(os.path.join(d, f)):
             raise ValueError("no %s in this bake: nobody could beat him (rebuild)" % f)
     pose, motion = (os.path.join(d, f) for f in roster.CAPTURE_FILES)
     roots = _roots(motion)
-    _blades(captures, src.get("blade_cols") or [], skrp.Pose(pose), roots)
+    _blades(captures, src.get("blade_cols") or [], skrp.Pose(pose), roots, turns=roster.is_mob(name))
     _key_halves(captures, src.get("blade_cols") or [], skrp.Pose(pose))
     if row.blade and not any("blade" in r for r in captures.values()) and roster.chain(row):
         raise ValueError("captures %s: no blade half has an attack window: nobody could beat him" % sorted(row.blade))
@@ -345,8 +355,24 @@ def _hurt_rows(cols):
     return [dict({"bone": "b%03d" % c[3], "r": c[8], "arg": c[10]}, **({"shape": 0, "h": c[9]} if c[2] == 0 else {})) for c in cols]
 
 
+def _guard_rows(cols, path):
+    """the type 13 rows -> the gen's top `guards`; path = params/atkp.json, for how wide each one guards"""
+    if not cols:
+        return []
+    with open(path, encoding="utf-8") as f:
+        t = json.load(f)
+    at, wide = [t["cols"].index(k) for k in ("Id", "ReflectRange")], {}
+    for r in t["rows"]:
+        wide.setdefault(r[at[0]], r[at[1]])
+    for c in cols:
+        if c[2] not in SHAPES:
+            raise ValueError("guard row: shape %d is not handled" % c[2])
+    return [{"bone": "b%03d" % c[3], "x": c[4], "y": c[5], "z": c[6], "r": c[8], "h": c[9] if c[2] == 0 else c[8], "group": c[0], "kind": c[2],
+             "atkp": c[10], "angle": wide.get(c[10], 0)} for c in cols]
+
+
 def _hurts(rows, cols, pose, fallback=None, key="hurt"):
-    """motions[slot]["hurt"] (key "aim": his target part): the being-hit rows' middles, GFR by GFR (as _hits' tracks); a slot of no pose file: none"""
+    """motions[slot]["hurt"] (key "aim": his target part, "guard": his guards): the being-hit rows' middles, GFR by GFR (as _hits' tracks); a slot of no pose file: none"""
     if not cols:
         return
     for slot, r in rows.items():
@@ -502,6 +528,8 @@ def table(bake, name, log=print):
     hurt = src.get("hurt") or []
     balls = _hurt_rows(hurt)
     aim = src.get("aim") or []   # none in a bake made before it: one height for every motion (core/bossobj.lua aim)
+    guards = src.get("guards") or []
+    shields = _guard_rows(guards, os.path.join(params, "atkp.json"))
     p1 = os.path.join(d, "pose.bin")
     if os.path.isfile(p1):
         pose1 = skrp.Pose(p1)
@@ -514,9 +542,10 @@ def table(bake, name, log=print):
         if hurt or aim or src.get("cols") is not None:
             pz1 = skrp.Pose(p1)
             if src.get("cols") is not None:
-                _hits(motions, src["cols"], pz1)
+                _hits(motions, src["cols"], pz1, empty=roster.is_mob(name))
             _hurts(motions, hurt, pz1)
             _hurts(motions, aim, pz1, key="aim")
+            _hurts(motions, guards, pz1, key="guard")
             p2 = os.path.join(d, "pose_2.bin")
             pz2 = skrp.Pose(p2) if os.path.isfile(p2) else None
             for _k, rows in sets.items():
@@ -541,6 +570,8 @@ def table(bake, name, log=print):
     }
     if src.get("groups0", 1) != 1:
         out["groups0"] = src["groups0"]
+    if shields:
+        out["guards"] = shields
     if src.get("start"):
         out["start"] = src["start"]
     return out

@@ -6,6 +6,7 @@
     <Nullable>disable</Nullable>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
+  <ItemGroup><Compile Include="../shared/WinTrig.cs" /><Compile Include="../shared/EmuMend.cs" /></ItemGroup>
   <ItemGroup>
     <Reference Include="$(OpenKhDir)/OpenKh.Kh2.dll" />
     <Reference Include="$(OpenKhDir)/OpenKh.Common.dll" />

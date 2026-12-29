@@ -5,7 +5,8 @@
 -- power}...}, seg = { [gfr] = {gx, gy, gz, tx, ty, tz} } } in Sora's frame (+x left, +y up, +z forward). Vectors are {x, y, z}.
 --   Blade.set_data(d)
 --   Blade.lay(d, lines) -> n   before set_data: the hit lines that follow KH2's own poses over the plain ones (sv_combat.lua, D-HIT-1)
---   Blade.window(name, f) -> win | nil     win = {start, stop, atkp, group, power, index, over, twin}; start <= f < over. twin: Rehit.twins
+--   Blade.window(name, f) -> win | nil     win = {start, stop, atkp, group, power, index, over, twin, lead}; start <= f < over. twin: Rehit.twins
+--       lead = the index of the window whose hit group this one goes on with (KH2 range trigger 33 [atkp, group, n], n above 0 = w[6]; EXE)
 --       EXE (every motion range: start <= f < end; -1 = to the motion's end), EXE: the attack dies on
 --       the first tick its range is off, so the mset's end GFR itself hits nothing. over = stop; a window baked up to the
 --       motion's last GFR (the bake writes an open end, -1, as the motion's length) keeps that GFR: over = stop + 1.
@@ -93,8 +94,11 @@ local function build(d)
 		end
 		lst[name] = m
 		local twins = Rehit.twins(e.win or {})
+		local lead
 		for i, w in ipairs(e.win or {}) do
+			if not (w[6] and w[6] > 0) then lead = i end
 			if not w.index then
+				w.lead = lead ~= i and lead or nil
 				w.twin = twins[i]
 				w.start, w.stop, w.atkp, w.group, w.power, w.index = w[1], w[2], w[3], w[4], w[5], i
 				w.over = (m >= 0 and w.stop >= m) and w.stop + 1 or w.stop

@@ -50,6 +50,32 @@ check.run("new: OBJ_INIT ran, the sheet is the fake one x rule 6, coverage count
 	check.eq(d.boss.unit_args[2], 1, "Data = unit arg 2 is 1"); check.eq(d.fight.level, 99, "Data stays 99")
 end)
 
+check.run("an attack's hit callback gets three values: its argument, the struck one's object, the attack; bone 0x4001 of the struck one is its body's middle (EXE)", function()
+	local def = BossTest.def()
+	local A = require("lib.bdxasm")
+	local bytes, L = A.asm({
+		"init", { "pop.wp", 4 }, { "push.wp", 0 }, { "push", 1 }, { "push", 0 }, { "syscall", 2, 9 }, { "ret" },
+		"hitcb", { "pop.sp", 8 }, { "pop.sp", 4 }, { "pop.sp", 0 },
+		{ "push.d.sp", 0 }, { "pop.wp", 16 }, { "push.d.sp", 8 }, { "pop.wp", 24 }, { "push.d.sp", 4 }, { "push.d.pop", 4 }, { "pop.wp", 20 }, -- (its handle)
+		{ "push.d.sp", 4 }, { "push", 0x4001 }, { "push.wp", 64 }, { "syscall", 1, 83 }, { "memcpy.wp", 16, 48 }, { "ret" },
+	}, { triggers = { [0] = "init" }, work = 96 })
+	local run = BossRun.new({ bytes = bytes, def = def, mode = "story", level = 49, fighters = { 1, 2 }, rng = 7, pos = function(id) return 100 * id, -20, 50 end,
+		world = Ring.world({ x = 0, y = 0, z = 0, r = 900 }), registry = BdxCall, log = function() end })
+	BossRun.frame(run)
+	local function w(n) return BdxVM.peek(run.vm, BdxVM.WORK + n) end
+	local function f(n) return BdxVM.b2f(w(n)) end
+	local r = { handle = 4242, flags = 0x100, atkp_row = 7, callback = { entry = L.hitcb, arg = 77 } }
+	BossRun.report_hit(run, r, 2); BossRun.frame(run)
+	check.eq(w(16), 77, "its argument"); check.eq(w(20), BossFight.handle(run.fight, 2), "whom it hit"); check.eq(w(24), 4242, "the attack")
+	check.near(f(48), 200, 0.01); check.near(f(52), -105, 0.01, "Sora: 85 up (DATA P_EX100 collision row type 1)"); check.near(f(56), 50, 0.01)
+	-- an enemy that an attack of the player's met (core/bossrun.lua struck): this one, and another
+	BossRun.struck(run, r, true, 10, -95, 30); BossRun.frame(run)
+	check.eq(w(20), run.boss.handle, "itself"); check.near(f(52), -95, 0.01)
+	BossRun.struck(run, r, false, 11, -96, 31); BossRun.frame(run)
+	check.eq(w(20) ~= run.boss.handle and w(20) ~= 0 and BossFight.id_of(run.fight, w(20)) == nil, true, "somebody else, no player"); check.near(f(48), 11, 0.01)
+	r.callback = nil; BossRun.struck(run, r, true, 0, 0, 0)
+end)
+
 check.run("the test script walks to the nearest fighter and turns to him", function()
 	local run = setup({ [1] = { 0, 0, 600 }, [2] = { 0, 0, -1200 } })
 	for _ = 1, 60 do BossRun.frame(run) end

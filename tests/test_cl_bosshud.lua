@@ -255,6 +255,28 @@ check.run("a used Block stays until Sora is through with it: from the press over
 	S.now = S.now + 1; S.tick(); check.eq(S.entries.boss_rc ~= nil, true); S.now = S.now + 0.05; S.tick(); check.eq(S.entries.boss_rc, nil)
 end)
 
+check.run("the Samurai's duel: \"Duel Stance\" stays above the menu until The End is pressed, or 1.6 s after the lost blow (D-MOB-302)", function()
+	local function duel(won, gap) -- -> the last s the line stood, counted from the hold's end (lost) or from 253 (won)
+		local S = rig(); S.me.nw.kh2sora_boss = bossEnt(100, 100)
+		local hold; S.K.BossHold = function() return hold end; S.K.CMenuActive = function() return true end
+		S.offer(301, 0, 0, 0, 0); S.tick(); check.eq(S.entries.boss_rc.text, "Duel Stance")
+		S.K.BossCmdPress(301, 0, "pad"); S.offer(0, 104, 104, 104, 104)
+		local t0, last = S.now, nil
+		for _ = 1, 600 do
+			S.now = S.now + 0.01; local t = S.now - t0
+			if t > 2.5 and t < 2.51 then S.offer(0, 104, 302, 104, 104) end
+			hold = t >= 0.08 and t < 3 and { slot = 252 } or won and t >= 3 + gap and t < 4 and { slot = 253 } or nil
+			S.tick()
+			local e = S.entries.boss_rc
+			if e and e.text == "Duel Stance" then check.eq(e.action, nil, "used"); last = t - 3 end
+		end
+		return last
+	end
+	check.near(duel(true, 0), 0, 0.021, "won: gone with the press")
+	check.near(duel(true, 0.03), 0.03, 0.021, "won, a moment between the two holds")
+	check.near(duel(false, 0), 1.6, 0.021, "lost: a while after the blow")
+end)
+
 check.run("Sephiroth's bar stays through his warps (flags 1 and 5 for 8 frames), his Flash and his last phase's start", function()
 	local Actor = require("kh2sora.core.actor")
 	local S, bits = rig(), 0

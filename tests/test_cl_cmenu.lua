@@ -186,7 +186,10 @@ check.run("test_cl_cmenu_text_anchor", function() -- KH2 text start = piece + it
 	local P = S.Hud.data.pieces.cmenu
 	local _, an = HS.quads(S.Hud.data, "command", P.ag_row_sel, 1)
 	local want = L.px(f, P.x + P.sel_dx + an.x + P.label_dx, 0, "left")
-	check.near(xs[1], want, 0.01, "the selected row's first letter")
+	check.near(xs[1], want + 2 * f.unit, 0.02, "its shadow first (D-HUD-70)")
+	local at = false
+	for _, x in ipairs(xs) do at = at or math.abs(x - want) < 0.01 end
+	check.eq(at, true, "the selected row's first letter")
 end)
 
 check.run("test_cl_cmenu_draw", function()
@@ -243,6 +246,12 @@ check.run("the Reaction slot: a command he cannot use now is drawn darker, nothi
 	_G.SLOT = { id = "boss_rc", text = "Burst Frontier", glyph = true, dim = true }
 	hooks["HUDPaint/kh2sora_cmenu"](); check.eq(most > 0 and most <= 0.6001, true, "its frame: " .. most)
 	check.eq(HD.shade, nil, "nobody else's")
+	-- while L1 holds the shortcut page its Triangle is a spell's: dark too (FOOTAGE Samurai P4 12581.2 to 582.7); the keyboard's E still takes it
+	S.ShortcutHeld, S.ShortcutRows, most = function() return true end, function() return { {}, {}, {}, {} } end, nil
+	_G.SLOT = { id = "boss_rc", text = "Duel Stance", glyph = true }
+	S.ShortcutPad = function() return false end; hooks["HUDPaint/kh2sora_cmenu"](); check.eq(most or 0, 0, "the key's page")
+	S.ShortcutPad = function() return true end; hooks["HUDPaint/kh2sora_cmenu"](); check.eq((most or 0) > 0 and most <= 0.6001, true, "the pad's: " .. tostring(most))
+	S.ShortcutHeld, S.ShortcutRows, S.ShortcutPad = nil, nil, nil
 	HD.lit, HD.poly, _G.SLOT = lit0, poly0, nil
 end)
 
@@ -296,17 +305,18 @@ end)
 
 -- ---------------------------------------------------------------- the menu's look (menu looks task 5)
 local paintMenu = function() hooks["HUDPaint/kh2sora_cmenu"]() end
-local function drawn(fn) -- the materials fn draws with -> { name = polygons }, every polygon { mat, verts }
-	local out, list, mat, sm, dp = {}, {}, nil, surface.SetMaterial, surface.DrawPoly
+local function drawn(fn) -- the materials fn draws with -> { name = polygons }, every polygon { mat, verts, black = a word's shadow }
+	local out, list, mat, sm, dp, sc, black = {}, {}, nil, surface.SetMaterial, surface.DrawPoly, surface.SetDrawColor, false
+	surface.SetDrawColor = function(r, g, b, a) black = type(r) == "number" and r + g + b == 0; return sc(r, g, b, a) end
 	surface.SetMaterial = function(x) mat = x.name end
 	surface.DrawPoly = function(v)
 		out[mat] = (out[mat] or 0) + 1
 		local c = {}
 		for i = 1, #v do c[i] = { x = v[i].x, y = v[i].y } end
-		list[#list + 1] = { mat, c }
+		list[#list + 1] = { mat, c, black = black }
 	end
 	fn()
-	surface.SetMaterial, surface.DrawPoly = sm, dp
+	surface.SetMaterial, surface.DrawPoly, surface.SetDrawColor = sm, dp, sc
 	return out, list
 end
 local function count(s)
@@ -415,6 +425,25 @@ check.run("test_cl_cmenu_rows_move", function() -- DATA lm0: its plain rows are 
 	check.eq(k >= math.min(n, 6), true, "the plain rows run: " .. k .. " of " .. n .. " frames"); look("tt0")
 end)
 
+check.run("the menu's words have KH2's shadow: the same letters 2 right, 1 down, black, under them (D-HUD-70)", function()
+	fresh(); _G.SLOT = nil
+	local mat, col, list, sm, sc, dp = nil, nil, {}, surface.SetMaterial, surface.SetDrawColor, surface.DrawPoly
+	surface.SetMaterial = function(x) mat = x.name end
+	surface.SetDrawColor = function(r, g, b, a) col = { r, g, b, a } end
+	surface.DrawPoly = function(v) if mat == "kh2sora/hud/font" then list[#list + 1] = { v[1].x, v[1].y, col[1] + col[2] + col[3], col[4] } end end
+	paintMenu()
+	surface.SetMaterial, surface.SetDrawColor, surface.DrawPoly = sm, sc, dp
+	local dark = {}
+	for i, e in ipairs(list) do if e[3] == 0 then dark[#dark + 1] = i end end
+	check.eq(#dark > 0, true, "there is one")
+	local a, n = list[dark[1]], 0
+	while list[dark[1] + n][3] == 0 do n = n + 1 end
+	local b, unit = list[dark[1] + n], 1080 / 416
+	check.eq(a[1] > b[1] and a[2] > b[2], true, "to the lower right, drawn before the word")
+	check.near((a[2] - b[2]) / unit, 1, 0.02, "down"); check.near((a[1] - b[1]) / (a[2] - b[2]), 2, 0.3, "right")
+	check.eq(a[4] > 120 and a[4] < 160, true, "half see-through: " .. a[4])
+end)
+
 check.run("test_cl_cmenu_rc_place", function() -- EXE: text_x of the slot's group set = the text starts at -25, not +10
 	fresh(); _G.SLOT = { id = "duel_prompt", text = "Duel", glyph = true, action = "req" }
 	look("zz0")
@@ -433,13 +462,13 @@ check.run("test_cl_cmenu_rc_place", function() -- EXE: text_x of the slot's grou
 	for _ = 1, 10 do paintMenu() end -- its opening is over
 	row[11] = 0; local i0, t0 = xs()
 	row[11] = 1; local i1, t1 = xs()
-	-- a long name ends inside the look's own slot (MenuStyle.rcWidth; + the last cell's empty margin), in both builds' art, also right after a change of look
+	-- a long name (the word: its shadow, D-HUD-70, sticks out 2 more) ends inside the look's own slot (MenuStyle.rcWidth; + the last cell's empty margin), in both builds' art, also right after a change of look
 	local function wide()
 		local _, list = drawn(paintMenu)
 		local a, z, on = 1e9, -1e9, false
 		for _, e in ipairs(list) do
 			if e[1] == "kh2sora/hud/icon" then on = true
-			elseif on and e[1] == "kh2sora/hud/font" then for _, v in ipairs(e[2]) do a, z = math.min(a, v.x), math.max(z, v.x) end end
+			elseif on and e[1] == "kh2sora/hud/font" and not e.black then for _, v in ipairs(e[2]) do a, z = math.min(a, v.x), math.max(z, v.x) end end
 		end
 		return (z - a) / u
 	end
@@ -515,9 +544,9 @@ check.run("test_cl_cmenu_page_text", function() -- see-through rows (DATA lm0, m
 		for _, g in ipairs(KT.layout(D.font, D.labels[k].codes).glyphs) do if not g.missing then c = c + 1 end end
 		return c
 	end
-	-- white words take three passes, the selected one four, grey ones one; the Drive row is under the page's only row
-	local white, sel = #KT.passes(0xb4, 0xb4, 0xb4), #KT.passes(0xe6, 0xe6, 0xe6)
-	check.eq(got, white * n("cmd_attack") + n("cmd_magic") + n("cmd_items") + sel * n("form_valor"), "letters")
+	-- (each word: one pass more, its shadow) white words take three passes, the selected one four, grey ones one; the Drive row is under the page's only row
+	local white, sel = 1 + #KT.passes(0xb4, 0xb4, 0xb4), 1 + #KT.passes(0xe6, 0xe6, 0xe6)
+	check.eq(got, white * n("cmd_attack") + 2 * n("cmd_magic") + 2 * n("cmd_items") + sel * n("form_valor"), "letters")
 end)
 
 check.run("test_cl_cmenu_preview", function() -- the spawn menu's picture (menu looks task 6)
@@ -616,8 +645,9 @@ check.run("test_cl_cmenu_missing_letters", function() -- HM9: letters KH2's font
 		for _ = 1, 30 do now = now + frame; at = {}; think(); hooks["HUDPaint/kh2sora_cmenu"]() end
 		return at
 	end
-	local long = draw(("\208\150"):rep(12))
-	check.eq(#long > 1, true, "letters drawn")
+	local both, long = draw(("\208\150"):rep(12)), {}
+	check.eq(#both > 2 and #both % 2 == 0, true, "letters drawn, their shadow before them")
+	for i = #both / 2 + 1, #both do long[#long + 1] = both[i] end
 	for i = 2, #long do
 		check.eq(long[i - 1].x + 100 * long[i - 1].scale <= long[i].x + 0.01, true, "letter " .. i .. " starts after the one before")
 	end
@@ -748,7 +778,7 @@ check.run("test_cl_cmenu_magic", function()
 		for _, g in ipairs(KT.layout(D.font, D.labels[k].codes).glyphs) do if not g.missing then c = c + 1 end end
 		return c
 	end
-	check.eq(drawn(draw)["kh2sora/hud/font"], #KT.passes(0xb4, 0xb4, 0xb4) * n("cmd_attack") + #KT.passes(0xe6, 0xe6, 0xe6) * n("cmd_magic"), "no words of the two rows under the page")
+	check.eq(drawn(draw)["kh2sora/hud/font"], (1 + #KT.passes(0xb4, 0xb4, 0xb4)) * n("cmd_attack") + (1 + #KT.passes(0xe6, 0xe6, 0xe6)) * n("cmd_magic"), "no words of the two rows under the page")
 	S.SpellName = function(s) return s == "fire" and "Firaga" or "Curaga" end
 	S.CMenuPress({ down = true }, "pad"); S.CMenuPress({ confirm = true }, "pad")
 	check.eq(picked[1], "curepad", "the spell itself"); check.eq(m.page .. m.cur, "top1", "closed, on Attack"); check.eq(seen("CMENU pick cure ok=1 why=- src=pad"), true, "log")
@@ -794,6 +824,27 @@ check.run("test_cl_cmenu_limit", function() -- limit task 11
 	charge = 0.5; m.cur = 2; S.CMenuPress({ confirm = true }, "pad"); check.eq(seen("CMENU pick limit ok=0 why=charge"), true)
 	charge = 0; S.CMenuPress({ right = true }, "pad"); check.eq(m.page, "limit"); me.form = 0; think(); check.eq(m.page, "top", "Revert closes it")
 	_G.ROWS, me.GetNW2Float = was, nil
+end)
+
+check.run("test_cl_cmenu_limit_shortcuts", function() -- D-LIM-23: L1 in Limit Form: a row brings its own button, in KH2's order
+	fresh()
+	local Gl, given, slots = require("kh2sora.core.glyph"), nil, {}
+	local cell0, was = Gl.slot_cell, _G.ROWS
+	_G.ROWS = { { id = "sonic_rave", mp = 60 }, { id = "revert", grey = false } }
+	me.form, me.GetNW2Float = 3, function() return 0 end
+	S.ShortcutHeld = function() return true end
+	S.ShortcutRows = function(rows)
+		given = rows
+		return { { name = "a", state = 0, slot = 4 }, { name = "b", state = 2, slot = 1 }, { name = "c", state = 5, slot = 2 }, { name = "d", state = 0, slot = 3 } }
+	end
+	Gl.slot_cell = function(b, dev, i) slots[#slots + 1] = i; return cell0(b, dev, i) end
+	S.InputDevice = "pad"
+	now = now + 1; hooks["HUDPaint/kh2sora_cmenu"]()
+	check.eq(table.concat(slots, " "), "4 1 2 3", "Circle, Triangle, Square, Cross"); check.eq(given, _G.ROWS, "the rows the menu has read already")
+	S.ShortcutRows = function() return { { name = "a", state = 0 }, { state = 5 }, { name = "c", state = 0 }, { name = "d", state = 0 } } end
+	slots = {}; me.form = 0; hooks["HUDPaint/kh2sora_cmenu"](); check.eq(table.concat(slots, " "), "1 2 3 4", "his spells: as before")
+	Gl.slot_cell, _G.ROWS, me.GetNW2Float = cell0, was, nil
+	S.ShortcutHeld, S.ShortcutRows, S.InputDevice = nil, nil, nil
 end)
 
 check.run("test_cl_cmenu_boss_rows_plain", function() -- PUBLIC DP 294 s: while the boss has the menu: no icon, no cursor

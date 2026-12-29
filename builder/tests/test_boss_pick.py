@@ -20,7 +20,8 @@ from boss import pickboss, roster  # noqa: E402
 import mine_effects  # noqa: E402
 import mine_sounds  # noqa: E402
 
-WHO = ("roxas", "axel", "sephiroth", "shadow", "dusk", "soldier", "neoshadow")
+WHO = ("roxas", "axel", "sephiroth", "shadow", "dusk", "soldier", "neoshadow",
+       "largebody", "hookbat", "knocker", "thruster", "knight", "creeper", "samurai", "dancer")
 
 
 def read(*p):
@@ -32,7 +33,8 @@ class Lists(unittest.TestCase):
     own = json.loads(read("builder", "boss", "kh2_bosses.json"))["files"]
     main = json.loads(read("builder", "sorabuild", "kit", "kh2_files.json"))["files"]
     # Sora's halves of the Reversal are in the Dusk's motion file (mine_actors.py REACTIONS): a whole build needs it
-    SHARED = {"kh2_first/original/obj/M_EX990.mset"}
+    SHARED = {"kh2_first/original/obj/M_EX990.mset", *("kh2_fifth/original/obj/M_EX%s.%s" % (n, e) for n in ("050", "760", "910") for e in ("mset", "a.us")),
+              *("kh2_sixth/original/se/se%d.win32.scd" % n for n in (202, 268, 282))}
 
     def test_none_of_them_can_stop_a_setup(self):
         main = {r[0] for r in self.main}

@@ -1628,6 +1628,7 @@ local function fxFresh()
 			core.Run = m
 			m.frame = function(run) core.run = run; inject(run); return frame(run) end
 		elseif p == "kh2sora/core/bossobj.lua" then core.Obj = m
+		elseif p == "kh2sora/core/bossfight.lua" then core.Fight = m
 		elseif p == "kh2sora/core/bossfinish.lua" then
 			local start = m.start
 			m.start = function(run, ...) -- an event made at the kill (g 0), as the act "dead"'s first slice makes them
@@ -1731,6 +1732,28 @@ check.run("plan 5 Task 4: 300 events in a tick = two messages, nothing dropped; 
 	local lines = count("^BOSS fx net msgs=%d+ recs=%d+ bytes=%d+$")
 	check.eq(lines >= 2 and lines <= 3, true, "lines in 2.2 s: " .. lines)
 	inject = function() end
+end)
+
+check.run("he is heard when struck: cue 0 and 1 of his own bank in turn, 2 and 3 for a blow; an attack without a reaction, an immune hit, one who is out: nothing", function()
+	cv.kh2sora_debug_boss = "0"
+	local run, def = core.run, require("kh2sora.core.bosstest").def()
+	def.seb = 777; KH2Sora.BossRegister("test", def)
+	local function heard(from) local out = {}; for _, m in ipairs(fxMsgs(from)) do for _, r in ipairs(m.recs) do if r.op == FxNet.OP.se then out[#out + 1] = r.id end end end; return table.concat(out, " ") end
+	local function by(p, react, power) KH2Sora.BossTakeHit(fxBoss, p, { power = power or 1, react = react }, nil, 0) end
+	local n = #sent
+	for i, react in ipairs({ 1, 3, 5, 12, 0, 2 }) do by(i % 2 == 0 and p2 or p1, react) end
+	now = now + 1 / 60; think(fxBoss, 1)
+	check.eq(heard(n), "777000 777001 777000 777001")
+	n = #sent; by(p1, 4); by(p2, 3); by(p1, 15); now = now + 1 / 60; think(fxBoss, 1)
+	check.eq(heard(n), "777002 777001 777002", "one count for both, whoever hits")
+	n = #sent
+	local peek8, at = core.Fight.peek8, run.fight.sheet_addr + 0x1AE
+	core.Fight.peek8 = function(vm, a) return a == at and 0 or peek8(vm, a) end
+	by(p1, 3); core.Fight.peek8 = peek8
+	by(mkply(77, 5000, 0), 3)
+	def.seb = nil; by(p1, 3)
+	now = now + 1 / 60; think(fxBoss, 1)
+	check.eq(heard(n), "", "immune; no fighter of his; a build that does not name his bank")
 end)
 
 check.run("plan 5 Task 4: the finish's events carry fin.t0 + g / 60, on his body; a new fight's do not mix with them", function()

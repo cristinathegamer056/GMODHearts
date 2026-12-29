@@ -198,11 +198,26 @@ function look() -- KH2's when this PC has the menu's parts
 	return not cvPlain:GetBool() and Hud ~= nil and Hud.ok4 == true and Hud.mats ~= nil and Hud.mats.camp ~= nil and "kh2" or "plain"
 end
 
+-- the server's answer to a call from here: the screen stays open and lies over our message box. It stands in the place of the row's help, while the cursor is on that row
+local NOTE = 6 -- s (ours)
+function KH2Sora.SetMenuNote(text, about) -- -> bool: it is shown here
+	if not panel or about ~= "enemy" then return false end
+	ui.note = { text = text, over = RealTime() + NOTE, cat = ui.st.cat, cur = ui.st.cur, query = ui.st.query }
+	return true
+end
+local function note()
+	local n, st = ui.note, ui.st
+	if n and (RealTime() >= n.over or n.cat ~= st.cat or n.cur ~= st.cur or n.query ~= st.query) then ui.note, n = nil, nil end
+	return n and n.text
+end
+
 local makePanel
 local function open(src)
 	if panel then return end
 	if KH2Sora.ItemPickDrop then KH2Sora.ItemPickDrop() end
-	ui.st, ui.hot, ui.held = M.new(), {}, ui.held or 0
+	local counts = ui.st.counts -- how many of each enemy: as he left it
+	ui.st, ui.hot, ui.held, ui.note = M.new(), {}, ui.held or 0, nil
+	ui.st.counts = counts
 	ev, repY, repX = {}, { wait = true }, { wait = true } -- wait: what is held right now does not move the cursor
 	hadMusic = nil
 	lists()
@@ -337,6 +352,8 @@ function makePanel()
 						slideTo(h, x)
 						p:MouseCapture(true)
 					end
+				elseif h.less and (x <= h.less or x >= h.more) and x <= h.end1 and x >= h.end0 then
+					ev.side = x <= h.less and -1 or 1
 				else
 					ev.confirm = true
 				end
@@ -431,6 +448,7 @@ function KH2Sora.SetMenuThink(held, new, x, y, dev)
 	if out.reset then KH2Sora.Log("SETTINGS reset %s %d", M.CATS[st.cat].key, #out.run) end
 	if out.set then pend(out.set[1], out.set[2], out.later) end
 	play(out.sound)
+	if out.note then KH2Sora.SetMenuNote(out.note, "enemy") end
 	if out.close then close(e.shut and band(new, bor(B_OPT, B_TRI)) == 0 and "key" or new ~= 0 and "pad" or "key") end
 	if out.run then run(out.run) end -- after closing: the ability screen and the items open over a free screen
 	if panel then pending() end
@@ -668,7 +686,15 @@ local function control(r, y, a)
 		surface.DrawPoly({ { x = X(1684), y = Y(y + 21) }, { x = X(1706), y = Y(y + 21) }, { x = X(1695), y = Y(y + 34) } })
 	else
 		pill(1250, y + 5, 472, 44, dimmed({ 112, 80, 0 }, a))
-		say(1486, y + 10, M.say(r.button, env), { 255, 240, 170 }, 0.64, "mid", a)
+		local n = M.count(ui.st, r, env)
+		say(1486, y + 10, M.say(r.button, env, n), { 255, 240, 170 }, 0.64, "mid", a)
+		if n then -- an arrow on each side, dark where it does not go on
+			draw.NoTexture()
+			surface.SetDrawColor(255, 215, 90, (n > 1 and 255 or 70) * a)
+			surface.DrawPoly({ { x = X(1274), y = Y(y + 27) }, { x = X(1292), y = Y(y + 15) }, { x = X(1292), y = Y(y + 39) } })
+			surface.SetDrawColor(255, 215, 90, (n < r.most(env) and 255 or 70) * a)
+			surface.DrawPoly({ { x = X(1698), y = Y(y + 27) }, { x = X(1680), y = Y(y + 39) }, { x = X(1680), y = Y(y + 15) } })
+		end
 	end
 end
 
@@ -708,6 +734,7 @@ local function drawList()
 			control(r, y, a)
 			local h = hot(606, y, 1140, 54, { row = r, i = it.i })
 			if r.kind == "slider" then h.bar0, h.bar1 = X(1330), X(1610) end
+			if r.most then h.end0, h.less, h.more, h.end1 = X(1240), X(1316), X(1656), X(1732) end
 			if on then ui.at = y end
 		end
 		y = y + it.h
@@ -768,10 +795,8 @@ local function keysShown()
 	return { { n[1], "Page" }, { n[2], "Move, change" }, { west and n[4] or n[3], "Choose" }, { n[6], "Close" } }, n[5], nil
 end
 
-function paint(w, h)
-	local st = ui.st
-	ui.hot, ui.at = {}, nil
-	begin(w, h)
+-- the page behind everything: the dimmed world, KH2's bands above and below, the word MENU (word = what the plain look says there)
+local function backdrop(w, h, word)
 	surface.SetDrawColor(0, 0, 10, 215)
 	surface.DrawRect(0, 0, w, h)
 	surface.SetDrawColor(0, 0, 40, 70)
@@ -787,18 +812,33 @@ function paint(w, h)
 	surface.DrawRect(X(556), Y(884), 7 * S, h)
 	pill(96, 26, 400, 66, { 60, 80, 255 })
 	pill(100, 30, 392, 58, { 0, 0, 170 })
-	if KIT == "kh2" then sprite(art("menu"), 152, 29, 288, 60, 1.17, 1.17, 1.17) else say(296, 33, "SETTINGS", { 255, 255, 255 }, 1.05, "mid") end
-	local red = { 130, 0, 0, 245 }
+	if KIT == "kh2" then sprite(art("menu"), 152, 29, 288, 60, 1.17, 1.17, 1.17) else say(296, 33, word, { 255, 255, 255 }, 1.05, "mid") end
+end
+local RED, NAVY = { 130, 0, 0, 245 }, { 0, 0, 90, 245 }
+local function plate(x, wide, t, off) -- KH2's framed name; off = one that is not chosen
+	if KIT == "kh2" then
+		round(x + 5, 29, wide - 16, 60, 24, off and NAVY or RED)
+		nine(ART.frame, x, 24, wide, 78, 30, off and 0.6 or 1.48, 0.7, off and 1.1 or 0.7)
+	else
+		pill(x, 28, wide - 12, 62, off and NAVY or RED)
+	end
+	say(x + 34, 42, fit(t, 0.7, wide - 70), off and DIM or WHITE, 0.7)
+end
+local function glove(x, y) if KIT == "kh2" then sprite(art("glove"), x, y, 107, 77, 1, 1, 1) end end
+local function mickey()
+	if KIT ~= "kh2" then return end
+	sprite(ART.mickey, 1686, 890, 120, 190, 0, 0, 1.17, 0.9)
+	sprite(ART.mickey, 1566, 890, 120, 190, 0, 0, 1.17, 0.9, true)
+end
+
+function paint(w, h)
+	local st = ui.st
+	ui.hot, ui.at = {}, nil
+	begin(w, h)
+	backdrop(w, h, "SETTINGS")
 	for i, t in ipairs({ "GMODHearts", M.searching(st) and "Search" or M.CATS[st.cat].label }) do
 		local x = 530 + (i - 1) * 350
-		local wide = i == 1 and 330 or 450
-		if KIT == "kh2" then
-			round(x + 5, 29, wide - 16, 60, 24, red)
-			nine(ART.frame, x, 24, wide, 78, 30, 1.48, 0.7, 0.7)
-		else
-			pill(x, 28, wide - 12, 62, red)
-		end
-		say(x + 34, 42, fit(t, 0.7, wide - 70), WHITE, 0.7)
+		plate(x, i == 1 and 330 or 450, t)
 	end
 	local typed = typing()
 	pill(1350, 30, 480, 60, typed and { 255, 215, 90 } or { 70, 100, 255 })
@@ -830,14 +870,10 @@ function paint(w, h)
 
 	frame(574, 176, 1260, 690, INSIDE)
 	local r = drawList()
-	if KIT == "kh2" and r and ui.at and not st.drop then sprite(art("glove"), 506, ui.at - 8, 107, 77, 1, 1, 1) end
+	if r and ui.at and not st.drop then glove(506, ui.at - 8) end
 
 	-- below: the buttons, and the longer words about the option
-	if KIT == "kh2" then
-		local a = ART.mickey
-		sprite(a, 1686, 890, 120, 190, 0, 0, 1.17, 0.9)
-		sprite(a, 1566, 890, 120, 190, 0, 0, 1.17, 0.9, true)
-	end
+	mickey()
 	local names, resetKey, tip = keysShown()
 	for i, n in ipairs(names) do
 		say(64, 896 + i * 38 - 38, n[1], GOLD, 0.58)
@@ -846,8 +882,9 @@ function paint(w, h)
 	if tip then say(212, 1048, tip, { 130, 140, 180 }, 0.5) end
 	hot(50, 1004, 480, 40, { ev = "shut" })
 	local help, reset = M.help(st, r, env), M.can_reset(st, env)
-	local lines = wrap(help, 0.66, 920, 3)
-	for i, t in ipairs(lines) do say(600, 862 + i * 38, t, { 225, 225, 225 }, 0.66) end
+	local told = note()
+	local lines = wrap(told or help, 0.66, 920, 3)
+	for i, t in ipairs(lines) do say(600, 862 + i * 38, t, told and { 255, 170, 90 } or { 225, 225, 225 }, 0.66) end
 	local why = r and M.why(r, env)
 	if why then
 		say(600, 1026, fit(why, 0.6, reset and 600 or 920), { 255, 170, 90 }, 0.6)
@@ -863,5 +900,5 @@ function paint(w, h)
 	if r then drawDrop(r) end
 end
 
--- cl_welcome.lua draws its cards with these, in the same look
-KH2Sora.SetDraw = { begin = begin, x = X, y = Y, look = look, rect = rect, band = band_, round = round, pill = pill, nine = nine, frame = frame, bevel = ART.frame, say = say, fit = fit, wrap = wrap, width = width }
+-- cl_welcome.lua draws its cards with these, cl_items.lua its page, in the same look
+KH2Sora.SetDraw = { backdrop = backdrop, plate = plate, glove = glove, mickey = mickey, inside = INSIDE, begin = begin, x = X, y = Y, look = look, rect = rect, band = band_, round = round, pill = pill, nine = nine, frame = frame, bevel = ART.frame, say = say, fit = fit, wrap = wrap, width = width }

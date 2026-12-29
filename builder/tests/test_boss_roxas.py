@@ -1415,8 +1415,9 @@ class RealBake(unittest.TestCase):
             look = lambda i: [r[i][k] for k in ("blend", "color", "tail", "samples", "segs")]   # noqa: E731
             # KH2's own bytes, 128 = full (7181a1a2); `half` tells the client's material to bring the factor
             self.assertEqual([r[i]["half"] for i in (19, 20)], [True, True])
-            self.assertEqual(look(19), [0, [128, 128, 128], [[120, 122, 128], [114, 118, 128], [108, 114, 128]], 8, 64], bake)
-            self.assertEqual(look(20), [1, [106, 110, 128], [[76, 70, 104], [66, 50, 82], [56, 34, 60]], 6, 64], bake)
+            self.assertEqual(look(19), [0, [128, 128, 128], [[120, 122, 128, 171], [114, 118, 128, 102], [108, 114, 128, 44]], 8, 64], bake)
+            self.assertEqual(look(20), [1, [106, 110, 128], [[76, 70, 104, 187], [66, 50, 82, 122], [56, 34, 60, 60]], 6, 64], bake)
+            self.assertEqual([r[i]["look"] for i in (19, 20)], [[[1, 128, 128, 128, 255]], [[1, 106, 110, 128, 255]]], bake)
             near(r[19]["a"], 96, -18.152, -2.730, 0)
             near(r[19]["b"], 96, -82.314, -3.726, 0.060)
             near(r[20]["a"], 107, -29.550, 0, 0)
@@ -1425,6 +1426,55 @@ class RealBake(unittest.TestCase):
         if not done:
             self.skipTest("no recording of his effects in this bake (Convert-Sora makes it)")
         print("ROXAS ribbons: %d builds equal" % done)
+
+    def test_every_keyblades_trail_has_its_own_strength_and_end(self):
+        """W_EX010*.a.us element 10 of all 24, PC = disc: the strength does not change in the window; then 3 or 4 steps, weaker each"""
+        got = []
+        for bake in filter(None, (BAKE, BAKE_PS2)):
+            try:
+                src = fxdata.Phf2(os.path.join(bake, "fx", "kh2_fx.bin"))
+            except (OSError, ValueError):
+                continue
+            log, rows = [], {}
+            for st, _item, _name in fxdata.KEYBLADES:
+                n = "w_ex010.10" if st == "00" else "w_ex010_%s.10" % st
+                raw = fxdata.in_extract(bake + ".work/kh2", "obj/W_EX010%s.a.us" % ("" if st == "00" else "_" + st.upper()))
+                rows[st] = fxdata.kiseki_program(fxdata.kiseki_table(src, n, lambda i: "", None, log.append), src, n, raw, log.append)
+            self.assertEqual(log, [])
+            got.append(rows)
+        if not got:
+            self.skipTest("no recording in this bake")
+        self.assertTrue(all({k: (r["color"], r["tail"]) for k, r in g.items()} == {k: (r["color"], r["tail"]) for k, r in got[0].items()} for g in got))
+        g = got[0]
+        self.assertEqual({k: r["color"][3] for k, r in g.items() if len(r["color"]) > 3},
+                         {"30": 159, "50": 257, "80": 257, "a0": 191, "e0": 191, "g0": 223, "h0": 223, "j0": 223, "p0": 199})
+        self.assertEqual((g["00"]["color"], g["00"]["tail"]), ([122, 112, 90], [[108, 84, 70, 179], [96, 60, 50, 112], [82, 36, 26, 52]]))
+        self.assertTrue(all(3 <= len(r["tail"]) <= 4 and [c[3] for c in r["tail"]] == sorted((c[3] for c in r["tail"]), reverse=True) for r in g.values()))
+
+    def test_every_ribbon_has_its_programs_look(self):
+        """all bosses and enemies: each ribbon's own program is what the recording draws, so its colour and strength are KH2's; PC = disc"""
+        rows = {}
+        for bake in filter(None, (BAKE, BAKE_PS2)):
+            try:
+                src = fxdata.Phf2(os.path.join(bake, "fx", "kh2_fx.bin"))
+            except (OSError, ValueError):
+                continue
+            log = []
+            for name, d in fxdata.boss_sets(src.effects).items():
+                for hand in (None, *d["kb"]):
+                    for i, r in fxdata.boss_ribbons(src, bake + ".work/kh2", name, d, lambda *_a: "", log.append, hand).items():
+                        self.assertIn("look", r, (bake, name, hand, i))
+                        rows.setdefault((name, hand, i), []).append(r)
+            self.assertEqual([m for m in log if "no ribbons" not in m], [], bake)
+        if not rows:
+            self.skipTest("no recording in this bake")
+        for k, r in rows.items():
+            self.assertTrue(all(x == r[0] for x in r), k)
+        zero = lambda k: [x[0] for x in rows[k][0]["look"] if x[4] == 0]   # noqa: E731    from when on it is unseen (DATA N_HB630.a.us, B_EX110.a.us)
+        if ("sephiroth", None, 7) in rows:
+            self.assertEqual([zero(("sephiroth", None, i)) for i in (7, 53, 54)], [[31, 55, 87, 123], [9], [13]])
+        if ("axel", None, 2) in rows:
+            self.assertEqual([x[0] for x in rows["axel", None, 2][0]["look"]], [1, 11, 13, 15])
 
     def test_recorded_tails(self):
         """plan 5 Task 3, AFTER the merge: the gen's rows of a PC build with his effects recorded. Every loop has the recording's tail, whether our PS2 player

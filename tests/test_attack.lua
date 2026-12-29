@@ -1889,6 +1889,53 @@ check.run("loco_sq_horizontal", function() -- airfinish off: its own range 3 / t
 	end
 	check.near(y42, y16, 0.01, "range 3: 16..44"); check.eq(s.mode, "fall"); check.eq(s.cmd_lock > 0, true, "trigger 16 = 24")
 end)
+-- the user's wish (D-GC-12): the target stays in the blade's way for both hits; a target already there leaves KH2's own way as it is
+check.run("hslash_follow", function()
+	local function fly(o)
+		local s, B, W = sora(0)
+		jump_to_air(s, B, W); B.y, s.y = 2000, 2000; B.w = { on_ground = false, got_dz = 0, req_dz = 0 }
+		step(s, B, W, press(gcx(HZ))); to_window(s, B, W, HZ)
+		local tz, ty = B.z + (o.d or 90), B.y + (o.up or 70) -- its middle
+		local function ctx()
+			if o.none then return { targets = {} } end
+			local dx, dz = -B.x, tz - B.z
+			return { targets = {}, aim = { dx = dx, dz = dz, dist = sqrt(dx * dx + dz * dz), dy = ty - (B.y + 70), radius = 30 } }
+		end
+		step(s, B, W, square(HZ, { combo_ctx = ctx() })); check.eq(s.atk, "a342")
+		local at = {}
+		while s.mode == "airattack" do
+			ty = ty - (o.fall or 0); tz = tz + (o.walk or 0)
+			step(s, B, W, gcx(HZ, { combo_ctx = ctx() }))
+			at[s.gfr] = { mid = ty - B.y, d = tz - B.z, y = B.y, z = B.z }
+		end
+		return at, s
+	end
+	for why, o in pairs({ falling = { fall = 8 }, below = { up = -150 }, above = { up = 260 }, away = { walk = 8 } }) do
+		local at = fly(o)
+		for _, g in ipairs({ 20, 40 }) do
+			check.eq(at[g].mid > 0 and at[g].mid < 170, true, why .. " @" .. g .. ": height " .. at[g].mid)
+			check.eq(at[g].d < 160, true, why .. " @" .. g .. ": distance " .. at[g].d)
+		end
+	end
+	local a, b = fly({}), fly({ up = 900 }) -- in the blade's way / out of reach: the same as each other but for the launch
+	check.near(a[42].y, a[16].y, 0.01, "there already: he hangs as in KH2"); check.near(b[42].y, b[16].y, 0.01, "out of reach: left as KH2 has it")
+	fly({ none = true })
+	-- down to a low one on the floor: the floor does not end the slash before the second hit; with nobody there he lands as in KH2
+	local function low(aim)
+		local s, B, W = sora(0)
+		jump_to_air(s, B, W); B.y, s.y = 60, 60; B.w = { on_ground = false, got_dz = 0, req_dz = 0 }
+		s.mode, s.atk, s.gfr, s.arc, s.air = "airattack", "a342", 0, { h = 14, apex = 10, base = 60 }, 0
+		local last = 0
+		for _ = 1, 40 do
+			local a = aim and { dx = 0, dz = 60 - B.z, dist = math.abs(60 - B.z), dy = 5 - (B.y + 70), radius = 30 } or nil
+			step(s, B, W, gcx(HZ, { combo_ctx = { targets = {}, aim = a } }))
+			if s.mode ~= "airattack" then break end
+			last = s.gfr
+		end
+		return last
+	end
+	check.eq(low(true) >= 42, true, "the floor waits for the second hit"); low(false)
+end)
 local CG = L{ counterguard = 1 }
 local function blocked(gfr, t) -- the Guard, a block, then the attack at Reflect GFR gfr
 	local s, B, W = sora(0)

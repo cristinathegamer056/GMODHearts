@@ -6,8 +6,8 @@ GMODHearts is a free fan project. It is not affiliated with or endorsed by Squar
 Kingdom Hearts files**: your PC builds Sora from your own copy of the game.
 
 ## 1. What you need
-- A **Windows** PC (64-bit) with 18.2 GB of free space for the PC game, or 6.9 GB for the PS2 disc. Setup needs that much while it works; about 14 GB
-  (disc: 5 GB) stay in use afterwards, until you delete the `build` folder (section 2).
+- A **Windows** PC (64-bit) with 19.3 GB of free space for the PC game, or 7.6 GB for the PS2 disc. Setup needs that much while it works; about 16 GB
+  (disc: 6 GB) stay in use afterwards, until you delete the `build` folder (section 2).
 - **Garry's Mod** on Steam.
 - **Your own copy of Kingdom Hearts II Final Mix**, one of these two:
   - the PC game, part of *KINGDOM HEARTS -HD 1.5+2.5 ReMIX-* on Steam or the Epic Games Store. It must be installed and unmodified;
@@ -22,11 +22,11 @@ Start Garry's Mod once before you install, so that its folders exist.
 2. Unzip both into one folder, best `C:\Games\GMODHearts`: right-click each zip > **Extract All...**
    You should now see `Setup.cmd` and a folder named `kit` next to each other. If Windows asks about the folder `kit`
    that is there already, let it merge the two.
-   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 15 GB. Setup asks
+   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 16 GB. Setup asks
    first if you do.
 3. Close Garry's Mod.
 4. Double-click **`Setup.cmd`**. If Windows shows a blue warning, click **More info**, then **Run anyway**.
-5. A blue window opens and shows which games it found. Press **Make my Sora!** It took 50 to 65 minutes on our PC.
+5. A blue window opens and shows which games it found. Press **Make my Sora!** It took 50 to 70 minutes on our PC.
    Leave the window open: it shows what it is making. You can use the PC meanwhile, but keep Garry's Mod closed.
    (The small black window in the taskbar belongs to it. Leave it there too.)
 6. When it says **Sora is ready!**, start Garry's Mod.
@@ -47,7 +47,7 @@ does that; Setup goes on when it wakes up).
 
 **No window, only text?** Then Windows could not open it, and Setup goes on as text by itself. `Setup.cmd -Console` always does that. For an update it takes the same game as last time, and asks when it does not know it any more.
 
-**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 14 GB, from the PS2 disc 5 GB). The next Setup then
+**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 16 GB, from the PS2 disc 6 GB). The next Setup then
 starts from the beginning. Keep the folder `your-files-kept` if there is one: it holds your own versions of files that Setup
 replaced.
 
@@ -190,33 +190,67 @@ round stained-glass floor for Roxas, the room with the wall of fire for Axel, Th
 The host can switch them off: GMODHearts settings, page **Features on / off**, **Heartless and Nobodies**. The host's game or
 server needs them in its build.
 
-There are four: **Shadow**, **Soldier** and **Neoshadow** (Heartless) and **Dusk** (Nobody).
+There are twelve: eight Heartless (**Shadow**, **Soldier**, **Neoshadow**, **Large Body**, **Hook Bat**, **Aerial Knocker**, **Rapid Thruster**, **Armored Knight**) and four
+Nobodies (**Dusk**, **Creeper**, **Samurai**, **Dancer**). **You played GMODHearts 2.0.0 before? Run Setup again** (section 2), or the eight new ones are missing.
 
 1. Hold **Q** for the spawn menu and go to **Utilities** > **GMODHearts** > **Heartless and Nobodies**.
    With a controller: GMODHearts settings, page **Boss battles**, below the bosses.
-2. Look at a free place on the ground and click one of the pictures. One click calls one. If you look at a wall, it stands on the floor in front of it.
+2. Look at a free place on the ground and click one of the pictures. One click calls one, or as many as you set with **How many per click**. If you look at a wall, it stands on the floor in front of it.
+   Hold the mouse over a button and it says what that one does. In the settings the line at the bottom says it.
 
-- **Watch the command menu:** when a name lights up there, press E, Triangle or Y. It is **Reversal** for a Dusk, **Cyclone** for a Soldier and **Wind Dance** for a Neoshadow. Every Sora
-  near enough gets it, and the first press has it. A Shadow has none, as in Kingdom Hearts II.
-- **A Shadow can lie flat on the floor.** Nothing hurts it then: wait until it comes up again.
-- **They leave orbs** for health and magic. The nearest Sora gets them. Hitting them fills your Drive gauge.
+- **Watch the command menu:** when a name lights up there, press E, Triangle or Y. The table below says who has which one. Every Sora near enough gets it, and the first press has it.
+- **They leave orbs** for health and magic, a Large Body for your Drive gauge too. The nearest Sora gets them. Hitting them fills your Drive gauge as well.
 - **They attack every player**, Sora or not, except those who fight a boss right now. They stay out of a boss's ring.
 - **Props stop them.** Walls and crates keep them out, so you can build a fort. Leave only narrow gaps, or they get in. They can stand on what you build. Bosses walk through props.
-  Build high or give it a roof: a Dusk jumps five meters, just like in Kingdom Hearts II!
+  Build high or give it a roof: a Dusk jumps five meters, just like in Kingdom Hearts II! Hook Bats, Aerial Knockers and Rapid Thrusters fly over every wall, so against them only a roof helps.
 - They are at level 1 at the start, a fair match for Sora outside boss fights. The host can choose a level up to 99, a difficulty, how many there can be at once and who can call them:
   page **Gameplay**.
-- **It says that a limit is reached?** Kingdom Hearts II never has more than a few of them in one place, so neither have we at the start. The host can raise it. More of them
-  can make the game slow.
+- **It says that a limit is reached?** Kingdom Hearts II never has more than a few of them in one place, so neither have we at the start. Strong ones take more room than weak ones: the last
+  column of the table says how many of one kind fit. The host can raise the limit. More of them can make the game slow.
 - **To get rid of them**, press **Remove all** below the pictures: the host and admins send all of them away, everyone else those he called himself. Garry's Mod's undo key and
   remover work too.
 - In a game that a player hosts everyone can call them, on a dedicated server only admins. The host changes that with **Who can call them** (section 5); bosses have a setting of their own.
 - **You see a plain figure instead of a Heartless?** Then your own build has none yet: get the newest GMODHearts, run Setup and restart Garry's Mod.
-- Guns and explosions hurt them too, so friends who are not Sora can help.
+- Guns and explosions hurt them too, so friends who are not Sora can help. Only a Large Body's belly stops bullets, from the front. Explosions go through.
 
-**In Twilight Town.** The host can also switch on **Enemies in Twilight Town**, right below the first switch. Then Kingdom Hearts II's own groups of these four wait where they are
-in the game: in the Sandlot (on a normal day, not on the day of the Struggle), the Back Alley, Station Heights, Tram Common, The Woods, The Old Mansion and its Foyer, the Tunnelway, the Underground Concourse and the
-Mysterious Tower.
+> **Flashing lights:** some commands against these enemies flash brightly, above all **Rising Sun** and **Bat Cry**: the whole picture can turn white for a moment, and flash again right after it.
+> Fights with many of them at once flash more. If you are sensitive to flashing lights, please do not press these commands, or leave Heartless and Nobodies out.
+
+**Who does what**
+
+| Who | What it does | How to beat it | Command | At once |
+|---|---|---|---|---|
+| **Shadow** | Small and quick. It can lie flat on the floor, and nothing hurts it then | Wait until it comes up again | none | 6 |
+| **Soldier** | Jumps about and kicks | Call it near others: its command hits everything around you | **Cyclone** | 4 |
+| **Neoshadow** | Leaps at you with its claws, often together with others | Keep moving, and hit it when it lands | **Wind Dance** | 5 |
+| **Large Body** | Its belly throws your swings back. It swings its arms, jumps so that the floor shakes, and slides at you on its belly. When it has lost more than half of its health it gets angry and slides again and again | Go round it: hit it from the side or from behind. Magic, Guard Break and Explosion go through the belly. More about it below | **Guard**, **Kickback**, **Full Swing** | 3 |
+| **Hook Bat** | Flies above you and swings its hook. When you hit it, it dives at you with rings of sound around it | Jump and hit it. Its command whirls it around you, and that hits the others | **Bat Cry** | 6 |
+| **Aerial Knocker** | Flies and boxes. Its charge throws you | Keep away while it winds up. While it rests after the charge, jump and hit it | none | 7 |
+| **Rapid Thruster** | Fast, never lands, comes in groups. It bites while it spins | One combo is mostly enough. Its first command pulls it in, and the second, right after it, hits all that are near | **Speed Trap**, then **Aero Blade** | 7 |
+| **Armored Knight** | They walk around you in a ring, then strike together | Do not stay in the middle of the ring. Press its command again each time it lights up: Sora flies from one enemy to the next | **Rising Sun** | 7 |
+| **Dusk** | Slips around you and jumps high | Its command swings you around it | **Reversal** | 3 |
+| **Creeper** | Changes its shape: as a sword it swings three times, as a spear it falls on you from above | Step aside, then strike. When it is gone, do not stand still | none | 5 |
+| **Samurai** | Waits with its swords, then cuts very fast. It can vanish and come back beside you | Meet its blow with your guard: it kneels for about four seconds. Then hit it, or take the duel below | **Duel Stance**, then **The End** | 2 |
+| **Dancer** | Dances around you, spins and kicks. She runs at you, grabs you, whirls you around and throws you | Hit her while she runs, or guard: then she misses. Once she holds you there is no way out | none | 3 |
+
+"At once" is how many of this kind fit into Kingdom Hearts II's own limit, the one at the start.
+
+*Large Body.* When it slides at you, **Guard** lights up: press it, and Sora stops the slide. Press again for **Kickback**, and again for **Full Swing**. There is a second way: a finisher (the last blow
+of a combo) from the side or from behind throws it, and while it flies you can press **Full Swing** at once.
+
+*The Samurai's duel.* When it kneels, press **Duel Stance**. It gets dark and the two of you stand face to face. The command menu shows four times "?". After one to three seconds one of them turns into
+**The End**: go to that row and press Attack. You have about two thirds of a second. A "?" does nothing. If you are quick enough, Sora strikes with all his strength, and it hits enemies close by too.
+If you are too late, the Samurai strikes you. The enemies that are after you stand still meanwhile. Your friends can go on fighting, and so can those who fight them.
+
+*The Aerial Knocker* has a command in Kingdom Hearts II, but only for Sora as a lion. So there is none here. *The Dancer* can only grab Sora and Roxas.
+
+**In Twilight Town.** The host can also switch on **Enemies in Twilight Town**, right below the first switch. Then Kingdom Hearts II's own groups of them wait where they are
+in the game: in the Sandlot (on a normal day, not on the day of the Struggle), the Back Alley, Station Heights, Station Plaza, Tram Common, The Woods, Sunset Terrace, Sunset Hill, The Old Mansion and many of its
+rooms, the Tunnelway, the Underground Concourse and the Mysterious Tower.
 - A group appears when somebody walks into its place. Go there again another time, and it can be a different one.
+- The Armored Knights are in the Tunnelway and on the Tower's stairs. Creepers wait in the Mansion's Foyer and Dining Room. Samurai and Dancers belong to the end of the story: on some of your visits they are
+  there, the Samurai at Station Heights, at the Old Mansion and in its basement for example, the Dancers in Tram Common and in the Sandlot.
+- Large Bodies, Hook Bats, Aerial Knockers and Rapid Thrusters are not in Kingdom Hearts II's Twilight Town, so they do not come by themselves. You can still call them there.
 - Beaten ones stay away until three other places in the town have been entered. Those you left standing are there again the next time.
 - They do not follow you into another place.
 
@@ -370,6 +404,7 @@ Everything here is on from the start, except Garry's Mod weapons.
 | Do the chosen command | Left mouse button | Circle (`west`: Cross) | B (`west`: A) |
 | Open the Magic or Drive page | Left mouse button on it | D-pad Right on it | D-pad Right on it |
 | **Cast a spell at once** | Hold a key for `+kh2sora_shortcut` + 1, 2, 3 or 4 | Hold L1 + Triangle, Square, Cross or Circle | Hold LB + Y, X, A or B |
+| **Start an attack of Limit Form at once** (only in Limit Form, in place of the spells) | Hold the same key + 1 Sonic Blade, 2 Ars Arcanum, 3 Strike Raid, 4 Ragnarok | Hold L1 + Circle Sonic Blade, Triangle Ars Arcanum, Square Strike Raid, Cross Ragnarok | Hold LB + B Sonic Blade, Y Ars Arcanum, X Strike Raid, A Ragnarok |
 | Go back from a page | Space | D-pad Left, or Cross (`west`: Circle) | D-pad Left, or A (`west`: B) |
 | Open the Items page | Left mouse button on Items | D-pad Right on Items | D-pad Right on Items |
 | **Items and Keyblades:** open / close (L1 / R1 changes the page) | No key yet, see below | Create | View |
@@ -391,8 +426,12 @@ Circle and the left mouse button attack only while **Attack** is chosen in the c
 | **Anti Form** | On the ground: a whirl of many small hits and a strong last one | No |
 | **Master Form, Final Form** | Nothing of their own, as in Kingdom Hearts II | - |
 
+**Limit Form's four attacks** are on the page **Limit** of the command menu and on the shortcuts (L1 / LB, see above). Let go of L1 / LB before you press Triangle / Y for the next blow: while you hold it, Triangle / Y belongs to the shortcuts. They start on the ground only and not during MP Charge; then their names are grey.
+
 **Combo Master** does not help here: after a swing that missed, none of the attacks in a combo comes, as in Kingdom Hearts II. When Upper Slash or Horizontal Slash was already in the place of the
 combo's last hit, a second one does not follow it: go on with Attack.
+
+**Horizontal Slash** has three hits, the last one is the strongest. When the enemy falls or moves away between them, Sora follows, so that they land. In Kingdom Hearts II he stays where he is.
 
 **Other features**
 
@@ -472,6 +511,10 @@ One row for each boss the server has. Choose one: the menu closes and the boss a
 call one right now, the rows are grey and the line at the bottom says why: a fight is already on, only admins may call a boss on this
 server, you are not Sora or Roxas, you are down or in a duel, or the host has switched the bosses off.
 
+The Heartless and Nobodies have a button each on the same page. Left and right on a row pick how many come with one press, up to
+what **How many at once** (page **Gameplay**) lets in. The menu stays open, so you can call more of them, or other kinds. **Remove all** sends
+them away.
+
 Under the bosses is **Boss difficulty**, for the host and admins: the same setting as on the page **Gameplay**.
 
 While a fight is on, there is more above these rows: **Leave the fight**, if you are in it, and for the host and admins **End the fight for
@@ -487,7 +530,7 @@ song in a boss fight" below.
 |---|---|
 | **Abilities** (button) | Opens Kingdom Hearts II's ability screen. |
 | **Items** (button) | What is in your eight item slots. You start with three Potions. A change counts from your next respawn. |
-| **Magic shortcuts** (4 lists) | Which spell is on which shortcut button. Only for you. |
+| **Magic shortcuts** (4 lists) | Which spell is on which shortcut button. Only for you. In Limit Form these buttons have its four attacks, always the same ones, as in Kingdom Hearts II; your spells are back after it. |
 | **Choose Anti Form yourself** | Puts Anti Form last into your Drive list. It costs 3 bars, and when you chose it yourself **Revert** always works, in a fight too. In it nothing heals you, and you take more damage. It still comes by surprise as well, and then there is no way back during a fight. This is GMODHearts' own idea: in Kingdom Hearts II you cannot choose it. Only for you. It starts off. |
 
 **Screen and controls**
@@ -558,7 +601,7 @@ The host's own changes are remembered (on a dedicated server: a superadmin's); a
 | **Most fighters in one ring** (1 to 8) | The player who calls the boss and those nearest the boss fight, the others watch. It starts at 8. |
 | **Level of the enemies** (1 to 99) | The Heartless' and Nobodies' own health, strength and defense from Kingdom Hearts II for that level. It starts at 1. It counts for those who come from now on. This row and the next three are only there while they are switched on. |
 | **Enemy difficulty** (list) | How hard Heartless and Nobodies hit you, and how hard you hit them: Beginner (theirs 50 %, yours 150 %), Standard (100 %, 100 %), Proud (200 %, 100 %), Critical (400 %, 125 %). It starts with Standard and works at once. Bosses, duels and guns stay as they are. Kingdom Hearts II's own Critical is 200 %, but there Sora also has only about half the health. Ours keeps all of his, so they hit harder instead. |
-| **How many at once** (list) | **Like KH2 (50)**, **100** or **200**. Strong enemies take more room than weak ones, as in Kingdom Hearts II: 50 is 3 to 6 of them. There are never more than 60 enemies. More can make the game slow. |
+| **How many at once** (list) | **Like KH2 (50)**, **100** or **200**. Strong enemies take more room than weak ones, as in Kingdom Hearts II: 50 is 2 to 7 of them. There are never more than 60 enemies. More can make the game slow. |
 | **Who can call them** (list) | **Automatic**: everyone in a game that a player hosts, only admins on a dedicated server. Or **Everyone**, or **Only admins**. It starts with Automatic. |
 | **The Sandlot** (list) | Only on the map gm_twilight_town: **Normal day** or **Day of the Struggle**, with the stage in the middle. Only the Sandlot changes, not the rest of the town. For everyone on the server, after a short dark: whoever stands where the stage comes up is put on top of it. Not during a boss fight or a duel. What was welded or tied to the ground is loose afterwards. |
 | **Bars of the Drive gauge** (3 to 9) | How much Drive you can save up. It starts at 9. |
@@ -636,6 +679,7 @@ switch them in the GMODHearts settings (section 5).
 | `kh2sora_feature_magic2 1` | Magnet and Reflect. Needs magic on as well. |
 | `kh2sora_feature_reflectrepel 1` | Whoever hits Reflect's barrier from close by is thrown back, as with a Guard. |
 | `kh2sora_feature_guardface 1` | Sora turns to his target when he guards: the locked enemy, else the one the game picks by itself. |
+| `kh2sora_feature_easyguard 0` | "Easier guard": 1 = blocking works until the guard move is over. 0 = as in Kingdom Hearts II, where the end of the move no longer blocks. |
 | `kh2sora_feature_mpabil 1` | Makes the magic abilities work: MP Rage, MP Haste, Leaf Bracer, Berserk Charge and the Fire, Blizzard and Thunder Boosts. |
 | `kh2sora_feature_ledge 1` | Sora grabs ledges and climbs up. |
 | `kh2sora_feature_aerialdodge 1` | Normal Sora can use Aerial Dodge too, once Master Form's level is 3 or higher. With Kingdom Hearts II's screen on, each player switches it on the ability screen. |
@@ -663,7 +707,7 @@ switch them in the GMODHearts settings (section 5).
 | `kh2sora_town_enemies 1` | Kingdom Hearts II's own groups of them stand on the map gm_twilight_town. Off at the start. Needs the one above on as well. |
 | `kh2sora_enemy_level` 1 to 99 | Their level. `1` is normal. |
 | `kh2sora_enemy_difficulty` 0 to 3 | `0`: Beginner. `1` is normal: Standard. `2`: Proud. `3`: Critical. |
-| `kh2sora_enemy_limit` 1 to 500 | How many of them at once. `50` is normal, as in Kingdom Hearts II, and room for 3 to 6 of them. |
+| `kh2sora_enemy_limit` 1 to 500 | How many of them at once. `50` is normal, as in Kingdom Hearts II, and room for 2 to 7 of them. |
 | `kh2sora_enemy_admins` -1, 0 or 1 | Who can call them. `-1` is normal: everyone in a game that a player hosts, only admins on a dedicated server. `0`: everyone. `1`: only admins. |
 | `kh2sora_feature_weapons 1` | Sora can hold and use Garry's Mod weapons. |
 | `kh2sora_pvp 1` | Soras can hit other players without a duel. Players who fight a boss together never hurt each other. |
@@ -837,7 +881,7 @@ when that box cannot be shown. Missed one? Look for `kh2sora: MESSAGE` in the co
 | A setting in the GMODHearts settings is grey | The help at the bottom says why. The host switches features on and off on the page **Features on / off**. |
 | Another addon behaves strangely, or Garry's Mod got unstable, since GMODHearts is installed | Switch off **More room for fast code** (GMODHearts settings > Screen and controls); the host also **More room for fast code on the server** (Features on / off). If that helps, please tell us which addon it was. |
 | It lags, or boss fights and big effects stutter | First switch your other addons off to test (main menu > **Addons**); if it runs well then, switch them on again a few at a time. Next, use the 64-bit Garry's Mod (Steam > Garry's Mod > Properties > Betas > `x86-64`), and check that **More room for fast code** is on (settings, page **Screen and controls**). In boss fights, switch off **Shadows in the boss arena** (same page); it helps most with many players. Then close Garry's Mod and start it again: now and then one start is slower than the next. |
-| I play on a Steam Deck | We have not tested it, and Setup needs Windows. **To take your Sora there:** run Setup on a Windows PC, then press **Copy for my Steam Deck** in its window and choose a USB stick or SD card (as text: `Setup.cmd -Deck "E:\"`). On the Deck, in Desktop Mode, open the folder `GMODHearts-for-my-Steam-Deck` and double-click **Copy GMODHearts to this Deck**. It finds Garry's Mod, copies, and checks every file; `READ-ME-FIRST.txt` there has each step. The copy is made from your own game, for your own Deck: please do not share it. One player told us that GMODHearts runs there, sometimes well and sometimes slowly. Try the tips for lag in the row above, first of all a new start of the game. **Controls** (also not tested by us): in Steam's controller settings for Garry's Mod choose a **Gamepad** layout; with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. A attacks and B jumps; for the other way round set **Control scheme** to **Japanese** (settings, page **Screen and controls**) or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest; put those keys on the back buttons in Steam. The Menu button always opens Garry's Mod's menu. For the GMODHearts settings hold **L1** and press **View**; **Abilities** is in there too. View alone is the item menu. (Elsewhere in this guide that is "hold OPTIONS".) **With Proton** (your choice, not tested by us; one player told us that the controls feel better): the copy brings our controller file along if your PC has it. In Steam, for Garry's Mod: **Properties > Compatibility**, choose a Proton version; **Properties > Betas**, choose **x86-64**; and a **Gamepad** layout. Then B attacks and A jumps at first (**Control scheme** changes it). Without Proton that file does nothing. If a button is wrong: type `kh2sora_debug_pad 1`, hold it for a second and send us the lines with `PAD raw`. |
+| I play on a Steam Deck | Nobody has tested it on a real one for us yet. **Make your Sora on the Deck itself:** download `GMODHearts-...-SteamDeck.tar.gz` from the release page, extract it in Desktop Mode, open the folder `GMODHearts` and double-click **GMODHearts Setup**; `READ-ME-FIRST.txt` in it has each step. **Or take him there from a Windows PC:** run Setup on the PC, then press **Copy for my Steam Deck** in its window and choose a USB stick or SD card (as text: `Setup.cmd -Deck "E:\"`). On the Deck, in Desktop Mode, open the folder `GMODHearts-for-my-Steam-Deck` and double-click **Copy GMODHearts to this Deck**. It finds Garry's Mod, copies, and checks every file; `READ-ME-FIRST.txt` there has each step. The copy is made from your own game, for your own Deck: please do not share it. One player told us that GMODHearts runs there, sometimes well and sometimes slowly. Try the tips for lag in the row above, first of all a new start of the game. **Controls** (also not tested by us): in Steam's controller settings for Garry's Mod choose a **Gamepad** layout; with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. A attacks and B jumps; for the other way round set **Control scheme** to **Japanese** (settings, page **Screen and controls**) or type `kh2sora_layout_gmod jp`. While you are Sora, Garry's Mod's own controller buttons (weapon switch, spawn menu) rest; put those keys on the back buttons in Steam. The Menu button always opens Garry's Mod's menu. For the GMODHearts settings hold **L1** and press **View**; **Abilities** is in there too. View alone is the item menu. (Elsewhere in this guide that is "hold OPTIONS".) **With Proton** (your choice, not tested by us; one player told us that the controls feel better): the copy brings our controller file along if your PC has it. In Steam, for Garry's Mod: **Properties > Compatibility**, choose a Proton version; **Properties > Betas**, choose **x86-64**; and a **Gamepad** layout. Then B attacks and A jumps at first (**Control scheme** changes it). Without Proton that file does nothing. If a button is wrong: type `kh2sora_debug_pad 1`, hold it for a second and send us the lines with `PAD raw`. |
 | A Potion was used up at full health | That is how it works in Kingdom Hearts II. |
 | I cannot cast a spell | Wait until MP Charge is over, and hold the Keyblade. |
 | I change into a Drive Form, but Sora keeps his normal clothes | Another addon can stop GMODHearts from drawing the form. Switch your other addons off to test (main menu > **Addons** > **Disable All**) and start the game again. If the form looks right then, switch them on again a few at a time to find the one. If it still looks wrong, run Setup again. |

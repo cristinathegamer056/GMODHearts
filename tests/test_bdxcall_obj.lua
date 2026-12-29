@@ -257,7 +257,7 @@ check.run("unit_arg answers the spawn argument; a record with another handle is 
 end)
 
 check.run("every obj / sysobj / act call of Roxas is registered with a source tag", function()
-	check.eq(#BdxObj.DEFS, 96, "83 of Roxas + check_flag + obj_detach (plan 4 Task 4 fix 1) + hide, show, hide_shadow (his weapons) + Axel: disable_, reset_collision, add_hp, jump_direct, camera_start_global, texanm_start, _stop, sysobj_party")
+	check.eq(#BdxObj.DEFS, 98, "83 of Roxas + check_flag + obj_detach (plan 4 Task 4 fix 1) + hide, show, hide_shadow (his weapons) + Axel: disable_, reset_collision, add_hp, jump_direct, camera_start_global, texanm_start, _stop, sysobj_party + the Nobodies: obj_is_attach, pattern_reset")
 	for _, d in ipairs(BdxObj.DEFS) do
 		local r = BdxCall.get(d[1], d[2])
 		local name = BdxVM.CALLS[d[1]][d[2]].name

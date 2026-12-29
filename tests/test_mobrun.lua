@@ -11,8 +11,8 @@ local BossObj = require("kh2sora.core.bossobj")
 local def, row = BossTest.mob()
 MobGen.adopt("test", def, row)
 local pos = {}
-local function make(ids, seed)
-	return MobRun.new({ def = def, level = 1, ids = ids, rng = seed or 7, registry = BdxCall, world = (MobWorld.new({ x = 0, y = 0, z = 0 })),
+local function make(ids, seed, tgt)
+	return MobRun.new({ tgt = tgt, def = def, level = 1, ids = ids, rng = seed or 7, registry = BdxCall, world = (MobWorld.new({ x = 0, y = 0, z = 0 })),
 		pos = function(id) local p = pos[id]; if p then return p[1], p[2], p[3] end end })
 end
 local function step(mob, n, each)
@@ -34,6 +34,26 @@ for _, many in ipairs({ { 1, 1 }, { 6, 4 }, { 20, 8 } }) do
 		for i, m in ipairs(mobs) do check.eq(struck[i], true, "enemy " .. i); check.eq(MobRun.state(m), "on"); check.eq(select(2, MobRun.hp(m)), 1000, "HP the same with " .. many[2]) end
 	end)
 end
+
+check.run("who was hit by one is safe from all the others for 30 frames (EXE: the record is his, +0xC98), while he is not in a hurt motion", function()
+	local function run(tgt, hurt)
+		pos = { { 0, 0, 100 } }
+		local mobs, all = {}, {}
+		for i = 1, 3 do mobs[i] = make({ 1 }, i, tgt) end
+		for n = 1, 900 do
+			if tgt then BossRun.age_targets(tgt, 1, function() return hurt end) end
+			for i, m in ipairs(mobs) do step(m, 1, function() all[#all + 1] = { n, i } end) end
+		end
+		local least = 9999
+		for i, h in ipairs(all) do if i > 1 then least = math.min(least, h[1] - all[i - 1][1]) end end
+		return least, #all
+	end
+	local least = run(nil)
+	check.eq(least < 30, true, "each for itself: " .. least)
+	local few, n = run({})
+	check.eq(few >= 30, true, "one record: " .. few); check.eq(n > 3, true, "they go on: " .. n);
+	check.eq(select(2, run({}, true)), 1, "the 30 wait while a hurt motion runs: no other attack")
+end)
 
 check.run("nobody there at first: it stands and lives; one who comes later is found and hit; gone, he is forgotten", function()
 	pos = {}

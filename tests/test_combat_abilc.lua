@@ -23,6 +23,8 @@ local GEN = {
 		a320 = { win = { { 20, 28, 1581, 3, 100 } }, seg = seg }, -- the body's window in the sword's list (sorabake FBODY)
 		a346 = { win = { { 64, 70, 1903, 3, 150 }, { 20, 56, 1901, 23, 25 } }, seg = seg },
 		a321 = { win = { { 2, 22, 1582, 2, 100 }, { 36, 50, 1583, 2, 65 } }, seg = seg },
+		a342 = { win = { { 12, 22, 963, 2, 50 }, { 23, 30, 963, 2, 50, 1 }, { 36, 44, 967, 2, 100 } }, seg = seg }, -- DATA W_EX010.mset slot 772
+		a313 = { win = { { 9, 20, 968, 2, 100 }, { 20, 33, 975, 2, 100, 1 } }, seg = seg }, -- DATA slot 656
 		a300 = { win = { { 0, 10, 7, 1, 100 } }, seg = seg },
 		a301 = { win = { { 0, 10, 7, 2, 100 }, { 10, 30, 8, 2, 100 } }, seg = seg }, -- two windows that touch, one part
 		a302 = { win = { { 0, 10, 7, 2, 100 }, { 11, 30, 8, 2, 100 } }, seg = seg },
@@ -58,6 +60,9 @@ atkp[7] = { power = 100, react = 0, ks1 = 0, ks2 = 0 }
 atkp[8] = { power = 100, react = 0, ks1 = 0, ks2 = 0, revenge = 24 }
 atkp[1582] = { power = 100, react = 4, ks1 = 20, ks2 = 5, interval = 10, subs = { { power = 100, react = 4, ks1 = 20, ks2 = 5, interval = 10 },
 	{ power = 25, react = 4, ks1 = 5, ks2 = 5, interval = 0 } } } -- (DATA 00battle: the second row has none)
+atkp[963], atkp[967] = { power = 50, react = 4, ks1 = 3, ks2 = 8 }, { power = 100, react = 3, ks1 = 200, ks2 = 0 }
+atkp[968] = { power = 100, react = 3, ks1 = 350, ks2 = 0 }
+atkp[975] = { power = 100, react = 3, ks1 = 125, ks2 = 0, subs = { { power = 100, react = 3, ks1 = 125, ks2 = 0 }, { power = 25, react = 3, ks1 = 75, ks2 = 0 } } }
 atkp[1583] = { power = 65, react = 3, ks1 = 125, ks2 = 0 }
 local plans = {}
 _G.KH2Sora = {
@@ -135,6 +140,34 @@ check.run("abilc_retaliating_repeats", function() -- atkp 1582 Interval 10, then
 	play("a321", 72)
 	check.eq(hits(), "1582@2 1582@12 1583@36")
 	check.eq(#near[1].dmg, 3); check.eq(near[1].dmg[1] > near[1].dmg[2], true, "the second uses SubId 1 (25)")
+end)
+check.run("abilc_horizontal_three", function() -- KH2's range trigger 33: the same blow once more in between (50, 50, 100)
+	for _, af in ipairs({ "0", "1" }) do
+		cv.kh2sora_feature_airfinish = af
+		near = { npc(50) }; play("a342", 60)
+		check.eq((hits():gsub("@%d+", "")), "963 963 967", "feature " .. af)
+		local d = near[1].dmg
+		check.eq(d[1], d[2]); check.eq(d[3] > d[2], true, "the third swing is the strong one")
+	end
+	cv.kh2sora_feature_airfinish = nil
+end)
+check.run("abilc_slide_dash_spin", function() -- its spin goes on with the lunge's hit group: SubId 1 (25), alone 100 first
+	cv.kh2sora_feature_airfinish = "1"
+	near = { npc(50) }; play("a313", 48)
+	check.eq((hits():gsub("@%d+", "")), "968 975 975", "the windows touch: twice, a frame apart")
+	local d = near[1].dmg
+	check.eq(d[2] < d[1], true); check.eq(d[2], d[3])
+	local full, e = d[1], npc(50)
+	near = {}
+	n = n + 1; logs = {}
+	local prev = {}
+	for g = 0, 48, 2 do -- he comes into reach only at the spin
+		if g >= 20 then near = { e } end
+		local s = { atk = "a313", swing = n, gfr = g, pos = V(0, 0, 0), yaw = 0 }
+		_G.KH2Sora.CombatStep(ply, prev, s); hooks.FinishMove(ply); prev = s
+	end
+	check.eq(e.dmg[1], full); check.eq(e.dmg[2] < full, true)
+	cv.kh2sora_feature_airfinish = nil
 end)
 -- KH2 makes two attacks of a window that starts where the last one of its part ends (core/rehit.lua twins)
 local function twice()

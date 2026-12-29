@@ -105,7 +105,8 @@ local cvTestMx = CreateClientConVar("kh2sora_test_mousex", "0", false, false, "T
 
 -- ---------------------------------------------------------------- spell shortcuts (magic task 9, cl_magic.lua)
 -- L1 held + a fresh face button = a shortcut (core/shortcut.lua), before everything else: scHide = the face buttons the duel slot, the
--- Drive picker, the command menu, the jump, the roll and the attack do not see in this command (0 with kh2sora_feature_magic 0). The press
+-- Drive picker, the command menu, the jump, the roll and the attack do not see in this command (0 with kh2sora_feature_magic 0, but in Limit
+-- Form: there the slots are its four commands, D-LIM-23, asked of the server by cl_magic.lua and never in a command). A spell's press
 -- (also cl_magic.lua's keyboard ones and the Magic page's) goes into the command's impulse.
 local Shortcut = include("kh2sora/core/shortcut.lua")
 assert(Shortcut, "kh2sora: core/shortcut.lua did not load")
@@ -127,8 +128,9 @@ end
 
 local function castInput(ply, lp, real)
 	if rides(ply) then return castIdle() end
-	if not (KH2Sora.MagicOn and KH2Sora.MagicOn()) then
+	if not (KH2Sora.MagicOn and KH2Sora.MagicOn() or KH2Sora.LimitShort and KH2Sora.LimitShort(ply)) then -- (Limit Form's own shortcuts need no Magic)
 		scHide = 0
+		if KH2Sora.ShortcutL1 then KH2Sora.ShortcutL1(false) end
 		scL.last, scL.strip = 0xFFFF, 0 -- a button held when it comes on is no press
 		return
 	end

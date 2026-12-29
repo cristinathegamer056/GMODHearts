@@ -50,7 +50,7 @@ local function note(set, id, args)
 	seen[key] = seen[key] + 1
 	by_name[d.name] = by_name[d.name] or {}
 	local list = by_name[d.name]
-	if #list < 8 then list[#list + 1] = args end
+	if #list < 8 then list[#list + 1] = { unpack(args) } end
 end
 
 local acts, act_seen = {}, {}  -- act-table callback entries, in the order added

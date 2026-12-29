@@ -40,6 +40,7 @@ local BossClock = {}
 local GFR = 60
 BossClock.KEEP = 16 -- frames in the ring (0.27 s: three lost snapshots at 22 a second)
 BossClock.HOLD = 1.2 -- s of history (an effect may ask where he stood up to 1 s ago; the server's rewind is at most sv_maxunlag 1 s)
+BossClock.TRIM = 24 -- frames taken away at once (ours)
 BossClock.MAX = 0.15 -- s: a line worse than this is not waited for (ours)
 BossClock.GAP = 0.25 -- s without a new frame = paused or out of sight, not a bad line (as core/draworigin.lua)
 BossClock.FORGET = 3 -- s: how long a late frame counts (ours)
@@ -84,8 +85,17 @@ function BossClock.add(h, t, x, y, z, yaw, cp, cy, with, pitch)
 	while h[#h] and h[#h].t >= t - 1e-6 do h[#h] = nil end
 	local e = { t = t, x = x, y = y, z = z, yaw = yaw, cp = cp, cy = cy, with = with or nil, pitch = pitch }
 	h[#h + 1] = e
-	while h[1].t < t - BossClock.HOLD do table.remove(h, 1) end
+	-- what is older than HOLD is taken away TRIM at a time: one by one the whole list would move up every frame, for every enemy. Until then nobody finds it (oldest)
+	if h[BossClock.TRIM + 1] and h[BossClock.TRIM].t < t - BossClock.HOLD then
+		local n = #h
+		for i = 1, n do h[i] = h[i + BossClock.TRIM] end
+	end
 	return e
+end
+local function oldest(h)
+	local i, least = 1, h[#h].t - BossClock.HOLD
+	while h[i].t < least do i = i + 1 end
+	return i
 end
 function BossClock.take(h, n, t0, read, step, first)
 	local last = h.n
@@ -105,12 +115,15 @@ function BossClock.take(h, n, t0, read, step, first)
 end
 
 local function reached(h, t)
-	for i = #h, 1, -1 do if h[i].t <= t then return i end end
+	if not h[1] then return nil end
+	for i = #h, 1, -1 do
+		if h[i].t <= t then return h[i].t >= h[#h].t - BossClock.HOLD and i or nil end
+	end
 	return nil
 end
 function BossClock.at(h, t)
 	if #h == 0 then return nil end
-	local i = reached(h, t) or 1
+	local i = reached(h, t) or oldest(h)
 	local a, b = h[i], h[i + 1]
 	if not b or t <= a.t then return a.x, a.y, a.z, a.yaw, a, a.pitch end
 	local k = (t - a.t) / (b.t - a.t)
@@ -122,7 +135,7 @@ function BossClock.at(h, t)
 	return x, y, z, yaw, a, p
 end
 function BossClock.cut(h, t)
-	for i = reached(h, t) or 0, 1, -1 do if h[i].cp or h[i].cy then return h[i].t end end
+	for i = reached(h, t) or 0, h[1] and oldest(h) or 1, -1 do if h[i].cp or h[i].cy then return h[i].t end end
 	return 0
 end
 function BossClock.snap(h, t)

@@ -1208,7 +1208,8 @@ local function warmList(d)
 	return out
 end
 local function warmPiece(d) -- -> false: all is there
-	if not HudMesh.piece() then return true end
+	local made = HudMesh.made
+	if not HudMesh.piece() or HudMesh.made ~= made then return true end -- (its last mesh: the next step's polygons are a piece of their own, after a look at the clock)
 	local key = warm[warmAt]
 	if not key then return false end
 	warmAt = warmAt + 1

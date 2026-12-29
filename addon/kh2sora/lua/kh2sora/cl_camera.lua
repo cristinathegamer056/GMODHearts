@@ -379,8 +379,11 @@ local function sampleInput(ply, pad, mdx, mdy)
 	-- EXE: position != last position. Sampled per rendered frame, so all n substeps get the same answer
 	local moved = S.lastFeet ~= nil and (feet.x ~= S.lastFeet.x or feet.z ~= S.lastFeet.z)
 	S.lastFeet = feet
-	local vel = ply:GetVelocity()
-	if vel:Length2DSqr() > 1 then S.face = MM.cam_yaw(math.deg(math.atan2(vel.y, vel.x))) end
+	-- where he FACES (EXE: his direction, +0x60 / +0x68), not the way he moves: a roll's end goes back 1 cm (DATA A180), a hit
+	-- pushes him back, and the camera would begin to go round him. By his way only while Garry's Mod's movement has him (FaceYaw nil)
+	local face, vel = KH2Sora.FaceYaw and KH2Sora.FaceYaw(ply), ply:GetVelocity()
+	if face then S.face = MM.cam_yaw(face)
+	elseif vel:Length2DSqr() > 1 then S.face = MM.cam_yaw(math.deg(math.atan2(vel.y, vel.x))) end
 	local spotYaw = ply:GetNW2Float("kh2sora_camspot_yaw", 0)
 	if S.spot ~= 0 then S.face = MM.cam_yaw(spotYaw) end
 

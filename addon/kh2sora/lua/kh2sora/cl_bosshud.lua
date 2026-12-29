@@ -143,7 +143,9 @@ local function slotEntry()
 	local slots = BossCmd.LIT_HELD[lit.cmd]
 	if slots and KH2Sora.BossHold then
 		local h = KH2Sora.BossHold(LocalPlayer())
-		if h and slots[h.slot] then lit.held, lit.t = true, math.huge elseif lit.held then lit.held, lit.t = nil, 0 end
+		if h and slots[h.slot] then lit.held, lit.t = true, math.huge
+		elseif lit.held then lit.held, lit.t = nil, RealTime() + (BossCmd.LIT_AFTER[lit.cmd] or 0) end
+		if h and h.slot == 253 and not slots[253] then lit.held, lit.t = nil, 0 end -- (the won duel's last motion)
 	end
 	if waits and (made or RealTime() - waitsAt > HANG) then take(waits) end
 	made = false
@@ -178,6 +180,7 @@ local HudData = include("kh2sora/core/huddata.lua")
 local mark = { mode = nil, seq = HudSeq.new(0), art = nil } -- mode "on" | "off"; art = the build's HUD data, ready = the signs made ready in it
 hook.Add("HUDPaint", "kh2sora_boss_rcmark", function()
 	local b, D = boss(true), BossCmd.MARK[off.rc]
+	if b and off.rc == BossCmd.GOES_ON and b.GetBodyBits and bit.band(b:GetBodyBits(), Actor.NOLOCK) ~= 0 then D = nil end -- (the enemy the hold began with is dead: nothing there to show it on)
 	if not b or not (KH2Sora.HudOn and KH2Sora.HudOn() and KH2Sora.Hud.mark) or KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then
 		mark.mode = nil
 		return

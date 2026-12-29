@@ -39,6 +39,13 @@
 --     Keyblade / shots / K435's charge effect start at (the trigger 9 / 7 GFR), once per swing; late = GFR ago; st = {} per Sora. Seen
 --     first more than CUE_LATE GFR after it: nothing (it is somewhere else by now: GUESS)
 --   Limit.takes_react(mode) -> bool: the reaction button belongs to the follow-up (project decision 3): exactly while a Limit runs.
+--   L1 in Limit Form (D-LIM-23): KH2's shortcut page has the form's four commands in it, a fixed table; what he put on the shortcuts himself
+--     waits until the form ends, and no setting changes the four (EXE PC EXE, table EXE = 698, 701, 704, 683;
+--     the disc's program SLPM_666.75 has the same table). Slot = button: Circle, Triangle, Square, Cross, from the top down (DATA disc: the
+--     pad table 0x2000, 0x1000, 0x8000, 0x4000; comw ag 67 / 69 / 68 / 66 = its rows, each with that button's picture; PUBLIC: "L1 + O" = the first)
+--   Limit.short_row(slot) -> 1..4   the page's row (= Limit.CMDS) of our shortcut slot (core/shortcut.lua: 1 Triangle, 2 Square, 3 Cross, 4 Circle)
+--   Limit.short_rows(rows, out) -> out   the page: rows = core/drivemenu.lua's in Limit Form; out[1..4] = { key, name, cost, slot = its button,
+--     state 0 | 2 = less MP than it costs | 5 = grey, why }, refilled in place. A command that is not in rows is grey ("off")
 local Params, Attack, Hurt
 if include then
 	Params = include("kh2sora/core/params.lua")
@@ -88,6 +95,20 @@ function Limit.id_of(key)
 		if c.key == key then return i end
 	end
 	return nil
+end
+
+function Limit.short_row(slot) return slot % 4 + 1 end
+
+function Limit.short_rows(rows, out)
+	for i, c in ipairs(Limit.CMDS) do
+		local o = out[i] or {}
+		out[i] = o
+		o.key, o.name, o.cost, o.slot, o.state, o.why = c.key, c.label, c.mp, (i + 2) % 4 + 1, 5, "off"
+		for _, r in ipairs(rows) do
+			if r.id == c.key then o.state, o.why = r.grey and 5 or r.below and 2 or 0, r.why end
+		end
+	end
+	return out
 end
 
 -- the command a motion belongs to (1..4) | nil

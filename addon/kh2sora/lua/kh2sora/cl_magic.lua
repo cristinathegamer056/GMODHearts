@@ -5,8 +5,12 @@
 --       An empty slot or a greyed spell (MP Charge, a form) = the error sound and no press (KH2; Kairi sora.c); the server decides the rest.
 --     Sources: cl_input.lua (pad / live pad: L1 + a face button), cl_cmenu.lua (the Magic page), here: +kh2sora_shortcut (hold; unbound by
 --       default) with the keys 1..4 (slot1..slot4, taken only while it is held) and kh2sora_cast <1..4>.
+--   Limit Form (D-LIM-23, core/limit.lua short_rows): the four slots are the form's own commands, his spells are not on them. A press goes the
+--     way of the menu's Limit page (KH2Sora.DriveMenuPick: grey check, then the request to the server), no command carries it. Key n = row n.
+--     This needs no Magic: with kh2sora_feature_magic 0 L1 works in Limit Form only. KH2Sora.LimitShort(ply) -> bool: it is so for him now.
 --   KH2Sora.MagicOn() ; KH2Sora.MagicRows() -> rows, charging (cl_cmenu.lua; reused tables) | nil ; KH2Sora.ShortcutHeld() -> bool ;
---     KH2Sora.ShortcutRows() -> { { spell | nil, name, cost, state } x 4 } ; KH2Sora.ShortcutL1(held) (cl_input.lua)
+--     KH2Sora.ShortcutRows(drive rows | nil) -> { { spell | nil, name, cost, state, slot = its button (nil = the row's number) } x 4 } ;
+--     KH2Sora.ShortcutL1(held) (cl_input.lua)
 --   The list while L1 / the key is held: KH2's shortcut page in the command menu (cl_cmenu.lua), without it a plain box (place GUESS).
 --   Spells: the server's ring (NW2 kh2sora_spell1..4, sv_magic.lua) says what, where and when; a new serial starts its recorded elements
 --     (core/spelldraw.lua; this PC's own build: gen/fxdrive.lua + data_static/kh2sora/fx/magic.dat) at the server's time, so a spell that
@@ -16,7 +20,7 @@
 --   Magic 2 (kh2sora_feature_magic2 1): two more rows and spells. Magnet's later elements wait in sp.later; Reflect's flash and burst come
 --     when its slot's count / burst change (the same serial: the server writes it again), so every client shows them at the server's word.
 --   Who else a Cure healed (net kh2sora_curefx, sv_magic.lua): KH2's element 4 with its sound on each, whoever he is; once while two come at once.
--- Logs, kh2sora_debug_fx 1: "SCUT %d spell=%s state=%d src=%s", "SPELLDRAW spawn ply=%d kind=%s serial=%d fx=%d",
+-- Logs, kh2sora_debug_fx 1: "SCUT %d spell=%s state=%d src=%s", "SCUT %d limit=%s ok=%d why=%s src=%s", "SPELLDRAW spawn ply=%d kind=%s serial=%d fx=%d",
 --   "SPELLDRAW elem=%s late=%.0f" (drawn now, late = GFR after its start: not decoded before), "SPELLDRAW stop ply=%d serial=%d"; kh2sora_debug_move 1: "CAST pred start spell=%s motion=%s".
 if not CLIENT then return end
 KH2Sora = KH2Sora or {}
@@ -36,6 +40,7 @@ local FxDrive = need("kh2sora/core/fxdrive.lua")
 local FxBind = need("kh2sora/core/fxbind.lua")
 local Ready = need("kh2sora/core/fxready.lua")
 local M = need("kh2sora/core/movemath.lua")
+local Limit = need("kh2sora/core/limit.lua")
 local Units = need("kh2sora/core/units.lua")
 local Params = need("kh2sora/core/params.lua")
 
@@ -62,13 +67,17 @@ local function two() return cvMagic2 ~= nil and cvMagic2:GetBool() end
 local function level() return cvLevel and cvLevel:GetInt() or 1 end
 
 -- ---------------------------------------------------------------- what a press may do
-local function usable(ply)
-	return KH2Sora.MagicOn() and IsValid(ply) and KH2Sora.IsSora(ply) and ply:Alive() and KH2Sora.HasKeyblade(ply)
+local function able(ply)
+	return IsValid(ply) and KH2Sora.IsSora(ply) and ply:Alive() and KH2Sora.HasKeyblade(ply)
 		and not KH2Sora.EngineMoves(ply) and not (KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen())
 		and not (KH2Sora.ItemsMenuOpen and KH2Sora.ItemsMenuOpen()) -- no spell behind a full screen
 end
+local function usable(ply) return KH2Sora.MagicOn() and able(ply) end
 local function charging(ply) return ply:GetNW2Float("kh2sora_mpcharge", 0) > 0 end
 local function formOf(ply) return ply.GetKS_form and ply:GetKS_form() or 0 end
+function KH2Sora.LimitShort(ply) return IsValid(ply) and formOf(ply) == Limit.FORM and KH2Sora.DriveRows ~= nil and KH2Sora.DriveMenuPick ~= nil end
+local limitShort = KH2Sora.LimitShort
+local function shortUsable(ply) return (KH2Sora.MagicOn() or limitShort(ply)) and able(ply) end
 local function casts(ply) return Magic.casts(formOf(ply), cvForm ~= nil and cvForm:GetBool()) end
 local function stateOf(ply, spell)
 	if not spell then return 5, "noslot" end
@@ -98,8 +107,11 @@ local function shortcuts()
 	if str ~= listOf or t ~= listTwo then list, listOf, listTwo = Magic.shortcuts(str, t), str, t end
 	return list
 end
-function KH2Sora.ShortcutRows()
-	local ply, l, lv = LocalPlayer(), shortcuts(), level()
+local limitSlots = {}
+function KH2Sora.ShortcutRows(drive)
+	local ply = LocalPlayer()
+	if limitShort(ply) then return Limit.short_rows(drive or KH2Sora.DriveRows(), limitSlots) end
+	local l, lv = shortcuts(), level()
 	for i, r in ipairs(slots) do
 		r.spell = l[i]
 		r.state = stateOf(ply, r.spell)
@@ -108,10 +120,23 @@ function KH2Sora.ShortcutRows()
 	return slots
 end
 
+-- row i of the page in Limit Form. No sound when it is taken: KH2 has none here (EXE), as with a spell
+local function limitCast(i, id, src)
+	local key = Limit.CMDS[i].key
+	local ok, why = KH2Sora.DriveMenuPick(key)
+	dbg("SCUT %d limit=%s ok=%d why=%s src=%s", id, key, ok and 1 or 0, ok and "-" or tostring(why), src)
+	if not ok then ui("error") end
+	return ok == true, why
+end
+
 local pending = 0
 function KH2Sora.MagicCast(id, src)
 	if KH2Sora.BossIntroPress then KH2Sora.BossIntroPress() end -- D-BOSS-32: also the keyboard's shortcuts
 	local ply = LocalPlayer()
+	if id >= 1 and id <= 4 and limitShort(ply) then
+		if not able(ply) then return false, "off" end
+		return limitCast((src == "pad" or src == "live") and Limit.short_row(id) or id, id, src)
+	end
 	if not usable(ply) then return false, "off" end
 	local spell = Magic.cast_slot(shortcuts(), id, two())
 	local state, why = stateOf(ply, spell)
@@ -134,18 +159,19 @@ function KH2Sora.MagicPick(spell, src) return KH2Sora.MagicCast(Magic.direct(spe
 -- L1 (cl_input.lua) / the key: the list shows, KH2's page sound both ways
 local padL1, key, shown = false, false, false
 function KH2Sora.ShortcutL1(held) padL1 = held end
-function KH2Sora.ShortcutHeld() return (padL1 or key) and usable(LocalPlayer()) end
-concommand.Add("+kh2sora_shortcut", function() key = true end, nil, "Hold: the keys 1 to 4 cast the spell shortcuts (feature kh2sora_feature_magic 1, Keyblade out)")
+function KH2Sora.ShortcutHeld() return (padL1 or key) and shortUsable(LocalPlayer()) end
+function KH2Sora.ShortcutPad() return padL1 and shortUsable(LocalPlayer()) end -- (the pad's Triangle is a spell's then)
+concommand.Add("+kh2sora_shortcut", function() key = true end, nil, "Hold: the keys 1 to 4 cast the spell shortcuts, in Limit Form its four attacks (Keyblade out)")
 concommand.Add("-kh2sora_shortcut", function() key = false end)
 concommand.Add("kh2sora_cast", function(_, _, args)
 	local n = tonumber(args[1] or "")
 	if not (n == 1 or n == 2 or n == 3 or n == 4) then return KH2Sora.Log("ERROR usage: kh2sora_cast 1..4") end
-	if not KH2Sora.MagicOn() then return KH2Sora.Log("kh2sora_cast: kh2sora_feature_magic is 0") end
+	if not (KH2Sora.MagicOn() or limitShort(LocalPlayer())) then return KH2Sora.Log("kh2sora_cast: kh2sora_feature_magic is 0") end
 	KH2Sora.MagicCast(n, "cmd")
-end, nil, "Cast spell shortcut 1 to 4 (kh2sora_magic_shortcuts)")
+end, nil, "Cast spell shortcut 1 to 4 (kh2sora_magic_shortcuts), in Limit Form its attack 1 to 4")
 hook.Add("PlayerBindPress", "kh2sora_magic", function(ply, bind, pressed, code)
 	if KH2Sora.PadBind and KH2Sora.PadBind(code) then return true end -- a pad button through Garry's Mod: cl_pad.lua reads it
-	if not key or not pressed or not usable(ply) then return end
+	if not key or not pressed or not shortUsable(ply) then return end
 	local n = tonumber(string.match(bind, "^slot([1-4])$") or "")
 	if not n then return end
 	KH2Sora.MagicCast(n, "key")
@@ -165,7 +191,10 @@ local GLYPH = { "Y / Triangle", "X / Square", "A / Cross", "B / Circle" }
 local STATE_COL = { [0] = Color(230, 230, 230), [2] = Color(255, 167, 0), [5] = Color(130, 130, 130) }
 local BOX, EDGE = Color(10, 20, 50, 200), Color(140, 190, 255, 255)
 hook.Add("HUDPaint", "kh2sora_magic", function()
-	if not KH2Sora.MagicOn() then return end
+	if not (KH2Sora.MagicOn() or limitShort(LocalPlayer())) then
+		shown = false
+		return
+	end
 	local held = KH2Sora.ShortcutHeld()
 	if held ~= shown then
 		shown = held
@@ -181,7 +210,7 @@ hook.Add("HUDPaint", "kh2sora_magic", function()
 	surface.DrawOutlinedRect(x, y, w, 4 * h, 1)
 	for i, r in ipairs(KH2Sora.ShortcutRows()) do
 		local c, ty = STATE_COL[r.state], y + (i - 0.5) * h
-		draw.SimpleText(key and tostring(i) or GLYPH[i], "DermaDefaultBold", x + 10 * s, ty, c, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+		draw.SimpleText(key and tostring(i) or GLYPH[r.slot or i], "DermaDefaultBold", x + 10 * s, ty, c, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 		draw.SimpleText(r.name or "-", "DermaLarge", x + 120 * s, ty, c, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 		if r.cost then
 			draw.SimpleText(r.cost == 255 and "all MP" or r.cost .. " MP", "DermaDefaultBold", x + 310 * s, ty, c, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)

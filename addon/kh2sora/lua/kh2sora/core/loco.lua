@@ -891,7 +891,7 @@ local function collide(s, w)
 			s.ceiling_hit, s.last_drop = false, 0
 			return
 		end
-		if touched_down(w, got, req) and s.atk == "a321" and s.mode == "airattack" and formP == 0 and s.gfr < P("slashCarryEnd") then
+		if touched_down(w, got, req) and formP == 0 and Attack.carries(s) and (s.atk == "a321" or s.arc.h == 0) then -- (a342: only when he followed, its own launch has a height)
 			arc_start(s, 0, s.y) -- (ours, Attack.carry: the floor does not take the slam from him)
 			s.vel.y = 0
 			return
@@ -974,14 +974,11 @@ local function apply_block(s, b, abil_a)
 	if s.mode == "reflect" and s.gfr ~= nil and Guard.window("reflect", s.gfr) then
 		return "reflect"
 	end
-	-- +0xD70 > 0: the "can be hurt" checks refuse before the guard reaction (EXE)
-	if (s.guard_inv or 0) > 0 then
-		return "invuln"
-	end
 	local swing = abil_a and s.mode == "attack"
 	if s.mode ~= "guard" and not swing then
-		return "late" -- the Guard was already left (a hit replaced it): the server blocked, nothing plays
+		return (s.guard_inv or 0) > 0 and "invuln" or "late" -- the Guard was already left (a hit replaced it): the server blocked, nothing plays
 	end
+	-- (frames left of an earlier 80 do not matter: EXE asks nothing about +0xD70 and sets it to 80 again)
 	-- EXE: face the attack (EXE), the push (EXE power 200 x 0.1, decay EXE), motion 42 =
 	-- slot 168 cut in, +0xD70 = 80. GFR -physStep: the step's clock makes it Reflect GFR 0 (as Land, the top of the file)
 	if swing then -- the swing ends as a hit ends it (Loco.hit)
@@ -2165,7 +2162,7 @@ local function move(s, speed, dx, dz, aim) -- aim: the target of now (Attack.car
 			end
 		end
 	end
-	if s.atk == "a321" and s.mode == "airattack" and formP == 0 then -- (ours: Attack.carry)
+	if formP == 0 and Attack.carries(s) then -- (ours: Attack.carry)
 		local x, y, z = Attack.carry(s, aim, step)
 		if x then
 			s.vel.x, s.vel.y, s.vel.z = 0, 0, 0 -- (nothing of it stays: a target that is gone, or the end, leaves him at rest)

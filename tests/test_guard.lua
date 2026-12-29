@@ -256,7 +256,11 @@ check.run("deflect_rules", function()
 	local s = dst(162)
 	s.inv = 10
 	local _, kind = Guard.decide(s, hit(D.SLASH, AHEAD))
-	check.eq(kind, "invuln", "80 frames left: refused before the deflect")
+	check.eq(kind, "deflect", "80 frames left: the attacks still meet (EXE asks nothing about them)")
+	s = st("guard", 10, 40)
+	_, kind = Guard.decide(s, hit(D.SLASH, AHEAD)); check.eq(kind, "window", "a Guard put up again inside the 80 frames blocks in full")
+	_, kind = Guard.decide(s, hit(D.SLASH, BEHIND)); check.eq(kind, "invuln", "from behind: the 80 frames")
+	_, kind = Guard.decide(st("guard", 45, 40), hit(D.SLASH, AHEAD)); check.eq(kind, "invuln", "after its window: the 80 frames")
 	check.eq(Guard.should_queue("deflect", 1, 0, false), false, "no Reflect / 80 frames / BlockSeq")
 end)
 

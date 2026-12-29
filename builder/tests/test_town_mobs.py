@@ -47,11 +47,11 @@ class Table(unittest.TestCase):
         self.assertEqual(t, [{"id": 225, "set": "b_00", "box": [50, -100, 200, 90, 200, 100, 50], "list": [["dusk", 200, -100, 50, 270, 0]]}])
         self.assertEqual(said, [])
 
-    def test_only_the_early_sets_and_only_groups_with_a_box(self):
+    def test_only_the_visits_sets_and_only_groups_with_a_box(self):
         one = [at("shadow")]
-        t, _ = go(lst("m_00", group(things=one)), lst("b_21", group(things=one)), lst("b_40", group(things=one)), lst("b_20", group(number=3, things=one)),
+        t, _ = go(lst("m_00", group(things=one)), lst("b_41", group(things=one)), lst("b_21", group(number=9, things=one)), lst("b_40", group(things=one)), lst("b_20", group(number=3, things=one)),
                   lst("b_10", group(kind=1, things=one), group(kind=3, things=one), group(things=one, boxes=()), group(number=2, things=one, ways=2), group(number=4, things=one)))
-        self.assertEqual([(g["set"], g["id"]) for g in t], [("b_10", 2), ("b_10", 4), ("b_20", 3)], "in KH2's order of visits, however the file has them")
+        self.assertEqual([(g["set"], g["id"]) for g in t], [("b_10", 2), ("b_10", 4), ("b_20", 3), ("b_21", 9)], "in KH2's order of visits, however the file has them")
 
     def test_more_than_one_box_and_a_round_one(self):
         t, _ = go(lst("b_00", group(things=[at("dusk")], boxes=(BOX, (1, *BOX[1:])))))
@@ -152,13 +152,18 @@ class Real(unittest.TestCase):
         lack = [a.key for a in areas.ALL.values() if a.key not in seen]
         if lack:
             print("SKIP: this folder has not the areas", *lack)
-        self.assertEqual([[m[0] for m in g["list"]] for g in seen["tt04"]], [["dusk"] * 3])
-        # KH2's cost of each kind out of core/mobrows.lua; 50 = the limit at the start. One group is over it by itself: it comes in parts (D-MOB-89). Another one: look at it first
+        self.assertEqual([[m[0] for m in g["list"]] for g in seen["tt04"]], [["dusk"] * 3, ["dancer", "dusk", "dusk"]])
+        # KH2's cost of each kind out of core/mobrows.lua; 50 = the limit at the start. These groups are over it by themselves: they come in parts (D-MOB-89). Another one: look at it first
         with open(os.path.join(os.path.dirname(os.path.dirname(HERE)), "addon", "kh2sora", "lua", "kh2sora", "core", "mobrows.lua"), encoding="utf-8") as f:
             cost = {k: int(n) for k, n in re.findall(r"^\t(\w+) = \{ label.*? cost = (\d+)", f.read(), re.M)}
-        self.assertEqual(set(cost), set(ID))
+        self.assertEqual(set(cost) - set(ID), {"largebody", "hookbat", "knocker", "thruster"}, "none of them stands in the town (DATA)")
         sums = {(key, g["set"], g["id"]): sum(cost[m[0]] for m in g["list"]) for key, groups in seen.items() for g in groups}
-        self.assertEqual({k: n for k, n in sums.items() if n > 50}, {("tt15", "b_20", 142): 52} if "tt15" in seen else {})
+        over = {("tt15", "b_20", 142): 52, ("tt10", "b_21", 352): 52, ("tt17", "b_21", 153): 52, ("tt37", "b_21", 158): 52, ("tt19", "b_21", 195): 60, ("tt31", "b_21", 149): 60,
+                ("tt38", "b_21", 85): 60}
+        self.assertEqual({k: n for k, n in sums.items() if n > 50}, {k: n for k, n in over.items() if k[0] in seen})
+        # the Armored Knights: the Tunnelway and the Tower's second flight, in the last early set
+        knights = {k: sum(m[0] == "knight" for m in g["list"]) for key, groups in seen.items() for g in groups for k in [(key, g["set"], g["id"])]}
+        self.assertEqual({k: n for k, n in knights.items() if n}, {k: n for k, n in {("tt36", "b_20", 175): 7, ("tt36", "b_20", 176): 4, ("tt38", "b_20", 41): 6}.items() if k[0] in seen})
         for key, groups in seen.items():
             self.assertEqual(len({(g["set"], g["id"]) for g in groups}), len(groups), key)
             for g in groups:

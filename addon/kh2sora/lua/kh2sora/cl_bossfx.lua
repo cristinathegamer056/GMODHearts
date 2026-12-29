@@ -295,6 +295,7 @@ local function setup(ent)
 	end
 	wanted(fx, gen, set)
 	per[ent] = S
+	if KH2Sora.BossFxAsk then KH2Sora.BossFxAsk(ent) end
 	-- (his Keyblades' elements, set.kb, are in the same index)
 	return S
 end
@@ -322,6 +323,14 @@ local function gone(ent, S, old)
 	end
 end
 
+local deaths = {} -- the enemies' death effects, the oldest first. The server's own fade (core/bdxcall/mob.lua effect_add_dead_block) reaches only an enemy that is still there
+local function death(q, inst, t)
+	deaths[#deaths + 1] = { q = q, inst = inst }
+	if #deaths <= Play.DEAD then return end
+	local o = table.remove(deaths, 1)
+	if o.inst.over or o.inst.fade then return end
+	Play.step(o.inst.left or o.q, { op = BossFxNet.OP.fade, handle = o.inst.handle, n = Play.DEAD_FADE, t = t })
+end
 local heldBone, boneOf -- below
 local function apply(ent, S, rec)
 	-- (se / voice records, and the elements' own sounds: cl_bosssnd.lua, which keeps its own list)
@@ -337,6 +346,7 @@ local function apply(ent, S, rec)
 			else inst.nobody = true end
 		end
 		gone(ent, S, old)
+		if ent.kh2sora_mob and inst.id == Play.DEATH and inst.tied then death(S.q, inst, rec.t) end
 		if KH2Sora.Smear and not S.who and (ent == LocalPlayer() or not ent:IsPlayer()) then -- his own passes over the picture, or those on the Sora he holds: his screen only
 			local free = Play.on_view(inst.row) and not inst.tied -- the heat over his burning floor: before the camera, for who is in the ring
 			KH2Sora.Smear(S.pre .. inst.id, UnPredictedCurTime() - (KH2Sora.BossDrawnTime() - inst.t0), function()
@@ -413,6 +423,14 @@ local function feathers(ent, S, t)
 	if id then apply(ent, S, { op = BossFxNet.OP.bind, handle = FEATHERS, id = id, t = t0 }) end
 end
 local function advance(ent, S, t)
+	if ent.kh2sora_mob then -- it stands still for a Samurai's duel (sv_mobrc.lua): so do its effects
+		local dt = t - (S.lastT or t)
+		S.lastT = t
+		S.still = ent.GetNW2Bool and ent:GetNW2Bool("kh2sora_still", false) or false
+		if dt > 0 and S.still then
+			for _, inst in ipairs(S.q.live) do inst.t0 = inst.t0 + dt end
+		end
+	end
 	local slow = ent.GetSlow and ent:GetSlow() or 0 -- D-BOSS-83: he has beaten the last one
 	if slow > 0 then Play.slow(S.q, slow) end
 	-- a weapon of his in his end scene (sv_bossally.lua), or the player he held
@@ -546,9 +564,11 @@ local function hitElements(ent, recs)
 			if map == nil then
 				local ix = index()
 				local set = ix and type(ix.boss) == "table" and ix.boss[ent:GetBossName()]
-				map = set and { body = type(set.hit_body) == "table" and set.hit_body or NONE, [false] = type(set.hit) == "table" and set.hit or NONE, [true] = type(set.hit_off) == "table" and set.hit_off or NONE } or false
+				map = set and { body = type(set.hit_body) == "table" and set.hit_body or NONE, [false] = type(set.hit) == "table" and set.hit or NONE, [true] = type(set.hit_off) == "table" and set.hit_off or NONE,
+					met = type(set.hit_guard) == "table" and set.hit_guard or NONE } or false
 			end
 			local id = map and map[rec.off == true][rec.id]
+			if rec.id >= BossFxNet.MET and rec.id ~= BossFxNet.PARRY then id = map and map.met[rec.id - BossFxNet.MET] end -- (his guard stopped a swing)
 			if rec.id == BossFxNet.PARRY then parries[#parries + 1], id = rec, nil end
 			if not out then -- (from the first one on: a list without those that show nothing)
 				out = {}
@@ -567,13 +587,13 @@ local function hitElements(ent, recs)
 	end
 	return out or recs
 end
-function KH2Sora.BossFxEvents(ent, recs)
+function KH2Sora.BossFxEvents(ent, recs, late) -- late: what ran already when this client asked: only what it does not have
 	if IsValid(ent) and his(ent) then recs = hitElements(ent, recs) end
-	if KH2Sora.BossSndEvents and IsValid(ent) and his(ent) then KH2Sora.BossSndEvents(ent, recs) end -- Task 7: his sounds, also without effects here
+	if KH2Sora.BossSndEvents and IsValid(ent) and his(ent) then KH2Sora.BossSndEvents(ent, recs, late) end -- Task 7: his sounds, also without effects here
 	if not on() or not IsValid(ent) or not his(ent) then return end
 	local S = setup(ent)
 	if not S then return end
-	for _, rec in ipairs(recs) do Play.push(S.q, rec) end
+	for _, rec in ipairs(late and BossFxNet.unknown(S.q, recs) or recs) do Play.push(S.q, rec) end
 end
 
 -- where the effect of that handle (core/bossfxnet.lua's count) is drawn now, one that stands at a place of its own | nil
@@ -596,7 +616,8 @@ function KH2Sora.BossFxDrop(ent)
 	local S = per[ent]
 	per[ent] = nil
 	if not S then return end
-	local q = Play.hits_left(S.q)
+	local q = Play.hits_left(S.q, ent.kh2sora_mob)
+	for _, inst in ipairs(q and q.live or {}) do inst.left = q end
 	local n = Play.drop_all(S.q)
 	FX.clear(fxp, function(inst) return inst.owner == ent end)
 	if q then -- the blow that ended the fight
@@ -764,15 +785,19 @@ local function bladePoint(ent, p)
 end
 local function ribbon(ent, S, inst, t, seen, row)
 	local color, alpha = Play.ribbon_look(inst, t, S.q.scene, row)
+	-- it stands still for a duel: its trail is drawn as it was and takes no step (EXE sets the effect's bit 22 while its owner is stopped,
+	-- DATA stop 5; EXE draws it on). So it must outlive a picture he was not in: standing still it could not grow again
+	local stays = S.still and color and inst.band and inst.band.age
 	local a = color and seen and bladePoint(ent, row.a)
 	local b = a and bladePoint(ent, row.b)
+	if stays and not b then return end
 	if inst.tied then inst.ends = b and { a, b } or nil end -- unbound: the points stay where they were
 	if not color or not seen or not inst.ends then
 		inst.band = nil -- it grows again from where he is next seen
 		return
 	end
 	inst.band = inst.band or BossRibbon.new(row)
-	BossRibbon.step(inst.band, Play.age(inst, t, S.q.scene), inst.ends[1], inst.ends[2], S.cut)
+	if not stays then BossRibbon.step(inst.band, Play.age(inst, t, S.q.scene), inst.ends[1], inst.ends[2], S.cut) end
 	nBands = nBands + 1
 	local d = bands[nBands]
 	if not d then
@@ -874,8 +899,8 @@ end
 -- t = the drawn time
 local function show(ent, S, inst, t, seen, ring)
 	local row = S.ribbons[inst.id]
-	if row then return ribbon(ent, S, inst, t, seen, row) end
-	local name = S.names[inst.id]
+	if row then ribbon(ent, S, inst, t, seen, row) end
+	local name = S.names[inst.id] -- (an effect of more than its ribbon has a recording too: the Dancer's 4, 5, 6)
 	local scene = S.q.scene
 	if not name then return end -- (no name: the recording has no picture of it)
 	if Play.on_view(inst.row) and (ent ~= LocalPlayer() or otherView()) then return end -- the held player's camera is not this one

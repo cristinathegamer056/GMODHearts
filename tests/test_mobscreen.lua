@@ -26,10 +26,10 @@ check.run("under the bosses, by kind, and the way to send them away; without any
 	env.enemies = "shadow=Shadow"; check.eq(#list(), 2, "it follows while the page is open")
 end)
 
-check.run("a press of its own: the spawn menu's command, and the screen goes, as with a boss; none by accident", function()
+check.run("a press of its own: the spawn menu's command, and the screen stays for the next one; none by accident", function()
 	fresh("roxas=Roxas", TWO); go("Dusk")
 	check.eq(cmd(ev({ hold = true })), nil)
-	local o = ev({ confirm = true }); check.eq(cmd(o), "kh2sora_enemy dusk"); check.eq(o.close, true); check.eq(o.sound, "decide")
+	local o = ev({ confirm = true }); check.eq(cmd(o), "kh2sora_enemy dusk"); check.eq(o.close, nil); check.eq(o.sound, "decide")
 	fresh("roxas=Roxas", TWO); go("Remove all"); check.eq(cmd(ev({ confirm = true })), "kh2sora_enemy_clear")
 	local bad = M.new(); bad.cat = PAGE; st = bad; check.eq(cmd(ev({ confirm = true })), nil, "the press that opened the page")
 end)

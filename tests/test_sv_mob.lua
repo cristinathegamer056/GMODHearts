@@ -63,10 +63,25 @@ check.run("twenty with eight players: one hook runs them all; each finds somebod
 	for i = 3, 8 do human(mkply(i, 200 * math.cos(i), 200 * math.sin(i))) end
 	for i = 1, 20 do check.eq(IsValid((put(80 * math.cos(i), 80 * math.sin(i)))), true) end
 	for _, p in ipairs(players) do p.hurt = {} end
-	tick(200)
-	local all = 0
-	for _, p in ipairs(players) do all = all + #p.hurt end
-	check.eq(n(), 20, table.concat(logs, " | ")); check.eq(all >= 20, true, all .. " hits")
+	local met, attack = {}, KH2Sora.MobShare.M.BossRun.report_block -- (who struck: whom it struck, or who was safe from it)
+	KH2Sora.MobShare.M.BossRun.report_block = function(run, ...) met[run] = true; return attack(run, ...) end
+	local all, last, least = 0, {}, 9999
+	for i = 1, 200 do
+		tick(1)
+		for _, p in ipairs(players) do
+			if #p.hurt > (last[p] and last[p].n or 0) then
+				all = all + 1
+				check.eq(#p.hurt, (last[p] and last[p].n or 0) + 1, "never two in one frame")
+				if last[p] then least = math.min(least, i - last[p].i) end
+				last[p] = { n = #p.hurt, i = i }
+			end
+		end
+	end
+	KH2Sora.MobShare.M.BossRun.report_block = attack
+	check.eq(n(), 20, table.concat(logs, " | ")); check.eq(all > 0 and least >= 29, true, ("%d hits, %d frames apart: D-MOB-271"):format(all, least))
+	local k = 0
+	for e in pairs(KH2Sora.Mobs()) do if KH2Sora.MobFight(e).run.fight.pick then k = k + 1 end end
+	check.eq(k, 20, "each has somebody"); check.eq(next(met) ~= nil, true, "and strikes him in vain while he is safe")
 	check.eq(p1.hurt[1] == nil or p1.hurt[1].bracket, true)
 	for e in pairs(KH2Sora.Mobs()) do check.eq(e:GetBossHpMax(), 1000, "HP the same with eight"); check.eq(e.maxhealth, 1000) break end
 end)
@@ -267,6 +282,31 @@ check.run("I6: the effects of an enemy go to those who were near it, a boss's to
 	f.send.step = 4; tick(40)
 	check.eq(far:GetPStep() % 8, 4); check.eq(far:GetPN() - n0 <= 11 and far:GetPN() - n0 >= 9, true, "sent " .. far:GetPN() - n0)
 	check.eq(#f.hist >= 40, true, "the server's own history has every frame")
+end)
+
+check.run("who gets an enemy only later asks and is told what still runs, alone, once, and only when he is near", function()
+	fresh()
+	local e = put(0, 0)
+	local S, f = KH2Sora.BossShare, KH2Sora.MobFight(e)
+	local o = f.run.boss
+	local function ask(p) inmsg = { e:EntIndex() }; recv.kh2sora_boss_fxask(nil, p) end
+	local function flush() sent = {}; now = now + 1; S.flushEvents(e); return sent end
+	local ents = _G.Entity
+	_G.Entity = function(i) return i == e:EntIndex() and e or ents and ents(i) end
+	p1.pos, p2.pos = Vector(100, 0, 0), Vector(9000, 0, 0)
+	ask(p1); check.eq(#flush(), 0, "nothing runs"); check.eq(#flush(), 0)
+	local h = S.FX0 or KH2Sora.BossShare.load().BossObj.FX0
+	o.fx = { [h + 16] = { id = 6, row = { loop = true, total = 40, flags = 1 }, age = 0 } }
+	S.queueFx(e, f.run, { { "fx_bind", 6, handle = h + 16, id = 6 } }, now); check.eq(#flush(), 1, "those who are there")
+	ask(p2); check.eq(#flush(), 0, "far away")
+	p2.pos = Vector(200, 0, 0); flush()
+	check.eq(#sent, 1); check.eq(sent[1].name, "kh2sora_boss_fxnow"); check.eq(#sent[1].to, 1); check.eq(sent[1].to[1], p2)
+	check.eq(sent[1].u[2], 1, "one record"); check.eq(sent[1].u[5], 6)
+	check.eq(#flush(), 0, "once")
+	S.queueFx(e, f.run, { { "fx_loop_end", h + 16, handle = h + 16, id = 6 } }, now); flush(); check.eq(#sent[1].to, 2, "its end reaches both")
+	ask(p1); check.eq(#flush(), 0, "it plays its end")
+	inmsg = { 9999 }; recv.kh2sora_boss_fxask(nil, p1); ask({ removed = true }); check.eq(#flush(), 0)
+	_G.Entity = ents
 end)
 
 check.run("I8: a boss's ring: none can be put in it, none walks in, those inside leave", function()

@@ -1,4 +1,4 @@
-<p align="center"><img src="branding/png/gmodhearts-logo-readme.png" alt="GMODHearts" width="800"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/757d4c5d287973c7cdf51cdcb65ad6ff66744171/frontpage/210-samurai-duel.jpg" alt="Sora raises his Keyblade before a Samurai in the Sandlot of Twilight Town, white petals falling between them" width="100%"></p>
 
 <h3 align="center">Play as Sora and Roxas from Kingdom Hearts II in Garry's Mod</h3>
 
@@ -14,8 +14,8 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/30d94c9ee08deadea8a6e4f9a4a6ad9aabf02dc5/frontpage/200-sephiroth.jpg" alt="Sephiroth with his long sword and one wing in The Dark Depths, the ruined castle behind him, Roxas and Sora in front of him" width="100%"></p>
 
-<p align="center"><b>New in 2.0.0:</b> Sephiroth in The Dark Depths, four Heartless and Nobodies for any map, a difficulty for bosses and for enemies, and new attacks
-for the Drive Forms. <b>You already have GMODHearts? Run Setup again.</b></p>
+<p align="center"><b>New in 2.1.0:</b> eight more Heartless and Nobodies, from the Large Body to the Samurai, Limit Form's attacks on the shortcuts, and a Setup
+of its own for the Steam Deck. <b>You already have GMODHearts? Get the new kit too, and run Setup again.</b></p>
 
 <p align="center"><b>Twilight Town.</b> Walk through the whole town at sunset, from the Sandlot to the Old Mansion and the Mysterious Tower, alone or
 with friends. It is a map of its own, built from your own Kingdom Hearts II.</p>
@@ -33,11 +33,22 @@ pictures on this page show.
 
 > **Flashing lights:** the fight against Sephiroth turns the whole screen white many times, and the fight against Data Axel fills the whole picture
 > with bright, flickering fire and sometimes turns white too. **Brightness of the light effects** (GMODHearts settings > **Screen and controls**) makes only part of it softer.
+> Some commands against enemies flash brightly too, above all **Rising Sun** and **Bat Cry**.
 > **If you are sensitive to flashing lights, please leave these fights out.**
 
 ## What it adds
 
-### New in 2.0.0
+### New in 2.1.0
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/757d4c5d287973c7cdf51cdcb65ad6ff66744171/frontpage/210-bat-cry.jpg" alt="Sora whirls a Hook Bat around him with Bat Cry, more Hook Bats in the air"><br><b>Bat Cry</b><br>Whirl a Hook Bat around you and hit the others with it.</td>
+<td width="33%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/757d4c5d287973c7cdf51cdcb65ad6ff66744171/frontpage/210-large-body.jpg" alt="Sora strikes a Large Body with the big red heart sign on its belly"><br><b>Large Body</b><br>Its belly throws your swings back. Go round it!</td>
+<td width="33%" valign="top"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/757d4c5d287973c7cdf51cdcb65ad6ff66744171/frontpage/210-dancer.jpg" alt="A Dancer has taken hold of Sora to throw him, a second one flies behind her"><br><b>Dancer</b><br>She grabs you, whirls you around and throws you.</td>
+</tr>
+</table>
+
+### Sephiroth and the first enemies
 
 <table>
 <tr>
@@ -129,8 +140,11 @@ pictures on this page show.
   The fighters see the boss's own arena from KH2, on any map with enough flat ground, or the normal map if they choose it (setting
   **Boss arena**). Call a boss on the page **Boss battles** of the GMODHearts settings, or in the spawn menu (Q) > **Utilities > GMODHearts >
   Bosses**. On a dedicated server only admins can, unless the owner allows everyone. How to win: [player guide](docs/PLAYER_GUIDE.md).
-- **Heartless and Nobodies**: Shadow, Soldier, Neoshadow and Dusk, with the reaction commands Reversal, Cyclone and Wind Dance. Call them from the spawn menu or, with a controller, on
-  the page **Boss battles**. They attack every player, and props stop them. In a game that a player hosts everyone can call them, on a dedicated server only admins; the host can change that. The host can also let them stand where KH2 has them in its town; that is off at the start.
+- **Heartless and Nobodies**: twelve kinds. The Heartless are Shadow, Soldier, Neoshadow, Large Body, Hook Bat, Aerial Knocker, Rapid Thruster and Armored Knight, the
+  Nobodies Dusk, Creeper, Samurai and Dancer. Most have KH2's reaction commands, from Reversal and Cyclone to Full Swing, Bat Cry, Aero Blade, Rising Sun and the
+  Samurai's duel. What each one does and how to beat it: [player guide](docs/PLAYER_GUIDE.md). Call them from the spawn menu or, with a controller, on the page
+  **Boss battles**. They attack every player, and props stop them. In a game that a player hosts everyone can call them, on a dedicated server only admins; the host can
+  change that. The host can also let them stand where KH2 has them in its town; that is off at the start.
 - **Difficulty**: Beginner, Standard, Proud or Critical, one setting for the bosses and one for the enemies. On Critical they hit harder than in KH2, because Sora keeps all his health here.
 - **Each form's own Square attack** in a combo or while sent flying: Valor, Wisdom, Limit and Anti Form.
 - **Feet on stairs and slopes**: the foot on the higher step is raised and the knee bends, a little softer than in KH2. You can choose KH2's own way or switch it off.
@@ -155,9 +169,9 @@ pictures on this page show.
 </details>
 
 ## What you need
-- **Windows** (64-bit) and **Garry's Mod** on Steam
+- **Windows** (64-bit) or a **Steam Deck**, and **Garry's Mod** on Steam
 - **Your own Kingdom Hearts II Final Mix**: the PC version (HD 1.5+2.5 ReMIX, Epic or Steam), or an `.iso` of your own Japanese PS2 disc
-- **Free disk space while Setup works**: 18.2 GB with the PC version, 6.9 GB with the PS2 disc
+- **Free disk space while Setup works**: 19.3 GB with the PC version, 7.6 GB with the PS2 disc
 
 <details>
 <summary><b>The exact versions, disk space and sizes</b></summary>
@@ -171,9 +185,9 @@ pictures on this page show.
   - the PC release, **KINGDOM HEARTS -HD 1.5+2.5 ReMIX-** from the Epic Games Store or Steam (Setup checks the game
     exe and refuses other or modified versions), or
   - the Japanese PS2 disc **KINGDOM HEARTS II FINAL MIX (Japan), SLPM-66675 v1.01**, as an `.iso` image.
-- **Free disk space while Setup runs: 18.2 GB with the PC release, 6.9 GB with the PS2 disc.** Setup checks this first. (If Garry's Mod is on another
+- **Free disk space while Setup runs: 19.3 GB with the PC release, 7.6 GB with the PS2 disc.** Setup checks this first. (If Garry's Mod is on another
   drive: 1.6 GB there, the rest where GMODHearts is.) An older `build` folder that is still there counts: Setup uses its room again.
-  Afterwards Setup's `build` folder keeps about 14 GB (PC) or 5 GB (disc); you may delete it (it never holds files of yours: those are in
+  Afterwards Setup's `build` folder keeps about 16 GB (PC) or 6 GB (disc); you may delete it (it never holds files of yours: those are in
   `your-files-kept`, see below; the next Setup then starts from the beginning). The finished addon takes about 1.4 GB from the PC release
   (185 MB of it music) and about 0.8 GB from the PS2 disc (126 MB of it music). `Setup.cmd -NoMusic` leaves the music out; adding or
   removing it later builds Sora's data again, which takes 20 to 35 minutes.
@@ -182,8 +196,8 @@ pictures on this page show.
 </details>
 
 ## Install
-> **Virus warning for the kit?** Windows Defender may call `GMODHearts-kit-1.0.0.zip` `Trojan:Win32/Tecabans.STV!cl`. **This is a false alarm, the kit is safe:**
-> we checked all 301 programs in it against our originals, and scanned it several times with the newest Windows Defender, which found nothing.
+> **Virus warning for the kit?** Windows Defender may call `GMODHearts-kit-1.1.0.zip` `Trojan:Win32/Tecabans.STV!cl`. **This is a false alarm, the kit is safe:**
+> we checked all 301 programs in it against our originals, and Windows Defender found nothing in it on December 29, 2026.
 > It happens because our small tools are rare and not signed. Please keep your antivirus on, and download GMODHearts only from this GitHub page.
 > We are reporting it to Microsoft so they can fix it.
 >
@@ -192,17 +206,17 @@ pictures on this page show.
 >
 > You can wait until Microsoft has fixed it, or allow it yourself. Your antivirus stays on the whole time:
 > 1. Open **Windows Security** > **Virus & threat protection** > **Protection history**.
-> 2. Click the entry with `Trojan:Win32/Tecabans.STV!cl` and make sure that it names `GMODHearts-kit-1.0.0.zip`. **Another name or another file? Then don't allow it, and tell us.**
+> 2. Click the entry with `Trojan:Win32/Tecabans.STV!cl` and make sure that it names `GMODHearts-kit-1.1.0.zip`. **Another name or another file? Then don't allow it, and tell us.**
 > 3. Click **Actions** > **Allow on device** (it may say **Allow** or **Restore**).
 > 4. Download the kit again from this GitHub page.
-> 5. **Before you unzip it,** check that it is really our file: open the folder with the kit, click into the address bar, type `powershell` and press Enter. Then type `Get-FileHash GMODHearts-kit-1.0.0.zip` and press Enter. The long code must be `BB4616F8ADDECE2D4FFFDD6BB815C2558919DD38A277D18B2F87B355E18ACDD7`. If it is different, delete the file.
+> 5. **Before you unzip it,** check that it is really our file: open the folder with the kit, click into the address bar, type `powershell` and press Enter. Then type `Get-FileHash GMODHearts-kit-1.1.0.zip` and press Enter. The long code must be `83BE37CAD273DB816872D6E81C345262EE17B7C7478FC24F3F03421C3CDE3444`. If it is different, delete the file.
 > 6. When Setup is done, take the permission back: **Virus & threat protection** > **Allowed threats** > the same name > **Don't allow**. Windows may then block or remove the kit again; Sora stays in Garry's Mod.
 >
 > </details>
 
 1. **Download** both files from the [latest release](https://github.com/cristinathegamer056/GMODHearts/releases/latest): GMODHearts and the GMODHearts kit.
 2. **Unzip** both into one folder with a short path, best `C:\Games\GMODHearts`. If Windows asks, let it merge the `kit` folders.
-3. **Close Garry's Mod** and double-click **`Setup.cmd`**. A window opens: press **Make my Sora!** It took 50 to 65 minutes on our PC.
+3. **Close Garry's Mod** and double-click **`Setup.cmd`**. A window opens: press **Make my Sora!** It took 50 to 70 minutes on our PC.
 
 <p align="center"><img src="branding/png/setup-window.jpg" alt="Setup's window while it makes the light effects, with a bar and a list of what is done" width="640"></p>
 
@@ -214,9 +228,11 @@ Then start Garry's Mod, hold **Q**, open **Utilities > GMODHearts** and press **
 > 3. Start Garry's Mod again and become Sora.
 > 4. Everything fine? Switch your addons on again, a few at a time. If something goes wrong, the last ones you switched on are the reason. Please tell us which addon it was!
 
-**Update:** unzip the new version over the old one and run `Setup.cmd` again.
+**Update:** unzip the new version over the old one and run `Setup.cmd` again. Coming from 2.0.0 or older? You need the new kit (1.1.0) too: unzip it into the same folder.
 
-**Steam Deck (not tested by us):** run Setup on a Windows PC, then press **Copy for my Steam Deck** in its window. More in the [player guide](docs/PLAYER_GUIDE.md), section 8.
+**Steam Deck (nobody has tested it on a real one yet):** two ways.
+- **Only the Deck, no PC:** download `GMODHearts-2.1.0-SteamDeck.tar.gz` from the [latest release](https://github.com/cristinathegamer056/GMODHearts/releases/latest) instead of the two files above. In Desktop Mode extract it, open the folder `GMODHearts`, double-click **GMODHearts Setup** and follow the window. It makes Sora on the Deck, from your own Kingdom Hearts II. `READ-ME-FIRST.txt` in it has every step.
+- **With a Windows PC:** run Setup there, then press **Copy for my Steam Deck** in its window. More in the [player guide](docs/PLAYER_GUIDE.md), section 8.
 
 <details>
 <summary><b>Setup step by step: PS2 disc, options, what it touches, uninstall</b></summary>
@@ -225,13 +241,13 @@ Then start Garry's Mod, hold **Q**, open **Utilities > GMODHearts** and press **
    folder of your own with a short path, best `C:\Games\GMODHearts`, so that `Setup.cmd` and the folder `kit` are side by side. Use
    "Extract All...": Setup does not work from inside a zip. GMODHearts already has a small `kit` folder with the licence
    texts: let Windows merge the two. If the kit ends up one folder too deep, Setup finds it there. Do not use `Documents` or the desktop when they belong to
-   OneDrive: it would upload up to 15 GB of build files and can lock them (Setup asks first if you do).
+   OneDrive: it would upload up to 16 GB of build files and can lock them (Setup asks first if you do).
 2. Close Garry's Mod and double-click **`Setup.cmd`**. (Windows may warn about a file from the internet: "More info" >
    "Run anyway".) It
    - finds Kingdom Hearts II Final Mix in your Epic or Steam libraries or the usual game folders,
    - finds Garry's Mod in your Steam libraries (if it cannot find a game, its window asks you for the folder, or for the image of your PS2 disc),
    - builds Sora's data from your game,
-   - makes Garry's Mod's models, textures, sounds and effects from it (both steps together took 50 to 60 minutes on our PC),
+   - makes Garry's Mod's models, textures, sounds and effects from it (both steps together took 50 to 65 minutes on our PC),
    - copies the finished addon into `GarrysMod\garrysmod\addons\kh2sora`, and
    - ends with **Sora is ready!** Every path it wrote is listed in `build\setup.log`.
    The little menu sounds of the window are KH2's own, taken from your game into the `build` folder; **Sound on / off** is at the top right. You can press
@@ -266,7 +282,7 @@ Setup, the `kh2sora` folder in your Garry's Mod `addons` and the controller modu
 - With `-Work "<folder>"` the build files go somewhere else. Setup stops if that folder already holds a `kh2` folder (an
   OpenKH extract, for example) that it did not make.
 
-**Update**: unpack the new release over the old one and run `Setup.cmd` again (for this version it builds everything again: 50 to 65 minutes on our PC).
+**Update**: unpack the new release and the new kit over the old ones and run `Setup.cmd` again (for this version it builds everything again: 50 to 70 minutes on our PC).
 **Uninstall**: delete `GarrysMod\garrysmod\addons\kh2sora` and
 `GarrysMod\garrysmod\lua\bin\gmcl_kh2pad_win64.dll` (other files in `lua\bin` belong to other mods), then the
 folder you unpacked (look into `your-files-kept` first). If there is a `garrysmod\models\kh2sora` with a file
@@ -436,11 +452,11 @@ their causes and fixes is in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 - Garry's Mod weapons in Sora's hands are still in testing (off by default).
 - Not in this release: summons, the story fights against Roxas and Axel, KH2's other bosses and most of its enemies.
 - The fights against Data Axel and Sephiroth are heavier for the PC than the one against Data Roxas, most of all with eight players.
-- Many Heartless and Nobodies at once can make the game slow. They walk straight at you and do not find their way around corners, as in KH2.
+- Many Heartless and Nobodies at once can make the game slow. They come straight at you and do not find their way around corners, as in KH2.
 - On the normal map (setting **Boss arena**) the boss has no shadow.
 - Twilight Town is without its people, shops, treasure chests and jobs, and its enemies are off at the start. You do not see the train rides.
 - Xbox pads and Linux servers are not tested. Neither is the Steam Deck: one player told us that it runs there, sometimes well and sometimes
-  slowly. Since then the Deck's buttons have been set up like KH2's, also not tested there by us. Setup itself needs Windows.
+  slowly. Since then the Deck's buttons have been set up like KH2's, and the Deck has a Setup of its own; both also not tested there by us.
 
 </details>
 

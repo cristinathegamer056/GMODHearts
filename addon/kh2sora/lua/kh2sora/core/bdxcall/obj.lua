@@ -43,12 +43,16 @@ local function setv(vm, a, x, y, z, w)
 	poke(vm, a, f2b(x)); poke(vm, a + 4, f2b(y)); poke(vm, a + 8, f2b(z)); poke(vm, a + 12, f2b(w))
 end
 local function clean(vm, a) -- KH2 zeroes a NaN part of an input vector in place
-	for i = 0, 12, 4 do
-		local v = rd(vm, a + i)
-		if v ~= v then poke(vm, a + i, 0) end
-	end
-	return getv(vm, a)
+	local x, y, z, w = getv(vm, a)
+	if x ~= x then poke(vm, a, 0); x = 0 end
+	if y ~= y then poke(vm, a + 4, 0); y = 0 end
+	if z ~= z then poke(vm, a + 8, 0); z = 0 end
+	if w ~= w then poke(vm, a + 12, 0); w = 0 end
+	return x, y, z, w
 end
+-- the answer of a call that is asked every frame: one table for all of them, read at once (core/bdxvm.lua syscall) and never kept
+local ANSWER = {}
+local function one(v) ANSWER[1] = v; return ANSWER end
 local function b(v) return v and 1 or 0 end
 local function ft(ctx)
 	local v = ctx and ctx.fight and ctx.fight.frametime or 1
@@ -69,7 +73,7 @@ local function by_handle(ctx, h)
 	if fight and fight.f and BossFight.id_of(fight, h) and not BossFight.alive(fight, BossFight.id_of(fight, h)) then
 		return nil
 	end
-	if ctx.world and ctx.world.obj then return ctx.world.obj(h) end
+	return ctx.world and ctx.world.obj and ctx.world.obj(h) or BdxMath.far(ctx, h)
 end
 local function obj(vm, ctx, a) -- an obj record address -> object
 	if a == 0 then return nil end
@@ -90,6 +94,15 @@ local function lo16(v) return band(v, 0xFFFF) end
 local function pair(x, y) return bor(lo16(x or 0), lshift(lo16(y or 0), 16)) end
 
 local ev = BossObj.event -- bounded; the glue drains it (BossObj.drain)
+
+-- a player who hangs on an ordinary enemy (the Dancer's grab): the glue carries him: { "carry", on, bone, id = the player }
+local function on_enemy(ctx, o)
+	return o.proxy and o.attach and ctx.world and ctx.world.mob and ctx.boss and o.attach[1] == ctx.boss.handle
+end
+local function let_go(ctx, o)
+	if on_enemy(ctx, o) then ev(ctx.boss, { "carry", false, o.attach[2], id = BossFight.id_of(ctx.fight, o.handle) }) end
+	BossObj.detach(o)
+end
 
 local DEFS = {
 	------------------------------------------------------------------ act
@@ -140,7 +153,7 @@ local DEFS = {
 	end },
 	{ 1, 10, "EXE", function(vm, a, ctx) -- obj_is_act_exec(obj): an act runs or waits in the queue
 		local o = obj(vm, ctx, a[1])
-		return { b(o and BossObj.act_exec(o)) }
+		return one(b(o and BossObj.act_exec(o)))
 	end },
 	------------------------------------------------------------------ motion
 	{ 1, 11, "EXE", function(vm, a, ctx) -- sysobj_motion_start(h, slot, blend)
@@ -161,15 +174,15 @@ local DEFS = {
 	end },
 	{ 1, 14, "EXE", function(vm, a, ctx) -- sysobj_motion_is_end(h): the frame the motion reached its end
 		local o = by_handle(ctx, a[1])
-		return { b(o and o.motion.ended) }
+		return one(b(o and o.motion.ended))
 	end },
 	{ 1, 15, "EXE", function(vm, a, ctx) -- sysobj_motion_id(h): the slot playing
 		local o = by_handle(ctx, a[1])
-		return { o and o.motion.slot or 0 }
+		return one(o and o.motion.slot or 0)
 	end },
 	{ 1, 63, "EXE", function(vm, a, ctx) -- obj_is_motion_in_loop(obj): t >= loop_top, no blend (EXE)
 		local o = obj(vm, ctx, a[1])
-		return { b(o and BossObj.motion_in_loop(o)) }
+		return one(b(o and BossObj.motion_in_loop(o)))
 	end },
 	{ 1, 67, "EXE", function(vm, a, ctx) -- obj_motion_get_length(obj, slot) -> float frames; slot < 0 or the
 		local o = obj(vm, ctx, a[1])                   -- current one: the current length (EXE)
@@ -203,7 +216,7 @@ local DEFS = {
 	-- one-frame triggers); ours come from def.motions[slot] once plan 3 bakes them, until then 0 (D-BOSS-5)
 	{ 1, 78, "EXE", function(vm, a, ctx) -- obj_motion_is_no_control(obj)
 		local o = obj(vm, ctx, a[1])
-		return { b(o and o.motion.no_control) }
+		return one(b(o and o.motion.no_control))
 	end },
 	{ 1, 150, "EXE", function(vm, a, ctx) -- obj_motion_check_range(obj, n): range n (1..8) is on
 		local o = obj(vm, ctx, a[1])
@@ -230,7 +243,7 @@ local DEFS = {
 	end },
 	{ 1, 101, "EXE", function(vm, a, ctx) -- obj_motion_is_capture(obj): motion flag bit 14
 		local o = obj(vm, ctx, a[1])
-		return { b(o and o.capture) }
+		return { b(o and (o.capture or o.taken)) } -- (taken: another enemy holds him, or nobody can: core/bossrun.lua)
 	end },
 	{ 1, 238, "EXE", function(vm, a, ctx) -- obj_motion_capture_id(obj)
 		local o = obj(vm, ctx, a[1])
@@ -265,12 +278,16 @@ local DEFS = {
 		local o = obj(vm, ctx, a[1])
 		if o then o.patterns = band(o.patterns, bnot(lshift(1, a[2] % 32))) end
 	end },
+	{ 1, 324, "EXE", function(vm, a, ctx) -- obj_pattern_reset(obj, n): the same bit off (obj+0xD10)
+		local o = obj(vm, ctx, a[1])
+		if o then o.patterns = band(o.patterns, bnot(lshift(1, a[2] % 32))) end
+	end },
 	------------------------------------------------------------------ position / direction
 	{ 1, 147, "EXE", function(vm, a, ctx) -- obj_pos(obj) -> vector (w 1)
 		local o = obj(vm, ctx, a[1])
 		local p = o and o.pos or { x = 0, y = 0, z = 0 }
 		setv(vm, slot("obj"), p.x, p.y, p.z, 1)
-		return { slot("obj") }
+		return one(slot("obj"))
 	end },
 	{ 1, 148, "EXE", function(vm, a, ctx) -- obj_set_pos(obj, v) (EXE)
 		local x, y, z = clean(vm, a[2])
@@ -287,13 +304,13 @@ local DEFS = {
 		local p = o and o.pos or { x = 0, y = 0, z = 0 }
 		local g = ctx and ctx.world and ctx.world.ground and ctx.world.ground(p.x, p.y, p.z)
 		setv(vm, slot("obj"), p.x, g or p.y, p.z, 1)
-		return { slot("obj") }
+		return one(slot("obj"))
 	end },
 	{ 1, 201, "EXE", function(vm, a, ctx) -- obj_dir(obj) -> (sin yaw, 0, cos yaw, yaw) (EXE)
 		local o = obj(vm, ctx, a[1])
 		local d = o and o.dirv or { 0, 0, 1, 0 }
 		setv(vm, slot("obj"), d[1], d[2], d[3], d[4])
-		return { slot("obj") }
+		return one(slot("obj"))
 	end },
 	{ 1, 79, "EXE", function(vm, a, ctx) -- obj_set_dir(obj, v): yaw = atan2(x, z) (EXE)
 		local x, y, z = clean(vm, a[2])
@@ -332,19 +349,20 @@ local DEFS = {
 		local l = math.sqrt(x * x + y * y + z * z)
 		if l > 0 then x, y, z = x / l, y / l, z / l end
 		local k = b2f(a[3])
+		pull(o)
 		o.movement = k ~= 0 and { x = x, y = y, z = z, speed = k } or nil
 	end },
 	{ 1, 62, "EXE", function(vm, a, ctx) -- obj_get_moved(obj): last frame's movement, w 1
 		local o = obj(vm, ctx, a[1])
 		local m = o and o.moved or { 0, 0, 0 }
 		setv(vm, slot("moved"), m[1], m[2], m[3], 1)
-		return { slot("moved") }
+		return one(slot("moved"))
 	end },
 	{ 1, 64, "EXE", function(vm, a, ctx) -- obj_get_wish_movement(obj): the movement asked for, w 1
 		local o = obj(vm, ctx, a[1])
 		local m = o and o.wish_move or { 0, 0, 0 }
 		setv(vm, slot("wish"), m[1], m[2], m[3], 1)
-		return { slot("wish") }
+		return one(slot("wish"))
 	end },
 	{ 1, 88, "EXE", function(vm, a, ctx) -- obj_target_pos(obj) = target_pos of that object (EXE): its target part;
 		local o = obj(vm, ctx, a[1])     -- ours: its place raised by def.target_height (y down; an object without: GUESS 100 cm)
@@ -358,6 +376,8 @@ local DEFS = {
 	-- object's; Roxas asks only for (0, 0, 0)). A real bone: his weapons' bone 2 goes by
 	-- its own track (BossObj.key_point; v's w: 1 a point, 0 a way); any other: GUESS, no skeleton here: pos + v turned by the yaw; it says so once
 	{ 1, 83, "EXE", function(vm, a, ctx)
+		local hit = a[2] == 0x4001 and ctx and ctx.struck and ctx.struck[a[1]] -- (whom an attack met: core/bossrun.lua run_callback; its script asks with a zero vector)
+		if hit then setv(vm, slot("obj"), hit[1], hit[2], hit[3], 1); return { slot("obj") } end
 		local o = obj(vm, ctx, a[1])
 		local x, y, z = clean(vm, a[3])
 		local p = o and o.pos or { x = 0, y = 0, z = 0 }
@@ -379,7 +399,7 @@ local DEFS = {
 	------------------------------------------------------------------ the object itself
 	{ 1, 39, "EXE", function(vm, a, ctx) -- obj_unit_arg(obj, n): the spawn argument n (EXE)
 		local o = obj(vm, ctx, a[1])
-		return { o and o.unit_args[a[2]] or 0 }
+		return one(o and o.unit_args[a[2]] or 0)
 	end },
 	{ 1, 110, "EXE", function(vm, a, ctx) -- obj_get_appear_way(obj): how the spawn record has it, -1 none
 		local o = obj(vm, ctx, a[1])
@@ -481,6 +501,7 @@ local DEFS = {
 	-- range 27, the frames after a block or in a roll, a scene. ctx.star(handle) = core/bossrun.lua and its glue. Ours: the boss himself 0
 	{ 1, 225, "EXE", function(vm, a, ctx)
 		local o = obj(vm, ctx, a[1])
+		if o and o.star_until and (o.clock or 0) < o.star_until then return { 1 } end -- (an enemy whose script said so: 1,91, core/bdxcall/mob.lua)
 		return { b(o and ctx.star and ctx.star(o.handle)) }
 	end },
 	-- obj_add_hp(obj, n, a3, a4): class method +0xE8. Ours: an event {"hp", handle, n}; the health is the glue's, and whoever takes the event keeps a
@@ -521,7 +542,8 @@ local DEFS = {
 			-- plan 4 Task 4 fix 1: EXE(obj, 3): action 3 replaces the fall / fly / hop (its step:
 			-- GUESS-light, BossObj.tick: he moves with the other and his own root only); arg 4 bit 0 = it ends by itself
 			-- (BossObj.tick, EXE)
-			BossObj.idle(o) -- fix 2: action 3 is not an air action (no stuck obj_is_air after a detach)
+			BossObj.hang_on(o) -- fix 2: action 3 is not an air action (no stuck obj_is_air after a detach)
+			if on_enemy(ctx, o) then ev(ctx.boss, { "carry", true, a[3], id = BossFight.id_of(ctx.fight, o.handle) }) end
 		end
 	end },
 	-- obj_camera_start(obj, name, other) (plan 4 Task 7b trace): EXE: the name's first 4 chars
@@ -622,17 +644,24 @@ local DEFS = {
 	end },
 	{ 1, 102, "EXE", function(vm, a, ctx) -- obj_detach(obj) -> EXE (its inside not read): ours ends
 		local o = obj(vm, ctx, a[1])                   -- o.attach (plan 4 Task 4 fix 1)
-		if o then o.attach, o.attach_local = nil, nil end
+		if o then let_go(ctx, o) end
+	end },
+	-- obj_is_attach(obj) (EXE: obj+0x6A0). A player on an enemy, by an attach that ends by itself (flags bit 0): over when that enemy's own motion has no range 13 any more
+	-- (EXE; BossObj.begin does it for one that hangs on somebody else's captured motion)
+	{ 1, 161, "EXE", function(vm, a, ctx)
+		local o = obj(vm, ctx, a[1])
+		if o and on_enemy(ctx, o) and band(o.attach[3] or 0, 1) ~= 0 and not BossObj.range_on(ctx.boss.motion, 13) then let_go(ctx, o) end
+		return { b(o and o.attach) }
 	end },
 	{ 1, 57, "EXE", function(vm, a, ctx) -- obj_is_jump(obj): an air action (its flag bit 0)
 		local o = obj(vm, ctx, a[1])
-		return { b(o and o.air) }
+		return one(b(o and o.air))
 	end },
 	{ 1, 60, "EXE", function(vm, a, ctx) -- obj_is_air(obj): BossObj.is_air; a free fighter: as the glue says (core/bossrun.lua o.air)
 		local o = obj(vm, ctx, a[1])
 		return { b(o and (BossObj.is_air(o) or o.airborne ~= nil and not o.capture and o.airborne())) }
 	end },
-	{ 1, 124, "GUESS", function(vm, a, ctx) return { 0 } end }, -- obj_is_entry_fly(obj): EXE not read
+	{ 1, 124, "EXE", function(vm, a, ctx) return { 0 } end }, -- obj_is_entry_fly(obj) (EXE, objentry +0x48 bit 3): no boss of ours; an enemy: core/bdxcall/mob.lua
 	{ 1, 119, "GUESS", function(vm, a, ctx) return { 0 } end }, -- obj_check_step(obj, v, a, b): no step (EXE)
 	-- obj_move_to_space(obj, r, flag) (plan 4 Task 7b trace): EXE: a body sphere grown in steps
 	-- (EXE) up to r through the collision (EXE), the place it is pushed to kept; set only when one was

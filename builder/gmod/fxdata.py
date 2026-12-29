@@ -52,8 +52,9 @@ Output <out>/lua/kh2sora/gen/fx.lua     return { frameHz = 60, elements = { hit,
                       struck player's body
                   layer = { [id] = n }   his elements that ask for a layer of the picture (boss_layers)
                   cap = { [slot] = { {gfr, id}, .. } } } }   frame trigger 1 of his capture motions (DATA roxas.json captures)
-                  ribbon = { [id] = { tex, blend, color = {r, g, b}, tail = { {r, g, b}, .. }, samples, segs, a = {bone, x, y, z}, b = .. } }
+                  ribbon = { [id] = { tex, blend, color = {r, g, b}, tail = { {r, g, b}, .. }, samples, segs, a = {bone, x, y, z}, b = .., on = { {first, last GFR}, .. } or nil } }
                       a Keyblade ribbon (boss_ribbons), drawn from the live bones (core/bossribbon.lua): the recorder has none
+                      several one after the other in one element: on = one for each. + look = { {GFR, r, g, b, a}, .. }, a tail's {r, g, b, a} (ribbon_program)
                   An element that draws nothing is in none of them (one log line names them)
         kb = { [set] = { el = { [id] = "w_ex010_<set>.<id>" },   (kbhit) every Keyblade but the Kingdom Key (gen/fx.lua hit, ..), "n0" = Ultima
                   Weapon (forms.KEYBLADES): 0 appears, 1 hit, 2 finisher, 3 wall; each Keyblade's in a pack of its own, "kb_<set>"
@@ -77,7 +78,7 @@ Output <out>/lua/kh2sora/gen/fx.lua     return { frameHz = 60, elements = { hit,
       push    cm the batch counts further from the camera in depth, - = nearer; its picture stays (kbhit, gmod/fxpush.py); absent = 0;
               {x, y, z} = shifted so along the owner's axes
       flags   PHF2 batch flags: 1 offsets (billboard), 2 sorted, 4 upright, 8 ribbon
-  T = kiseki = { tex, blend, color = {r,g,b}, samples = 8, segs = M, keys = {...} }
+  T = kiseki = { tex, blend, color = {r,g,b[,strength]}, samples = 8, segs = M, keys = {...}, tail = {{r,g,b,strength}, ..} }
       element 10 is a ribbon KH2 builds from the blade's motion at run time: the recording has no shape, so only its first frame
       (texture, blend, vertex colour) is read, as fxbake does. segs = M = the ribbon mesh's segment count (recording: 6 vertices per
       segment; cross-checked with the DPX header word 0 = 2M+2 of W_EX010.a.us; GUESS-light, not traced in the exe); samples = the PPP command byte +0xE of
@@ -558,6 +559,24 @@ def kiseki_table(src, name, tex_name, pax, log):
     return t
 
 
+def kiseki_program(t, src, name, raw, log):
+    """the strength (color's 4th value, only where it is not 255) and the end (tail) of a Keyblade's trail, from its own programs (ribbon_program)"""
+    from . import ppp
+    try:
+        p = ribbon_program(ppp.Pax(raw), KB_TRAIL, ribbon_batches(src.frames(name)))
+        if not p or len(p["look"]) != 1:
+            raise Unlike("it changes while its window is open")
+    except Exception as e:    # noqa: BLE001    (a build without it draws it as before)
+        log("WARNING fx: %s: the trail has full strength and no end of its own (%s: %s)" % (name, type(e).__name__, e))
+        return t
+    a = p["look"][0][4]
+    if a != 255:
+        t["color"] = [*t["color"], a]
+    if p.get("tail"):
+        t["tail"] = p["tail"]
+    return t
+
+
 def clamp_flags(frames_of):
     """texture index -> {(clamp u, clamp v)} over every batch that uses it (frames_of = [frames per element]). More than one setting:
     the Keyblade elements (gen/fx.lua) get one clamped VTF and a log line (write_textures), the packs one VTF per setting
@@ -1009,14 +1028,112 @@ def in_extract(kh2, rel):
         return f.read()
 
 
+def ribbon_batches(frames):
+    """[the ribbon's batch or None] for each frame of an effect with a pppRyjDrawShipolyBone, out of the recording. An effect can hold more than its
+    ribbon (DATA M_EX930.a.us 4, 5, 6: rings and another trail; the ribbon of 5 only from GFR 37 on): the ribbon is then the batch whose points all
+    lie in one place without a width (the recorder has no bones), the longest of them where a young trail does too"""
+    def flat(b):
+        return bool(b[1]) and all(abs(x) < 1e-6 for v in b[1] for x in v[:6])
+    if max((len(f) for f in frames), default=0) > 1:
+        size = max((len(b[1]) for f in frames for b in f if flat(b)), default=0)
+        return [next((b for b in f if len(b[1]) == size and flat(b)), None) for f in frames]
+    return [f[0] if f and f[0][1] else None for f in frames]
+
+
+def ribbon_times(at):
+    """when the ribbon of ribbon_batches() is there: [[first, last] GFR], None = as long as the effect; to the recording's end = 99999 (it may go
+    round)"""
+    on = []
+    for g, b in enumerate(at):
+        if b and on and on[-1][1] == g - 1:
+            on[-1][1] = g
+        elif b:
+            on.append([g, g])
+    if on and on[-1][1] == len(at) - 1:
+        on[-1][1] = 99999
+    whole = len(on) == 1 and on[0][0] <= 1 and on[0][1] >= len(at) - 3
+    return None if whole or not on else on
+
+
+class Unlike(ValueError):
+    """a ribbon's program is not what the recording draws"""
+
+
+BAND_ALPHA = 128         # a ribbon's own alpha at its newest end, 0 at the oldest (EXE, the float at EXE)
+
+
+def ribbon_program(pax, i, at, tail_at=0):
+    """{on, look, tail} of an element's ribbon by its own PPP programs. The recording's band has alpha 0 (EXE writes it by its length), so
+    the strength is the program's (gmod/ppp.py; EXE hands the program's r g b a to the drawing of the model, EXE sums them up:
+    a sum under 0 counts as 255); its frames and colours must be the recording's (at = ribbon_batches()), else Unlike.
+      look   [[GFR, r, g, b, a]] at each change: r g b as `half` has it, a as colour() has it but not cut (KH2's picture has the factor on the
+             product with the ribbon's own fade, so it can be over 255). The band's own corner starts at BAND_ALPHA,
+             so 128 = 255: full at the blade, fading evenly to its end. a 0 = unseen; its ring goes on
+      on     only where several programs draw one ribbon after the other: [[first GFR, last]] of each one's drawn frames. Each program has a ring of
+             samples of its own (EXE fills it as the program first draws), so each starts from nothing. One program that is unseen for
+             a while (B_EX170 7) keeps its ring and is one piece
+      tail   a loop's (tail_at = the frame its recorded end has loop_end at, 0 = none recorded): [[r, g, b, a]], one for each step (2 GFR) after
+             loop_end while it is seen
+    None: several at once, which one row cannot say"""
+    from . import ppp
+    effect = pax.effect(i)
+    strength = lambda c: int(round(BAND_ALPHA / 255 * c[3] / ppp.TO_COLOUR * COLOR_SCALE * 255))   # noqa: E731
+    byte = lambda x: min(255, x * 2)   # noqa: E731    a white corner x the particle's colour, 128 = 1.0, as the recorder has it (cut at 1.0)
+    pl = ppp.Player(effect, element=pax.element(i))
+    for _ in at:
+        if pl.frame() is None:
+            break
+    on, seen, called = {}, {}, {}
+    for g, prog, c in pl.blades:
+        if g < len(at):
+            called[g] = c
+            if c[3]:
+                seen.setdefault(g, []).append(c)
+                on.setdefault(prog, [g, g])[1] = g
+    on = sorted(on.values())
+    if any(b[0] <= a[1] for a, b in zip(on, on[1:])):
+        return None
+    rec = {g: rgba(b[1][0])[:3] for g, b in enumerate(at) if b}
+    if not rec or set(rec) != set(seen) or any(max(abs(byte(x) - y) for x, y in zip(seen[g][0], c)) > 1 for g, c in rec.items()):
+        raise Unlike("its program is not what the recording draws")
+    look = []
+    if len(on) > 1:
+        for g, c in sorted(rec.items()):
+            now = [*c, strength(seen[g][0])]
+            if not look or look[-1][1:] != now or any(g == a for a, _ in on):
+                look.append([g, *now])
+        return {"on": on, "look": look}
+    for g in range(min(rec), len(at)):      # (one program: also when it is unseen, and after its end)
+        now = [*rec[g], strength(called[g])] if g in rec else [*look[-1][1:4], 0]
+        if not look or look[-1][1:] != now:
+            look.append([g, *now])
+    if not effect.flags & 1:
+        return {"look": look}
+    if look[-1][0] >= len(at) // 2:
+        raise Unlike("its loop changes from round to round")
+    pl, tail, end = ppp.Player(effect, element=pax.element(i)), [], tail_at or len(at) // 4 * 2
+    for _ in range(end):
+        pl.frame()
+    pl.loop_end()
+    while len(tail) < 300 and pl.frame() is not None and pl.frame() is not None:    # (frames end, end + 1: the first still has the loop's look)
+        c = next((c for g, _p, c in reversed(pl.blades) if g == pl.calls), None)
+        if c is None or not c[3]:
+            break
+        tail.append([*map(byte, c[:3]), strength(c)])
+    return {"look": look, "tail": tail}
+
+
 def boss_ribbons(src, kh2, boss, d, tex_name, log, hand=None):
     """{element id: row} of a boss's Keyblade ribbons (PAX flag 0x10000, pppRyjDrawShipolyBone): what core/bossribbon.lua needs to draw
     them from his live bones. The look is the recording's (its shape is one point with alpha 0: the recorder has no bones):
       tex, blend, color   its first drawn frame; segs = vertices / 6 of it
-      tail                the colours after loop_end, one for each change
+      tail                the colours after loop_end, one for each step (2 GFR); with their strength when they are the program's (ribbon_program)
+      look                its colour and strength at each change (ribbon_program)
       samples             PPP command 200's key byte +0xE
       a, b                the inner / outer point in its bone's own axes, KH cm (EXE): x = k x L, k = the PAX row's +0x44 /
                           +0x48, bones +0x40 / +0x42, L = that joint's +0x1C in the .mdlx; + the row's off (a) / rot (b) when +0x4C is set
+      on                  when it is there: each of several one after the other in one element (ribbon_program), or a mob's that is
+                          shorter than its effect (ribbon_times)
     hand = "light" / "dark": that Keyblade's own file instead (D-BOSS-55)"""
     from . import kbtrail, ppp
     file, els, tails = (boss_file(boss, hand), *((d["kb"][hand], d["kbtail"][hand]) if hand else (d["el"], d["tail"])))
@@ -1030,11 +1147,20 @@ def boss_ribbons(src, kh2, boss, d, tex_name, log, hand=None):
         if i not in pax.elements or not struct.unpack_from("<I", pax.element(i), 0x10)[0] & RIBBON_FLAG:
             continue
         keys = next((c.keys for g in pax.effect(i).programs for c in g.commands if c.id == PPP_SHIPOLY_BONE), None)
-        look = next((f[0] for f in src.frames(n, 60) if f and f[0][1]), None)
+        at = ribbon_batches(src.frames(n))
+        look = next((b for b in at if b), None)
         draws = boss_batches(look[0]) if look else None
         if not keys or not draws:
             log("WARNING fx: %s: no ribbon %d: %s" % (boss, i, "no drawn frame in the recording" if keys else "no PPP command 200 in it"))
             continue
+        own, several = {}, sum(any(c.id == PPP_SHIPOLY_BONE for c in g.commands) for g in pax.effect(i).programs) > 1
+        try:
+            own = ribbon_program(pax, i, at, int(tails[i].partition("~")[2]) if i in tails else 0) or {}
+        except Unlike as e:
+            if several:
+                log("WARNING fx: %s: no ribbon %d: its pieces are not where the recording draws them" % (boss, i))
+                continue
+            log("WARNING fx: %s: ribbon %d keeps its first colour: %s" % (boss, i, e))
         (b, vs), tail = look, []
         rgb = lambda v: list(rgba(v)[:3])   # noqa: E731
         if i in tails:
@@ -1052,6 +1178,12 @@ def boss_ribbons(src, kh2, boss, d, tex_name, log, hand=None):
             ends.append({"bone": bone, "x": round(k * kbtrail.joint_len(mdlx, bone) + x, 4), "y": round(y, 4), "z": round(z, 4)})
         out[i] = {"tex": tex_name(b[0], bool(b[12]), bool(b[13])) if b[0] < 0xFFFE else None, "blend": draws[-1][1], "color": rgb(vs[0]), "half": True, "tail": tail,
                   "samples": keys[0][1][SHIPOLY_SAMPLES], "segs": len(vs) // 6, "a": ends[0], "b": ends[1]}
+        if own.get("tail") and tail and [t[:3] for t in own["tail"]] != tail:
+            log("WARNING fx: %s: ribbon %d keeps its recorded end: its program's is another" % (boss, i))
+            del own["tail"]
+        out[i].update(own)
+        if "on" not in own and roster.is_mob(boss) and ribbon_times(at):
+            out[i]["on"] = ribbon_times(at)
     return out
 
 
@@ -1091,6 +1223,7 @@ def boss_hits(kh2, boss, d, low=1, hand=None):
     +8 has bit (n - 1) of its high word and `low`: 1 = he is hurt, 4 = he takes no hurt (EXE);
     0x400 = what burns on the struck player's own body, bound to it, an earlier one let go; 0x800 = the same for anybody else, not exported: a boss here
     hits only players (Axel: 51); EXE).
+    0x10 = two attacks met and this one's owner has it (EXE; the Large Body's belly: 11).
     hand: of what that Keyblade of his hits (its own file: attack_set_obj_pax)"""
     from . import ppp
     aus, out = in_extract(kh2, boss_file(boss, hand) + ".a.us"), {}
@@ -1160,7 +1293,7 @@ def kb_index(src, kh2, names, packed, tex_name, log):
             clamps = next(iter(sorted(c for _i, c in src.clamps(n, 2))), (False, False))
             t = kiseki_table(src, n, lambda i, c=clamps: tex_name(i, *c), kiseki_pax(raw) if raw else None, log)
             if t is not None:
-                row["trail"] = t
+                row["trail"] = kiseki_program(t, src, n, raw, log) if raw else t
         out[st] = row
     return out
 
@@ -1336,6 +1469,7 @@ def build_drive(src, bake, out, base_clamps, log, kh2=None):
             screen = boss_screen(kh2, b, d, index["pack_of"])
             for k, v in (("ribbon", ribbons), ("screen", screen), ("layer", boss_layers(kh2, b, d)),
                          ("hit", boss_hits(kh2, b, d)), ("hit_off", boss_hits(kh2, b, d, 4)), ("hit_body", boss_hits(kh2, b, d, 0x400)),
+                         ("hit_guard", boss_hits(kh2, b, d, 0x10)),
                          ("kbribbon", hands(lambda h: boss_ribbons(src, kh2, b, d, tex_name, log, h))),
                          ("kbhit", hands(lambda h: boss_hits(kh2, b, d, 1, h)))):
                 if v:
@@ -1373,11 +1507,12 @@ def build(bake, out, work, kh2=None, vtfs=False, log=print):
     if not present:
         log("WARNING kh2sora build: fx: the recording holds none of the Keyblade elements: no Keyblade effects")
         return "no fx"
-    pax = None
+    pax, kraw = None, None
     pfile = kh2_effect_file(kh2) if kh2 else None
     if pfile:
         with open(pfile, "rb") as f:
-            pax = kiseki_pax(f.read())
+            kraw = f.read()
+        pax = kiseki_pax(kraw)
         if pax is None:
             log(f"WARNING fx: {pfile}: element 10's command table is not as read (fx-research-B 1.2): kiseki gets no samples / keys")
     else:
@@ -1394,7 +1529,7 @@ def build(bake, out, work, kh2=None, vtfs=False, log=print):
         if k == KISEKI:
             t = kiseki_table(src, n, tex_name, pax, log)
             if t is not None:
-                elements[k] = t
+                elements[k] = kiseki_program(t, src, n, kraw, log) if kraw else t
                 all_frames.append(src.frames(n, 2))
             continue
         _off, _nf, _bone, pf = src.effects[n]

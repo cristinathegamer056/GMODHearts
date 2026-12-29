@@ -243,16 +243,21 @@ end
 local function voice(ply, n, at, tbl)
 	if not cvVoice:GetBool() then return nil, "off" end
 	tbl = tbl or data
+	local pri -- another row speaks for this one: with this one's priority (Quick Run's 0 under the roll's shout, DATA vtbl 36 / 7)
 	if data.roxas_vtbl and KH2Sora.CharacterOf and KH2Sora.CharacterOf(ply) == "roxas" then
 		roxas = roxas or { vtbl = data.roxas_vtbl, files = data.files }
-		n = Character.voice_row(n, tbl.vtbl and tbl.vtbl[n], data.roxas_vtbl)
-		if not n then return nil, "silent" end
+		local own = tbl.vtbl and tbl.vtbl[n]
+		local his = Character.voice_row(n, own, data.roxas_vtbl)
+		if not his then return nil, "silent" end
+		if his ~= n then pri = own.pri or 0 end
+		n = his
 		tbl = roxas
 	else
 		tbl = spoken(ply, tbl)
 	end
 	local row = voiceRow(n, tbl)
 	if not row then return nil, "silent" end
+	if pri then row = { pri = pri, choices = row.choices } end
 	local key = SndVoice.play(stOf(ply).voice, row, tbl, CurTime())
 	if not key then return nil, "silent" end
 	-- CHAN_VOICE: cuts this Sora's previous bark (priority override); a key this client has no clip for plays nothing
@@ -318,7 +323,7 @@ end
 function Sound.clip(key)
 	if not (cvFeature and cvFeature:GetBool()) or not check() then return nil end
 	local f = data.files[key]
-	local path = f and SndVariant.pick(f)
+	local path = f and f.dur ~= 0 and SndVariant.pick(f) -- (0: an empty sound of the disc, one sample long: DATA se262.seb cues 0 to 3)
 	if not path then return nil end
 	return path, (f.vol or 1) * cvGain:GetFloat(), f.dur or 0, f.loop == true
 end

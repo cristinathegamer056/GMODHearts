@@ -428,6 +428,7 @@ class Player:
         self.births, self.only = [], None           # Particle.root of every ball so far; only = (from, to): draws nothing but the balls born then, () = nothing but the source (gmod/fxround.py)
         self.widths = False                         # a ribbon whose way has no length (its owner stands still) keeps its width all the same, to any side
         self.whole = False                          # a ribbon the recorder cannot place is drawn all the same, not marked LEFT_OUT (boss/roster.py whole)
+        self.blades = []                            # (call, program number, rgba 128 = 1.0) of every blade's band, unseen ones too: the recording has no alpha of it
         self.wait, self.fresh = F(0), True
         self.place(*struct.unpack("<9f", element[0x1C:0x40]) if element else (0, 0, 0, 0, 0, 0, 1, 1, 1))
         if element:
@@ -1272,6 +1273,7 @@ def _draw_blade(pl, p, c, k, step, out):
     The element's own place and size do not count: KH2 lays the band out with a matrix of size 1 (EXE) between the two
     points a row with flag 0x10000 brings (EXE). Many such rows have size 0 (Roxas' 19 / 20)"""
     number, rgba = struct.unpack_from("<i", k, 4)[0], p.rgba(c.work[0])
+    pl.blades.append((pl.calls, pl.slots.index(p.slot), tuple(rgba)))
     if number != 0xFFFF and rgba[3]:
         mdl = pl.dpd.model(number)
         for tex, ids, _uv, col in mdl.parts:
@@ -1685,17 +1687,21 @@ def _model_drop_step(d, k, down, alpha):
 
 def _mega_birth_model(pl, p, c, k, step, out):
     """EXE (the drops), EXE (their pictures)"""
-    # colours that move by themselves, a source that does not turn, a source kind above 9, axes of the camera: known from the exe, but no
-    # file we play uses them. Byte 0x0D shifts the draw in depth (OWN_PUSH). Byte 0x106: a drop's place goes through the owner's matrix of its
+    # byte 9 (flag 0x200 of the draw), a source kind above 8, an odd one with byte 0x106, axes of the camera: known from the exe, but no file we play uses them. An odd
+    # source kind (the Armored Knight's 17, the Dancer's 10): the models stand along the owner's second axis and turn to the camera, without his size
+    # (EXE: EXE, three axes of length 1 that EXE makes of it); their places are the owner's as ever. Byte 0x0D shifts the draw in depth (OWN_PUSH). Byte 0x106: a drop's place goes through the owner's matrix of its
     # birth, its axes through the one of now; ours stands still, so only the age says it, and the addon then turns the axes back too.
     # Byte 0x0B asks the PC's draw for lights (EXE flag 0x100): the recordings of bex390.18 / .40 have the plain colours all the same.
     # Bytes 0x0C and 0x10A only change the GS depth / alpha test of the draw (EXE): a recording has neither
-    if k[0x101] or k[9] or k[0x26] in (1, 3, 5, 7) or k[0x26] > 8 or p.faces:
+    if k[9] or k[0x26] > 8 or k[0x26] & 1 and k[0x106] or p.faces:
         raise Unsupported("a fountain of models with %s" % bytes(k[8:14] + k[0x26:0x27] + k[0x101:0x107]).hex(" "))
     st = p.pool.get(c.work[2])
     if st is None:
         st = p.pool[c.work[2]] = {"drops": [None] * struct.unpack_from("<H", k, 0x1C)[0], "wait": 0, "point": 0,
                                   "down": norm(np.array(struct.unpack_from("<3f", k, 0xD0), F))}
+        if k[0x101]:    # each drop's own colour on top of the source's: how much, its speed (32 bytes a drop; the Aerial Knocker's 12)
+            st["paint"] = [None] * len(st["drops"])
+    paints = st.get("paint")
     base, drops = p.rgba(c.work[1]), st["drops"]
     if step:
         each, every = struct.unpack_from("<2H", k, 0x1E)
@@ -1703,9 +1709,17 @@ def _mega_birth_model(pl, p, c, k, step, out):
         n = 0
         for i, d in enumerate(drops):
             if d is not None and d.life:
-                _model_drop_step(d, k, st["down"], base[3])
+                alpha = base[3]
+                if paints:                          # EXE
+                    own, move = paints[i]
+                    own += move
+                    move += np.frombuffer(k, "<f4", 4, 0x38)
+                    alpha = min(int(own[3]) + alpha, 255)
+                _model_drop_step(d, k, st["down"], alpha)
             elif every <= st["wait"] and n < each:
                 d = drops[i] = _model_drop(pl, p, k, base[3], st)
+                if paints:                          # both start anew with it (EXE)
+                    paints[i] = np.zeros(4, F), np.frombuffer(k, "<f4", 4, 0x28).astype(F)
                 d.age0 = pl.calls if k[0x106] else None
                 n += 1
         if n:
@@ -1713,9 +1727,11 @@ def _mega_birth_model(pl, p, c, k, step, out):
     number, = struct.unpack_from("<i", k, 4)
     if number == 0xFFFF:
         return
-    for d in drops:
+    stands = k[0x26] in (1, 3, 5, 7)
+    for i, d in enumerate(drops):
         if d is None or not d.life:
             continue
+        more = [int(x) for x in paints[i][0]] if paints else (0, 0, 0, 0)
         m = d.axes if k[0x105] else np.eye(3, dtype=F)
         if d.turn.any():
             r = np.eye(3, dtype=F)
@@ -1724,11 +1740,13 @@ def _mega_birth_model(pl, p, c, k, step, out):
                 r = (_turn(axis, F(math.sin(a)), F(math.cos(a))) @ r).astype(F)
             m = (m @ r).astype(F)
         # the drop's axes are the owner's, only its place goes through the particle's matrix too (EXE)
-        m = (pl.rot @ (m * d.size[None, :]).astype(F)).astype(F)
-        rgba = [min(max(d.tint[i] + base[i], 0), 255) for i in range(3)]
-        rgba.append(min(max(int(F(F(d.tint[3]) + F(base[3])) - d.dim) if d.dim < 1e9 else 0, 0), 0x7F))
+        m = (m * d.size[None, :]).astype(F)
+        if not stands:
+            m = (pl.rot @ m).astype(F)
+        rgba = [min(max(d.tint[j] + base[j] + more[j], 0), 255) for j in range(3)]
+        rgba.append(min(max(int(F(F(d.tint[3]) + F(base[3])) - d.dim) + more[3] if d.dim < 1e9 else 0, 0), 0x7F))
         at = pl.world((p.rot @ d.pos + p.pos).astype(F))
-        _model(pl, p, out, number, rgba, k[8], (float(d.slide[0]), float(d.slide[1])), draw=(WORLD, m, at), since=d.age0)
+        _model(pl, p, out, number, rgba, k[8], (float(d.slide[0]), float(d.slide[1])), draw=(pl.upright if stands else WORLD, m, at), since=d.age0)
 
 
 # ---- trails: pictures in a row along the way a particle went

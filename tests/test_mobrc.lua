@@ -177,7 +177,8 @@ end)
 -- ---- the player's own files
 local dir = os.getenv("KH2SORA_MOB_GEN")
 for _, k in ipairs(MobRows.LIST) do
-	local load = dir and next(MobRows.ROWS[k].cmds) and loadfile(dir .. "/boss_" .. k .. ".lua")
+	-- (the Large Body offers in his slide at who is far, the Thruster when its blow was blocked: tests/test_mobs2play.lua plays both)
+	local load = dir and k ~= "largebody" and k ~= "thruster" and next(MobRows.ROWS[k].cmds) and loadfile(dir .. "/boss_" .. k .. ".lua")
 	if load then
 		check.run("real data, " .. k .. ": its command reaches who presses, and he is free again", function()
 			local def, why = MobGen.def(k, setfenv(load, {})())
@@ -209,5 +210,5 @@ for _, k in ipairs(MobRows.LIST) do
 			check.eq((n or 0) > 0 and n < 600, true, "held " .. tostring(n))
 			print(("  %s: offered in frame %s, held %s frames"):format(k, tostring(at), tostring(n)))
 		end)
-	else print("SKIP real data " .. k .. (dir and " (no table or no command)" or " (KH2SORA_MOB_GEN not set)")) end
+	else print("SKIP real data " .. k .. (dir and " (no table, no command, or in test_mobs2play.lua)" or " (KH2SORA_MOB_GEN not set)")) end
 end

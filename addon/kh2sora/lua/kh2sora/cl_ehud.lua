@@ -110,7 +110,7 @@ hook.Add("HUDPaint", "kh2sora_ehud", function()
 		if not HudSeq.quads(d, SEQ, AG.ghost, gf)[1] then Ehud.ghost_end(st) end -- past its last frame (90; it waits at 100)
 		HudSeq.advance(ghostSt, FrameTime())
 	end
-	local v = Ehud.view(st, view)
+	local v = Ehud.view(st, view, rec == boss)
 	if ev and cvDebug and cvDebug:GetBool() then
 		dbg("EHUD target=%s hp=%d max=%d bars=%d len=%d", tostring(ent), st.hp, st.max, v.bars, v.len)
 	end

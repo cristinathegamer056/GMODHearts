@@ -7,6 +7,7 @@
 //   sorabake obj <model.bin> <pose.bin> <slot> <frame> <out.obj>   skins like the runtime does (checks both files)
 //   sorabake bind [sora_bind.txt]     Sora's bind (rest) pose per bone: parent, depth, kids, verts, world pos, idle pos
 //   sorabake ragmap [sora_ragmap.h]   Sora skeleton (parents, bind pos) + Sora -> Link joint map for the ragdoll retarget
+//   sorabake atan2 <y> <x> <q>       the emulator's arc tangent alone, as hex (shared/EmuMend.cs; no KH2 needed)
 //   sorabake view <model.bin> <pose.bin> <slot> <frame|-1=bind> <out.png>   software render + ragmap segments overlay
 // Inputs: KH2 extract P_EX100.mdlx/.mset (kh2_sixth), 00battle.bin + 03system.bin (kh2_first).
 // sora_motion.bin (little-endian), magic 'SKRM' v1:
@@ -22,6 +23,11 @@
 using OpenKh.Kh2;
 using System; using System.Collections.Generic; using System.IO; using System.Linq; using System.Text;
 
+if (args.Length == 4 && args[0] == "atan2") {
+    float A(int i) => float.Parse(args[i], System.Globalization.CultureInfo.InvariantCulture);
+    Console.WriteLine($"{BitConverter.SingleToInt32Bits(EmuMend.Atan2(A(1), A(2), A(3))):x8}");
+    return;
+}
 string Kh2 = Environment.GetEnvironmentVariable("SORABAKE_KH2");   // KH2 extract root (OpenKH IdxImg layout kh2_first..kh2_sixth/{original,remastered}); required
 if (string.IsNullOrEmpty(Kh2)) { Console.Error.WriteLine("sorabake: set SORABAKE_KH2 to the KH2 extract root"); Environment.Exit(2); }
 // (s68 helper VALOR BAKE) env knobs for a Drive Form bake; every one unset = the base Sora bake, byte-identical:
@@ -120,14 +126,14 @@ case "rxbones": {   // (s109) skeleton comparison Roxas vs Sora: counts + world 
         var bar = Bar.Read(new MemoryStream(File.ReadAllBytes(ObjFile(nm, "mdlx"))));
         var md = OpenKh.Kh2.Models.ModelSkeletal.Read(bar.First(e => e.Type == Bar.EntryType.Model).Stream);
         System.Numerics.Matrix4x4 Lc(OpenKh.Kh2.Models.ModelCommon.Bone b) =>
-            System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * System.Numerics.Matrix4x4.CreateRotationX(b.RotationX) *
-            System.Numerics.Matrix4x4.CreateRotationY(b.RotationY) * System.Numerics.Matrix4x4.CreateRotationZ(b.RotationZ) *
+            System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * WinTrig.RotX(b.RotationX) *
+            WinTrig.RotY(b.RotationY) * WinTrig.RotZ(b.RotationZ) *
             System.Numerics.Matrix4x4.CreateTranslation(b.TranslationX, b.TranslationY, b.TranslationZ);
         var Wd = new System.Numerics.Matrix4x4[md.Bones.Count];
         for (int b = 0; b < Wd.Length; b++) Wd[b] = Lc(md.Bones[b]) * (md.Bones[b].ParentIndex >= 0 ? Wd[md.Bones[b].ParentIndex] : System.Numerics.Matrix4x4.Identity);
         Console.WriteLine($"{nm}: bones {md.Bones.Count} groups {md.Groups.Count} verts {md.Groups.Sum(g => g.Mesh.Vertices.Count)}; entries: " + string.Join(",", bar.Select(e => e.Name + ":" + e.Type)));
         var mm = Bar.Read(new MemoryStream(File.ReadAllBytes(ObjFile(nm, "mset")))).ToList();
-        var M0 = new OpenKh.Kh2Anim.Mset.MsetIndir(mm).GetAnb(0).GetAnimProvider(new MemoryStream(File.ReadAllBytes(ObjFile(nm, "mdlx")))).ProvideMatrices(0);
+        var M0 = new OpenKh.Kh2Anim.Mset.MsetIndir(mm).GetAnb(0).Provider(new MemoryStream(File.ReadAllBytes(ObjFile(nm, "mdlx")))).ProvideMatrices(0);
         Console.WriteLine($"  slot0 matrices {M0.Length}; mset entries {mm.Count}");
         foreach (int b in new[] { 0, 1, 2, 25, 86, 178 }) if (b < Wd.Length) Console.WriteLine($"  bone {b} parent {md.Bones[b].ParentIndex} bind ({Wd[b].Translation.X:F1} {Wd[b].Translation.Y:F1} {Wd[b].Translation.Z:F1})");
         // hands: highest |x| bones near y of the arms
@@ -141,8 +147,8 @@ case "kbexport": {   // (s110 logo) kbexport <obj name> <out dir>: a model at it
     var mt = ModelTexture.Read(bar.First(e => e.Type == Bar.EntryType.ModelTexture).Stream);
     Directory.CreateDirectory(args[2]);
     System.Numerics.Matrix4x4 Lc(OpenKh.Kh2.Models.ModelCommon.Bone b) =>
-        System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * System.Numerics.Matrix4x4.CreateRotationX(b.RotationX) *
-        System.Numerics.Matrix4x4.CreateRotationY(b.RotationY) * System.Numerics.Matrix4x4.CreateRotationZ(b.RotationZ) *
+        System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * WinTrig.RotX(b.RotationX) *
+        WinTrig.RotY(b.RotationY) * WinTrig.RotZ(b.RotationZ) *
         System.Numerics.Matrix4x4.CreateTranslation(b.TranslationX, b.TranslationY, b.TranslationZ);
     var Wd = new System.Numerics.Matrix4x4[md.Bones.Count];
     for (int b = 0; b < Wd.Length; b++) Wd[b] = Lc(md.Bones[b]) * (md.Bones[b].ParentIndex >= 0 ? Wd[md.Bones[b].ParentIndex] : System.Numerics.Matrix4x4.Identity);
@@ -173,8 +179,8 @@ case "rxtree": {   // (s110) dump bones lo..hi of a model (args: model lo hi): a
     var bar = Bar.Read(new MemoryStream(File.ReadAllBytes(ObjFile(args[1], "mdlx"))));
     var md = OpenKh.Kh2.Models.ModelSkeletal.Read(bar.First(e => e.Type == Bar.EntryType.Model).Stream);
     System.Numerics.Matrix4x4 Lc(OpenKh.Kh2.Models.ModelCommon.Bone b) =>
-        System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * System.Numerics.Matrix4x4.CreateRotationX(b.RotationX) *
-        System.Numerics.Matrix4x4.CreateRotationY(b.RotationY) * System.Numerics.Matrix4x4.CreateRotationZ(b.RotationZ) *
+        System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * WinTrig.RotX(b.RotationX) *
+        WinTrig.RotY(b.RotationY) * WinTrig.RotZ(b.RotationZ) *
         System.Numerics.Matrix4x4.CreateTranslation(b.TranslationX, b.TranslationY, b.TranslationZ);
     var Wd = new System.Numerics.Matrix4x4[md.Bones.Count];
     for (int b = 0; b < Wd.Length; b++) Wd[b] = Lc(md.Bones[b]) * (md.Bones[b].ParentIndex >= 0 ? Wd[md.Bones[b].ParentIndex] : System.Numerics.Matrix4x4.Identity);
@@ -187,8 +193,8 @@ case "rxgrip": {   // (s110) rxgrip <jointA,jointB,..> <palmBones csv> <slot>...
     byte[] mdlxB = File.ReadAllBytes(mdlxPath), msetB = File.ReadAllBytes(msetPath), kbMdlxB = File.ReadAllBytes(kbMdlxPath), kbMsetB = File.ReadAllBytes(kbMsetPath);
     foreach (var sl in args.Skip(3).Select(int.Parse)) {
         var s = Load(sl); if (s == null) { Console.WriteLine($"slot {sl}: none"); continue; }
-        var p = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetB)).ToList()).GetAnb(sl).GetAnimProvider(new MemoryStream(mdlxB));
-        var kp = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kbMsetB)).ToList()).GetAnb(sl).GetAnimProvider(new MemoryStream(kbMdlxB));
+        var p = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetB)).ToList()).GetAnb(sl).Provider(new MemoryStream(mdlxB));
+        var kp = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kbMsetB)).ToList()).GetAnb(sl).Provider(new MemoryStream(kbMdlxB));
         var sum = new double[cands.Length]; var mx = new double[cands.Length]; int n = 0;
         for (int f = 0; f <= s.Frames; f++) {
             var M = p.ProvideMatrices(f == 0 ? (Seek ? s.Start : 0) : 1.0); var K = kp.ProvideMatrices(f == 0 ? (Seek ? KbStart(sl) : 0) : 1.0);
@@ -220,8 +226,8 @@ case "slots": {   // (s110) slots <msetName>: every non-empty mset entry (slot, 
     break; }
 case "rxmap": {   // (s110) Sora (P_EX100) -> Roxas (P_EX110) bone map by bind world position + parent consistency
     System.Numerics.Matrix4x4 Lc(OpenKh.Kh2.Models.ModelCommon.Bone b) =>
-        System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * System.Numerics.Matrix4x4.CreateRotationX(b.RotationX) *
-        System.Numerics.Matrix4x4.CreateRotationY(b.RotationY) * System.Numerics.Matrix4x4.CreateRotationZ(b.RotationZ) *
+        System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * WinTrig.RotX(b.RotationX) *
+        WinTrig.RotY(b.RotationY) * WinTrig.RotZ(b.RotationZ) *
         System.Numerics.Matrix4x4.CreateTranslation(b.TranslationX, b.TranslationY, b.TranslationZ);
     List<OpenKh.Kh2.Models.ModelCommon.Bone> Bn(string n) => OpenKh.Kh2.Models.ModelSkeletal.Read(Bar.Read(new MemoryStream(File.ReadAllBytes(ObjFile(n, "mdlx")))).First(e => e.Type == Bar.EntryType.Model).Stream).Bones.Cast<OpenKh.Kh2.Models.ModelCommon.Bone>().ToList();
     System.Numerics.Matrix4x4[] Wd(List<OpenKh.Kh2.Models.ModelCommon.Bone> bs) { var w = new System.Numerics.Matrix4x4[bs.Count]; for (int b = 0; b < w.Length; b++) w[b] = Lc(bs[b]) * (bs[b].ParentIndex >= 0 ? w[bs[b].ParentIndex] : System.Numerics.Matrix4x4.Identity); return w; }
@@ -393,7 +399,7 @@ void Info(int slot) {
 void Emu(int slot, int frames) {
     var s = Load(slot);
     var anb = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(File.ReadAllBytes(msetPath))).ToList()).GetAnb(slot);   // (fresh streams: Load read them)
-    var p = anb.GetAnimProvider(new MemoryStream(File.ReadAllBytes(mdlxPath)));
+    var p = anb.Provider(new MemoryStream(File.ReadAllBytes(mdlxPath)));
     if (frames < 0) frames = s.Frames;
     Console.WriteLine($"emu frames {p.FrameCount} loop {p.FrameLoop} end {p.FrameEnd} fps {p.FramePerSecond}");
     var M = p.ProvideMatrices(0);
@@ -559,8 +565,8 @@ Func<int, System.Numerics.Vector4, (int bone, System.Numerics.Vector4 p)> Rebind
                     } else {
                         // minimal rotation u -> v
                         var ax = System.Numerics.Vector3.Cross(u, v); float sn = ax.Length(), cs = System.Numerics.Vector3.Dot(u, v);
-                        if (sn > 1e-6f) R = System.Numerics.Matrix4x4.CreateFromAxisAngle(ax / sn, MathF.Atan2(sn, cs));
-                        else if (cs < 0) R = System.Numerics.Matrix4x4.CreateFromAxisAngle(Math.Abs(u.Y) < 0.9f ? System.Numerics.Vector3.UnitY : System.Numerics.Vector3.UnitX, MathF.PI);
+                        if (sn > 1e-6f) R = WinTrig.AxisAngle(ax / sn, WinTrig.Atan2(sn, cs));
+                        else if (cs < 0) R = WinTrig.AxisAngle(Math.Abs(u.Y) < 0.9f ? System.Numerics.Vector3.UnitY : System.Numerics.Vector3.UnitX, MathF.PI);
                     }
                     if ((System.Numerics.Vector3.TransformNormal(u, R) - v).Length() > 1e-3f) throw new Exception($"rebind: seg {k}: rotation check failed");
                     if (sg.mode == 2) S = System.Numerics.Matrix4x4.CreateScale(lv / lu);
@@ -856,7 +862,7 @@ void Model(string outPath) {
 //           the root move of sora_motion.bin (translation + yaw relative to frame 0) taken out: drawn at the entity,
 //           which the runtime moves by that same root delta, it lands where KH2 draws it.
 System.Numerics.Matrix4x4 RootAt(Slot s, int f) =>
-    System.Numerics.Matrix4x4.CreateRotationY(s.Eval(4, s.Start + f)) *
+    WinTrig.RotY(s.Eval(4, s.Start + f)) *
     System.Numerics.Matrix4x4.CreateTranslation(s.Eval(6, s.Start + f), s.Eval(7, s.Start + f), s.Eval(8, s.Start + f));
 
 int KbStart(int slot) => KbStartOf(kbMsetPath, slot);
@@ -877,14 +883,14 @@ void Pose(string outPath, List<int> only) {
     var msetBytes = File.ReadAllBytes(msetPath); var mdlxBytes = File.ReadAllBytes(mdlxPath);
     var kbMsetBytes = File.ReadAllBytes(kbMsetPath); var kbMdlxBytes = File.ReadAllBytes(kbMdlxPath);
     var kbEntries = Bar.Read(new MemoryStream(kbMsetBytes)).ToList();
-    var kbAt = (int slot) => new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kbMsetBytes)).ToList()).GetAnb(slot).GetAnimProvider(new MemoryStream(kbMdlxBytes));
+    var kbAt = (int slot) => new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kbMsetBytes)).ToList()).GetAnb(slot).Provider(new MemoryStream(kbMdlxBytes));
     var kbIdle = kbAt(0).ProvideMatrices(0);   // slots without a Keyblade motion: A000's first pose (the grip at rest)
     int nbK = OpenKh.Kh2.Models.ModelSkeletal.Read(Bar.Read(new MemoryStream(kbMdlxBytes)).First(e => e.Type == Bar.EntryType.Model).Stream).Bones.Count;
     int nb = nbS + nbK;
     // (s68) the second weapon chain (SORABAKE_KB2_*): same rules as the first, hung on Kb2Parent, bones after it
     byte[] kb2MsetBytes = kb2MsetPath != null ? File.ReadAllBytes(kb2MsetPath) : null, kb2MdlxBytes = kb2MdlxPath != null ? File.ReadAllBytes(kb2MdlxPath) : null;
     var kb2Entries = kb2MsetBytes != null ? Bar.Read(new MemoryStream(kb2MsetBytes)).ToList() : null;
-    var kb2At = (int slot) => new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kb2MsetBytes)).ToList()).GetAnb(slot).GetAnimProvider(new MemoryStream(kb2MdlxBytes));
+    var kb2At = (int slot) => new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kb2MsetBytes)).ToList()).GetAnb(slot).Provider(new MemoryStream(kb2MdlxBytes));
     int nbK2 = kb2MdlxBytes != null ? OpenKh.Kh2.Models.ModelSkeletal.Read(Bar.Read(new MemoryStream(kb2MdlxBytes)).First(e => e.Type == Bar.EntryType.Model).Stream).Bones.Count : 0;
     var kb2Idle = kb2MdlxBytes != null ? kb2At(0).ProvideMatrices(0) : null;
     nb += nbK2;
@@ -895,7 +901,7 @@ void Pose(string outPath, List<int> only) {
     var sw = System.Diagnostics.Stopwatch.StartNew();
     foreach (var s in slots) {
         var anb = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetBytes)).ToList()).GetAnb(s.Index);
-        var p = anb.GetAnimProvider(new MemoryStream(mdlxBytes));
+        var p = anb.Provider(new MemoryStream(mdlxBytes));
         bool hasKb = s.Index < kbEntries.Count && kbEntries[s.Index].Stream.Length > 0;
         var kp = hasKb ? kbAt(s.Index) : null;
         if (!hasKb) noKb.Add($"{s.Index} {s.Name}");
@@ -949,11 +955,11 @@ void KbInfo() {
     var bar = Bar.Read(new MemoryStream(File.ReadAllBytes(mdlxPath)));
     var sora = OpenKh.Kh2.Models.ModelSkeletal.Read(bar.First(e => e.Type == Bar.EntryType.Model).Stream);
     var anb = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(File.ReadAllBytes(msetPath))).ToList()).GetAnb(0);
-    var M = anb.GetAnimProvider(new MemoryStream(File.ReadAllBytes(mdlxPath))).ProvideMatrices(0);
+    var M = anb.Provider(new MemoryStream(File.ReadAllBytes(mdlxPath))).ProvideMatrices(0);
     Console.WriteLine($"sora bones {sora.Bones.Count}, matrices {M.Length}");
     System.Numerics.Matrix4x4 Loc(OpenKh.Kh2.Models.ModelCommon.Bone b) =>
-        System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * System.Numerics.Matrix4x4.CreateRotationX(b.RotationX) *
-        System.Numerics.Matrix4x4.CreateRotationY(b.RotationY) * System.Numerics.Matrix4x4.CreateRotationZ(b.RotationZ) *
+        System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * WinTrig.RotX(b.RotationX) *
+        WinTrig.RotY(b.RotationY) * WinTrig.RotZ(b.RotationZ) *
         System.Numerics.Matrix4x4.CreateTranslation(b.TranslationX, b.TranslationY, b.TranslationZ);
     var W = new System.Numerics.Matrix4x4[sora.Bones.Count];
     for (int b = 0; b < W.Length; b++) W[b] = Loc(sora.Bones[b]) * (sora.Bones[b].ParentIndex >= 0 ? W[sora.Bones[b].ParentIndex] : System.Numerics.Matrix4x4.Identity);
@@ -966,8 +972,8 @@ void KbInfo() {
     Console.WriteLine($"bind sora bone 25 at ({W[25].Translation.X:F1} {W[25].Translation.Y:F1} {W[25].Translation.Z:F1})");
     var kbBytes = File.ReadAllBytes($"{Kh2}/kh2_first/original/obj/W_EX010.mdlx");
     foreach (int slot in new[] { 0, 604, 612 }) {
-        var sa = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(File.ReadAllBytes(msetPath))).ToList()).GetAnb(slot).GetAnimProvider(new MemoryStream(File.ReadAllBytes(mdlxPath)));
-        var ka = new OpenKh.Kh2Anim.Mset.MsetIndir(kbm.Select(e => { e.Stream.Position = 0; return e; }).ToList()).GetAnb(slot).GetAnimProvider(new MemoryStream(kbBytes));
+        var sa = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(File.ReadAllBytes(msetPath))).ToList()).GetAnb(slot).Provider(new MemoryStream(File.ReadAllBytes(mdlxPath)));
+        var ka = new OpenKh.Kh2Anim.Mset.MsetIndir(kbm.Select(e => { e.Stream.Position = 0; return e; }).ToList()).GetAnb(slot).Provider(new MemoryStream(kbBytes));
         for (int f = 0; f < 30; f++) {
             var S = sa.ProvideMatrices(f == 0 ? 0 : 1.0); var K = ka.ProvideMatrices(f == 0 ? 0 : 1.0);
             if (f % 10 != 0) continue;
@@ -1057,7 +1063,7 @@ void HitBake(string outPath) {
     var bat = Bar.Read(new MemoryStream(File.ReadAllBytes(battlePath)));
     var atkpE = bat.First(e => e.Name == "atkp").Stream; atkpE.Position = 0;
     var atkp = OpenKh.Kh2.Battle.Atkp.Read(atkpE).GroupBy(a => (int)a.Id).ToDictionary(g => g.Key, g => g.First());
-    var kbIdle = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kbMsetBytes)).ToList()).GetAnb(0).GetAnimProvider(new MemoryStream(kbMdlxBytes)).ProvideMatrices(0);
+    var kbIdle = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kbMsetBytes)).ToList()).GetAnb(0).Provider(new MemoryStream(kbMdlxBytes)).ProvideMatrices(0);
     // the tip vertex: farthest from the grip in the Keyblade's own rest pose (one vertex for every frame)
     System.Numerics.Vector3 VertAt(System.Numerics.Matrix4x4[] K, int i) {
         var b = kverts[i]; var p = b.Position;
@@ -1113,8 +1119,8 @@ void HitBake(string outPath) {
             w.Write((byte)(a?.EnemyReaction ?? 0)); w.Write((byte)(a?.EffectOnHit ?? 0)); w.Write(p0); w.Write(p1);
         }
         long os = head + data.Position;
-        var p = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetBytes)).ToList()).GetAnb(s.Index).GetAnimProvider(new MemoryStream(mdlxBytes));
-        var kp = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kbMsetBytes)).ToList()).GetAnb(s.Index).GetAnimProvider(new MemoryStream(kbMdlxBytes));
+        var p = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetBytes)).ToList()).GetAnb(s.Index).Provider(new MemoryStream(mdlxBytes));
+        var kp = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kbMsetBytes)).ToList()).GetAnb(s.Index).Provider(new MemoryStream(kbMdlxBytes));
         var line = new StringBuilder();
         for (int f = 0; f <= s.Frames; f++) {
             var M = KhMot(s.Index, f, p.ProvideMatrices(f == 0 ? (Seek ? s.Start : 0) : 1.0)); var K = kp.ProvideMatrices(f == 0 ? (Seek ? KbStart(s.Index) : 0) : 1.0);  // (s59: seek like Pose)
@@ -1193,7 +1199,7 @@ void BodyHits(string outR, string outL) {
             if (c0 && c1) Console.WriteLine($"  slot {i}: window {r.StartFrame}..{r.EndFrame} group {r.Param2} overlaps both tracks (track 0's shape wins)");
             track[c0 && !c1 ? 1 : 0].Add(r);
         }
-        var p = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetBytes)).ToList()).GetAnb(s.Index).GetAnimProvider(new MemoryStream(mdlxBytes));
+        var p = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetBytes)).ToList()).GetAnb(s.Index).Provider(new MemoryStream(mdlxBytes));
         var segs = new[] { new List<float>(), new List<float>() };
         var line = new StringBuilder();
         for (int f = 0; f <= s.Frames; f++) {
@@ -1295,8 +1301,8 @@ void Obj(string modelPath, string posePath, int slot, int frame, string outPath)
 // ------------------------------------------------------------------------------------------- bind pose + ragdoll map
 // KH2 bone local matrix (row vectors): S * Rx * Ry * Rz * T, as Kh2AnimEmu composes the skeleton.
 System.Numerics.Matrix4x4 BoneLocal(OpenKh.Kh2.Models.ModelCommon.Bone b) =>
-    System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * System.Numerics.Matrix4x4.CreateRotationX(b.RotationX) *
-    System.Numerics.Matrix4x4.CreateRotationY(b.RotationY) * System.Numerics.Matrix4x4.CreateRotationZ(b.RotationZ) *
+    System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * WinTrig.RotX(b.RotationX) *
+    WinTrig.RotY(b.RotationY) * WinTrig.RotZ(b.RotationZ) *
     System.Numerics.Matrix4x4.CreateTranslation(b.TranslationX, b.TranslationY, b.TranslationZ);
 
 List<OpenKh.Kh2.Models.ModelCommon.Bone> SoraBones() {
@@ -1314,7 +1320,7 @@ System.Numerics.Matrix4x4[] BindWorld(List<OpenKh.Kh2.Models.ModelCommon.Bone> b
 // Kh2AnimEmu's matrices of a slot at GFR frame f (model space, root move NOT stripped)
 System.Numerics.Matrix4x4[] SlotPose(int slot, int frame) {
     var anb = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(File.ReadAllBytes(msetPath))).ToList()).GetAnb(slot);
-    var p = anb.GetAnimProvider(new MemoryStream(File.ReadAllBytes(mdlxPath)));
+    var p = anb.Provider(new MemoryStream(File.ReadAllBytes(mdlxPath)));
     var M = p.ProvideMatrices(0);
     for (int f = 1; f <= frame; f++) M = p.ProvideMatrices(1.0);
     return M;

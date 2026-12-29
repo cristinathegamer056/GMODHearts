@@ -28,6 +28,8 @@ BdxVM.PROG = 0x00000000 -- program bytes (file offset)
 BdxVM.WORK = 0x01000000 -- work memory
 BdxVM.FRAME = 0x02000000 -- frame (sp) memory
 BdxVM.SCRATCH = 0x03000000 -- engine call outputs
+BdxVM.SHARED = 0x06000000 -- words that several machines have in common (vm.shared), up to
+BdxVM.SHARED_END = 0x06100000
 
 -- No pcall: a missing or broken bdxcalls.lua must stop the load, naming the file (a silent {} hid every call).
 local CALLS
@@ -40,7 +42,15 @@ BdxVM.CALLS = CALLS
 -- (prog.stack_size bytes at FRAME + n * stack_size). GUESS: that KH2 gives each thread its own frame like this.
 -- Float32 <-> bits, pure Lua.
 local TWO23, TWO31, TWO32 = 2 ^ 23, 2 ^ 31, 2 ^ 32
+local EXP = {} -- a normal float's bits: (2^23 + mantissa) x EXP[exponent]
+for e = 1, 254 do EXP[e] = 2 ^ (e - 150) end
 function BdxVM.b2f(b)
+	local x = EXP[band(rshift(b, 23), 255)]
+	if x then
+		x = (band(b, TWO23 - 1) + TWO23) * x
+		if tobit(b) < 0 then return -x end
+		return x
+	end
 	local u = b % TWO32
 	local sign = u >= TWO31 and -1 or 1
 	local e = math.floor(u / TWO23) % 256
@@ -60,6 +70,7 @@ local function rhe(x)
 end
 
 function BdxVM.f2b(f)
+	if f == 0 and 1 / f > 0 then return 0 end
 	if f ~= f then return 0x7FC00000 end
 	local s = 0
 	if f < 0 or (f == 0 and 1 / f < 0) then s = TWO31; f = -f end
@@ -72,7 +83,10 @@ function BdxVM.f2b(f)
 		if E <= 0 then
 			u = rhe(f / 2 ^ -149)
 		else
-			local mant = rhe((m * 2 - 1) * TWO23)
+			local x = (m * 2 - 1) * TWO23
+			local mant = math.floor(x) -- (rhe, written out: this is asked thousands of times a frame)
+			local d = x - mant
+			if d > 0.5 or d == 0.5 and mant % 2 == 1 then mant = mant + 1 end
 			if mant >= TWO23 then mant = 0; E = E + 1 end
 			if E >= 255 then u = 255 * TWO23 else u = E * TWO23 + mant end
 		end
@@ -129,6 +143,7 @@ local function i32at(bytes, off)
 	return tobit(u16at(bytes, off) + u16at(bytes, off + 2) * 65536)
 end
 
+local prepare -- (below: what run_ asks of an instruction)
 -- Decodes the instruction at entry e: {e, name, size, args = {decoded values}, desc}; nil if no match.
 local function decode(prog, e)
 	local cache = prog._dec
@@ -151,13 +166,17 @@ local function decode(prog, e)
 		elseif k == "W" or k == "A" then args[i] = u16at(prog.code, pos); pos = pos + 2
 		else args[i] = s16(u16at(prog.code, pos)); pos = pos + 2 end
 	end
-	local ins = { e = e, name = d[3], size = d[4], args = args, kinds = d[5] }
+	local ins = { e = e, name = d[3], size = d[4], args = args, kinds = d[5], a1 = args[1], a2 = args[2], next = e + d[4] }
+	prepare(ins)
 	cache[e] = ins
 	return ins
 end
 BdxVM.decode = decode
 
+-- A program is only read, never written (what a script writes there is in its vm.mem): many enemies of one kind share one, and each instruction is decoded once
+local loaded = setmetatable({}, { __mode = "v" })
 function BdxVM.load(bytes)
+	if loaded[bytes] then return loaded[bytes] end
 	local name = bytes:sub(1, 16):match("^[^%z]*")
 	local prog = {
 		name = name, work_size = i32at(bytes, 16), stack_size = i32at(bytes, 20), temp_size = i32at(bytes, 24),
@@ -170,6 +189,7 @@ function BdxVM.load(bytes)
 		if key == 0 and addr == 0 then break end
 		prog.triggers[key] = addr
 	end
+	loaded[bytes] = prog
 	return prog
 end
 
@@ -242,16 +262,23 @@ function BdxVM.disasm(prog, starts)
 end
 
 -- Memory: words keyed by byte address. Program region reads the file bytes unless written.
+-- vm.shared = a table of words | nil: the words from SHARED on are that table's, not this machine's own. Several enemies, each with a machine of its own, share it
+-- (core/bdxcall/battle.lua teamwork_alloc)
+local SHARED, SHARED_END = BdxVM.SHARED, BdxVM.SHARED_END
 local function peek(vm, a)
 	local v = vm.mem[a]
 	if v ~= nil then return v end
 	if a >= 0 and a < BdxVM.WORK then
 		if a + 4 <= #vm.prog.code then return i32at(vm.prog.code, a) end
 	end
+	if a >= SHARED and a < SHARED_END and vm.shared then return vm.shared[a] or 0 end
 	return 0
 end
 BdxVM.peek = peek
-local function poke(vm, a, v) vm.mem[a] = tobit(v) end
+local function poke(vm, a, v)
+	if a >= SHARED and a < SHARED_END and vm.shared then vm.shared[a] = tobit(v); return end
+	vm.mem[a] = tobit(v)
+end
 BdxVM.poke = poke
 
 -- Guards (ours, not KH2; plan 3 Task 0): a script that starts threads without end or loops across many contexts must
@@ -322,7 +349,12 @@ local ADDR_KIND = {
 
 local function copy(vm, dst, src, size)
 	if size % 4 ~= 0 then vm.log(("BDX odd size %d"):format(size)) end
-	for i = 0, size - 1, 4 do poke(vm, dst + i, peek(vm, src + i)) end
+	local mem = vm.mem
+	if dst + size > SHARED then
+		for i = 0, size - 1, 4 do poke(vm, dst + i, peek(vm, src + i)) end
+		return
+	end
+	for i = 0, size - 1, 4 do mem[dst + i] = tobit(mem[src + i] or peek(vm, src + i)) end
 end
 
 -- 32-bit wrapping multiply from 16-bit halves (a double product above 2^53 loses low bits).
@@ -332,12 +364,97 @@ local function mul32(x, y)
 	return tobit(xl * yl + ((xh * yl + xl * yh) % 65536) * 65536)
 end
 
-local function bool(c) return c and 1 or 0 end
+-- Its sums on angles (EXE, group 9), every step rounded to a float as there: sin and cos of the angle brought into -pi..pi, cos exactly 0 for the
+-- float of -90 degrees (its own test; not for +90), degr's answer brought into -pi..pi, radd's not. An enemy that steers up or down divides by that cos
+local PI, TURN, DOWN = b2f(0x40490FDB), b2f(0x40C90FDB), -b2f(0x3FC90FDB)
+local function f32(x) return b2f(f2b(x)) end
+local function wrap(x) return f32(f32(math.fmod(f32(x + PI), TURN)) - PI) end
+local function cos32(x)
+	x = wrap(x)
+	return x == DOWN and 0 or math.cos(x)
+end
+
 local function trunc(x) return x >= 0 and math.floor(x) or -math.floor(-x) end
 
-local function syscall(vm, th, set, id)
-	local d = BdxVM.CALLS[set] and BdxVM.CALLS[set][id]
-	local key = set .. "," .. id
+-- one value in, one out; two values, y = the top one, the right operand
+local ONE = {
+	["cvt.w.s"] = function(v) return f2b(v) end,
+	["cvt.s.w"] = function(v) return trunc(b2f(v)) end,
+	neg = function(v) return -v end,
+	["not"] = function(v) return bnot(v) end,
+	abs = function(v) return math.abs(v) end,
+	seqz = function(v) return v == 0 and 1 or 0 end,
+	snez = function(v) return v ~= 0 and 1 or 0 end,
+	sltz = function(v) return v < 0 and 1 or 0 end,
+	slez = function(v) return v <= 0 and 1 or 0 end,
+	sgez = function(v) return v >= 0 and 1 or 0 end,
+	sgtz = function(v) return v > 0 and 1 or 0 end,
+	["neg.s"] = function(v) return f2b(-b2f(v)) end,
+	["abs.s"] = function(v) return f2b(math.abs(b2f(v))) end,
+	["seqz.s"] = function(v) return b2f(v) == 0 and 1 or 0 end,
+	["snez.s"] = function(v) return b2f(v) ~= 0 and 1 or 0 end,
+	["sltz.s"] = function(v) return b2f(v) < 0 and 1 or 0 end,
+	["slez.s"] = function(v) return b2f(v) <= 0 and 1 or 0 end,
+	["sgez.s"] = function(v) return b2f(v) >= 0 and 1 or 0 end,
+	["sgtz.s"] = function(v) return b2f(v) > 0 and 1 or 0 end,
+	sin = function(v) return f2b(math.sin(wrap(b2f(v)))) end,
+	cos = function(v) return f2b(cos32(b2f(v))) end,
+	degr = function(v) return f2b(wrap(f32(f32(b2f(v) * PI) / 180))) end,
+	radd = function(v) return f2b(f32(b2f(v) * 180) / PI) end,
+}
+local TWO = {
+	add = function(x, y) return x + y end,
+	sub = function(x, y) return x - y end,
+	mul = mul32,
+	div = function(x, y) return (y == 0 or y == -2147483648) and x or trunc(x / y) end, -- EXE: it asks whether y's bits are 0 as a float; then x stays as it is
+	mod = function(x, y) return y == 0 and 0 or math.fmod(x, y) end, -- ours: KH2 would stop with an error
+	["and"] = function(x, y) return band(x, y) end,
+	["or"] = function(x, y) return bor(x, y) end,
+	xor = function(x, y) return bxor(x, y) end,
+	sll = function(x, y) return lshift(x, y) end,
+	sra = function(x, y) return arshift(x, y) end,
+	land = function(x, y) return x ~= 0 and y ~= 0 and 1 or 0 end,
+	lor = function(x, y) return (x ~= 0 or y ~= 0) and 1 or 0 end,
+	["add.s"] = function(x, y) return f2b(b2f(x) + b2f(y)) end,
+	["sub.s"] = function(x, y) return f2b(b2f(x) - b2f(y)) end,
+	["mul.s"] = function(x, y) return f2b(b2f(x) * b2f(y)) end,
+	["div.s"] = function(x, y) -- EXE: divided by 0 it stays x
+		x, y = b2f(x), b2f(y)
+		return f2b(y == 0 and x or x / y)
+	end,
+	["mod.s"] = function(x, y) -- ours: KH2 gives no number there
+		x, y = b2f(x), b2f(y)
+		return f2b(y == 0 and 0 or math.fmod(x, y))
+	end,
+}
+-- What run_ does with an instruction, as a number, in the order of how often the twelve enemies' scripts do it (measured, tools/mobs_bench.lua): 45 to 150 instructions a frame for each
+-- enemy, so nothing is asked by name there. ins.k, ins.way = an address' kind (addr) and what happens with it; ins.f = ONE's or TWO's; ins.key = the call's name in vm.calln
+local PUSHD_SP, SYSCALL, BEQZ, PUSH_SP, POP_SP, COPY_SP, CONST, ONE_OP, TWO_OP, JUMP, HALT, PUSHD_POP = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
+local RET, JAL, BNEZ, DUP, DROP, MEMCPY, ANY_ADDR, EXIT, OTHER = 13, 14, 15, 16, 17, 18, 19, 20, 21
+local OPS = {
+	["push.d.sp"] = PUSHD_SP, syscall = SYSCALL, beqz = BEQZ, ["push.sp"] = PUSH_SP, ["pop.sp"] = POP_SP, ["memcpy.sp"] = COPY_SP, push = CONST, ["push.s"] = CONST, b = JUMP, halt = HALT,
+	["push.d.pop"] = PUSHD_POP, ret = RET, jal = JAL, jal32 = JAL, bnez = BNEZ, dup = DUP, drop = DROP, memcpy = MEMCPY, exit = EXIT,
+}
+-- the calls that are asked most (measured, tools/mobs_bench.lua). Their functions neither keep the arguments nor run a script, so they get them in one table that is used again
+local LEAN, BUF = {}, { {}, {}, {} }
+for k in ("0,3 0,4 0,5 0,6 0,7 0,13 0,17 0,36 1,4 1,10 1,14 1,15 1,39 1,57 1,59 1,62 1,63 1,64 1,78 1,98 1,111 1,120 1,147 1,201 2,5 2,23"):gmatch("%S+") do LEAN[k] = true end
+function prepare(ins)
+	local name = ins.name
+	ins.k = ADDR_KIND[name]
+	ins.f = ONE[name] or TWO[name]
+	ins.op = OPS[name] or ONE[name] and ONE_OP or TWO[name] and TWO_OP or ins.k and ANY_ADDR or OTHER
+	if ins.k then ins.way = name:sub(1, 7) == "push.d." and "load" or name:sub(1, 5) == "push." and "push" or name:sub(1, 4) == "pop." and "pop" or "copy" end
+	if name == "syscall" then
+		ins.key = ins.a1 .. "," .. ins.a2
+		ins.lean = LEAN[ins.key]
+	end
+end
+
+local NOTHING = {}
+local function syscall(vm, th, ins)
+	local set, id, key = ins.a1, ins.a2, ins.key
+	local d = CALLS[set]
+	d = d and d[id]
 	local n = (vm.calln[key] or 0) + 1
 	vm.calln[key] = n
 	local say = n == 1 or vm.call_log_all
@@ -346,145 +463,177 @@ local function syscall(vm, th, set, id)
 		if say then vm.log(("CALL %d,%d ? unknown"):format(set, id)) end
 		return
 	end
-	local args = {}
-	for i = d.n_in, 1, -1 do args[i] = pop(vm, th) end
-	local h = vm.calls[set] and vm.calls[set][id]
+	local args
+	local s, n_in = th.stack, d.n_in
+	local top = #s
+	if n_in == 0 then args = {}
+	elseif ins.lean and top >= n_in and n_in <= 3 then
+		args = BUF[n_in]
+		for i = n_in, 1, -1 do args[i], s[top] = s[top], nil; top = top - 1 end
+	elseif top >= n_in and n_in <= 3 then -- (made as long as it will be: a table that is filled from its end grows again and again)
+		if n_in == 1 then args = { s[top] }; s[top] = nil
+		elseif n_in == 2 then args = { s[top - 1], s[top] }; s[top], s[top - 1] = nil, nil
+		else args = { s[top - 2], s[top - 1], s[top] }; s[top], s[top - 1], s[top - 2] = nil, nil, nil end
+	else
+		args = { 0, 0, 0, 0 }
+		for i = n_in + 1, 4 do args[i] = nil end
+		for i = 5, n_in do args[i] = 0 end
+		for i = n_in, 1, -1 do args[i] = pop(vm, th) end
+	end
+	local h = vm.calls[set]
+	h = h and h[id]
 	local res
-	if h then res = h(vm, args, th) or {}
-	elseif not say then res = {}
+	if h then res = h(vm, args, th) or NOTHING
+	elseif not say then res = NOTHING
 	else
 		local a = {}
 		for i = 1, d.n_in do a[i] = tostring(args[i]) end
 		vm.log(("CALL %d,%d %s in=%d %s"):format(set, id, d.name, d.n_in, table.concat(a, " ")))
-		res = {}
+		res = NOTHING
 	end
-	for i = 1, d.n_out do push(th, res[i] or 0) end
+	if d.n_out == 1 then s[#s + 1] = tobit(res[1] or 0)
+	else for i = 1, d.n_out do push(th, res[i] or 0) end end
 end
 
+-- how many instructions run_ may do before it has to ask again: to its own limit, or to the end of the budget that all contexts share. A context killed meanwhile finishes its slice
+-- (BdxVM.kill): not cut by the budget
+local function until_(vm, th, n, max_steps, budgeted)
+	if budgeted and not th.killed and vm.budget < max_steps - n then return n + math.max(vm.budget, 0) end
+	return max_steps
+end
+local function settle(vm, th, n, budgeted)
+	vm.steps = vm.steps + n
+	if budgeted and not th.killed then vm.budget = vm.budget - n end
+end
 -- Runs context th from th.pc until halt ("yield"), the outermost ret / exit ("done") or max_steps ("limit").
+-- What others see of it is put right before each engine call and at its end: th.pc, vm.steps, vm.budget (`since` = the instructions counted there already)
 local function run_(vm, th, max_steps)
 	local prog = vm.prog
-	local n = 0
+	local cache, mem, s = prog._dec, vm.mem, th.stack
+	local n, since = 0, 0
 	local cov, opn, counting = vm.cov, vm.opn, vm.count_coverage
 	local own = th.fighter ~= nil and vm.own or nil
 	local budgeted = vm.budget ~= nil and not th.sync
+	local pc, top = th.pc, #s
+	local fp, stop = th.base + th.sp, until_(vm, th, 0, max_steps, budgeted)
+	local last = th.base + prog.stack_size -- (an address from here on: addr says it once)
 	while true do
-		if n >= max_steps then return "limit" end
-		if budgeted and not th.killed then -- a killed context finishes its slice (BdxVM.kill): not cut by the budget
-			if vm.budget <= 0 then
-				vm.budget_out = vm.budget_out + 1
-				if vm.budget_out == 1 then vm.log("BDX step budget spent (" .. th.tag .. ")") end
-				return "budget"
-			end
-			vm.budget = vm.budget - 1
+		if n >= stop then
+			th.pc = pc
+			settle(vm, th, n - since, budgeted)
+			if n >= max_steps then return "limit" end
+			vm.budget_out = vm.budget_out + 1
+			if vm.budget_out == 1 then vm.log("BDX step budget spent (" .. th.tag .. ")") end
+			return "budget"
 		end
 		n = n + 1
-		vm.steps = vm.steps + 1
-		local ins = decode(prog, th.pc)
+		local ins = cache[pc] or decode(prog, pc)
 		if not ins then
-			vm.unknown[#vm.unknown + 1] = ("entry %d word 0x%04X in %s"):format(th.pc, u16at(prog.code, 16 + 2 * th.pc), th.tag)
+			settle(vm, th, n - since, budgeted)
+			vm.unknown[#vm.unknown + 1] = ("entry %d word 0x%04X in %s"):format(pc, u16at(prog.code, 16 + 2 * pc), th.tag)
 			th.pc = nil
 			return "done"
 		end
-		local name, a = ins.name, ins.args
+		local op, a1 = ins.op, ins.a1
 		if counting then
-			if not cov[th.pc] then cov[th.pc] = true; vm.nexec = vm.nexec + 1 end
+			local name = ins.name
+			if not cov[pc] then cov[pc] = true; vm.nexec = vm.nexec + 1 end
 			opn[name] = (opn[name] or 0) + 1
 		end
-		local nextpc = th.pc + ins.size
-		local k = ADDR_KIND[name]
-		if name == "push" or name == "push.s" then push(th, a[1])
-		elseif own and k == "wp" and own[BdxVM.WORK + a[1]] and name == "push.d.wp" then push(th, BdxVM.peek_own(vm, th.fighter, BdxVM.WORK + a[1]))
-		elseif own and k == "wp" and own[BdxVM.WORK + a[1]] and name == "pop.wp" then own[BdxVM.WORK + a[1]][th.fighter] = pop(vm, th)
-		elseif k and name:sub(1, 7) == "push.d." then push(th, peek(vm, addr(vm, th, k, a[1])))
-		elseif k and name:sub(1, 5) == "push." then push(th, addr(vm, th, k, a[1]))
-		elseif k and name:sub(1, 4) == "pop." then poke(vm, addr(vm, th, k, a[1]), pop(vm, th))
-		elseif k then copy(vm, addr(vm, th, k, a[2]), pop(vm, th), a[1]) -- memcpy.X size, n
-		elseif name == "push.d.pop" then push(th, peek(vm, pop(vm, th) + a[1]))
-		elseif name == "memcpy" then
-			if a[1] == 0 then local v = pop(vm, th); poke(vm, pop(vm, th), v)
-			else local src = pop(vm, th); copy(vm, pop(vm, th), src, a[1]) end
-		elseif name == "cvt.w.s" then push(th, f2b(pop(vm, th)))
-		elseif name == "cvt.s.w" then push(th, trunc(b2f(pop(vm, th))))
-		elseif name == "neg" then push(th, -pop(vm, th))
-		elseif name == "not" then push(th, bnot(pop(vm, th)))
-		elseif name == "abs" then push(th, math.abs(pop(vm, th)))
-		elseif name == "seqz" then push(th, bool(pop(vm, th) == 0))
-		elseif name == "snez" then push(th, bool(pop(vm, th) ~= 0))
-		elseif name == "sltz" then push(th, bool(pop(vm, th) < 0))
-		elseif name == "slez" then push(th, bool(pop(vm, th) <= 0))
-		elseif name == "sgez" then push(th, bool(pop(vm, th) >= 0))
-		elseif name == "sgtz" then push(th, bool(pop(vm, th) > 0))
-		elseif name == "neg.s" then push(th, f2b(-b2f(pop(vm, th))))
-		elseif name == "abs.s" then push(th, f2b(math.abs(b2f(pop(vm, th)))))
-		elseif name == "seqz.s" then push(th, bool(b2f(pop(vm, th)) == 0))
-		elseif name == "snez.s" then push(th, bool(b2f(pop(vm, th)) ~= 0))
-		elseif name == "sltz.s" then push(th, bool(b2f(pop(vm, th)) < 0))
-		elseif name == "slez.s" then push(th, bool(b2f(pop(vm, th)) <= 0))
-		elseif name == "sgez.s" then push(th, bool(b2f(pop(vm, th)) >= 0))
-		elseif name == "sgtz.s" then push(th, bool(b2f(pop(vm, th)) > 0))
-		elseif name == "sin" then push(th, f2b(math.sin(b2f(pop(vm, th)))))
-		elseif name == "cos" then push(th, f2b(math.cos(b2f(pop(vm, th)))))
-		elseif name == "degr" then push(th, f2b(math.rad(b2f(pop(vm, th)))))
-		elseif name == "radd" then push(th, f2b(math.deg(b2f(pop(vm, th)))))
-		elseif name == "dup" then local v = pop(vm, th); push(th, v); push(th, v)
-		elseif name == "drop" then pop(vm, th)
-		elseif ins.size == 1 and (name == "add" or name == "sub" or name == "mul" or name == "div"
-			or name == "mod" or name == "and" or name == "or" or name == "xor" or name == "sll" or name == "sra"
-			or name == "land" or name == "lor") then
-			local y = pop(vm, th); local x = pop(vm, th) -- the top is the right operand
-			local r
-			if name == "add" then r = x + y
-			elseif name == "sub" then r = x - y
-			elseif name == "mul" then r = mul32(x, y)
-			elseif name == "div" then r = y == 0 and 0 or trunc(x / y) -- GUESS: division by zero gives 0
-			elseif name == "mod" then r = y == 0 and 0 or math.fmod(x, y) -- GUESS: modulo by zero gives 0
-			elseif name == "and" then r = band(x, y)
-			elseif name == "or" then r = bor(x, y)
-			elseif name == "xor" then r = bxor(x, y)
-			elseif name == "sll" then r = lshift(x, y)
-			elseif name == "sra" then r = arshift(x, y)
-			elseif name == "land" then r = bool(x ~= 0 and y ~= 0)
-			else r = bool(x ~= 0 or y ~= 0) end
-			push(th, r)
-		elseif name == "add.s" or name == "sub.s" or name == "mul.s" or name == "div.s" or name == "mod.s" then
-			local y = b2f(pop(vm, th)); local x = b2f(pop(vm, th))
-			local r
-			if name == "add.s" then r = x + y
-			elseif name == "sub.s" then r = x - y
-			elseif name == "mul.s" then r = x * y
-			elseif name == "div.s" then r = y == 0 and 0 or x / y -- GUESS: float division by zero gives 0
-			else r = y == 0 and 0 or math.fmod(x, y) end -- GUESS: float modulo by zero gives 0
-			push(th, f2b(r))
-		elseif name == "b" then nextpc = a[1]
-		elseif name == "beqz" then if pop(vm, th) == 0 then nextpc = a[1] end
-		elseif name == "bnez" then if pop(vm, th) ~= 0 then nextpc = a[1] end
-		elseif name == "jal" or name == "jal32" then
-			th.rstack[#th.rstack + 1] = { pc = nextpc, sp = th.sp }
-			th.sp = th.sp + 4 * a[1] -- k WORDS (EXE cases 8 / 0xB: frame += (op >> 6) * 4; plan 3 Task 5 fix)
+		pc = ins.next
+		if op == PUSHD_SP then
+			local at = fp + a1
+			if at >= last then at = addr(vm, th, "sp", a1) end
+			top = top + 1
+			s[top] = mem[at] or peek(vm, at)
+		elseif op == SYSCALL then
+			th.pc = ins.e
+			settle(vm, th, n - since, budgeted)
+			since = n
+			syscall(vm, th, ins)
+			top, fp = #s, th.base + th.sp
+			stop = until_(vm, th, n, max_steps, budgeted)
+		elseif op == BEQZ or op == BNEZ then
+			local v = s[top]
+			if v then s[top] = nil; top = top - 1 else v = pop(vm, th) end
+			if (v == 0) == (op == BEQZ) then pc = a1 end
+		elseif op == PUSH_SP then
+			local at = fp + a1
+			if at >= last then at = addr(vm, th, "sp", a1) end
+			top = top + 1
+			s[top] = tobit(at)
+		elseif op == POP_SP then
+			local at = fp + a1
+			if at >= last then at = addr(vm, th, "sp", a1) end
+			local v = s[top]
+			if v then s[top] = nil; top = top - 1 else v = pop(vm, th) end
+			if at < SHARED then mem[at] = v else poke(vm, at, v) end
+		elseif op == COPY_SP then -- memcpy.X size, n
+			local at = fp + ins.a2
+			if at >= last then at = addr(vm, th, "sp", ins.a2) end
+			local src = s[top]
+			if src then s[top] = nil; top = top - 1 else src = pop(vm, th) end
+			copy(vm, at, src, a1)
+		elseif op == CONST then
+			top = top + 1
+			s[top] = tobit(a1)
+		elseif op == ONE_OP then
+			if top > 0 then s[top] = tobit(ins.f(s[top]))
+			else
+				top = 1
+				s[1] = tobit(ins.f(pop(vm, th)))
+			end
+		elseif op == TWO_OP then -- the top is the right operand
+			local y = pop(vm, th)
+			local x = pop(vm, th)
+			push(th, ins.f(x, y))
+			top = #s
+		elseif op == JUMP then pc = a1
+		elseif op == HALT then
+			th.pc = pc
+			settle(vm, th, n - since, budgeted)
+			return "yield"
+		elseif op == PUSHD_POP then
+			local at = (s[top] or pop(vm, th)) + a1
+			if top == 0 then top = 1 end
+			s[top] = mem[at] or peek(vm, at)
+		elseif op == RET then
+			local r = th.rstack[#th.rstack]
+			if not r then th.pc = nil; settle(vm, th, n - since, budgeted); return "done" end
+			th.rstack[#th.rstack] = nil
+			th.sp = r.sp
+			fp = th.base + r.sp
+			pc = r.pc
+		elseif op == JAL then
+			th.rstack[#th.rstack + 1] = { pc = pc, sp = th.sp }
+			th.sp = th.sp + 4 * a1 -- k WORDS (EXE cases 8 / 0xB: frame += (op >> 6) * 4; plan 3 Task 5 fix)
+			fp = th.base + th.sp
 			if th.sp >= prog.stack_size and not th.overflow then
 				th.overflow = true
 				vm.log("BDX frame overflow " .. th.tag)
 			end
-			nextpc = a[2]
-		elseif name == "syscall" then
-			syscall(vm, th, a[1], a[2])
-		elseif name == "halt" then
-			th.pc = nextpc
-			return "yield"
-		elseif name == "ret" then
-			local r = th.rstack[#th.rstack]
-			if not r then th.pc = nil; return "done" end
-			th.rstack[#th.rstack] = nil
-			th.sp = r.sp
-			nextpc = r.pc
-		elseif name == "exit" then
+			pc = ins.a2
+		elseif op == ANY_ADDR then
+			local k, way = ins.k, ins.way
+			local mine = own and k == "wp" and own[BdxVM.WORK + a1] -- (a fighter's own word)
+			if mine and way == "load" then push(th, BdxVM.peek_own(vm, th.fighter, BdxVM.WORK + a1))
+			elseif mine and way == "pop" then mine[th.fighter] = pop(vm, th)
+			elseif way == "load" then push(th, peek(vm, addr(vm, th, k, a1)))
+			elseif way == "push" then push(th, addr(vm, th, k, a1))
+			elseif way == "pop" then poke(vm, addr(vm, th, k, a1), pop(vm, th))
+			else copy(vm, addr(vm, th, k, ins.a2), pop(vm, th), a1) end
+			top = #s
+		elseif op == DUP then local v = pop(vm, th); push(th, v); push(th, v); top = #s
+		elseif op == DROP then pop(vm, th); top = #s
+		elseif op == MEMCPY then
+			if a1 == 0 then local v = pop(vm, th); poke(vm, pop(vm, th), v)
+			else local src = pop(vm, th); copy(vm, pop(vm, th), src, a1) end
+			top = #s
+		elseif op == EXIT then
 			th.pc = nil; th.rstack = {}
+			settle(vm, th, n - since, budgeted)
 			return "done"
-		else
-			vm.unknown[#vm.unknown + 1] = name
-		end
-		th.pc = nextpc
+		else vm.unknown[#vm.unknown + 1] = ins.name end
 	end
 end
 
@@ -495,11 +644,13 @@ end
 -- linked into a free list, which EXE empties after the act machine's run (EXE); so the rest of that
 -- slice runs (Roxas: act_start slide_duelbaut_a, then act_push atk_duelbaut_a, DATA script L34285 / L32976 / L32963),
 -- and it is never run again.
+-- vm.after = { fn(vm) .. } | nil: what a call wants done when the slice it came in is over (it has then said all it had to say)
 local function run(vm, th, max_steps)
 	local outer = th.running
 	th.running = true
 	local r = run_(vm, th, max_steps)
 	th.running = outer
+	if vm.after and not outer then for i = 1, #vm.after do vm.after[i](vm) end end
 	if th.killed and not outer then
 		th.pc = nil
 		if th.owned then BdxVM.release(vm, th) end

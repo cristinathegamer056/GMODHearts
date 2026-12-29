@@ -28,6 +28,7 @@ full texts are in `kit/licenses/`. GMODHearts' own MIT licence covers only the r
 | SDL2 2.32.10 with HIDAPI, linked into the controller module | zlib (SDL2); BSD-3-Clause (HIDAPI, by Alan Ott, Signal 11 Software) | licenses/SDL2-zlib.txt + licenses/HIDAPI-BSD.txt | https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz |
 | MinGW-w64 runtime and the GCC runtime, linked into BusyBox, `fxrec_boot.exe`, `kh2mot.exe`, OpenBLAS and the mpg123, Vorbis, Speex and CELT DLLs | MinGW-w64: permissive; GCC runtime: GPL-3.0 with the GCC runtime exception (no source duty for programs built with it) | licenses/mingw-w64-runtime.txt + licenses/numpy-LICENSE.txt (GPL-3.0 and the exception) | https://www.mingw-w64.org/ + https://gcc.gnu.org/ |
 | sorabake, partybake, trigjson, kh2pick, fxrec_boot, kh2mot (`tools/`) | MIT: GMODHearts' tools, from Dusklight Hearts (the author's) and Legend of Kairi (tvllerr and contributors) | licenses/GMODHearts-LICENSE.txt + licenses/LegendOfKairi-MIT.txt | C# sources in `builder/sorabuild/cs` and `builder/sorabuild/fx/trigjson` |
+| The sine and cosine formula in sorabake and partybake (used on Linux only), from AMD win-libm | MIT | licenses/AMD-win-libm-MIT.txt | https://github.com/amd/win-libm |
 
 Each GPL / LGPL program above is the unmodified build its authors publish, and runs as a separate program; its exact
 source code is behind the link in its row, and a copy of it is attached to the GMODHearts release this kit came with. The

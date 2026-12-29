@@ -72,7 +72,7 @@ WEAPON = 500   # a sound id 500000 + n: cue n of the hand's weapon bank (EXE); n
 
 def boss_section(snd, table, use):
     """a boss's sounds (plan 5 Task 7) from his json's "snd" (builder/boss/bossbake.py) -> gen/sounds.lua boss.<name>:
-      se = {[KH2 id] = files key}: every cue of his own bank this build has a clip for, and the 500xxx ids he uses
+      se = {[KH2 id] = files key}: every cue of his own bank this build has a clip for, the 500xxx ids he uses, and the ones of se000 (under 1000)
       voice = {[cue] = files key}: every cue of his voice bank with a clip
       trig = {[motion name] = {{GFR, "se" | "voice" | "step" | "row", id}, ..}}, len = {[motion name] = {len, loop_top}} (GFR)
       cuts = true (CUTS, PS2 build): a line of his always cuts one of the same priority (cl_bosssnd.lua speak)
@@ -86,6 +86,9 @@ def boss_section(snd, table, use):
     for i in snd.get("se") or ():
         key = "se/se%d.win32.scd#%d" % (hand, i % 1000)
         if i // 1000 == WEAPON and key in table:
+            se[i] = use(key)
+        key = "se/se000.win32.scd#%d" % i
+        if i < 1000 and key in table:   # an effect's sound that all enemies share
             se[i] = use(key)
     vo = cues("voice/us/battle/%s.win32.scd" % snd["voice"])
     trig = snd.get("trig") or {}

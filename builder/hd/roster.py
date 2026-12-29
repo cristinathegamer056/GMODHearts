@@ -43,7 +43,8 @@ for _h, _o in bosses.BOSSES["roxas"].hands.items():
     WHO["boss_roxas_" + _h] = Row(bosses.HANDS_PKG, _o, {0: Pic(0)})
 # Heartless and Nobodies: the pictures of their models in their own order (DATA). No face of theirs moves by strips of eyes and mouth; the Dusk's strip (-1: the glitter of its zipper,
 # one of 8 pictures in a row) is not played (D-MOB-22)
-for _n, _p in (("shadow", 1), ("dusk", 1), ("soldier", 4), ("neoshadow", 2)):
+for _n, _p in (("shadow", 1), ("dusk", 1), ("soldier", 4), ("neoshadow", 2), ("largebody", 3), ("hookbat", 1), ("knocker", 3), ("thruster", 2), ("knight", 2),
+               ("creeper", 1), ("samurai", 2), ("dancer", 2)):
     WHO["boss_" + _n] = Row(bosses.BOSSES[_n].pkg, bosses.BOSSES[_n].obj, {i: Pic(i) for i in range(_p)})
 for _d, _o in decks.DECKS.items():
     WHO["deck_" + _d] = Row(decks.PKG.get(_d, "kh2_fifth"), _o, {0: Pic(0, half=_d == "tr")})

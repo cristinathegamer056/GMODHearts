@@ -183,6 +183,10 @@ function ragAttach(ply, rag, k, plain) -- plain: as normal Sora, whatever he wor
 	if skin then outfit(list, k.look) end
 	if skin and k.clothes then for _, c in ipairs(list) do c:SetSkin(k.clothes) end end -- (Roxas: what he wore in his normal state)
 	rags[ply] = { rag = rag, list = list, skin = skin }
+	if skin and IsValid(list[1]) then -- the ragdoll is Sora's hidden body: its shadow is that of the body he wore (one model: two would get dark twice)
+		rag:DrawShadow(false)
+		list[1]:CreateShadow()
+	end
 	if debugAnim() then
 		KH2Sora.Log("PARTS ragdoll n=%d ply=%d rag=%d physobjs=%d pose=%s %.3f", #list, ply:EntIndex(), rag:EntIndex(),
 			rag:GetPhysicsObjectCount(), name or "?", cyc)
@@ -1067,6 +1071,45 @@ local function formSeq(c, p)
 	if id and id >= 0 then c:ResetSequence(id) end
 end
 
+KH2Sora.FormSeq = formSeq
+-- What he is drawn with in the pick p, for his shadow (cl_bodyshadow.lua) -> nil: he has no parts here | one table for all, good until the next call:
+-- { body = the model that carries the rest, parts = { path .. } hair, coat, Keyblades, skins = { .. }, blades = { true for a Keyblade }, form = key | nil, from = { the model that is drawn: of Roxas' two for hair and clothes the one whose turn it is } }; what is not drawn now (a Keyblade put away, thrown) is not in it
+local shadowLook = { parts = {}, skins = {}, blades = {}, from = {} }
+function KH2Sora.ShadowLook(ply, p)
+	local k = kids[ply]
+	if not k then return nil end
+	local t = shadowLook
+	for i = #t.parts, 1, -1 do t.parts[i], t.skins[i], t.blades[i], t.from[i] = nil, nil, nil, nil end
+	local blade = k.blade == true -- (the last draw's rule)
+	local thrown = KH2Sora.KbThrown ~= nil and KH2Sora.KbThrown(ply)
+	local function add(c, show, kb)
+		if not show or not IsValid(c) then return end
+		local i = #t.parts + 1
+		t.parts[i], t.skins[i], t.blades[i] = c:GetModel(), c:GetSkin() or 0, kb == true
+		local h = k.form and k.form.hair
+		if not (h and c == h.swing) then h = k.hair end
+		t.from[i] = h and c == h.swing and IsValid(h.now) and h.now or c
+	end
+	local f = k.form
+	if f and IsValid(f.body) and p.form == f.id and driveOn() then
+		t.form, t.body = f.key, (IsValid(f.skin) and f.skin or f.body):GetModel()
+		for _, c in ipairs(f.parts) do
+			if c ~= f.skin and IsValid(c) and not c:GetModel():find("_fingers", 1, true) then add(c, true) end
+		end
+		add(f.kb_r, blade and not thrown, true)
+		add(f.kb_l, blade, true)
+		return t
+	end
+	local skin = k.named and k.named.skin
+	t.form, t.body = nil, skin or ply:GetModel()
+	for i, c in ipairs(k.list) do
+		local path = i ~= k.bladeIdx and IsValid(c) and c:GetModel()
+		if path and path ~= skin and not (k.hair and c == k.hair.moves) and not path:find("_fingers", 1, true) then add(c, true) end
+	end
+	add(k.kb and IsValid(k.kb.ent) and k.kb.ent or k.list[k.bladeIdx or 0], blade and not thrown, true)
+	return t
+end
+
 local function away(ply) return KH2Sora.KbAway ~= nil and KH2Sora.KbAway(ply) or KH2Sora.Swimming ~= nil and KH2Sora.Swimming(ply) end -- L3 (sh_sheath.lua); both hands are busy in the water (cl_swim.lua)
 local function drawForm(ply, k, f, p, flags)
 	if KH2Sora.ApplyDrawOrigin then KH2Sora.ApplyDrawOrigin(ply) end
@@ -1119,6 +1162,7 @@ local function drawForm(ply, k, f, p, flags)
 end
 
 local formErr = {}
+local partsAlone
 hook.Add("PrePlayerDraw", "kh2sora_parts", function(ply, flags)
 	local k = kids[ply]
 	if drawing or not k then return end
@@ -1145,6 +1189,13 @@ hook.Add("PrePlayerDraw", "kh2sora_parts", function(ply, flags)
 		end
 	end
 	k.formDrawn = false
+	-- his silhouette (cl_arenashadow.lua shoot): one white material over all, so the hidden body would be in it too. The parts alone then
+	if KH2Sora.ShadowPage and k.named and k.named.skin then
+		if KH2Sora.ApplyDrawOrigin then KH2Sora.ApplyDrawOrigin(ply) end
+		ply:SetupBones()
+		partsAlone(ply, flags)
+		return true
+	end
 	if not keys then return end
 	local p = KH2Sora.Anim(ply)
 	if not p then return end
@@ -1279,7 +1330,7 @@ local function drawParts(ply, k, flags)
 	if rtPass then reflCost(setup * 1000) end
 end
 
-hook.Add("PostPlayerDraw", "kh2sora_parts", function(ply, flags)
+partsAlone = function(ply, flags)
 	local k = kids[ply]
 	if drawing or not k then return end
 	drawing, KH2Sora.PartsOf = true, ply
@@ -1287,7 +1338,8 @@ hook.Add("PostPlayerDraw", "kh2sora_parts", function(ply, flags)
 	drawing, KH2Sora.PartsOf = false, nil
 	if KH2Sora.TownUnlight then KH2Sora.TownUnlight() end
 	if not ok then ErrorNoHalt("kh2sora: PARTS draw error: " .. tostring(err) .. "\n") end
-end)
+end
+hook.Add("PostPlayerDraw", "kh2sora_parts", partsAlone)
 
 -- Test view (screenshots of the local Sora; tests/live/anim.live): kh2sora_debug_anim_view 1 = a camera
 -- kh2sora_debug_anim_dist units in front of the player (yaw kh2sora_debug_anim_yaw from his facing), looking at him.
@@ -1295,6 +1347,7 @@ end)
 -- close-ups (tests/live/weapons_hold.live); "" = his body as before.
 local cvView = CreateClientConVar("kh2sora_debug_anim_view", "0", false, false, "1 = test camera on the local Sora", 0, 1)
 local cvDist = CreateClientConVar("kh2sora_debug_anim_dist", "110", false, false, "test camera distance (units)")
+local cvUp = CreateClientConVar("kh2sora_debug_anim_up", "8", false, false, "test camera: units over what it looks at")
 local cvYaw = CreateClientConVar("kh2sora_debug_anim_yaw", "0", false, false, "test camera yaw from his facing (deg)")
 local cvFocus = CreateClientConVar("kh2sora_debug_anim_focus", "", false, false,
 	"test camera centre: rhand = right hand (b172), lhand = left hand (b080), head (neck b136), anything else (\"\", body) = his body")
@@ -1322,6 +1375,6 @@ hook.Add("CalcView", "kh2sora_anim_view", function(ply, origin, angles, fov)
 	if not kids[ply] and not ply:Alive() and IsValid(rr) then center = rr:GetPos() + Vector(0, 0, 12) end
 	local ry = cvRef:GetString() == "eye" and ply:EyeAngles().y or ply:GetRenderAngles().y
 	local dir = Angle(0, ry + cvYaw:GetFloat(), 0):Forward()
-	local eye = center + dir * cvDist:GetFloat() + Vector(0, 0, focus and 3 or 8)
+	local eye = center + dir * cvDist:GetFloat() + Vector(0, 0, focus and 3 or cvUp:GetFloat())
 	return { origin = eye, angles = (center - eye):Angle(), fov = fov, drawviewer = true }
 end)

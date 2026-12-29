@@ -11,6 +11,7 @@ Server (host / admin; replicated):
 | `kh2sora_feature_combat` | 1 | KH2 attacks with the Keyblade |
 | `kh2sora_feature_guard` | 1 | Guard / Reflect |
 | `kh2sora_feature_guardface` | 1 | A Guard turns Sora to his target (locked, else the nearest the game picks) |
+| `kh2sora_feature_easyguard` | 0 | "Easier guard": a Guard blocks until its move is over (0 = as KH2, only its first part) |
 | `kh2sora_feature_lockon` | 1 | Lock-on |
 | `kh2sora_feature_hurt` | 1 | Garry's Mod damage becomes KH2 hit reactions |
 | `kh2sora_feature_aircombo`, `kh2sora_feature_airfinish` | 1, 1 | KH2 air combo and the air ability swings |
@@ -72,7 +73,7 @@ Server (host / admin; replicated):
 | `kh2sora_feature_enemies` | 1 | 1 = players can call Heartless and Nobodies from the spawn menu or the settings (page **Boss battles**), on any map (the server's build must have them). 0 = nobody can, and those that are there go away |
 | `kh2sora_enemy_level` | 1 | KH2 level of the Heartless and Nobodies who come from now on, 1-99: their health, strength and defense |
 | `kh2sora_enemy_difficulty` | 1 | How hard Heartless and Nobodies hit a player, and how hard a player hits them: 0 = Beginner (theirs 50 %, yours 150 %), 1 = Standard (100 %, 100 %), 2 = Proud (200 %, 100 %), 3 = Critical (400 %, 125 %). It counts at once. Not for bosses, not between players, not for guns and explosions |
-| `kh2sora_enemy_limit` | 50 | How many of them at once, 1-500. Each kind takes up as much of it as in KH2; 50 is KH2's own and room for 3 to 6 of them. Never more than 60 enemies |
+| `kh2sora_enemy_limit` | 50 | How many of them at once, 1-500. Each kind takes up as much of it as in KH2; 50 is KH2's own and room for 2 to 7 of them: 2 Samurai, or 7 Armored Knights (the player guide has a table). Never more than 60 enemies |
 | `kh2sora_enemy_admins` | -1 | Who can call them: -1 = everyone, but only admins on a dedicated server; 0 = everyone; 1 = only admins |
 | `kh2sora_town_enemies` | 0 | 1 = on the map gm_twilight_town KH2's own groups of Heartless and Nobodies stand where they are in the game (needs `kh2sora_feature_enemies 1`). 0 = the town is quiet |
 | `kh2sora_feature_board` | 1 | 1 = players can ride Kingdom Hearts II's skateboard: from their settings on any map, and from the parked boards on the map gm_twilight_town. 0 = nobody can, and whoever rides gets off |
@@ -115,6 +116,7 @@ Your own (client; saved, where nothing else is said):
 | `kh2sora_boss_arena` | 1 | 1 = you see a boss fight in the boss's own arena (Roxas: the glass platform, Axel: his room, Sephiroth: The Dark Depths), 0 = on the normal map (in Twilight Town's hidden arena always the boss's own) |
 | `kh2sora_boss_dark` | 1 | 1 = when you fight Data Axel on the normal map (`kh2sora_boss_arena 0`), what lies behind his wall of fire is dark, 0 = the map stays as bright as it is |
 | `kh2sora_boss_shadows` | 1 | 1 = the fighters have shadows in the boss's own arena, 0 = none: boss fights run faster on a slow PC, most with many players |
+| `kh2sora_body_shadow` | 1 | 1 = the shadow on a map's ground shows whom each one plays (Roxas, a costume, a Drive Form, the Keyblade), 0 = Garry's Mod's own, always that of normal Sora's body: a little faster with many players |
 | `kh2sora_boss_intro` | 1 | KH2's camera shots when a boss fight starts |
 | `kh2sora_boss_entrance` | kh2 | Sephiroth's start scene: `kh2` = KH2's own camera, `own` = ours, along his sword up to his face (needs `kh2sora_boss_intro 1`) |
 | `kh2sora_boss_feathers` | 0 | 1 = black feathers also fall when Sephiroth's fight starts and when he is beaten (not from KH2) |
@@ -143,7 +145,7 @@ Your own (client; saved, where nothing else is said):
 | `kh2sora_standin_model` | models/player/kleiner.mdl | Model for Sora players when this PC has no build |
 | `kh2sora_cmd_style` | tt0 | Look of the command menu (pick it in the GMODHearts menu) |
 | `kh2sora_my_keyblade` | - | Your Keyblade (pick it in the GMODHearts menu) |
-| `kh2sora_magic_shortcuts` | fire,blizzard,thunder,cure | The spells on L1 + Triangle, Square, Cross, Circle |
+| `kh2sora_magic_shortcuts` | fire,blizzard,thunder,cure | The spells on L1 + Triangle, Square, Cross, Circle. Not in Limit Form: there they are its four attacks, always the same ones (D-LIM-23) |
 
 Console commands for a boss fight (also in the GMODHearts settings, page **Boss battles**):
 
@@ -157,7 +159,7 @@ Console commands for Heartless and Nobodies (the menus do the same; `kh2sora_fea
 
 | Command | Who | What it does |
 |---|---|---|
-| `kh2sora_enemy <kind>`, for example `kh2sora_enemy shadow` | everyone, or only admins (`kh2sora_enemy_admins`) | Calls one where you are looking |
+| `kh2sora_enemy <kind>`, for example `kh2sora_enemy shadow` | everyone, or only admins (`kh2sora_enemy_admins`) | Calls one where you are looking. The kinds: `shadow`, `soldier`, `neoshadow`, `largebody` (Large Body), `hookbat` (Hook Bat), `knocker` (Aerial Knocker), `thruster` (Rapid Thruster), `knight` (Armored Knight); `dusk`, `creeper`, `samurai`, `dancer` |
 | `kh2sora_enemy_clear` | everyone | The host and admins send all of them away, everyone else those he called himself |
 
 `kh2sora_welcome` shows the three cards for new players again, and closes them (also in the GMODHearts settings, page **Sora**: **Show the welcome**).

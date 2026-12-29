@@ -1,5 +1,6 @@
 -- The world as an enemy meets it, on this map's traces (core/mobworld.lua). Included by sv_mob.lua.
---   KH2Sora.MobWorld(MobWorld, origin, shut) -> world, ring     MobWorld = the loaded core; origin = where it was put (u); shut = the place it may not enter
+--   KH2Sora.MobWorld(MobWorld, origin, shut, row) -> world, ring     MobWorld = the loaded core; origin = where it was put (u); shut = the place it may not enter;
+--       row = its kind (core/mobrows.lua: fly, wall, waits)
 -- What players have put there stops an enemy too, and it can stand on it (decided, 2026-12-26; the bosses go through as ever):
 --   KH2Sora.MobBlocks(ent) -> bool      does this one: a solid with a body of its own (props, frozen or not, doors, vehicles), and an addon's thing that is only a box. Not: players, NPCs,
 --       bosses, other enemies, ragdolls, debris and what a tool has made pass (its collision group), and small things (TINY)
@@ -127,4 +128,4 @@ local THINGS = {}
 for name, fn in pairs({ line = "MobLine", near = "MobRound", box = "MobBox", close = "MobClose", gap = "MobGap" }) do
 	THINGS[name] = function(...) return KH2Sora[fn](...) end
 end
-function KH2Sora.MobWorld(MobWorld, origin, shut) return MobWorld.new(origin, KH2Sora.RingLine, shut, THINGS) end
+function KH2Sora.MobWorld(MobWorld, origin, shut, row) return MobWorld.new(origin, KH2Sora.RingLine, shut, THINGS, row) end

@@ -774,9 +774,26 @@ class Play(unittest.TestCase):
         self.assertEqual([tuple(round(x * 8, 3) for x in t) for t in v], [(0, 0), (1, 1), (2.5, 2.5)])
 
     def test_a_fountain_of_models_says_what_it_cannot(self):
-        for at in ({"_101": 1}, {"_26": 1}, {"_26": 9}, {"_26": 10}, {"_09": 1}, {"_106": 1, "_26": 1}):
+        for at in ({"_26": 9}, {"_26": 10}, {"_09": 1}, {"_106": 1, "_26": 1}):
             with self.assertRaises(ppp.Unsupported):
                 self.fountain_of_models(**at)
+
+    def test_a_model_drop_has_a_colour_that_moves(self):
+        """key byte 0x101 (EXE: 32 bytes a drop; EXE its speed from +0x28, EXE the speed-up from +0x38, EXE drawn on top)"""
+        at = {"colour": (100, 100, 100, 60), "_101": 1, "_28": 10.0, "_34": -4.0, "_38": 5.0}
+        see = lambda n, **more: self.one_model(n, **at, **more)[1]  # noqa: E731
+        red = alpha = lambda x: round(x / 255 * 32767.5)  # noqa: E731
+        self.assertEqual([see(n)[10] for n in range(4)], [red(100 + x) for x in (0, 10, 25, 45)])
+        self.assertEqual([see(n)[13] for n in range(4)], [alpha(60 - 4 * n) for n in range(4)])
+
+    def test_models_that_stand_and_turn_to_the_camera(self):
+        """an odd source kind: the axes are the upright camera's, the place is the owner's (EXE)"""
+        for kind in (1, 5, 7):
+            plain, stands = (self.fountain_of_models(_26=k, _105=0)[1] for k in (kind - 1, kind))
+            (_s, a), (_t, b) = plain[0], stands[0]
+            self.assertEqual((_s[2] & 4, _t[2] & 4), (0, 4), kind)
+            self.assertEqual([[round(x, 2) for x in v[3:6]] for v in b[:3]], [[100, 0, 0], [0, 100, 0], [0, 0, 100]])
+            self.assertEqual([round(x, 2) for x in b[0][:3]], [1, 0, 0], "the point is the drop's own")
 
     def test_a_fountain_of_models_nearer_in_depth(self):
         """key byte 0xD: a second matrix for the depth alone, shifted along the view (EXE, the same slot of EXE as

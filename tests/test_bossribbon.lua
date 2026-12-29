@@ -2,6 +2,7 @@
 -- core/trail.lua. Made-up numbers.
 local check = require("lib.check")
 local R = require("kh2sora.core.bossribbon")
+local Play = require("kh2sora.core.bossfxplay")
 local K = require("kh2sora.core.units").KHCM_PER_UNIT
 
 local ROW = { samples = 4, segs = 8, a = { bone = 96, x = -K, y = 0, z = 0 }, b = { bone = 96, x = -5 * K, y = 2 * K, z = 3 * K } }
@@ -51,6 +52,54 @@ check.run("its clock is the effect's age: in the freeze nothing moves on, in the
 	local after = R.quads(rb, { 1, 1, 1 }, 1)
 	R.step(rb, 11.9999, P(12, 0, 0), P(12, 0, 10), 0); check.eq(#R.quads(rb, { 1, 1, 1 }, 1), #before, "a hair back in time is no restart")
 	check.eq(#after, #before); for i = 1, #after do check.near(after[i], before[i], 1e-9) end
+end)
+
+-- one element, several ribbons one after the other (row.on, row.look)
+local PIECES = { samples = 4, segs = 8, on = { { 5, 12 }, { 21, 30 } }, look = { { 5, 10, 20, 30, 254 }, { 9, 40, 50, 60, 127 }, { 21, 10, 20, 30, 254 } } }
+check.run("pieces: nothing outside a window, and each one grows from nothing, also when the time between was not drawn", function()
+	local rb = R.new(PIECES)
+	local function at(g) R.step(rb, g, P(g, 0, 0), P(g, 0, 10), 0) return R.quads(rb, { 1, 1, 1 }, 1) end
+	for g = 1, 5 do check.eq(#at(g), 0, "GFR " .. g) end
+	check.eq(#at(6) > 0, true); for g = 7, 12 do at(g) end
+	check.eq(#at(12.9) > 0, true, "the last frame to its end"); check.eq(#at(13), 0)
+	for g = 14, 21 do check.eq(#at(g), 0, "GFR " .. g) end
+	local v = at(22); check.eq(#v > 0, true)
+	for i = 1, #v, 9 do check.eq(v[i] >= 21, true, "nothing of the first piece") end
+	rb = R.new(PIECES)
+	for g = 5, 12 do at(g) end
+	check.eq(#at(21), 0, "a new piece starts anew")
+end)
+
+check.run("pieces: the colour and the strength of the frame, times the effect's own", function()
+	local rb = R.new(PIECES)
+	local inst = { t0 = 0, row = { total = 100 } }
+	local function head(g, alpha) R.step(rb, g, P(g, 0, 0), P(g, 0, 10), 0) local c, s = Play.ribbon_look(inst, g / 60, nil, PIECES) local v = R.quads(rb, c, s * alpha) return { select(6, row(v, 1)) } end
+	head(5, 1)
+	local function is(t, r, g, b, a) check.eq(t[1], r); check.eq(t[2], g); check.eq(t[3], b); check.eq(t[4], a) end
+	is(head(7, 1), 10, 20, 30, 254); is(head(8.9, 0.5), 10, 20, 30, 127); is(head(9, 1), 40, 50, 60, 127); is(head(12, 1), 40, 50, 60, 127)
+end)
+
+check.run("a strength over full is cut at the corner, not before the ribbon's own fade: the first half of it is full", function()
+	local rb = R.new({ samples = 9, segs = 8 })
+	for g = 1, 40 do R.step(rb, g, P(g, 0, 0), P(g, 0, 10), 0) end
+	local v, a = R.quads(rb, { 1, 2, 3 }, 2), {}
+	for i = 1, #v / 36 do a[i] = select(9, row(v, 4 * i - 3)) end
+	for i, want in ipairs({ 255, 255, 255, 255, 255, 191, 128, 64 }) do check.eq(a[i], want, "part " .. i) end
+end)
+
+check.run("a ribbon that is there for a part of its effect only (row.on, GFR): none before and after, it starts new each time", function()
+	local R = BossRibbon or require("kh2sora.core.bossribbon")
+	local row = { samples = 8, segs = 16, color = { 1, 1, 1 }, on = { { 10, 20 }, { 30, 99999 } } }
+	local rb = R.new(row)
+	local function at(i) R.step(rb, i, { x = 10 * i, y = 0, z = 0 }, { x = 10 * i, y = 0, z = 10 }, 0) return R.quads(rb, row.color, 1) end
+	local function far(v) local m = math.huge for i = 1, #v, 9 do m = math.min(m, v[i]) end return m end
+	for i = 0, 9 do check.eq(#at(i), 0, "before " .. i) end
+	for i = 10, 13 do at(i) end
+	check.eq(#at(14) > 0, true); check.eq(far(at(14)) >= 100, true, "not from where the effect began")
+	for i = 15, 20 do at(i) end
+	check.eq(#at(20) > 0, true); check.eq(#at(21), 0)
+	for i = 22, 33 do at(i) end
+	check.eq(#at(34) > 0, true); check.eq(far(at(34)) >= 300, true)
 end)
 
 -- the freezes in the Roxas fight: a ribbon made about 90 KB of new tables every drawn frame

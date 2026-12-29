@@ -165,7 +165,7 @@ for _, name in ipairs(MobGen.LIST) do
 					if k - since > longest then longest, which = k - since, tostring(o.act) end
 					low, top = math.max(low, o.pos.y), math.min(top, o.pos.y)
 					if o.pos.y > -0.01 then floor = k end
-					if k - floor >= 600 then error(("in the air for 10 s: act %s motion %d frame %d y %.1f"):format(tostring(o.act), o.motion.slot, k, o.pos.y)) end
+					if k - floor >= 600 and not MobGen.ROWS[name].fly then error(("in the air for 10 s: act %s motion %d frame %d y %.1f"):format(tostring(o.act), o.motion.slot, k, o.pos.y)) end
 				end
 				check.eq(MobRun.state(m), "on"); check.eq(low <= 1e-6, true, "under the floor " .. low)
 				check.eq(longest < 1800, true, ("act %s for %d frames"):format(which, longest))

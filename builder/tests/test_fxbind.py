@@ -9,8 +9,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "sorabuild", "sounds", "mine"))
 import kh2snd  # noqa: E402
+sys.path.append(os.path.join(HERE, ".."))
+import devpaths  # noqa: E402
 
-BAKE = os.environ.get("GMODSORA_BAKE", os.path.join(ROOT, "build", "kh2"))
+BAKE = devpaths.BAKE
 KH2 = BAKE + ".work/kh2/"
 OBJ = {"sora": "", "valor": "_BTLF", "wisdom": "_MAGF", "limit": "_KH1F", "master": "_TRIF", "final": "_ULTF", "anti": "_HTLF"}
 

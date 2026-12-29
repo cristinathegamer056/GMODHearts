@@ -16,7 +16,10 @@ _G.CLIENT = true
 _G.GetConVar, _G.CreateClientConVar = convar, convar
 _G.CHAN_AUTO, _G.CHAN_WEAPON, _G.CHAN_VOICE = 0, 1, 2
 _G.CurTime, _G.UnPredictedCurTime = function() return now end, function() return now end
-_G.Vector = function(x, y, z) return { vec = true, x = x or 0, y = y or 0, z = z or 0 } end
+local V = { Distance = function(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2) end }
+V.__index = V
+_G.Vector = function(x, y, z) return setmetatable({ vec = true, x = x or 0, y = y or 0, z = z or 0 }, V) end
+_G.EyePos = function() return Vector(0, 0, 0) end
 _G.isvector = function(v) return type(v) == "table" and v.vec == true end
 _G.IsValid = function(e) return e ~= nil and e ~= false and not e.removed end
 _G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
@@ -192,6 +195,19 @@ check.run("his script's 393084 plays cue 84 at its place, at its time, on each c
 	check.eq(count("SND boss ent=1 src=script id=393084 key=" .. SE .. "84"), 2)
 end)
 
+check.run("he came later: a looped cue of what ran already is heard from now on, once; one that is no loop is not; it ends as ever", function()
+	load()
+	local asks = {}
+	KH2Sora.BossFxAsk = function(e) asks[#asks + 1] = e end
+	local e = boss(1)
+	at(40); at(40.1)
+	check.eq(#asks, 1, "asked once"); check.eq(asks[1], e)
+	send(e, rec("start", 3, 40.1, { id = 16 })); run(40.2); check.eq(names(), "se63")
+	KH2Sora.BossSndEvents(e, { rec("start", 3, 40.1, { id = 16 }), rec("start", 4, 10, { id = 16 }), rec("start", 5, 10, { id = 38 }), rec("start", 6, 10, { id = 14 }) }, true)
+	run(40.3); check.eq(names(1), "se63", "the one it has is not begun again; no loop: silent")
+	send(e, rec("start", 7, 10, { id = 16 })); run(40.4); check.eq(#played, 2, "not told later but only late: as before")
+end)
+
 check.run("a hit's own sound (its element's) at the struck fighter, once each, also with kh2sora_feature_fx 0", function()
 	load()
 
@@ -244,6 +260,34 @@ check.run("a hit left behind: a sound that plays already goes on to its end, the
 	send(e, rec("hit", -1, 10.3, { id = 39, ent = 11, x = 1, y = 2, z = 40, yaw = 0 }))
 	run(10.1); KH2Sora.BossSndDrop(e); e.removed = true; run(10.15)
 	cv.kh2sora_feature_sound = 0; run(10.2); cv.kh2sora_feature_sound = 1; run(11); check.eq(#played, 0, "nor what was still to come")
+end)
+
+-- the user, 2026-12-28: "I noticed the heartless doesn't have sound to them". They were begun, 18 dB under the music (tests/live/mobs2, run "sound")
+check.run("an ordinary enemy's sounds come as loud as KH2 has them beside Sora's own: on it, at a place, faded and ended as one; a boss's stay", function()
+	local B = require("kh2sora.core.bosssnd")
+	load()
+	local e = boss(1); e.pos = Vector(100, 0, 0)
+	_G.EyePos = function() return Vector(0, 0, 0) end
+	at(10)
+	local function both() send(e, rec("bind", 1, now, { id = 18 }), rec("se", 0, now, { id = 393084, x = 0, y = 0, z = 0 })); run(now + 0.6) end
+	both(); check.eq(#played, 2); for _, p in ipairs(played) do check.eq(p.level, 75, "a boss: as he was"); check.eq(p.vol, 0.5) end
+	KH2Sora.BossSndDrop(e); e.removed = true; ents_[1] = nil
+	load(); me = fighter(7); e = boss(2); e.kh2sora_mob = true; e.pos = Vector(100, 0, 0); e.space = nil; at(20)
+	both()
+	local sum, flat = { se60 = 0, se84 = 0 }, 0
+	for _, p in ipairs(played) do
+		local k = p.path:match("kh2sora/(.+)%.wav")
+		if p.on == me then sum[k] = sum[k] + p.vol; flat = flat + 1 -- (the player's own: full from both sides)
+		else check.eq(p.level, B.ENEMY_LEVEL); check.eq(k == "se60", p.on == e); sum[k] = sum[k] + p.vol * B.source(p.level, 100) end
+	end
+	check.near(sum.se60, 0.5, 1e-6, "on it"); check.near(sum.se84, 0.5, 1e-6, "at a place"); check.eq(flat, 2)
+	KH2Sora.BossSndDrop(e)
+	for _, p in ipairs(played) do if p.path:find("se60", 1, true) then check.eq(p.faded ~= nil, true, "both of it end") end end
+	_G.EyePos = function() return Vector(5000, 0, 0) end
+	load(); e = boss(3); e.kh2sora_mob = true; e.pos = Vector(100, 0, 0); e.space = nil; at(30); both()
+	for _, p in ipairs(played) do check.eq(p.on ~= nil, true, "over 35.5 m: nothing at a place is begun") end
+	me = nil
+	_G.EyePos = function() return Vector(0, 0, 0) end
 end)
 
 -- the user on Sephiroth's film: the fire's sound. FOOTAGE (PS2, six of his fire walls at different distances): as loud each time, within 1 dB; ours went down with the distance

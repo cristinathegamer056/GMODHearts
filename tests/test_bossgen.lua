@@ -30,6 +30,12 @@ check.run("test_bossgen_def", function()
 	check.eq(d.motions_exact, true, "the real motions: a slot in neither set plays none (EXE)")
 end)
 
+check.run("his own sound bank, for what he sounds like when struck (sv_boss.lua); a table without it: none", function()
+	local t = gen()
+	check.eq(BossGen.def("roxas", t).seb, nil)
+	t.sounds = { seb = 777 }; check.eq(BossGen.def("roxas", t).seb, 777)
+end)
+
 check.run("test_bossgen_refuses_a_broken_table", function()
 	check.eq(BossGen.def("roxas", nil), nil)
 	local t = gen(); t.ai = nil

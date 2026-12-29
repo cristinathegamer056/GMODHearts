@@ -209,6 +209,7 @@ function BossGen.def(name, t)
 	return {
 		stop = BossGen.STOP[name], stop_self = BossGen.STOP_SELF[name], leap = BossGen.LEAP[name], -- (in KH2's own room; the glue asks BossGen.stop for this fight's)
 		room_pos = BossGen.ROOM_POS[name],
+		seb = type(t.sounds) == "table" and t.sounds.seb or nil, -- his own sound bank (DATA the seb of his .a.fm)
 		name = name, label = BossGen.LABELS[name] or name, model = "models/kh2sora/" .. first .. ".mdl", bdx = t.ai,
 		tables = { enmp = enmp, lv = t.lv or {}, atkp = t.atkp or {}, cmd = t.cmd or {} },
 		motions = t.motions, motion_sets = t.motion_sets or {}, missing_slots = t.missing_slots or {},
@@ -218,6 +219,7 @@ function BossGen.def(name, t)
 		groups0 = t.groups0, -- the collision groups on by default, a bit each (DATA: the word at +4 of his mdlx's collision table); nil = group 0
 		btl_bits = #order > 0 and tonumber(t.btl_bits) or 0, patn = patn, patn_order = order, -- plan 4 Task 1
 		hurt = type(t.hurt) == "table" and t.hurt or {}, -- the balls he is hit on (core/bossbody.lua); none in an old gen: the hull
+		guards = type(t.guards) == "table" and t.guards or nil, -- what guards on his body (type 13 rows: BossObj.guards); an enemy's alone
 		fx = t.fx, -- plan 5 Task 1
 		reflect = BossGen.REFLECT[name],
 		ally = weapons, part = BossGen.PART[name], -- D-BOSS-55; nil in a build from before

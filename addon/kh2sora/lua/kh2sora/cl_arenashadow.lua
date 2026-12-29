@@ -171,7 +171,9 @@ local function shoot(p, f, at, mid, x, y, c, s, tx, ty, px)
 	local t1 = SysTime()
 	render.SetColorModulation(1, 1, 1) -- (the engine sets them for each thing it draws, and the last one's stay: a black crate's would make him no shadow at all)
 	render.SetBlend(1)
+	KH2Sora.ShadowPage = true -- (cl_parts.lua: without the hidden body)
 	f.draw()
+	KH2Sora.ShadowPage = nil
 	cost.draw = cost.draw + (SysTime() - t1) * 1000
 	inView = false
 	cam.End()
@@ -398,6 +400,7 @@ function A.paint(v, count, shadows, before)
 end
 
 function A.clean()
+	KH2Sora.ShadowPage = nil
 	if inView == "2D" then cam.End2D() elseif inView then cam.End() end
 	inView = false
 	if onPage then

@@ -10,9 +10,11 @@
 --   Ehud.track(st, id, hp, max) -> ev | nil      the target's newest health. ev = "new" (another target: no ghost) | "hit" (the
 --                                                HP before it = the ghost, restarted by every hit) | "heal" (ghost gone) | "max".
 --                                                max <= 0 (NextBots that report none): the highest health seen so far
---   Ehud.view(st, out) -> out = { bars, cur, top (0-based bar numbers), len, fill (units), second (the faint strip behind),
+--   Ehud.view(st, out, fit) -> out = { bars, cur, top (0-based bar numbers), len, fill (units), second (the faint strip behind),
 --                                 pips (bars behind the top one, at most ehudPipMax), pips_on (the first n are full),
 --                                 pips_lost (pips pips_on + 1 .. n were lost by the last hit), ghost = units | nil }
+--                                 fit (a boss, ours, D-HUD-71): more bars than there are pips for (each further fighter gives him
+--                                 65 % more health) are drawn as the top bar and ehudPipMax pips, so every bar he loses is seen
 --   Ehud.ghost_end(st)                           the ghost's animation is over (ag 41 / 46 carry its whole timing)
 --   Ehud.reset(st)                               no target
 --   Ehud.should_send(last, now, id, hp, max) -> bool   last = { id, hp, max, t }; id 0 = none. Another target: at once;
@@ -76,17 +78,23 @@ local function bar(hp)
 	return n, hp - n * BAR
 end
 
-function Ehud.view(st, out)
-	local cur, fill = bar(st.hp)
-	local top, rest = bar(st.max)
+function Ehud.view(st, out, fit)
+	local hp, max, was = st.hp, st.max, st.ghost
+	local most = (PIPS + 1) * BAR
+	if fit and max > most then
+		local s = most / max
+		hp, was, max = math.ceil(hp * s), was and math.ceil(was * s), most
+	end
+	local cur, fill = bar(hp)
+	local top, rest = bar(max)
 	out.bars, out.cur, out.top, out.fill = top + 1, cur, top, fill
 	out.len = cur == top and rest or FULL
 	out.second = cur == top and top > 0
 	out.pips = math.min(top, PIPS)
 	out.pips_on = math.min(cur, out.pips)
 	out.pips_lost, out.ghost = out.pips_on, nil
-	if st.ghost then
-		local gb, gf = bar(st.ghost)
+	if was then
+		local gb, gf = bar(was)
 		out.ghost = gb == cur and gf or FULL
 		out.pips_lost = math.max(out.pips_on, math.min(gb, out.pips))
 	end

@@ -50,7 +50,7 @@ check.run("test_mesh_same_picture", function()
 end)
 
 check.run("test_mesh_kept", function()
-	local S = rig()
+	local S = rig({ made = true }) -- (its own group 5)
 	local function at(x, f, sx) return function(D) local an = D.part("gauge", 5, f, x, 50, 2, sx, 0, 1); check.eq(an.x, 4); check.eq(an.y, 7) end end
 	local _, n = S.shape(at(10, 3))
 	check.eq(S.built > 0, true); check.eq(S.draws < n, true, "few draws: " .. S.draws .. " / " .. n)
@@ -233,13 +233,28 @@ end)
 
 check.run("test_gauges_kept_same_picture", function() -- the kept gauge = the gathered one, corner by corner
 	local function lines(S)
-		local t = {}
+		local t, open = {}, {}
 		for _, p in ipairs(S.polys) do
 			for i = 2, #p - 1, 2 do -- (a polygon = the quads core/hudbatch.lua makes of it)
 				local s = ("%s %d %d %d %d %d"):format(p.mat, p.blend, p.r, p.g, p.b, math.floor(p.a))
-				for k = 1, 4 do local c = p[k == 1 and 1 or math.min(#p, i + k - 2)] s = s .. (" %.3f %.3f %.4f %.4f"):format(c[1], c[2], c[3], c[4]) end
-				t[#t + 1] = s
+				local q = {}
+				for k = 1, 4 do local c = p[k == 1 and 1 or math.min(#p, i + k - 2)] q[k] = { c[1], c[2], c[3], c[4] } end
+				-- the kept strip ends between two pixels, the rest of its last band goes on from there (cl_hud.lua partEdge): the same quad in two pieces, so here one again
+				local flat = q[1][2] == q[2][2] and q[3][2] == q[4][2] and q[1][1] == q[4][1] and q[2][1] == q[3][1]
+				local function edge(a, b) return ("%s|%.3f %.3f %.3f %.4f %.4f %.4f"):format(s, a[1], a[2], b[2], a[3], a[4], b[4]) end
+				local l = flat and open[edge(q[1], q[4])]
+				local at = l and table.remove(l)
+				if at then at.q[2], at.q[3] = q[2], q[3] else at = { s = s, q = q } t[#t + 1] = at end
+				if flat and q[2][1] % 1 == 0 then -- (only a whole pixel is such a border)
+					local e = edge(q[2], q[3])
+					open[e] = open[e] or {}
+					table.insert(open[e], at)
+				end
 			end
+		end
+		for i, at in ipairs(t) do
+			for k = 1, 4 do local c = at.q[k] at.s = at.s .. (" %.3f %.3f %.4f %.4f"):format(c[1], c[2], c[3], c[4]) end
+			t[i] = at.s
 		end
 		table.sort(t)
 		return table.concat(t, "\n")
@@ -258,7 +273,7 @@ check.run("test_gauges_kept_same_picture", function() -- the kept gauge = the ga
 end)
 
 check.run("test_still_groups_one_mesh", function() -- a group that looks the same in all its frames is one mesh, not one a frame
-	fresh() local S = rig()
+	fresh() local S = rig({ made = true })
 	local D = S.D
 	Stub.add_ag(S.bake, 9, { rect = { 0, 0, 4, 4 }, f1 = 59 })
 	S.shape(function() D.part("gauge", 9, 0, 0, 0, 1) end)
@@ -321,23 +336,37 @@ local function formHud(o)
 end
 
 -- what a pixel shows: every polygon over its centre in drawing order, with its colour and its place in the picture. Equal lists = equal pixels
+local Batch = require("kh2sora.core.hudbatch")
+local function unseen(p) return p.a < 1 or p.blend == 1 and Batch.faint(p.r, p.g, p.b, p.a, 4) end -- it moves no pixel by a step: a mesh leaves it out
 local function pixel(S, x, y)
-	local out = {}
+	local out, light = {}, 0 -- light = how many of the last ones are added light: they give the same in any order (core/hudbatch.lua), so they are sorted
+	local function rest()
+		if light > 1 then
+			local t = {}
+			for i = #out - light + 1, #out do t[#t + 1] = out[i] end
+			table.sort(t)
+			for i, l in ipairs(t) do out[#out - light + i] = l end
+		end
+		light = 0
+	end
 	for _, p in ipairs(S.polys) do
-		for i = 2, #p - 1 do
+		for i = 2, unseen(p) and 0 or #p - 1 do
 			local a, b, c = p[1], p[i], p[i + 1]
 			local det = (b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2])
 			if math.abs(det) > 1e-9 then
 				local s = ((x - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (y - a[2])) / det
 				local t = ((b[1] - a[1]) * (y - a[2]) - (x - a[1]) * (b[2] - a[2])) / det
 				if s >= 0 and t >= 0 and s + t <= 1 then
+					if p.blend ~= 1 then rest() end
 					out[#out + 1] = ("%s %d %d %d %d %d %.3f %.3f"):format(p.mat, p.blend, p.r, p.g, p.b, math.floor(p.a),
 						a[3] + (b[3] - a[3]) * s + (c[3] - a[3]) * t, a[4] + (b[4] - a[4]) * s + (c[4] - a[4]) * t)
+					if p.blend == 1 then light = light + 1 end
 					break
 				end
 			end
 		end
 	end
+	rest()
 	-- (a plain pass and its added ones are one colour's; the added ones of two bands never meet in one pixel)
 	return table.concat(out, "|")
 end
@@ -355,7 +384,7 @@ check.run("test_form_runs_down_same_picture", function()
 			if i % 210 == 0 then S.me.hp = S.me.hp - 9 end
 			S.paint()
 			if i % 11 == 0 then
-				local x0, y0, x1, y1 = S.box(function(p) return p.mat:find("gauge", 1, true) ~= nil end)
+				local x0, y0, x1, y1 = S.box(function(p) return p.mat:find("gauge", 1, true) ~= nil and not unseen(p) end)
 				local t = {}
 				for a = 0, 40 do for b = 0, 12 do -- (off the edges two polygons share)
 					t[#t + 1] = pixel(S, math.floor(x0 + (x1 - x0) * a / 40) + 0.4987, math.floor(y0 + (y1 - y0) * b / 12) + 0.5013)
@@ -408,7 +437,7 @@ end)
 
 check.run("test_equal_frames_one_mesh", function() -- a loop that shows its picture twice: one mesh for both
 	fresh()
-	local S = Stub.new({ groups = { { 9, { f0 = 0, f1 = 40 } } }, edit = function(d)
+	local S = Stub.new({ made = true, groups = { { 9, { f0 = 0, f1 = 40 } } }, edit = function(d)
 		local a = d.seqs.gauge.anims
 		a[#a][3] = 5 -- frames 0 to 4: nothing there yet, equal ones
 	end })
@@ -425,6 +454,7 @@ check.run("test_blows_send_only_the_ghost", function()
 	local S = formHud()
 	S.calls(200)
 	local M = S.K.HudDraw.mesh
+	if S.real then S.me.hp = 95; S.calls(200) end -- (KH2's own hurt face, a quad a step: each step is kept when it is first seen)
 	S.me.hp = 90; S.calls(2)
 	local made = M.made
 	local b = S.calls(60)
@@ -500,16 +530,19 @@ check.run("test_hud_anew", function()
 	local S = formHud()
 	S.calls(200)
 	local M = S.K.HudDraw.mesh
-	local still, out = S.box(), 218 * require("kh2sora.core.hudlayout").frame(ScrW(), ScrH()).ux
+	-- the HP gauge: with KH2's own rows by its face, for the Drive plate stands farther left and begins its own coming in unseen
+	local all = S.box()
+	local function left() return (S.box(S.real and function(p) return p.mat:find("face", 1, true) ~= nil end or nil)) end
+	local still, out = left(), 218 * require("kh2sora.core.hudlayout").frame(ScrW(), ScrH()).ux
 	local menu = 0; S.K.CMenuAnew = function() menu = menu + 1 end
 	S.logs = {}; S.cv.kh2sora_debug_hud = 1
 	local made = M.made
 	S.K.HudAnew(); check.eq(menu, 1, "the command menu too")
 	local at = {}
-	for g = 1, 9 do S.paint(); at[g] = S.box() - still end
+	for g = 1, 9 do S.paint(); at[g] = left() - still end
 	check.near(at[3], out, out * 0.01, "still outside, all but its tip"); check.near(at[5], 196 / 218 * out, out * 0.01)
 	for g = 2, 9 do check.eq(at[g] <= at[g - 1], true, "never back") end
 	check.eq(at[7], 0); check.eq(at[9], 0)
 	check.eq(S.seen("ev=intro"), 1, "the Drive gauge's own coming in"); check.eq(M.made - made < 12, true, "nothing else is built again: " .. M.made - made)
-	S.calls(200); check.eq(S.box(), still, "as before")
+	S.calls(200); check.eq(S.box(), all, "as before")
 end)

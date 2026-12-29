@@ -244,3 +244,20 @@ check.run("the same sound at the same place and time plays once", function()
 	check.eq(BossSnd.heard(l, 393040, p, 5.01), false); check.eq(BossSnd.heard(l, 393039, p, 5.2), false, "later")
 	check.eq(#l, 1, "old entries go")
 end)
+
+-- EXE: EXE gives each sound its distances (EXE): full up to 560, nothing from 3550 on (10 * 142 * 2.5, EXE), straight between (EXE). KH cm
+check.run("an enemy is as loud as KH2 has it against Sora's own sounds, whatever Source takes away with the distance and for a sound with a place", function()
+	local u = function(cm) return cm / 2.54 end
+	check.eq(BossSnd.reach(0), 1); check.eq(BossSnd.reach(560), 1); check.near(BossSnd.reach(2055), 0.5, 1e-9); check.eq(BossSnd.reach(3550), 0); check.eq(BossSnd.reach(9000), 0)
+	for _, cm in ipairs({ 100, 300, 560, 800, 1500, 2500, 3500 }) do
+		for _, vol in ipairs({ 0.32, 0.4, 0.8 }) do
+			local lev, v, flat = BossSnd.enemy(vol, u(cm))
+			check.near(v * BossSnd.source(lev, u(cm)) + flat, vol * BossSnd.reach(cm), 1e-6, cm .. " cm, " .. vol)
+			check.eq(v <= 1 and flat >= 0 and flat <= 1 and (flat == 0 or v == 1), true, "Source plays none over full")
+		end
+	end
+	local _, v, n = BossSnd.enemy(0.4, u(300)); check.eq(n, 0, "its place is enough"); _, v, n = BossSnd.enemy(0.8, u(300)); check.eq(v, 1); check.eq(n > 0.3, true)
+	_, v, n = BossSnd.enemy(0.8, u(3600)); check.eq(v + n, 0, "out of hearing"); _, v, n = BossSnd.enemy(0, u(100)); check.eq(v + n, 0, "kh2sora_snd_gain 0")
+	_, v, n = BossSnd.enemy(0.4, u(3600), true); check.eq(v > 0, true, "a loop, or one that ends later: the player may come nearer")
+	_, v, n = BossSnd.enemy(1, u(100)); check.eq(v, 1); check.eq(n > 0.5 and n < 0.6, true, "the disc's own volumes: 1")
+end)

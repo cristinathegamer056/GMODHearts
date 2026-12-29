@@ -1,5 +1,5 @@
 -- core/townnav.lua: rectangles for NextBots over the town's ground. Made-up rooms only (tests/lib/town_rooms.lua).
--- KH2SORA_TOWN_GEN=<a real gen/town_tt04.lua> looks at a local, git-ignored build too.
+-- KH2SORA_TOWN_GEN=<addon>/lua/kh2sora/gen (the folder, as for tests/test_town_join.lua) looks at a local, git-ignored build too: its tt04.
 local check = require("lib.check")
 local R = require("lib.town_rooms")
 local Nav = require("kh2sora.core.townnav")
@@ -161,7 +161,7 @@ end)
 local gen = os.getenv("KH2SORA_TOWN_GEN")
 if gen then
 	check.run("a real table", function()
-		local t = dofile(gen)
+		local t = dofile(gen .. "/town_tt04.lua")
 		for _, on in ipairs({ true, false }) do
 			if on then jit.on() else jit.off(); jit.flush() end
 			local a, l, n, longest, all = rests(t)

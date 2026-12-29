@@ -14,6 +14,8 @@ CreateConVar("kh2sora_feature_spikestun", "1", FCVAR_REPLICATED, "1 = Spike's St
 CreateConVar("kh2sora_feature_guard", "1", FCVAR_REPLICATED, "1 = KH2 Guard: Square / Shift standing still guards; a block from the front plays Reflect", 0, 1)
 -- fbguard (a player's wishes, 2026-12-19; both are KH2's own behaviour, our notes D-FB-1 / D-FB-2); default 0 until it is tried
 CreateConVar("kh2sora_feature_guardface", "1", FCVAR_REPLICATED, "1 = (with kh2sora_feature_guard and _lockon 1) a Guard turns Sora to his locked target, else to the auto target, at once, as in KH2", 0, 1)
+-- easyguard (decided, 2026-12-29: Sephiroth's last blow at the end of a Guard; ours, not KH2's: default 0, our notes D-FB-3)
+CreateConVar("kh2sora_feature_easyguard", "0", FCVAR_REPLICATED, "1 = (with kh2sora_feature_guard 1) a Guard blocks until its move is over; 0 = as KH2, only its first part blocks", 0, 1)
 -- aerialrec plan task 1: KH2 Aerial Recovery (default 1); the ability = KH2's equip state
 CreateConVar("kh2sora_feature_aerialrecovery", "1", FCVAR_REPLICATED, "1 = KH2 Aerial Recovery: jump 16+ frames into a blow flips Sora upright", 0, 1)
 CreateConVar("kh2sora_ability_aerialrecovery", "1", FCVAR_REPLICATED, "1 = Sora has Aerial Recovery equipped (a fresh KH2 Sora does; the ability menu replaces this)", 0, 1)
@@ -108,7 +110,7 @@ CreateConVar("kh2sora_feature_pushpull", "1", FCVAR_REPLICATED, "1 = (with kh2so
 -- shadowlag work: the same for a move faster than the physics shadow, with no actor near (core/shadowpull.lua SP.lag)
 CreateConVar("kh2sora_feature_shadowlag", "1", FCVAR_REPLICATED, "1 = (with kh2sora_feature_actorpush / pushpost 1) a fast move keeps its whole KH2 distance: an origin left behind on his own way by the physics shadow is put back, not taken as a teleport", 0, 1)
 CreateConVar("kh2sora_feature_draworigin", "1", FCVAR_REPLICATED, "1 = (with kh2sora_feature_drawsmooth / drawclock 1) the local Sora is drawn at his own tick origins on the pose's clock, never past the newest tick (no extrapolation overshoot)", 0, 1)
-CreateConVar("kh2sora_feature_propoverlap", "1", FCVAR_REPLICATED, "1 = Sora's movement ignores a free physics prop (prop_physics / func_physbox) he is already inside, as an NPC / player (one under his feet lifts him onto it), so it cannot cut a Reflect into a fall", 0, 1)
+CreateConVar("kh2sora_feature_propoverlap", "1", FCVAR_REPLICATED, "1 = Sora's movement ignores a free physics prop (prop_physics / func_physbox) or a turning door he is already inside, as an NPC / player (one under his feet lifts him onto it), so it cannot cut a Reflect into a fall", 0, 1)
 -- recovery work (landing-blow P3, our notes): KH2's A010 (EXE): when idle is asked and the playing motion's
 -- variant class (battle / field) differs from the idle's, Sora first plays A010 (slot 27 lowering the Keyblade after a
 -- swing / Guard in field mode, slot 24 raising it after a land / roll / hurt in battle mode or when battle mode starts while
@@ -317,6 +319,8 @@ if SERVER then
 	AddCSLuaFile("kh2sora/cl_costumeglow.lua")
 	AddCSLuaFile("kh2sora/cl_kbdress.lua") -- a costume's Keyblade colours
 	AddCSLuaFile("kh2sora/cl_parts.lua")
+	AddCSLuaFile("kh2sora/core/bodyshadow.lua") -- D-FX-60: whose shadow GMod lays on the map
+	AddCSLuaFile("kh2sora/cl_bodyshadow.lua")
 	AddCSLuaFile("kh2sora/cl_swim.lua")
 	AddCSLuaFile("kh2sora/core/feet.lua")
 	AddCSLuaFile("kh2sora/cl_feet.lua")
@@ -325,6 +329,7 @@ if SERVER then
 	AddCSLuaFile("kh2sora/cl_pad.lua")
 	AddCSLuaFile("kh2sora/core/soradown.lua") -- D-BOSS-80: Sora beaten by a boss
 	AddCSLuaFile("kh2sora/sh_soradown.lua")
+	AddCSLuaFile("kh2sora/sh_respawn.lua")
 	AddCSLuaFile("kh2sora/cl_soradown.lua")
 	AddCSLuaFile("kh2sora/core/floating.lua") -- D-BOSS-89: he floats where he died
 	AddCSLuaFile("kh2sora/cl_float.lua")
@@ -611,6 +616,7 @@ include("kh2sora/sh_mapask.lua")  -- KH2Sora.MapLine / MapHull (before all who a
 include("kh2sora/sh_player_class.lua")
 include("kh2sora/sh_duel.lua")   -- duel plan task 2: duel opponent / may-hit (before sh_target: its kindOf asks it)
 include("kh2sora/sh_soradown.lua") -- D-BOSS-80: Sora beaten by a boss (before all who ask KH2Sora.DownT0)
+include("kh2sora/sh_respawn.lua") -- the press that brings him back is no jump of his new life
 include("kh2sora/sh_target.lua")  -- phase 3 task 8: target candidates, lock / auto target, edge probe (Move helpers)
 include("kh2sora/sh_weapons.lua") -- weapons task 3: weapon kind of Sora's active weapon (before sh_move / sh_anim)
 include("kh2sora/sh_shoulderaim.lua") -- weapons task 9: the shoulder eye and the crosshair aim
@@ -725,6 +731,7 @@ if CLIENT then
 	include("kh2sora/cl_swim.lua") -- our own swimming, on his bones (before cl_parts)
 	include("kh2sora/cl_feet.lua") -- his feet on stairs and slopes (before cl_parts)
 	include("kh2sora/cl_parts.lua")
+	include("kh2sora/cl_bodyshadow.lua") -- after cl_parts (ShadowLook)
 	include("kh2sora/cl_weapons.lua") -- weapons task 6 (after cl_parts: KH2Sora.PartEnt)
 	include("kh2sora/cl_gunpose.lua") -- weapons task 7 (gun pose; after cl_weapons: WeaponModelData / Section)
 	include("kh2sora/cl_drawhook.lua") -- after every file with a PrePlayerDraw hook of ours: another addon's cannot stop them

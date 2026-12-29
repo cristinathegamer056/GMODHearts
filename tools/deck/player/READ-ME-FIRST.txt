@@ -1,0 +1,41 @@
+GMODHearts for the Steam Deck
+=============================
+Play as Sora from Kingdom Hearts II Final Mix in Garry's Mod. This Setup makes him on your Steam Deck, from your own copy of the game.
+No game files are in this download, and nothing is uploaded.
+
+What you need
+- Garry's Mod, installed from Steam and started once
+- Your own Kingdom Hearts II Final Mix: the PC version (HD 1.5+2.5 ReMIX, Epic or Steam), or an .iso of your own Japanese PS2 disc
+- Proton: Steam installs it with the first Windows game you start
+- Free space while Setup works: about 19 GB with the PC version, 8 GB with the PS2 disc
+- Time: about an hour on our PC. A Steam Deck needs longer. Plug it in, and do not press its power button
+
+How it works
+1. Hold the Steam Deck's power button and choose "Switch to Desktop".
+2. Unpack the download into your Downloads folder: right-click it > Extract > Extract archive here.
+   Not on an SD card or a stick: many of them cannot hold programs.
+3. Open the new folder GMODHearts and double-click "GMODHearts Setup".
+   If the Deck asks whether you trust it, choose Continue (or Execute).
+4. Follow the window. "Stop" keeps what is finished: next time Setup goes on from there.
+5. When it says "Sora is ready!", start Garry's Mod, start a game, hold Q, open Utilities > GMODHearts and press Become Sora.
+   (Q on the Deck: give it to a button in Steam's controller settings for Garry's Mod.)
+
+Your controller
+You need no other download: our controller file is inside, and Setup puts it into Garry's Mod.
+- In Steam's controller settings for Garry's Mod choose a Gamepad layout. A attacks, B jumps. L1 + View opens the GMODHearts settings.
+- The file is only used when Garry's Mod runs with Proton. Then B attacks and A jumps at first. Without Proton, Garry's Mod reads the controller itself.
+
+Nothing happens after the double-click?
+- Was the whole download unpacked? The folders kit and repo must be beside "GMODHearts Setup".
+- Open the program Konsole, type  bash  and a space, drag the file setup.sh into the window, press Enter. It says what is wrong.
+
+Something looks wrong with Sora in the game?
+Try it without your other addons first: main menu > Addons > Disable All, and look into GarrysMod/garrysmod/addons too.
+
+Update: unpack the new download over the old folder and start the Setup again.
+Remove Sora: delete the folder GarrysMod/garrysmod/addons/kh2sora.
+Setup's own work folder is GMODHearts/build. You may delete it when Sora is ready.
+
+Help, news and the player guide: https://github.com/cristinathegamer056/GMODHearts
+The programs in the folder kit and their licences: kit/LICENSES.md
+GMODHearts is a free fan project. It is not from Square Enix, Disney or Valve.

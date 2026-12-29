@@ -113,12 +113,14 @@ if CLIENT then
 		-- or does not have the entity (yet)
 		local BossFxNet = include("kh2sora/core/bossfxnet.lua")
 		local reader = { UInt = net.ReadUInt, Float = net.ReadFloat, Bool = net.ReadBool }
-		net.Receive("kh2sora_boss_fx", function()
+		local function take(late) return function()
 			if not (KH2Sora and KH2Sora.BossFxEvents) then return end
 			local idx, recs = BossFxNet.read(reader)
 			local ent = Entity(idx)
-			if IsValid(ent) and (ent:GetClass() == "kh2sora_boss" or ent:GetClass() == "kh2sora_bossally" or ent.kh2sora_mob) then KH2Sora.BossFxEvents(ent, recs) end
-		end)
+			if IsValid(ent) and (ent:GetClass() == "kh2sora_boss" or ent:GetClass() == "kh2sora_bossally" or ent.kh2sora_mob) then KH2Sora.BossFxEvents(ent, recs, late) end
+		end end
+		net.Receive("kh2sora_boss_fx", take())
+		net.Receive("kh2sora_boss_fxnow", take(true)) -- what ran already when this client asked (KH2Sora.BossFxAsk)
 		-- all the boss's events as text (sv_boss.lua sends them with kh2sora_debug_boss 1 only)
 		net.Receive("kh2sora_boss_ev", function()
 			local n = net.ReadUInt(8)

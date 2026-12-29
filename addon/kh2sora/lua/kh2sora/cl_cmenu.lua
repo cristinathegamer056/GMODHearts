@@ -22,7 +22,7 @@
 --     item (KH2Sora.ItemPick; refused there = the error sound, the page stays open).
 --   Magic (magic task 9, kh2sora_feature_magic 1): the Magic row opens its page (cl_magic.lua KH2Sora.MagicRows), a pick = the spell
 --     itself, whatever the shortcuts are (KH2Sora.MagicPick; it is cast, or lost, by the shared mover). While L1 (or +kh2sora_shortcut) is
---     held KH2's shortcut page shows instead of the top page, with the buttons of the pad in use.
+--     held KH2's shortcut page shows instead of the top page, with the buttons of the pad in use; in Limit Form it has the form's four commands.
 --   Limit Form (limit task 11): the Magic row is "Limit", its page the four commands (KH2Sora.DriveMenuPick as the picker's rows);
 --     Revert is the Drive row as in every form.
 --   The skateboard (st.board, cl_board.lua): KH2's three commands of the ground, the air or a rail, each with its button (by what it does on foot, so the chosen layout counts);
@@ -384,13 +384,19 @@ local function glyphs(ox, oy, unit, t, c)
 	end
 	if own then KH2Sora.HudDraw.batch(false) end
 end
+-- KH2 draws every word of the menu and of the Reaction slot over its own shadow: without it a grey word (a row he cannot use, the duel's "?") is hardly to be read
+-- on the wood of its row (D-HUD-70; FOOTAGE, 11 words of two recordings fitted: 2.0 to 2.3 right, 1.0 to 1.4 down in HUD units, 0.53 to 0.61 of the light gone)
+local SHADOW_DX, SHADOW_DY, SHADOW = 2, 1, { { 0, 0, 0, 0.56 }, full = { 0, 0, 0, 0.56 } }
 function drawText(t, ox, oy, unit, c)
+	if c ~= SHADOW and c ~= SHADE_TEXT and c ~= WHITE_TEXT then -- (HudLine's: a shade of its own)
+		drawText(t, ox + SHADOW_DX * (KH2Sora.HudDraw.ux or unit), oy + SHADOW_DY * unit, unit, SHADOW)
+	end
 	KH2Sora.HudDraw.keep(t, c, 1, ox, oy, unit, glyphs) -- kept as meshes per text and colour: both tables stay
 	if t.missing then
 		local ux = KH2Sora.HudDraw.ux or unit
 		surface.SetFont(fallbackFont(t.h, unit))
 		local f = c.full
-		surface.SetTextColor(255 * f[1], 255 * f[2], 255 * f[3], 255)
+		surface.SetTextColor(255 * f[1], 255 * f[2], 255 * f[3], 255 * (f[4] or 1))
 		for _, e in ipairs(t.missing) do
 			local x, y = ox + e[1] * ux, oy - t.h * unit * 0.5
 			local w, adv = surface.GetTextSize(e[2]), e[3] * ux
@@ -545,12 +551,12 @@ local function device()
 	local test = cvPadName:GetString()
 	return Glyph.device(KH2Sora.InputDevice, test ~= "" and test or KH2Sora.PadName and KH2Sora.PadName())
 end
-local function slotGlyph(i, x, y)
+local function slotGlyph(i, x, y, n) -- i = the button (core/shortcut.lua), n = the row: the key's number
 	local icons, dev = KH2Sora.Hud.data.icons, device()
 	local cell = Glyph.slot_cell(icons.buttons, dev, i)
 	if not cell then
-		scKeys[i] = scKeys[i] or buildText(tostring(i), FONT_H)
-		return drawText(scKeys[i], x - 4 * ux, y, unit, SEL[0])
+		scKeys[n] = scKeys[n] or buildText(tostring(n), FONT_H)
+		return drawText(scKeys[n], x - 4 * ux, y, unit, SEL[0])
 	end
 	if not scPolys[cell] then
 		local k = SC_ICON / icons.cell[2]
@@ -569,7 +575,7 @@ local function shortPage(P, rows, dt)
 	for i = 1, n do
 		local y = P.row_y0 - P.row_step * (n - i + 1)
 		local an = plain(S[i + 1], P.x, y)
-		slotGlyph(i, ox + (P.x + (an and an.x or 0)) * ux, oy + (y + (an and an.y or 0)) * unit)
+		slotGlyph(rows[i].slot or i, ox + (P.x + (an and an.x or 0)) * ux, oy + (y + (an and an.y or 0)) * unit, i)
 		if rows[i].name then anchored(textOf(rows[i].name), an, P.x, y, P.label_dx, COL[rows[i].state]) end
 	end
 end
@@ -678,7 +684,8 @@ local function rcSlot(n, dt)
 		if key then start("rc", combo or R.ag_offered) end
 	end
 	if e then
-		KH2Sora.HudDraw.shade = e.dim and RC_DIM or nil
+		local dim = e.dim or e.glyph and KH2Sora.ShortcutPad ~= nil and KH2Sora.ShortcutPad() -- (FOOTAGE: under L1 every command in the slot is dark)
+		KH2Sora.HudDraw.shade = dim and RC_DIM or nil
 		local an = group("rc", R.x, y, dt)
 		KH2Sora.HudDraw.shade = nil
 		local bake = KH2Sora.HudBake(style.seq)
@@ -687,10 +694,10 @@ local function rcSlot(n, dt)
 		local tw = MenuStyle.rcWidth(KH2Sora.CMenuLook(), bake.sheets[R.sheet].scale)
 		if tw ~= rcW then rcW, rcText, rcSub = tw, nil, nil end -- another look
 		local tx, ty = sx + ((an and an.x or 0) + dx) * ux, sy + (an and an.y or 0) * unit
-		if e.glyph then rcGlyph(tx + (RC_GLYPH_DX + MenuStyle.get(KH2Sora.CMenuLook()).rc_dx + FONT_H / 2) * ux, ty, unit, e.dim and SHADE) end
+		if e.glyph then rcGlyph(tx + (RC_GLYPH_DX + MenuStyle.get(KH2Sora.CMenuLook()).rc_dx + FONT_H / 2) * ux, ty, unit, dim and SHADE) end
 		local text = e.text or ""
 		if text ~= rcText then rcText, mText = text, buildText(text, FONT_H, tw) end
-		drawText(mText, tx, ty, unit, e.dim and COL[5] or SEL[0])
+		drawText(mText, tx, ty, unit, dim and COL[5] or SEL[0])
 		if e.sub then
 			if e.sub ~= rcSub then rcSub, mSub = e.sub, buildText(e.sub, RC_SUB_H, tw) end
 			drawText(mSub, tx, ty + (RC_SUB_Y + BASE_UP * RC_SUB_H) * unit, unit, COL[0])
@@ -781,7 +788,7 @@ local function paint()
 		return rcSlot(#rows, dt)
 	end
 	if KH2Sora.ShortcutHeld and KH2Sora.ShortcutHeld() then -- magic task 9
-		shortPage(P, KH2Sora.ShortcutRows(), dt)
+		shortPage(P, KH2Sora.ShortcutRows(s.drive_rows), dt)
 		shownPage, shownCur = "short", nil
 		return rcSlot(#rows, dt)
 	end

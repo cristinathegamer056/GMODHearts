@@ -1,8 +1,9 @@
 -- KH2 Guard / Reflect (Phase 4): the pure rules. The state machine is core/loco.lua; the damage hook sv_hurt.lua.
 -- Under GMod: local Guard = include("kh2sora/core/guard.lua").
---   Guard.window(mode, gfr, form) -> "window" | "reflect" | nil   mode "guard": guardWinFrom <= GFR < guardWinTo -> "window" (form: its own window,
+--   Guard.window(mode, gfr, form, easy) -> "window" | "reflect" | nil   mode "guard": guardWinFrom <= GFR < guardWinTo -> "window" (form: its own window,
 --                                                            core/forms.lua prty: Limit 1..35; EXE: an end is out);
 --                                                            mode "reflect": 0 <= GFR < reflectWinTo -> "reflect"
+--                                                            easy (kh2sora_feature_easyguard, ours): the Guard's window has no end, it blocks as long as the mode lasts
 --   Guard.blockable(dmgtype, has_source) -> bool, why        why = "unblockable" (a DMG type in Guard.DMG.UNBLOCKABLE
 --                                                            list) or "nosource" (world / trigger_hurt: no real source)
 --   Guard.in_front(face_yaw, sora_xy, src_xy, deg) -> bool   within +-deg (nil = guardFrontDeg) of the facing. face_yaw: KH2 radians
@@ -13,7 +14,7 @@
 --   Guard.DMG                                                GMod DMG_* values (PUBLIC, GMod wiki Enums/DMG), copied so
 --                                                            tests run without GMod
 --   Guard.decide(state, dmg) -> "block" | "pass", kind, why, row  (guard task 4, sv_hurt.lua's damage hook)
---       state = {mode, gfr, inv, face, pos, air, form}: Loco mode name, its GFR (nil = no Loco state), guard_inv (KH frames
+--       state = {mode, gfr, inv, face, pos, air, form, easy}: Loco mode name, its GFR (nil = no Loco state), guard_inv (KH frames
 --       left), face = KH2 yaw, pos = {x, y} on the KH ground plane, air = an airborne mode.
 --       dmg = {type, has_source, src = {x, y} | nil (nil = no position: counts as in front), magic = an attack of KH2's Type 1}.
 --       A Type 1 attack (DATA atkp Type: a finisher such as Guard Break 876, every spell) meets no Guard, Reflect or deflect window (rows
@@ -21,8 +22,10 @@
 --       Reflect spell and the Aerial Recovery bubble). The 80 frames (inv / queued) refuse it like any hit.
 --       Order (as Loco's apply_block): not blockable -> pass "unblockable" / "nosource" (but inv > 0 with a real source ->
 --       block "invuln", any damage type: fix round 1); the Reflect window, any side (atkp 162) ->
---       block "reflect"; inv > 0 -> block "invuln" (any side: +0xD70 > 0 refuses the hurt, EXE);
---       the Guard window, front (atkp 161) -> block "window"; no window -> pass "air" (airborne) / "nowindow"; else pass "back".
+--       block "reflect"; the Guard window, front (atkp 161) -> block "window"; a swing's deflect window -> its kind; inv > 0 ->
+--       block "invuln" (any side: +0xD70 > 0 refuses the hurt, EXE). The windows come before the 80 frames: two
+--       attacks meet (EXE) without any look at +0xD70, so a Guard put up again inside them deflects
+--       in full and has 80 new ones (decided, 2026-12-28, Sephiroth's fast blows: it did nothing here and he stood open after it); no window -> pass "air" (airborne) / "nowindow"; else pass "back".
 --       state.queued (abila guard review I1) = KH frames left of the 80 of a full deflect the move step has not taken yet
 --       (KH2 sets +0xD70 in the deflect itself, EXE): any hit with a real source that would pass is "invuln"; a
 --       front hit in the window stays "window" (it still repels, as before).
@@ -69,10 +72,10 @@ local D = Guard.DMG
 Guard.UNBLOCKABLE = bor(D.BLAST, D.BURN, D.SLOWBURN, D.FALL, D.DROWN, D.DROWNRECOVER, D.RADIATION, D.POISON,
 	D.NERVEGAS, D.ACID, D.DISSOLVE, D.PARALYZE)
 
-function Guard.window(mode, gfr, form)
+function Guard.window(mode, gfr, form, easy)
 	if mode == "guard" then
 		local from = Forms.param(form, "guardWinFrom") or P("guardWinFrom")
-		if gfr >= from and gfr < (Forms.param(form, "guardWinTo") or P("guardWinTo")) then return "window" end
+		if gfr >= from and (easy or gfr < (Forms.param(form, "guardWinTo") or P("guardWinTo"))) then return "window" end
 	elseif mode == "reflect" then
 		if gfr >= 0 and gfr < P("reflectWinTo") then return "reflect" end
 	end
@@ -112,19 +115,17 @@ local function judge(state, dmg)
 		if dmg.has_source and (state.inv or 0) > 0 then return "block", "invuln" end
 		return "pass", nil, why
 	end
-	local w = state.gfr ~= nil and Guard.window(state.mode, state.gfr, state.form) or nil
+	local w = state.gfr ~= nil and Guard.window(state.mode, state.gfr, state.form, state.easy) or nil
 	local function reaches(row)
 		return dmg.src == nil or Guard.in_front(state.face or 0, state.pos, dmg.src, P(Guard.ROWS[row].cone))
 	end
 	if w == "reflect" and reaches(162) then return "block", "reflect" end
-	if (state.inv or 0) > 0 then return "block", "invuln" end
-	if w == "window" and reaches(161) then return "block", "window" end
-	if state.deflect then -- abilities_a task 5: the deflect windows of the swing playing (sv_hurt computes them)
-		for _, row in ipairs(state.deflect) do
-			if Guard.ROWS[row] and reaches(row) then return "block", Guard.ROWS[row].kind, nil, row end
-		end
-		return "pass", nil, "back"
+	if w == "window" and reaches(161) then return "block", "window" end -- (also in the 80 frames: a new full deflect, header)
+	for _, row in ipairs(state.deflect or {}) do -- abilities_a task 5: the deflect windows of the swing playing (sv_hurt computes them)
+		if Guard.ROWS[row] and reaches(row) then return "block", Guard.ROWS[row].kind, nil, row end
 	end
+	if (state.inv or 0) > 0 then return "block", "invuln" end
+	if state.deflect then return "pass", nil, "back" end
 	if not w then return "pass", nil, state.air and "air" or "nowindow" end
 	return "pass", nil, "back"
 end

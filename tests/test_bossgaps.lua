@@ -53,7 +53,7 @@ check.run("the script's triggers nobody starts: one line at the fight's start, d
 		return table.concat(out, "|")
 	end
 	check.eq(said({ [0] = "init", [1] = "main", [6] = "main", [11] = "main", [13] = "main", [14] = "main", [15] = "main", [16] = "main", [17] = "main" }), "")
-	check.eq(said({ [0] = "init", [1] = "main", [19] = "main", [7] = "main" }), "kh2sora: BOSS script triggers not run: 7, 19")
+	check.eq(said({ [0] = "init", [1] = "main", [18] = "main", [7] = "main" }), "kh2sora: BOSS script triggers not run: 7, 18")
 end)
 
 -- a real table of each boss: what may stay ignored, and why

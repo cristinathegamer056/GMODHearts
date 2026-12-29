@@ -696,7 +696,7 @@ end
 -- (he is in its side, e.g. a blocked crate leaning on his front) is it ignored, as an actor, and the floor beneath used.
 local function floorTrace(ply, pos, dist)
 	local tr = hull(ply, pos, pos - Vector(0, 0, dist), true)
-	if tr.StartSolid and CV.PropOv and CV.PropOv:GetBool() and overlapKind(tr.Entity) == "physics" then
+	if tr.StartSolid and CV.PropOv and CV.PropOv:GetBool() and M.overlap_skips(overlapKind(tr.Entity), true) and not isActor(tr.Entity) then
 		local top = pos + Vector(0, 0, ply:GetStepSize())
 		local t2 = hull(ply, top, pos - Vector(0, 0, dist), true)
 		if t2.Hit and not t2.StartSolid and t2.HitNormal.z >= FLOOR_NZ then
@@ -1321,7 +1321,14 @@ function KH2Sora.DrawYaw(ply)
 	if ply.GetKS_gun_face and ply:GetMode() ~= 0 and KH2Sora.WeaponKind(ply) == "gun" then
 		return M.gmod_yaw(ply:GetKS_gun_face())
 	end
-	if CV.Smooth and CV.Smooth:GetBool() and ply.GetYawPrev and ply:GetMode() ~= 0 then
+	return KH2Sora.FaceYaw(ply) or ply:GetYaw()
+end
+
+-- Loco's own facing alone, whatever he holds (GMod degrees; between two steps as above): what KH2's field camera turns behind (cl_camera.lua).
+-- nil = his mover does not have him (Garry's Mod's movement does: water, ladders)
+function KH2Sora.FaceYaw(ply)
+	if not ply.GetMode or ply:GetMode() == 0 then return nil end
+	if CV.Smooth and CV.Smooth:GetBool() and ply.GetYawPrev then
 		return DS.step_yaw(ply:GetYawPrev(), ply:GetYaw(), ply:GetClockFrac(), STEP)
 	end
 	return ply:GetYaw()
@@ -1945,7 +1952,7 @@ hook.Add("Move", "kh2sora_move", function(ply, mv)
 				local aimId = lockId or autoId
 				local ac = nil
 				for i = 1, #cands do if cands[i].id == aimId then ac = cands[i] end end
-				if ac == nil and (s.form or 0) == 0 and (s.mode == "blow" or s.mode == "airattack" and s.atk == "a321") then ac = Target.near(cands, sora) end -- (ours: Attack.carry)
+				if ac == nil and (s.form or 0) == 0 and (s.mode == "blow" or s.mode == "airattack" and (s.atk == "a321" or s.atk == "a342")) then ac = Target.near(cands, sora) end -- (ours: Attack.carry)
 				ctx.aim = ac and KH2Sora.TargetAim(ac, sora) or nil
 				ctx.edge_ahead = (cl.atk and world.on_ground) and KH2Sora.EdgeAhead(ply, pos, s.yaw) or false
 				input.combo_ctx = ctx

@@ -688,7 +688,15 @@ function Write-GuardedFile([string]$Path, [string[]]$Value, [switch]$Append) {
     Assert-NotRealUserPath $Path
     New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
     if ((Test-Path $Path) -and (Get-LinkCount $Path) -ne 1) { throw "$Path is a hardlink: refusing to write it" }
-    if ($Append) { Add-Content -Path $Path -Value $Value -Encoding ascii } else { Set-Content -Path $Path -Value $Value -Encoding ascii }
+    # in one piece, and beside a game that reads it just now (Add-Content opens for itself alone: "Stream was not readable", 2026-12-28 3:09 PM). Only the opening is tried again, so
+    # no line comes twice
+    $b = [Text.Encoding]::ASCII.GetBytes(((@($Value) | ForEach-Object { "$_`r`n" }) -join ''))
+    $s = $null
+    for ($i = 1; -not $s; $i++) {
+        try { $s = [IO.File]::Open($Path, $(if ($Append) { 'Append' } else { 'Create' }), 'Write', 'ReadWrite, Delete') }
+        catch { if ($i -ge 40 -or $_.Exception.InnerException -isnot [IO.IOException]) { throw }; Start-Sleep -Milliseconds 50 }
+    }
+    try { $s.Write($b, 0, $b.Length) } finally { $s.Dispose() }
 }
 # The host's choices (sv_hostset.lua) are neither saved nor restored where this file lies: every launch of a test copy puts it
 # there, so no run starts with the switches of an earlier one. Off only for the user's own play and the save test itself.

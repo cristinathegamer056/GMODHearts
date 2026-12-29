@@ -569,7 +569,7 @@ def build_combat(bake, slots, body="sora", motion="out/sora_motion.bin", shots=F
 
 def trails(path, slots, actor=SORA_ACTOR, weapon=0):
     """sounds/kh2_sounds.kh.json -> {name: [[start, stop], ...]}: the mset range trigger 12 (weapon_trail) windows of one weapon
-    of an actor (DATA <weapon>.mset; GFR, inclusive), only for the `slots` sequences that have one. Default = Sora's W_EX010
+    of an actor (DATA <weapon>.mset; GFR, the end is out: EXE), only for the `slots` sequences that have one. Default = Sora's W_EX010
     (actors.0, weapon 0). Drive task 3: a form's actor ("10" = Valor) has a trail per hand: slots[s].trail_hands rows
     [start, stop, weapon] (0 = the right / main chain W_EX010_BTLF_R, 1 = the left W_EX010_BTLF_L); a slot without
     trail_hands has weapon 0's `trails`. No file or no such actor (a build made before the sound data was kept): {}"""
@@ -670,11 +670,42 @@ def write_hitlines(lines, gen):
     return t
 
 
-def build_blade(bake, slots, hits="out/sora_hits.bin", actor=SORA_ACTOR, weapon=0, body_win=False, shapes=None, poses=None, hand=178, log=None, lines=None):
+R_ATTACK_ON = 33   # range trigger 33 [atkp, group, n]: one more attack; n above 0 = of the last attack's hit group (EXE)
+
+
+def more_windows(bake, mset, slots):
+    """the range-33 windows of a Keyblade's mset -> {name: [(start, stop, atkp, group, power, n)]}. The bake's hits file has range 10 only:
+    without these Horizontal Slash lacks its middle hit (963 at 23..30) and Slide Dash its spin (975 at 20..33). {} without the extract"""
+    from . import msetraw
+    root = os.path.join(os.path.normpath(bake).rstrip("\\/") + ".work", "kh2")
+    kb = msetraw._kh2bin()
+    k = kb.Kh2(root) if os.path.isdir(root) else None
+    if k is None or k.find(f"obj/{mset}.mset") is None:
+        return {}
+    with open(os.path.join(bake, "params", "atkp.json"), encoding="utf-8") as f:
+        t = json.load(f)
+    power = {d["Id"]: d["Power"] for d in (dict(zip(t["cols"], r)) for r in t["rows"]) if d["SubId"] == 0}
+    by_slot = {}
+    for slot, _nm, mo, tr in kb.mset(k.read(f"obj/{mset}.mset")):
+        if not mo or not tr:
+            continue
+        for ty, a, b, p in kb.triggers(tr)[0]:
+            if ty == R_ATTACK_ON and len(p) >= 3:
+                by_slot.setdefault(slot, []).append((a, kb.motion_info(mo)[0] if b < 0 else b, p[0], p[1], power.get(p[0], 0), p[2]))
+    return {n: by_slot[s] for n, s in slots.items() if s in by_slot}
+
+
+def build_blade(bake, slots, hits="out/sora_hits.bin", actor=SORA_ACTOR, weapon=0, body_win=False, shapes=None, poses=None, hand=178, log=None, lines=None, mset=None):
     """shapes (limit) = msetraw.body_shapes: a window of one of these groups hits with the body's own ellipsoid, not the Keyblade.
     gen/blade.lua (Sora); drive task 3: one hand of a form (hits = out/forms/valor_hits_r|l.bin, actor "10", weapon 0|1).
-    seg = the plain bake's segments. poses, hand, log: follow_windows, its rows go into the dict `lines`"""
+    seg = the plain bake's segments. poses, hand, log: follow_windows, its rows go into the dict `lines`.
+    mset = the Keyblade's motion set (obj name) for more_windows, None = none"""
     t = blade(f"{bake}/{hits}", slots, body_win)
+    for n, more in (more_windows(bake, mset, slots) if mset else {}).items():
+        if n in t:
+            t[n]["win"] = sorted(t[n]["win"] + more, key=lambda w: w[0])
+            if log:
+                log(f"{n}: {len(more)} more hit window(s) {more}")
     for v in t.values():
         for i, w in enumerate(v["win"]):
             if shapes and w[3] in shapes and w[4] > 0:

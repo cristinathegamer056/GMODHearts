@@ -251,8 +251,10 @@ check.run("a player's own two days through the whole chain, and from one to the 
 		local f = io.open(dir .. "/" .. name, "rb") if not f then break end
 		d["kh2sora/gen/" .. name] = f:read("*a") f:close()
 	end end
+	local dat = require("lib.town_dat")(dir) -- (the numbers of the pictures are packed: core/townpack.lua)
 	local T = world({ disk = d, most = require("kh2sora.core.town").MOST })
 	local W, C, S = T.W, T.C, T.S
+	C.use() util.Decompress = dat.Decompress _G.file = { Read = dat.Read } KH2Sora.GenLoadCore = GenLoad
 	W.use() local host = W.player({ x = 0, y = 0, z = 0, host = true })
 	for n, key in ipairs({ "tt04", "tt05", "tt04" }) do
 		if n > 1 then

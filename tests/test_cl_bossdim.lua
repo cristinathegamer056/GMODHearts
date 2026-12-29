@@ -205,3 +205,40 @@ check.run("the exposure of before the fight is back the moment the fight has lef
 	render.GetToneMappingScaleLinear, render.ResetToneMappingScale, render.GetHDREnabled = nil, nil, nil
 	me.boss = {}; frame(); me.boss = nil; frame()
 end)
+
+check.run("an enemy's light (the Samurai's duel): only on the screen of the one it holds; after the hold it goes out in its own time", function()
+	fresh()
+	local e, held, near = { kh2sora_mob = true }, 252, true
+	local function eyes()
+		me.GetNW2Entity = function(_, k) return k == "kh2sora_mob" and near and e or nil end
+		me.GetNW2Int = function(_, _, d) return held > 0 and held or d end
+	end
+	eyes()
+	KH2Sora.BossDimEvents(e, { light(100, 1, 64, 60) })
+	check.near(dark(101.5), 64, 1e-6)
+	held, near = 0, false; KH2Sora.BossDimEvents(e, { out(101.6, 1, 30) })
+	check.near(dark(101.6 + 15 * G), 96, 1e-6, "the way out is seen"); check.eq(dark(103), 128)
+	fresh(); eyes(); held, near = 0, true -- a friend beside them
+	KH2Sora.BossDimEvents(e, { light(100, 1, 64, 60) }); check.eq(dark(102), 128)
+	fresh(); eyes(); KH2Sora.BossDimEvents(e, { light(100, 1, 64, 60) }); held = 252
+	check.near(dark(101.5), 64, 1e-6, "the light came before the hold")
+end)
+
+check.run("the duel stays as dark as KH2 has it: GMod's own eye (the exposure) does not open while the light is on (D-MOB-303)", function()
+	fresh()
+	local e, held, scale, sets = { kh2sora_mob = true }, 252, 1.4, 0
+	me.GetNW2Entity = function(_, k) return k == "kh2sora_mob" and held > 0 and e or nil end
+	me.GetNW2Int = function(_, _, d) return held > 0 and held or d end
+	render.GetToneMappingScaleLinear = function() return { x = scale, y = scale, z = scale } end
+	render.ResetToneMappingScale = function(x) scale = x; sets = sets + 1 end
+	render.GetHDREnabled = function() return true end
+	local function frame(t) dark(t); hooks["RenderScreenspaceEffects/kh2sora_bossdim"](); local s = scale; scale = scale + 0.02; return s end -- (the eye opens a little with each picture)
+	scale = 1.4; frame(99.98); scale = 1.4
+	KH2Sora.BossDimEvents(e, { light(100, 1, 64, 60) })
+	for i = 1, 180 do check.near(frame(100 + i * G), 1.4, 0.021, "picture " .. i) end
+	held = 0; KH2Sora.BossDimEvents(e, { out(103.1, 1, 30) })
+	for i = 1, 28 do check.near(frame(103.1 + i * G), 1.4, 0.021, "on its way out " .. i) end
+	local n = sets; for i = 1, 30 do frame(105 + i * G) end
+	check.eq(sets, n, "then the engine's again")
+	render.GetToneMappingScaleLinear, render.ResetToneMappingScale, render.GetHDREnabled = nil, nil, nil
+end)

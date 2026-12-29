@@ -308,3 +308,23 @@ check.run("step: a boss has none: each frame, the numbers as ever; how much late
 	check.near(s.t0, 9, 1e-9)
 	check.eq(BC.lag(nil), 0); check.eq(BC.lag(0), 0); check.eq(BC.lag(1), 0); check.near(BC.lag(4), 3 / 60, 1e-9)
 end)
+check.run("the history is cleared a few frames at once, and nobody notices: every answer is that of one cleared each frame", function()
+	local h, one, longest = BC.history(), {}, 0
+	math.randomseed(5)
+	for k = 1, 400 do
+		local t = k / 60
+		local e = { t, k, 2 * k, 3 * k, (7 * k) % 360, k % 31 == 0, k % 47 == 0 }
+		BC.add(h, unpack(e))
+		one[#one + 1] = { t = t, x = k, y = 2 * k, z = 3 * k, yaw = (7 * k) % 360, cp = e[6], cy = e[7] }
+		while one[1].t < t - BC.HOLD do table.remove(one, 1) end
+		longest = math.max(longest, #h)
+		for _ = 1, 5 do
+			local at = t + 0.05 - math.random() * 2 -- (also longer ago than it is kept)
+			local a, b = { BC.at(h, at) }, { BC.at(one, at) }
+			check.eq(BC.cut(h, at), BC.cut(one, at), "cut " .. at); check.eq(BC.snap(h, at), BC.snap(one, at), "snap " .. at)
+			for i = 1, 4 do check.eq(a[i], b[i], "at " .. at) end
+			check.eq(a[5].t, b[5].t)
+		end
+	end
+	check.eq(longest <= BC.HOLD * 60 + 2 + BC.TRIM, true, "it grows no further")
+end)

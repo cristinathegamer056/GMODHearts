@@ -341,7 +341,7 @@ class BakeTests(unittest.TestCase):
         self.assertEqual((r.returncode, len(r.stdout.splitlines())), (0, 1), r.stdout + r.stderr)
 
 
-BAKE = os.environ.get("GMODSORA_BAKE") or os.path.join(devpaths.ROOT, "build", "kh2")
+BAKE = devpaths.BAKE
 KIT = os.environ.get("GMODSORA_KIT") or os.path.join(devpaths.ROOT, "build", "kit")
 BASS = os.environ.get("GMODSORA_BASS") or os.path.join(devpaths.ROOT, "games", "g3", "bin", "win64", "bass.dll")     # GMod's own sound library (read only)
 VGM = os.path.join(KIT, "vgmstream", "vgmstream-cli.exe")

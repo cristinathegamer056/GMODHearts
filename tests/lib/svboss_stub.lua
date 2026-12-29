@@ -47,6 +47,9 @@ V.__add = function(a, b) return Vector(a.x + b.x, a.y + b.y, a.z + b.z) end
 V.__sub = function(a, b) return Vector(a.x - b.x, a.y - b.y, a.z - b.z) end
 V.__mul = function(a, k) return Vector(a.x * k, a.y * k, a.z * k) end
 V.__unm = function(a) return Vector(-a.x, -a.y, -a.z) end
+V.Dot = function(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
+V.LengthSqr = function(a) return a.x * a.x + a.y * a.y + a.z * a.z end
+V.Cross = function(a, b) return Vector(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) end
 function V:DistToSqr(b) local d = self - b; return d.x * d.x + d.y * d.y + d.z * d.z end
 _G.Vector = Vector
 _G.Angle = function(p, y, r) return { p = p, y = y, r = r } end

@@ -7,7 +7,7 @@ local Actor = require("kh2sora.core.actor")
 local function gen(sheet) return { v = 1, ai = "x", motions = {}, fx = { el = {} }, sheets = { { id = sheet, level = 0, hp = { 10 } } } } end
 
 check.run("every kind of the list has a whole row, and none is a boss", function()
-	check.eq(table.concat(MobGen.LIST, " "), "shadow dusk soldier neoshadow")
+	check.eq(table.concat(MobGen.LIST, " "), "shadow dusk soldier neoshadow largebody hookbat knocker thruster knight creeper samurai dancer")
 	for _, n in ipairs(MobGen.LIST) do
 		local r = MobGen.ROWS[n]
 		check.eq(r.side == "heartless" or r.side == "nobody", true, n)
@@ -17,6 +17,19 @@ check.run("every kind of the list has a whole row, and none is a boss", function
 		for _, b in ipairs(BossGen.LIST) do check.eq(b ~= n, true) end
 	end
 	check.eq(MobGen.cost("roxas"), 0)
+end)
+
+check.run("who flies, how heavy, whose ball is its own; Dancer and Creeper have no command, the Aerial Knocker none for a Sora who is no lion", function()
+	local fly, w, wall = {}, {}, {}
+	for _, n in ipairs(MobGen.LIST) do
+		local r = MobGen.ROWS[n]
+		if r.fly then fly[#fly + 1] = n end
+		if r.w ~= 100 then w[#w + 1] = n .. "=" .. r.w end
+		if r.wall then wall[#wall + 1] = n .. "=" .. r.wall[1] .. "," .. r.wall[2] end
+		for id, name in pairs(r.cmds) do check.eq(type(id) == "number" and type(name) == "string" and name ~= "", true, n) end
+	end
+	check.eq(table.concat(fly, " "), "hookbat knocker thruster"); check.eq(table.concat(w, " "), "largebody=500 thruster=10 knight=10 creeper=10"); check.eq(table.concat(wall), "largebody=130,150hookbat=90,115knocker=90,115thruster=90,115")
+	check.eq(next(MobGen.ROWS.dancer.cmds), nil); check.eq(next(MobGen.ROWS.creeper.cmds), nil); check.eq(next(MobGen.ROWS.knocker.cmds), nil)
 end)
 
 check.run("the body and lock-on part come from the same row (core/actor.lua)", function()

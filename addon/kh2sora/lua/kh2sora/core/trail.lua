@@ -4,8 +4,10 @@
 --   Trail.update(ribbon, motionKey, gfr, base, axis, now, window)   every drawn frame. motionKey = motion + KS_mseq (a
 --       same-motion restart is a new key); gfr = the drawn motion frame (fractional ok); base = the Keyblade bone origin,
 --       axis = unit vector along the blade (KH2 bone 2 -X), both GMod world {x,y,z} (a GMod Vector works too); now in
---       seconds; window = the motion's `trail` list from gen/blade.lua, { {start, stop}, ... } in GFR, both ends inside.
+--       seconds; window = the motion's `trail` list from gen/blade.lua, { {start, stop}, ... } in GFR, start inside, stop out (-1 = open).
 --       A new key, a new window, or gfr outside every window empties the ribbon.
+--       tail = the look of its steps after the window (gen kiseki.tail: DATA element 10's own programs after their loop): it stays that long,
+--       still on the blade; nil = gone on the first frame past the window. Trail.look(ribbon, loop, tail) = the look now
 --   Trail.samples(ribbon) -> { {inner, outer}, ... }   the live samples, newest first (after the first-fill trim).
 --   Trail.strip(ribbon, segs) -> { {inner, outer, alpha, u}, ... }   segs + 1 points on a natural cubic spline through
 --       the samples, newest first; {} with fewer than 2 samples (nothing to draw). Geometry only: no colour, no drawing.
@@ -18,7 +20,7 @@
 --     the trail's own clock (30 Hz body);
 --   * while the ring is in its first fill, identical samples at the old end are left out, so it grows from nothing;
 --   * alpha 1 at the newest end -> 0 at the oldest, u along the length, no width taper; no timer;
---   * the effect ends at the window's close: gone on the first frame past it.
+--   * at the window's close the effect gets loop_end (EXE) and plays out: 3 or 4 steps of 2 GFR, weaker each (DATA).
 -- Here: game frame f = (now - t0) * 60 from the trail's first update in the window; step frames are s = 1, 3, 5 ...
 -- A committed sample is the blade at the step frame's start, s / 60 s after t0, lerped between the two draws around
 -- it (so the ribbon is the same at 60, 144 or 300 fps); it lands on the first update with floor(f) > s (KH2 advances
@@ -28,8 +30,8 @@
 -- GUESS: the start. Here the ribbon shows 1 frame after the window opens (2 samples on the 2nd update); the footage
 -- shows it 2 frames after (research B 1.5, take_live2 2361 for a window from 2359): KH2 probably creates the effect one
 -- weapon update after the range bit is set (EXE). Not copied.
--- Window: KH2's range triggers act per whole GFR, so [a, b] = motion frames a..b inclusive and the drawn gfr is tested
--- as floor(gfr) (gfr 23.9 is inside {13, 23}, 24 is not).
+-- Window: KH2 runs a range while start <= frame < end (EXE), per whole GFR: {13, 23} = motion frames 13..22, the drawn
+-- gfr is tested as floor(gfr) (22.9 is inside, 23 is not), as the hit windows (core/blade.lua).
 -- Gaps: KH2 ends the effect when the weapon is hidden (EXE with EXE). Here an update more than
 -- 0.25 s (15 game frames) after the previous one (or one going back in time) restarts the trail from the current pose,
 -- and one update commits at most trailSamples samples. GUESS (not KH2): 0.25 s is above any normal frame time (20 fps
@@ -65,7 +67,7 @@ local function in_window(window, gfr)
 	if not window or not gfr then return nil end
 	local g = floor(gfr + EPS) -- whole motion frame (range triggers act per GFR)
 	for i, w in ipairs(window) do
-		if g >= w[1] and (g <= w[2] or w[2] < 0) then return i end -- stop -1 = open, to the motion's end (DATA mset range 12: Final's jump, the glides)
+		if g >= w[1] and (g < w[2] or w[2] < 0) then return i end -- stop -1 = open, to the motion's end (DATA mset range 12: Final's jump, the glides)
 	end
 	return nil
 end
@@ -95,7 +97,7 @@ local function lerp_pose(a, b, w)
 end
 
 local function reset(r)
-	r.active, r.key, r.widx, r.commits, r.ring, r.snaps, r.prevF = false, nil, nil, 0, {}, {}, nil
+	r.active, r.key, r.widx, r.commits, r.ring, r.snaps, r.prevF, r.ended = false, nil, nil, 0, {}, {}, nil, nil
 end
 
 -- another Keyblade's span: the ribbon restarts (never one ribbon between two blades). Call it before update; the same span = nothing
@@ -112,11 +114,22 @@ local function start(r, key, widx, now, p)
 	for i = 1, samples_of(r) do r.ring[i] = p end -- pre-filled with the first pose (EXE)
 end
 
-function Trail.update(r, key, gfr, base, axis, now, window)
+-- the trail's look now: the loop's, after its end tail[step] (KH2 steps its colour every 2 GFR; the first frame is still the loop's)
+function Trail.look(r, loop, tail)
+	local i = r.ended and floor(((r.prevF or 0) - r.ended + 1 + EPS) / STEP) or 0
+	return i > 0 and tail and tail[i] or loop
+end
+
+function Trail.update(r, key, gfr, base, axis, now, window, tail)
 	local widx = in_window(window, gfr)
 	if not widx then
-		reset(r)
-		return
+		if not r.active or not tail or #tail == 0 then return reset(r) end
+		local f = (now - r.t0) * GAME_HZ
+		if not r.ended then r.ended = f end
+		if floor((f - r.ended + 1 + EPS) / STEP) > #tail then return reset(r) end
+		key, widx = r.key, r.widx -- it plays out on the blade, whatever he does now
+	elseif r.ended then
+		reset(r) -- a new one (KH2 has the old one's rest beside it: one ribbon a hand here)
 	end
 	local p = pose(r, base, axis)
 	if not r.active or key ~= r.key or widx ~= r.widx then

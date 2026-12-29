@@ -49,8 +49,9 @@
 # Exit: 0 built, 1 build failed or lock busy, 2 bad input (KH2 not found / unsupported KH2 exe / PS2 ISO not found /
 # unsupported PS2 disc / kit missing / bad -Out / a work tree of the other source).
 [CmdletBinding()]   # an unknown switch is an error (not a stray $args that leaves a full PC build running)
+# -HeldBy <name>: the caller holds the heavy lock under this name for several builds at once (our notes, heavy jobs): it is checked, not taken or given back
 param([string]$KH2 = '', [string]$PS2Iso = '', [switch]$VerifyIso, [switch]$PS2Sfx, [switch]$NoPS2Sfx, [string]$FacesFrom = '',
-      [string]$Out = '', [string]$Kit = '', [string]$Work = '', [string]$Music = 'all')
+      [string]$Out = '', [string]$Kit = '', [string]$Work = '', [string]$Music = 'all', [string]$HeldBy = '')
 . "$PSScriptRoot\Common.ps1"
 if (-not $Kit) { $Kit = $DefaultKit }
 
@@ -78,7 +79,7 @@ function Get-OptFile($f, $k) { if ($k -like '*.*') { "${f}_$k" } else { "${f}_$k
 # --extras = Roxas' capture motions (plan 4 Task 7), his weapons as models of their own (D-BOSS-55): none = a WARNING, the boss is kept
 $Bosses    = @('roxas', 'axel', 'sephiroth')
 # Heartless and Nobodies (builder\boss\mobs.py = roster.py MOBS), made the same way (step mob_<b>): no bosses, no fight of theirs is offered. One that fails costs only itself
-$Mobs      = @('shadow', 'dusk', 'soldier', 'neoshadow')
+$Mobs      = @('shadow', 'dusk', 'soldier', 'neoshadow', 'largebody', 'hookbat', 'knocker', 'thruster', 'knight', 'creeper', 'samurai', 'dancer')
 # D-BOSS-89: small extras, a step each (its file: out\<step>_pose.bin): a failure is one WARNING line and costs only itself
 $OptSteps  = @('floating')
 # Sora's world costumes (costumes plan; builder\costume\roster.py KEYS / WORLDS): a step each, costume_<key> and costume_kb_<world>, files
@@ -174,7 +175,7 @@ if ($LASTEXITCODE -ne 0) { Stop-Input "-Music: $($musOut -join ' ')" }
 Write-Output "Build-KH2: out $Out (via $Tmp), work $Work, kit $Kit"
 
 # ---------------------------------------------------------------- 2. build (heavy lock)
-& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Take -Owner kh2-build
+if ($HeldBy) { & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Check -Owner $HeldBy } else { & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Take -Owner kh2-build }
 if ($LASTEXITCODE -ne 0) { Write-Output 'Build-KH2: heavy lock busy: not building'; exit 1 }
 
 # the work tree's source (builder\ps2\worksrc.py): a tree made from the other source is refused, nothing else is written
@@ -182,7 +183,7 @@ $wsOut = Invoke-PyOut @('-I', '-B', (Join-Path $Repo 'builder\ps2\worksrc.py'), 
 $rc = $LASTEXITCODE
 $wsOut | ForEach-Object { Write-Output "Build-KH2: $_" }
 if ($rc -ne 0) {
-    & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Release -Owner kh2-build | Out-Null
+    if (-not $HeldBy) { & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Release -Owner kh2-build | Out-Null }
     exit 2
 }
 
@@ -576,7 +577,7 @@ try {
     if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath $Out)) { [IO.Directory]::Move($old, $Out) }
 } finally {
     if (-not $ok -and (Test-Path -LiteralPath $Tmp)) { try { Remove-Tree $Tmp } catch { Write-Output "Build-KH2: $Tmp could not be removed: $(Get-ErrorText $_)" } }
-    & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Release -Owner kh2-build | Out-Null
+    if (-not $HeldBy) { & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Release -Owner kh2-build | Out-Null }
 }
 if (-not $ok) { exit 1 }
 Write-Output "Build-KH2: done -> $Out"

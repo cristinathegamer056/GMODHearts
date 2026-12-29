@@ -139,7 +139,7 @@
 --   o.visit() -> bool   (optional) the host's switch for def.visit (ours, not KH2; core/bossvisit.lua), asked every frame: at a choice of his main thread the fighter who has hidden far away
 --     long enough is his target and the visit's act what he does (fight.face, as for an act that a blow begins). Off, or no def.visit: nothing of it runs
 --   run.orbs   the bodies of those orbs still in the air (BossOrb.list, .hit)
-local BdxVM, BossObj, BossFight, Clock, Battle, Units, Rehit, BossHits, BossCmd, BossAlly, Params, BossFloor, BossParty, BossChain, Actor, MoveMath, BossOrb, BossVisit
+local BdxVM, BossObj, BossFight, Clock, Battle, Units, Rehit, BossHits, BossCmd, BossAlly, Params, BossFloor, BossParty, BossChain, Actor, MoveMath, BossOrb, BossVisit, BdxMath
 if include then
 	BossOrb, BossVisit = include("kh2sora/core/bossorb.lua"), include("kh2sora/core/bossvisit.lua")
 	Actor, MoveMath = include("kh2sora/core/actor.lua"), include("kh2sora/core/movemath.lua")
@@ -152,6 +152,7 @@ if include then
 	BossCmd, BossAlly = include("kh2sora/core/bosscmd.lua"), include("kh2sora/core/bossally.lua")
 	BdxVM, BossObj = include("kh2sora/core/bdxvm.lua"), include("kh2sora/core/bossobj.lua")
 	BossFight, Clock = include("kh2sora/core/bossfight.lua"), include("kh2sora/core/clock.lua")
+	BdxMath = include("kh2sora/core/bdxcall/math.lua")
 	Battle = include("kh2sora/core/bdxcall/battle.lua") -- only its damage record (install is sv_boss.lua's)
 else
 	BdxVM, BossObj = require("kh2sora.core.bdxvm"), require("kh2sora.core.bossobj")
@@ -159,7 +160,7 @@ else
 	BossOrb, BossVisit = require("kh2sora.core.bossorb"), require("kh2sora.core.bossvisit")
 	BossFloor, BossParty, BossChain = require("kh2sora.core.bossfloor"), require("kh2sora.core.bossparty"), require("kh2sora.core.bosschain")
 	BossFight, Clock = require("kh2sora.core.bossfight"), require("kh2sora.core.clock")
-	Battle = require("kh2sora.core.bdxcall.battle")
+	Battle, BdxMath = require("kh2sora.core.bdxcall.battle"), require("kh2sora.core.bdxcall.math")
 	Units, Params = require("kh2sora.core.units"), require("kh2sora.core.params")
 	Rehit, BossHits = require("kh2sora.core.rehit"), require("kh2sora.core.bosshits")
 	BossCmd, BossAlly = require("kh2sora.core.bosscmd"), require("kh2sora.core.bossally")
@@ -181,13 +182,29 @@ BossRun.KEY_REACTION = 11 -- REACTION_CALLBACK (PUBLIC Bdxio; EXE starts trigger
 BossRun.KEY_FALL = 13 -- plan 4 Task 4: EXE starts trigger 0xD when he leaves the floor (Roxas: OBJ_FALL)
 BossRun.KEY_LAND = 14 -- anim fix: EXE starts trigger 0xE when he lands (Roxas has none)
 BossRun.KEY_HIT = 15 -- his attack met somebody: EXE -> his class's +0xE0 EXE starts trigger 0xF (whom, the attack)
+BossRun.KEY_REFLECT = 19 -- EXE starts trigger 0x13 when an attack of his meets another (none of the scripts we know has it)
 BossRun.KEY_CALLBACK = 17 -- EXE case 7 starts trigger 0x11 (Axel: OBJ_ANMATR_CALLBACK; Roxas has none)
 BossRun.KEY_ANMATR = 16 -- plan 5 Task 2: EXE starts trigger 0x10 (Roxas: OBJ_ANMATR_EFFECT)
 BossRun.SHEETS = BdxVM.SCRATCH + 0x350000 -- the fighters' HP for his script (def.fighter_hp), 16 bytes each
 BossRun.AIM = BdxVM.SCRATCH + 0x340000 -- the aim record a reaction callback gets (KH2 player+0xDD0 +0x10: EXE of
                                        -- the boss; ours: its first word = the boss's handle, all his script reads)
 
+-- An ordinary enemy's holds (plan 2026-12-28 more-enemies, "holds"); a boss has none of this (run.mob):
+--   * A command offered inside a hold: while the held one's motion says so (range 20, core/bossobj.lua offer_in), it is his alone (inner_offers).
+--   * An enemy may take hold of a player without a press (Dancer): obj_attach(player, enemy, 0x4002, ends by itself). He stands on the enemy's frame without its own root
+--     (EXE 0x4002 = obj+0x808), and each one's root takes them round (DATA: both go 3.6 m to the side, never more than 1.6 m apart). It ends when the ENEMY's motion
+--     has no range 13 (carry). From the hold on "the player" of its script is he (fight.used), as he is of every
+--     command of the later kinds; not of a row's with free_aim (core/mobrows.lua).
+--   * An enemy that hangs on the one it holds (Hook Bat, Bat Cry) is his weapon: its own windows are his blows on the OTHER enemies (DATA atkp 377, 650: Team 1 = Sora's), not
+--     blows on players (flung; BossRun.blade_held, capture_hits).
+--   * One hold a player: o.taken(id) -> the BossRun of another enemy that holds him, or true = he cannot be held at all (no Sora: the motions are in Sora's models only) | nil.
+--     This script finds him captured (p.taken, core/bdxcall 1,101), and an obj_motion_capture of him does nothing.
+--   * run.hit_done: the script said of the last hit "this one is done with" (syscall 2,15).
+--   BossRun.others(run, x, y, z, r) -> { obj, .. }   ctx.others: the other enemies there, nearest first, from o.others(x, y, z, r) -> { { key, obj, place() } .. }, place()
+--     -> x, y, z, dir in this run's space. Each is a stand-in to read: its place and facing here, always as they are now, and a handle of its own that world.obj knows; everything
+--     else is read from the real one
 local function atkp_of(run) return run.def_tables and run.def_tables.atkp end
+BossRun.OTHER0 = 0x7D000000 -- handles of the stand-ins (as BossFight.FIGHTER0: outside VM memory)
 
 local visit_start -- (below)
 function BossRun.new(o)
@@ -206,6 +223,7 @@ function BossRun.new(o)
 		groups0 = def.groups0, -- the groups on by default (BossObj.group_on)
 		btl_bits = def.btl_bits, patn = def.patn, patn_order = def.patn_order, -- plan 4 Task 1 (BossGen.def)
 		fx = def.fx, -- plan 5 Task 2: his element table (core/bossfx.lua)
+		guards = def.guards, -- (BossObj.guards)
 	})
 	for _, c in pairs(def.captures or {}) do -- the windows of a thrown blade that are two attacks
 		local twins = Rehit.twins(c.blade or {})
@@ -231,7 +249,7 @@ function BossRun.new(o)
 		clash_rows = def.clash_rows, -- D-BOSS-95
 		rc_slots = def.rc_slots or {}, the_end = def.the_end, -- (hit_skips)
 		bg_rows = def.bg_rows, pull_def = def.pull, -- (attack_map, pull_due)
-		grace = o.grace, wait = {}, -- (header)
+		grace = o.grace, wait = {}, captures = def.captures or {}, -- (header)
 		own = def.own_words ~= nil, rc_all = def.rc_all or {}, blocked = def.blocked, held_met = def.held_met, whitein = {}, blk = {}, -- (header)
 		clash_slot = def.clash_slot } -- final fix wave item 4: Roxas' clash motion (core/bossgen.lua)
 	-- the boss's world: the glue's (ring, floor, map lines) plus the fighters as objects for the obj calls (a proxy per
@@ -241,9 +259,17 @@ function BossRun.new(o)
 	local base = o.world or {}
 	local world = setmetatable({}, { __index = base })
 	local face = o.face
+	local none = {}
+	local function taken(id) -- (asked once a frame, and anew when one begins: what was asked between two of them, by a blow on it, is older than the others' frames of this tick)
+		if not o.taken then return nil end
+		local asked = run.asked
+		if not asked or asked.n ~= run.frames then asked = { n = run.frames }; run.asked = asked end
+		if asked[id] == nil then asked[id] = o.taken(id) or false end
+		return asked[id]
+	end
 	world.obj = function(h)
 		local id = BossFight.id_of(fight, h)
-		if not id then return h == boss.handle and boss or BossAlly.obj(run.ally, h) or BossOrb.obj(run.orbs, h) or base.obj and base.obj(h) or nil end
+		if not id then return h == boss.handle and boss or run.guests and BossRun.guest(run, h) or BossAlly.obj(run.ally, h) or BossOrb.obj(run.orbs, h) or base.obj and base.obj(h) or nil end
 		local x, y, z = BossFight.where(fight, id)
 		if not x then return nil end
 		local p = run.proxies[h]
@@ -267,6 +293,10 @@ function BossRun.new(o)
 			if o.air then p.airborne = function() return o.air(id) == true end end -- (obj_is_air)
 			if not (o.motion or def.no_hurting) then p.hurting = function() return run.hurting ~= nil and run.hurting(id) == true end end -- (BossObj.hurt_now)
 		end
+		if o.taken then
+			p.taken = taken(id) and true or nil
+			p.motions = p.taken and not p.capture and none or def.captures or none
+		end
 		if not p.pinned then
 			p.pos.x, p.pos.y, p.pos.z = x, y, z
 			local yaw = face and face(id)
@@ -282,6 +312,8 @@ function BossRun.new(o)
 	if o.form then world.form = o.form end
 	run.world, run.held_step, run.turn = world, o.held_step, o.turn
 	run.hurting, run.air = o.hurting, o.air
+	run.tgt = o.tgt -- (core/mobrun.lua: one record of each player for all enemies; whoever keeps it lets it run down)
+	if o.tgt then run.gkey = tostring(run) .. "|" end
 	run.floor_def, run.floor_st, run.floor_on = def.floor, def.floor and BossFloor.new(), false
 	if fight.debug and def.motions_exact and atkp_of(run) then
 		local any
@@ -295,8 +327,14 @@ function BossRun.new(o)
 	ctx.star = function(h)
 		local id = BossFight.id_of(fight, h)
 		if not id then return false end
-		return BossRun.untouchable(run, id) or o.star ~= nil and o.star(id) or false
+		local by = taken(id)
+		return BossRun.untouchable(run, id) or by and by ~= true and BossRun.untouchable(by, id) or o.star ~= nil and o.star(id) or false
 	end
+	run.free_aim = def.mob and def.mob.free_aim or nil
+	run.cmds = def.mob and def.mob.cmds or {}
+	if def.mob then ctx.cmd = function(slot, cmd, _, h) BossRun.cmd_over(run, slot, cmd, h) end end
+	run.mob, run.ask_others, ctx.teamwork = def.mob ~= nil, o.others, o.teamwork
+	ctx.others = function(x, y, z, r) return BossRun.others(run, x, y, z, r) end
 	run.chain_def, run.name = def.chain, def.name
 	run.party = BossParty.new(def.each)
 	ctx.started = function(th, entry, arg, by) BossParty.started(run.party, th, entry, arg, by) end
@@ -306,7 +344,7 @@ function BossRun.new(o)
 		ctx.act_start = function(b, name, th) return visit_start(run, b, name, th) end
 	end
 	ctx.can_strike = function(r, id) return BossRun.can_strike(run, r, id) end
-	local vm = BdxVM.new(prog, o.registry.table(ctx), o.log, def.max_ctx, def.own_words)
+	local vm = BdxVM.new(prog, (o.registry.lazy or o.registry.table)(ctx), o.log, def.max_ctx, def.own_words)
 	vm.count_coverage = false -- live play: no per-step counting
 	run.vm = vm
 	run.orbs = BossOrb.new()
@@ -341,6 +379,9 @@ function BossRun.new(o)
 	-- handle), at once inside the motion's frame (EXE). Roxas: element 71 = his ground wave.
 	if prog.triggers[BossRun.KEY_ANMATR] then
 		boss.on_anmatr = function(id, h) BdxVM.trigger(vm, BossRun.KEY_ANMATR, { boss.handle, id, h }, BossRun.STEPS) end
+	end
+	if def.mob and prog.triggers[BossRun.KEY_REFLECT] then
+		boss.on_reflect = function(mine, other) BdxVM.trigger(vm, BossRun.KEY_REFLECT, { mine, other }, BossRun.STEPS) end
 	end
 	if prog.triggers[BossRun.KEY_CALLBACK] then
 		boss.on_callback = function(a, b) BdxVM.trigger(vm, BossRun.KEY_CALLBACK, { boss.handle, a, b }, BossRun.STEPS) end
@@ -400,11 +441,13 @@ end
 -- A fighter's record run.tgt[id] (the target's +0xC98) = { group = the last one that hit him, n = its hits in a row, safe = GFR }:
 -- an attack of another group cannot hit while safe > 0, 255 always can (EXE); a hit sets safe = 30 (a
 -- player), which runs down each frame he plays no hurt motion (EXE; o.hurting). A refused attack still marks him.
+-- The record is the player's own, so with several enemies there is one for all of them (o.tgt = { [id] = record }, sv_mob.lua): an attack of another enemy cannot
+-- hit him either. BossRun.age_targets lets it run down then; a group made here gets the enemy's own mark, a row's ComboGroup is the same number for all.
 BossRun.SAFE = 30 -- GFR: EXE (0x41F00000)
 local ANY = 255
 local function new_group(run)
 	run.groupn = (run.groupn or 256) + 1 -- (EXE: a counter; above every ComboGroup byte)
-	return run.groupn
+	return run.gkey and run.gkey .. run.groupn or run.groupn
 end
 local function group_for(run, row, given)
 	local a = atkp_of(run)
@@ -418,15 +461,15 @@ local function group_hit(run, r, id)
 	run.tgt = run.tgt or {}
 	local t = run.tgt[id]
 	if not t then t = { n = 0, safe = 0 }; run.tgt[id] = t end
-	if not r.grp then r.grp = group_for(run, r.atkp_row, r.group and r.group >= 0 and "s" .. r.group or nil) end
+	if not r.grp then r.grp = group_for(run, r.atkp_row, r.group and r.group >= 0 and (run.gkey or "") .. "s" .. r.group or nil) end
 	if not (r.grp == t.group or r.grp == ANY or t.safe <= 0) then return nil end
 	if r.grp == t.group then t.n = t.n + 1 else t.group, t.n = r.grp, 0 end
 	t.safe = BossRun.SAFE
 	return t.n
 end
-local function groups_age(run)
-	for id, t in pairs(run.tgt or {}) do
-		if t.safe > 0 and not (run.hurting and run.hurting(id)) then t.safe = t.safe - 1 end
+function BossRun.age_targets(tgt, n, hurting)
+	for id, t in pairs(tgt) do
+		if t.safe > 0 and not (hurting and hurting(id)) then t.safe = math.max(0, t.safe - n) end
 	end
 end
 
@@ -481,7 +524,7 @@ local SW = Params.pushSoraWeight.value
 local rooted
 local function bodies(run, h0, p, of)
 	local o = run.boss
-	if not (p.capture and p.push and BossFight.is_in(run.fight, BossFight.id_of(run.fight, h0))) or o.attach then return end
+	if not (p.capture and p.push and BossFight.is_in(run.fight, BossFight.id_of(run.fight, h0))) or o.attach or p.carried == p.capture_n then return end
 	local px, py, pz = rooted(p)
 	local ph, r, h, w = Actor.body(run.name, BossObj.body_bits(o, true))
 	if not ph then return end
@@ -498,6 +541,51 @@ local function bodies(run, h0, p, of)
 	BossObj.shove(o, x * ko, z * ko)
 end
 
+-- An enemy's frame without the root of its motion (0x4002): x, y, z, facing
+local function unrooted(o)
+	local l = not o.xyzrot and o.motion.root and o.motion.rlast
+	local a, p = o.dir or 0, o.pos
+	if not l then return p.x, p.y, p.z, a end
+	a = a + l[4]
+	local s, c = math.sin(a), math.cos(a)
+	return p.x - l[3] * s + l[1] * c, p.y + l[2], p.z - l[3] * c - l[1] * s, a
+end
+-- The player who hangs on the enemy (header): on its frame, his own root from there, all of it through his own mover from where he stood when it took hold of him, so a wall or a
+-- fence between the two keeps him on his side. -> true: done for this frame
+local function carry(run, h, p)
+	local at, o = p.attach, run.boss
+	if not at then return false end
+	local id = BossFight.id_of(run.fight, h)
+	if at[1] ~= o.handle or not p.capture or not BossFight.is_in(run.fight, id) or o.left or math.floor(at[3] or 0) % 2 == 1 and not BossObj.range_on(o.motion, 13) then
+		p.attach, p.attach_local, p.attach_face = nil, nil, nil
+		return false
+	end
+	local x, y, z, dir = unrooted(o)
+	local r, lx, _, lz = p.motion.root, 0, 0, 0
+	if r then lx, _, lz = BossObj.root_at(r, p.motion.t) end
+	local s, c = math.sin(dir), math.cos(dir)
+	local tx, tz = x + lz * s - lx * c, z + lz * c + lx * s
+	local gx, gy, gz = tx, y, tz
+	local from = p.carried == p.capture_n and p.carry_at
+	if run.held_step then
+		if not from then -- (not from its place: it reaches over a fence and stands where he has no room)
+			if p.root_n == p.capture_n then from = { rooted(p) } else from = { BossFight.where(run.fight, id) } end
+			if not from[1] then from = { x, y, z } end
+		end
+		gx, gy, gz = run.held_step(id, from[1], from[2], from[3], tx, from[2], tz)
+	end
+	p.carry_at = { gx, gy, gz }
+	if p.carried == p.capture_n then p.walked = p.capture_n end -- (the first place is a cut)
+	p.carried, p.pinned = p.capture_n, true
+	BossObj.set_yaw(p, dir)
+	if r then
+		p.pos.x, p.pos.y, p.pos.z = x, y, z
+		p.root_n, p.root_k, p.root_dir, p.root_off = p.capture_n, p.motion.t, p.dir, { x = gx - tx, y = gy - y, z = gz - tz }
+	else p.pos.x, p.pos.y, p.pos.z = gx, gy, gz end
+	p.move_req, p.push = nil, nil
+	return true
+end
+
 -- what the script asked of a fighter this frame (header, o.held_step): done for a held one who is still in, dropped for every other
 local function held_move(run, h, p)
 	local id = BossFight.id_of(run.fight, h)
@@ -505,14 +593,14 @@ local function held_move(run, h, p)
 	if s and p.capture and (s[1] ~= 0 or s[2] ~= 0) then p.pinned = true end
 	if p.linger and p.capture and BossFight.is_in(run.fight, id) then BossObj.root_walk(p, run.held_step and function(...) return run.held_step(id, ...) end) end
 	if not (p.capture and p.pinned and BossFight.is_in(run.fight, id)) then
-		p.move_req, p.wish_dir, p.push = nil, p.dir, nil
+		p.move_req, p.movement, p.wish_dir, p.push = nil, nil, p.dir, nil
 		return
 	end
 	p.push = { 0, 0 }
 	p.turn_speed = run.turn and run.turn(id) or Params.turnSpeed.value
-	BossObj.held_move(p, 1, s and s[1] or 0, s and s[2] or 0, function(x, y, z)
+	BossObj.held_move(p, 1, s and s[1] or 0, s and s[2] or 0, function(x, y, z, air)
 		local o = p.pos
-		if run.held_step then return run.held_step(id, o.x, o.y, o.z, x, y, z) end
+		if run.held_step then return run.held_step(id, o.x, o.y, o.z, x, y, z, air) end
 		if run.world.move then return run.world.move(p, x - o.x, y - o.y, z - o.z) end
 		return x, y, z
 	end)
@@ -573,18 +661,17 @@ end
 
 -- Task 7 pre-live 1a: from HP 0 nothing of his runs here (EXE sets obj+0x9B8 bit 2: the battle
 -- object's hit handler skips him; the mission event re_deadboss takes his frames: core/bossfinish.lua runs the act "dead")
+local function limit(run, tag, r)
+	if r ~= "limit" then return end
+	local k = tag:gsub("#%d+$", "")
+	if not run.limits[k] then run.limits[k] = true; run.log("BDX step limit " .. k) end
+end
 function BossRun.frame(run)
-	run.floor_due = nil
+	run.floor_due, run.asked = nil, nil
 	if run.dead then run.floor_on = false; return {} end
 	if run.leaving then leave_frame(run) end
-	groups_age(run)
+	if run.tgt and not run.gkey then BossRun.age_targets(run.tgt, 1, run.hurting) end
 	local vm = run.vm
-	local function limit(tag, r)
-		if r == "limit" then
-			local k = tag:gsub("#%d+$", "")
-			if not run.limits[k] then run.limits[k] = true; run.log("BDX step limit " .. k) end
-		end
-	end
 	-- anim fix: KH2's order. The started threads run after the objects of the last frame (task 20500, EXE, past the
 	-- new effects' places: core/bossfx.lua); then his own update (EXE): his motion's tick, his script (EXE:
 	-- OBJ_MAIN, then the acts), the mover
@@ -592,7 +679,7 @@ function BossRun.frame(run)
 	run.boss.late = true -- (a motion they start: BossObj.motion_start)
 	local res = BdxVM.step_all(vm, BossRun.STEPS)
 	run.boss.late = nil
-	for tag, r in pairs(res) do limit(tag, r) end
+	for tag, r in pairs(res) do limit(run, tag, r) end
 	burn(run)
 	BossObj.begin(run.boss, 1, run.world)
 	-- boss fix wave A4: his motion passed frame trigger 0x1C this frame (EXE) -> the karma check; only a boss
@@ -604,7 +691,7 @@ function BossRun.frame(run)
 	if run.stands then -- (his script starts nothing more)
 	elseif main and main.pc then
 		local r = BdxVM.resume(vm, main, BossRun.STEPS)
-		limit(main.tag, r)
+		limit(run, main.tag, r)
 		if r == "done" then BdxVM.release(vm, main) end
 	else BossRun.start_main(run) end
 	BossRun.dmg_sweep(run)
@@ -616,23 +703,38 @@ function BossRun.frame(run)
 	BossOrb.frame(run.orbs)
 	for h, p in pairs(run.proxies) do
 		BossObj.capture_tick(p)
-		bodies(run, h, p, "held")
-		held_move(run, h, p)
+		if not (p.attach and carry(run, h, p)) then
+			bodies(run, h, p, "held")
+			held_move(run, h, p)
+		end
 		if p.pinned and not p.capture then p.pinned, p.cam = nil, nil end -- plan 4 Task 7b: free = his own place again
 	end
 	if run.ally then BossAlly.frame(run.ally) end
+	if run.mob then Battle.follow(run.fight, run.boss) end -- (a shock wave that hangs on an effect: 2,61)
 	attacks_age(run.fight)
 	attacks_map(run)
 	BossRun.motion_attacks(run)
 	BossChain.tick(run)
 	if run.visit then visit_frame(run) end
 	if run.fight.used and BossRun.holding(run) ~= run.fight.used then run.fight.used = nil end
+	if run.mob then
+		if not run.free_aim then run.fight.used = run.fight.used or BossRun.holding(run) end -- (from the hold on, pressed or not: header)
+		BossRun.inner_offers(run)
+	end
 	BossRun.rc_offers(run)
 	BossCmd.tick(run.fight)
 	BossFight.tick(run.fight, 1)
 	run.frames = run.frames + 1
 	local evs = BossObj.drain(run.boss)
 	player_cams(run, evs)
+	if run.mob then
+		for _, e in ipairs(evs) do -- (the calls' word for the grab; the attach itself says the same)
+			local p = e[1] == "carry" and run.proxies[e.id and BossFight.handle(run.fight, e.id) or run.fight.captured or 0]
+			if e[1] == "star" and e.id then run.stars = run.stars or {}; run.stars[e.id] = run.frames + (e[2] or 0) end -- (1,91 on a player: nothing hurts him so long)
+			if p and e[2] and e[2] ~= 0 then p.attach = p.attach or p.capture and { run.boss.handle, e[3] or 16386, 1 } or nil
+			elseif p then p.attach = nil end
+		end
+	end
 	for _, id in ipairs(run.whitein) do BossObj.event(run.boss, { "screen", "whitein", 0, who = id }) end -- (friend_block: the frame after)
 	if run.whitein[1] then run.whitein = {} end
 	return evs
@@ -705,7 +807,8 @@ end
 -- GUESS-light: the attack does not mark him either
 local function untouchable(run, id)
 	local p = run.proxies[BossFight.handle(run.fight, id)]
-	return p and p.capture and p.motion.on[27] or false
+	local star = run.stars and run.stars[id]
+	return star ~= nil and run.frames < star or p and p.capture and (p.motion.on[27] or run.mob and BossObj.check_flag(p, 8)) or false -- (flag 8: set on both in the Samurai's duel, DATA M_EX910.bdx)
 end
 BossRun.untouchable = untouchable
 -- a hurt motion takes the place of the capture motion on him (EXE -> the player's +0xC0 EXE): no capture any more, so
@@ -713,13 +816,23 @@ BossRun.untouchable = untouchable
 function BossRun.let_go(run, id)
 	local p = run.proxies[BossFight.handle(run.fight, id)]
 	if not (p and p.capture) then return false end
-	p.capture, p.pinned, p.cam = false, nil, nil
+	if p.carried == p.capture_n and p.motion.root then p.left_by = { BossObj.root_at(p.motion.root, p.motion.t) } end -- (where the grab has taken him, not where it began)
+	p.capture, p.pinned, p.cam, p.attach = false, nil, nil, nil
 	return true
 end
 
 -- the blow that ends a clash or a take-back is for the one he held in it (D-BOSS-95), whoever else stands in its 10 m
 local function not_his(run, r, id)
 	return run.clash_rows ~= nil and run.clash_rows[r.atkp_row] == true and BossFight.id_of(run.fight, run.fight.captured) ~= id
+end
+
+-- where the blows of this run meet him. One whom an enemy's grab carries: where it has taken him by now (body_at; KH2 has him there, EXE; the real player waits where
+-- it began). Without it the Dancer's throw, 3.8 m on, met nobody. Every other one, held or not: the real player's place, as it was
+local body_at
+local function meets_at(run, id)
+	local p = run.mob and run.proxies[BossFight.handle(run.fight, id)]
+	if p and p.capture and p.carried == p.capture_n then return body_at(run, id) end
+	return BossFight.where(run.fight, id)
 end
 
 -- a motion-window attack: the fighters it may hit now (KH2's repeat rule), one entry each, first touching shape
@@ -729,7 +842,7 @@ local function motion_hits(run, r, out, taken)
 	for _, id in ipairs(fight.ids) do
 		local tk = r.key .. "|" .. id
 		if not taken[tk] and not not_his(run, r, id) and (run.held_met or not untouchable(run, id)) and Rehit.can(book_of(run, id), r.key, r.g) then
-			local x, y, z = BossFight.where(fight, id)
+			local x, y, z = meets_at(run, id)
 			for _, s in ipairs(x and r.shapes or {}) do
 				if BossRun.touch(s, x, y, z) then
 					local n = group_hit(run, r, id)
@@ -814,15 +927,27 @@ local function in_turn(run, out)
 	table.sort(out, function(a, b) local x, y = d[a], d[b]; if x[1] ~= y[1] then return x[1] < y[1] end return x[2] < y[2] end)
 end
 
+-- whose weapon an enemy is that hangs on the one it holds (header) -> id | nil. The whole motion long: it is let go before its last window (DATA the Bat's 241: 650 from 124 on)
+local function flung(run)
+	if not run.mob then return nil end
+	local o, at, was = run.boss, run.boss.attach, run.flung
+	local p = at and run.proxies[at[1]]
+	if p and p.capture then
+		if not was or was.n ~= o.motion.n then was = { n = o.motion.n, id = BossFight.id_of(run.fight, at[1]) }; run.flung = was end
+	elseif not was or was.n ~= o.motion.n then return nil end
+	return BossFight.is_in(run.fight, was.id) and was.id or nil
+end
+
 function BossRun.hits(run)
 	local fight, out, taken = run.fight, {}, {}
 	if run.dead then return out end -- Task 7 1a: a beaten boss hurts nobody (EXE, obj+0x9B8 bit 2)
+	local his = flung(run)
 	for _, r in ipairs(BossFight.attacks_live(fight)) do
-		if r.motion then motion_hits(run, r, out, taken)
+		if r.motion then if not his then motion_hits(run, r, out, taken) end
 		elseif r.shape and r.shape.pos and not r.owner_fighter then -- (a fighter's own: BossRun.ally_hits)
 			for _, id in ipairs(fight.ids) do
 				if may_meet(run, r, id) then
-					local x, y, z = BossFight.where(fight, id)
+					local x, y, z = meets_at(run, id)
 					if x and BossRun.touch(r.shape, x, y, z) then land(run, r, id, out) end
 				end
 			end
@@ -881,8 +1006,21 @@ local CLASH = { window = true, reflect = true, deflect = true, barrier = true, a
 -- ReflectAction starts one. Not modelled: his script's trigger 0x13 and the act row's +0x18 callback, which KH2 runs first
 -- (Roxas has neither, DATA). Ours for the flag 0x40: a window of a motion he has left already answers no more (its other hand's row,
 -- or a second fighter's Guard in the same frame; KH2 restarts the same motion there: no difference). -> true: he staggers
-local function stagger(run, r, id, row)
+-- An enemy's act may have a callback for it (act row +0x18, core/bossobj.lua reflected(o, { mine, other })): KH2 runs that first, at every such meeting. other = the attack that
+-- stopped it, whose owner and row the script asks for (Large Body: atkp 122, Sora's held Guard; h.by = { id, atkp }, sv_mobhit.lua)
+local GUARD = 161 -- DATA atkp: Sora's own Guard
+local function guard_attack(run, id, by)
+	local fight = run.fight
+	local hd = BossFight.handle(fight, by and by.id or id)
+	fight.atk_n = (fight.atk_n or 0) + 1
+	local h = Battle.ATK0 + Battle.ATK_STEP * fight.atk_n
+	fight.attacks[h] = { handle = h, atkp_row = by and by.atkp or GUARD, sub = 0, motion = true, owner = hd, owner_fighter = by and by.id or id, pax = hd,
+		flags = 0x900, reflecter = 0, shape = { pos = nil, r = 0 }, shapes = {} } -- (over already: gone with this frame)
+	return h
+end
+local function stagger(run, r, id, row, by)
 	local o = run.boss
+	if run.mob and BossObj.struck and not (run.dead or o.left) then BossObj.reflected(o, { mine = r.handle, other = guard_attack(run, id, by) }) end
 	if row.refself == nil or row.refself == 2 or (row.refmotion or 0) == 0 then return false end
 	if run.dead or o.left or r.mn ~= o.motion.n or not BossFight.alive(run.fight, id) then return false end
 	local x = run.reflect and run.reflect[r.atkp_row] or {}
@@ -904,7 +1042,7 @@ function BossRun.report_block(run, r, id, h, kind)
 	end
 	local reflected = false
 	if r.motion and CLASH[kind] then
-		reflected = stagger(run, r, id, BossHits.row(atkp_of(run), r.atkp_row, h and h.sub or r.sub) or {})
+		reflected = stagger(run, r, id, BossHits.row(atkp_of(run), r.atkp_row, h and h.sub or r.sub) or {}, h and h.by)
 	elseif CLASH[kind] then
 		local row = BossHits.row(atkp_of(run), r.atkp_row, r.sub)
 		-- no row / no RefactSelf column (an older gen): nothing to read, no reflect. An out fighter reflects nothing (rule 5)
@@ -997,6 +1135,29 @@ function BossRun.thrown_hits(run, balls)
 	return out
 end
 
+-- The attack's hit callback in the script, with three values (EXE, count 3): the argument it was set with, the struck one's object, the
+-- attack. The object is a record of ours that holds its handle; x, y, z = its bone word 0x4001, the middle of its body (core/bdxcall/obj.lua 1,83). Only the
+-- Samurai's duel uses one here (M_EX910.bdx 1494: the flash where the last blow meets, element 13 on the two of the duel, 14 on the others): without the second and
+-- the third the script played it nowhere
+local STRUCK = 0x7D000000 -- (ours: the handle of another enemy, which is no object of this run)
+local RECS = 32 -- records in use at once (ours; a callback is over in the frame after its hit)
+local SORA_UP = 85 -- cm (DATA P_EX100.mdlx collision row type 1: root, 85 up)
+local function run_callback(run, r, h, x, y, z)
+	local cb = r and r.callback
+	if not (cb and cb.entry and cb.entry ~= 0) then return end
+	run.cbn = (run.cbn or 0) + 1
+	run.cbrec = run.cbrec or {}
+	local i = run.cbn % RECS
+	local rec = run.cbrec[i] or BdxMath.alloc(run.vm, 16)
+	run.cbrec[i] = rec
+	BdxVM.poke(run.vm, rec + 4, h)
+	run.ctx.struck = run.ctx.struck or {}
+	run.ctx.struck[rec] = { x, y, z }
+	BdxVM.spawn(run.vm, cb.entry, { cb.arg or 0, rec, r.handle or 0 }, "hitcb" .. cb.entry .. "#" .. run.cbn)
+end
+-- an attack of the player's that this run's script made (core/bdxcall/battle.lua "pattack") met an enemy: own = this one, else another (boss space, its middle)
+function BossRun.struck(run, r, own, x, y, z) run_callback(run, r, own and run.boss.handle or STRUCK, x, y, z) end
+
 function BossRun.report_hit(run, r, id, h)
 	-- Roxas: his clash's last blow (row 1836) binds his element 70 on whom it hit, the white burst (DATA B_EX390.bdx L38). Before the
 	-- attack's own callback, also for a hit that invulnerable frames refuse
@@ -1004,9 +1165,9 @@ function BossRun.report_hit(run, r, id, h)
 	elseif run.vm then BdxVM.trigger(run.vm, BossRun.KEY_HIT, { BossFight.handle(run.fight, id), r and r.handle or 0 }, BossRun.STEPS) end
 	local cb = BossFight.attack_hit(run.fight, r, id, "hit")
 	mark(run, r, id, h)
-	if cb and cb.entry and cb.entry ~= 0 then
-		run.cbn = (run.cbn or 0) + 1
-		BdxVM.spawn(run.vm, cb.entry, { cb.arg or 0 }, "hitcb" .. cb.entry .. "#" .. run.cbn)
+	if cb then
+		local x, y, z = run.fight.pos(id)
+		run_callback(run, r, BossFight.handle(run.fight, id), x or 0, (y or 0) - SORA_UP, z or 0)
 	end
 	return cb
 end
@@ -1026,7 +1187,8 @@ end
 -- the window's shapes at motion frame f, boss space (KH2 cm, y down): the row's point (+x left, +y up, +z forward of
 -- object o, KH cm) turned by its yaw, from its position
 local function win_shapes(o, w, f)
-	local sn, cs = math.sin(BossObj.facing(o)), math.cos(BossObj.facing(o))
+	local a = BossObj.facing(o)
+	local sn, cs = math.sin(a), math.cos(a)
 	local px, py, pz = o.pos.x, o.pos.y, o.pos.z
 	local list = {}
 	for _, s in ipairs(w.shapes or {}) do
@@ -1115,6 +1277,7 @@ end
 
 -- is anybody held in a capture that has a blade (so that the caller needs his balls)?
 function BossRun.blade_held(run)
+	if flung(run) then return true end
 	for _, p in pairs(run.proxies) do
 		if p.capture and p.motions[p.capture_slot].blade then return true end
 	end
@@ -1156,6 +1319,27 @@ function BossRun.capture_hits(run, balls, who)
 							local n = st and st.n or 0
 							had[k] = { f = f, n = n + 1 }
 							out[#out + 1] = { id = id, row = w.atkp, sub = BossHits.rehit_sub(atkp, w.atkp, n), pos = s.pos, ball = ball }
+							break
+						end
+					end
+				end
+			end
+		end
+	end
+	local id = who ~= nil and balls and who ~= run.ent and flung(run) or nil -- (run.ent: whose run this is, sv_mobrc.lua; it does not hit itself)
+	if id then
+		for _, r in ipairs(BossFight.attacks_live(fight)) do
+			local row = r.motion and BossHits.row(atkp, r.atkp_row)
+			if row then
+				r.met = r.met or {}
+				local st, gap = r.met[who], row.interval or 0
+				if not st or gap > 0 and run.frames - st.f >= gap then
+					for _, s in ipairs(r.shapes or {}) do
+						local ball = first_ball(s, balls)
+						if ball then
+							local n = st and st.n or 0
+							r.met[who] = { f = run.frames, n = n + 1 }
+							out[#out + 1] = { id = id, row = r.atkp_row, sub = BossHits.rehit_sub(atkp, r.atkp_row, n), pos = s.pos, ball = ball, own = true } -- (own: the enemy's window, not the Keyblade's)
 							break
 						end
 					end
@@ -1217,6 +1401,7 @@ end
 function BossRun.hit_boss(run, id, dmg, karma, react, hit)
 	local skip = BossFight.is_in(run.fight, id) and BossRun.hit_skips(run, id) or nil
 	local c, last = skip == "chain" and run.fight.chain or nil, run.fight.last_hitter
+	run.hit_done = nil
 	local ok, spared = BossFight.hit_boss(run.fight, id, dmg, not c and karma or 0, hit and hit.kills)
 	if ok and c then -- (D-BOSS-137: HP only; one number in the chain's last line, no line for each)
 		run.fight.last_hitter, c.spared = last, c.spared + 1
@@ -1225,16 +1410,18 @@ function BossRun.hit_boss(run, id, dmg, karma, react, hit)
 	elseif ok then
 		local o = run.boss
 		local addr = dmg_take(run)
-		local rec, final = Battle.damage_rec(run.vm, react or 0, addr, o, hit and hit.immune, hit and hit.atkp)
+		local x, _, z = BossFight.where(run.fight, id)
+		local dx, dz = 0, 0
+		if x then dx, dz = o.pos.x - x, o.pos.z - z end
+		local l = math.sqrt(dx * dx + dz * dz)
+		if l > 1e-6 then dx, dz = dx / l, dz / l else dx, dz = -o.dirv[1], -o.dirv[3] end
+		local rec, final = Battle.damage_rec(run.vm, react or 0, addr, o, hit and hit.immune, hit and hit.atkp,
+			run.mob and { elem = hit and hit.elem, arg = hit and hit.arg, dir = { dx, dz } } or nil)
 		BossObj.on_hit(o, rec)
 		local th = BdxVM.trigger(run.vm, BossRun.KEY_DAMAGE, { rec }, BossRun.STEPS)
 		if th and th.pc then run.dmg.live[th] = addr else run.dmg.free[#run.dmg.free + 1] = addr end
-		if BdxVM.peek(run.vm, addr + 0x18) % 2 == 0 then -- (bit 0: his script says it is done, 2,15; EXE)
-			local x, _, z = BossFight.where(run.fight, id)
-			local dx, dz = 0, 0
-			if x then dx, dz = o.pos.x - x, o.pos.z - z end
-			local l = math.sqrt(dx * dx + dz * dz)
-			if l > 1e-6 then dx, dz = dx / l, dz / l else dx, dz = -o.dirv[1], -o.dirv[3] end
+		run.hit_done = BdxVM.peek(run.vm, addr + 0x18) % 2 == 1
+		if not run.hit_done then -- (bit 0: his script says it is done, 2,15; EXE)
 			BossObj.hurt(o, { kind = final, raw = react or 0, arg = hit and hit.arg or 0, ks1 = hit and hit.ks1, ks2 = hit and hit.ks2, dir = { dx, dz }, by = id }) -- the killing hit too: EXE, D-BOSS-72
 		end
 	end
@@ -1246,6 +1433,41 @@ function BossRun.hit_boss(run, id, dmg, karma, react, hit)
 		run.dead_act = BossObj.act_engine(run.boss, BossRun.DEAD_ACT)
 	end
 	return ok, spared
+end
+
+-- the other enemies near a place (header)
+function BossRun.others(run, x, y, z, r)
+	local out, ask = {}, run.ask_others
+	if not ask then return out end
+	run.guests, run.guest_of = run.guests or {}, run.guest_of or setmetatable({}, { __mode = "k" })
+	for _, e in ipairs(ask(x, y, z, r)) do
+		local g = run.guest_of[e.key]
+		if not g then
+			run.guest_n = (run.guest_n or 0) + 1
+			local pos, place, real = {}, e.place, e.obj
+			g = setmetatable({ handle = BossRun.OTHER0 + 16 * run.guest_n }, { __index = function(_, k)
+				if k ~= "pos" and k ~= "dir" and k ~= "dirv" and k ~= "left" then return real[k] end
+				local px, py, pz, dir = place()
+				if k == "left" then return not px or real.left end
+				if k == "pos" then
+					if px then pos.x, pos.y, pos.z = px, py, pz end -- (gone: its last place)
+					return pos
+				end
+				dir = dir or 0
+				return k == "dir" and dir or { math.sin(dir), 0, math.cos(dir), dir }
+			end })
+			run.guest_of[e.key] = g
+			BdxVM.poke(run.vm, g.handle + 4, g.handle)
+		end
+		run.guests[g.handle] = g
+		out[#out + 1] = g
+	end
+	return out
+end
+function BossRun.guest(run, h) -- | nil: gone
+	local g = run.guests[h]
+	if g and g.left then run.guests[h] = nil; return nil end
+	return g
 end
 
 -- o.open: a player who comes later (core/bossfight.lua)
@@ -1266,6 +1488,7 @@ end
 -- what goes on between him and that fighter: the start of his motion and the capture. A late press counts only while it is the same
 local function cmd_key(run, who)
 	local p = run.proxies[BossFight.handle(run.fight, who)]
+	if p and p.capture and p.flew then return "up:" .. p.capture_n end -- (Rising Sun goes on whatever its enemy does meanwhile)
 	return (run.boss.motion.n or 0) .. ":" .. (p and p.capture and p.capture_n or 0)
 end
 function BossRun.cmd_top(run, ids, on_h)
@@ -1305,7 +1528,7 @@ end
 -- where fighter id's reaction body is, boss space: KH2 tests a row on his object (EXE), and a held one's object goes
 -- with his capture motion's root, from his place and facing of this frame or the script's. His proxy stays behind on purpose: the boss
 -- attached to him follows the frame without that root (id 0x4002 = obj+0x808, EXE)
-local function body_at(run, id)
+function body_at(run, id)
 	local h = BossFight.handle(run.fight, id)
 	local p = run.proxies[h]
 	if not (p and p.capture and (p.motion.root or p.walked == p.capture_n) and run.world.obj(h)) then return BossFight.where(run.fight, id) end
@@ -1323,6 +1546,38 @@ local function holding(run)
 end
 BossRun.holding = holding
 
+-- can this build play what the command does? (an old build without Sora's half: no offer, never an error)
+local function able(run, cmd)
+	for _, slot in ipairs(run.mob and BossCmd.NEEDS[cmd] or {}) do if not run.captures[slot] then return false end end
+	return true
+end
+-- the command gate of 03system (Flags bit 6): only while the held one's motion names the command it needs
+local function gated(run, cmd, p)
+	local c = run.def_tables and run.def_tables.cmd and run.def_tables.cmd[cmd]
+	return c ~= nil and c.flags ~= nil and math.floor(c.flags / 64) % 2 == 1 and cmd26(p) ~= c.require
+end
+-- command_override of an ordinary enemy's script (core/bdxcall/mob.lua 1,165): one row of the menu of the player it holds, in this frame. Only a command that the kind is known to have
+-- (core/mobrows.lua cmds)
+function BossRun.cmd_over(run, slot, cmd, h)
+	local id, p = BossFight.id_of(run.fight, h), run.proxies[h]
+	if not (id and p and p.capture and BossFight.is_in(run.fight, id) and run.cmds[cmd]) or not able(run, cmd) or gated(run, cmd, p) then return end
+	BossCmd.offer(run.fight, id, cmd, slot, cmd_key(run, id))
+end
+-- the commands inside a hold (header): his motion's own (EXE range 20 [cmd]), or the enemy's while it holds him
+function BossRun.inner_offers(run)
+	local fight, o = run.fight, run.boss
+	if not next(run.proxies) then return end
+	for _, id in ipairs(fight.ids) do
+		local p = run.proxies[BossFight.handle(fight, id)]
+		if p and p.capture and BossFight.is_in(fight, id) then
+			for _, says in ipairs({ p.offer_in or {}, fight.captured == p.handle and o.offer_in or {} }) do -- { command, and a number of its own }
+				local cmd = says[1]
+				if cmd and able(run, cmd) and not gated(run, cmd, p) then BossCmd.offer(fight, id, cmd, BossCmd.RC, cmd_key(run, id)) end
+			end
+		end
+	end
+end
+
 -- Whose axes: a reaction row comes as it is in his file (gen `reactions`: x left, y DOWN, z BACK of his object, bone 0x4000: EXE) and is
 -- turned here, only here. An attack row (gen motions' `hits`) is turned by the builder (builder/gmod/bossdata.py _hits: left, up with ph in it,
 -- ahead) and win_shapes takes it as it comes
@@ -1339,13 +1594,19 @@ function BossRun.rc_offers(run, one)
 	end
 	local own, chain = BossChain.owner(run), run.chain_def
 	local who = one or own or fight.pick
+	local due = false -- (no row for him is on in this frame: most of the time)
+	for _, r in ipairs(rows) do
+		if (run.rc_all[r.cmd] or false) == (one ~= nil) and BossObj.group_on(o, r.group) then due = true break end
+	end
+	if not due then return end
 	local x, y, z
 	if who then x, y, z = body_at(run, who) end
 	if not x then return end
-	local sn, cs = math.sin(BossObj.facing(o)), math.cos(BossObj.facing(o))
+	local a = BossObj.facing(o)
+	local sn, cs = math.sin(a), math.cos(a)
 	local cmdt = run.def_tables and run.def_tables.cmd or {}
 	for _, r in ipairs(rows) do
-		if BossObj.group_on(o, r.group) and (own or not chain or r.group ~= chain.group) and (run.rc_all[r.cmd] or false) == (one ~= nil) then -- (the next command of a chain whose owner is gone: nobody's)
+		if BossObj.group_on(o, r.group) and able(run, r.cmd) and (own or not chain or r.group ~= chain.group) and (run.rc_all[r.cmd] or false) == (one ~= nil) then -- (the next command of a chain whose owner is gone: nobody's)
 			if r.bone ~= 16384 then
 				if not run.rc_bone then run.rc_bone = true; run.log("kh2sora: BOSS reaction row on bone " .. tostring(r.bone) .. " not placed") end
 			else
@@ -1414,14 +1675,15 @@ function BossRun.boss_strikes(run)
 end
 
 function BossRun.state(run)
-	if run.boss.left then return "left" end
+	if run.boss.left and not run.ghost then return "left" end
 	return BossFight.state(run.fight)
 end
 
 -- plan 4 Task 7 (header)
 function BossRun.holds(run)
-	local out = {}
-	if run.dead or BossRun.state(run) ~= "on" then return out end
+	local out, some = {}, false
+	for _, p in pairs(run.proxies) do if p.capture and p.capture_slot then some = true break end end -- (asked four times a frame by every enemy; most hold nobody)
+	if not some or run.dead or BossRun.state(run) ~= "on" then return out end
 	local fight = run.fight
 	for _, id in ipairs(fight.ids) do
 		local p = BossFight.is_in(fight, id) and run.proxies[BossFight.handle(fight, id)]
@@ -1430,15 +1692,16 @@ function BossRun.holds(run)
 			out[id] = { slot = p.capture_slot, n = p.capture_n or 0, t = p.motion and p.motion.t or 0, len = m and m.len or 0,
 				cam = p.cam, watch = p.watch ~= nil and p.watch == p.capture_n or nil }
 			if p.root_n ~= nil and p.root_n == p.capture_n then out[id].off = p.root_off end -- (how far his picture stands from his place)
-			if p.pinned then out[id].place = { x = p.pos.x, y = p.pos.y, z = p.pos.z, yaw = p.dir or 0, walk = p.walked == p.capture_n } end
+			if p.pinned then out[id].place = { x = p.pos.x, y = p.pos.y, z = p.pos.z, yaw = p.dir or 0, walk = p.walked == p.capture_n, fly = p.aloft } end
 		end
 	end
 	return out
 end
 
--- where a hold that ran to its end leaves him (boss space; BossObj.left_at): { x, y, z, yaw } | nil. Asked in the frame it is over
+-- where a hold that ran to its end leaves him (boss space; BossObj.left_at): { x, y, z, yaw } | nil. Asked in the frame it is over. air: he flies there now, however it ends
 function BossRun.left(run, id)
 	local p = run.proxies[BossFight.handle(run.fight, id) or 0]
+	if p and p.aloft then return { x = p.pos.x, y = p.pos.y, z = p.pos.z, yaw = p.dir or 0, air = true } end
 	if not p or p.capture or run.dead or BossRun.state(run) ~= "on" then return nil end
 	local x, y, z, yaw, high = BossObj.left_at(p)
 	return x and { x = x, y = y, z = z, yaw = yaw, high = high } or nil

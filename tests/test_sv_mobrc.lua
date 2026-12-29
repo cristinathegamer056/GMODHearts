@@ -182,6 +182,44 @@ for _, w in ipairs(WAYS) do
 	end)
 end
 
+-- the server's book of what each was told (sv_mobrc.lua): whenever he presses, and however it ends, what he was told last is what there is. The second telling
+-- (SETTLE after the first) falls into every part of a hold here
+local function shown(p) return (told(p)) or 0 end
+check.run("a command goes from the screen, whenever it was pressed and however the hold ends", function()
+	local ends = { { "by itself", function() end, 0 } }
+	for _, w in ipairs(WAYS) do ends[#ends + 1] = w end
+	for _, w in ipairs(ends) do
+		for k = 1, 22 do
+			fresh(2)
+			p1.pos, p2.pos = Vector(100, 0, 0), Vector(FAR, 0, 0)
+			local why = w[1] .. ", pressed in tick " .. k
+			local e = put(0); tick(2); check.eq(shown(p1), TURN, why)
+			tick(k - 1); press(p1); tick(1)
+			check.eq(cap(p1), 253, why); check.eq(shown(p1), 0, why .. ": held")
+			for _ = 1, 20 do tick(1); check.eq(shown(p1), 0, why .. ": in the hold") end
+			w[2](p1, e); p1.pos = Vector(FAR, 0, 0); tick(HOLD + 25)
+			check.eq(cap(p1), 0, why); check.eq(shown(p1), 0, why .. ": after it")
+		end
+	end
+end)
+
+check.run("a command goes when he or the enemy goes, in every tick about its second telling; back again it is told again", function()
+	for i, w in ipairs(WAYS) do
+		for k = 1, 22 do
+			fresh(1)
+			p1.pos = Vector(100, 0, 0)
+			local why = w[1] .. ", in tick " .. k
+			local e = put(0); tick(2); tick(k - 1); check.eq(shown(p1), TURN, why)
+			w[2](p1, e); if i ~= 4 then p1.pos = Vector(FAR, 0, 0) end
+			tick(20); check.eq(shown(p1), 0, why)
+			p1.alive, p1.sora, p1.boss, p1.hidden, p1.nw2.kh2sora_down = true, true, nil, nil, nil
+			cbs.kh2sora_feature_enemies(nil, nil, "1")
+			if e.removed or not KH2Sora.MobFight(e) or KH2Sora.MobFight(e).leaves then put(0) end
+			p1.pos = Vector(100, 0, 0); tick(25); check.eq(shown(p1), TURN, why .. ": again")
+		end
+	end
+end)
+
 check.run("he leaves the game while it holds him: no error, the enemy is the friend's", function()
 	fresh(2)
 	p1.pos, p2.pos = Vector(100, 0, 0), Vector(-100, 0, 0)
@@ -265,4 +303,64 @@ check.run("in the end scene after a won boss fight: no enemy aims at the winner,
 	p1.TakeDamageInfo, p2.TakeDamageInfo = nil, nil
 	scene = false; tick(30); check.eq(told(p1), TURN)
 	KH2Sora.BossScene = was
+end)
+
+-- ------------------------------------------------------------------ plan 2026-12-28 more-enemies, "holds"
+check.run("a duel: the enemies about the two stand still, a friend's goes on; over with the hold, and when the enemy or the player goes", function()
+	for _, how in ipairs({ "its end", "the script's word", "the enemy goes", "he dies" }) do
+		fresh(2)
+		p1.pos, p2.pos = Vector(100, 0, 0), Vector(3000, 0, 0)
+		local a, b, c = put(0), put(160), put(3100)
+		for _, e in ipairs({ a, b, c }) do e.SetNW2Bool = function(_, k, v) check.eq(k, "kh2sora_still"); e.still = v end end
+		tick(3)
+		local fa, fb, fc = KH2Sora.MobFight(a), KH2Sora.MobFight(b), KH2Sora.MobFight(c)
+		p1.pos = Vector(60, 0, 0); tick(2); press(p1); tick(1); check.eq(cap(p1), 253)
+		KH2Sora.MobHoldFrame(fa, { { "freeze", true, id = 1 } }, now)
+		local duel = tick
+		fb.run.fight.pick, fc.run.fight.pick = 1, 2
+		duel(3)
+		local t, tc, ta = fb.run.boss.motion.t, fc.run.boss.motion.t, fa.run.boss.motion.t
+		duel(10)
+		check.eq(fb.run.boss.motion.t, t, how); check.eq(b.still, true, how); check.eq(c.still or false, false, how)
+		check.eq(fc.run.boss.motion.t > tc, true, how); check.eq(fa.run.boss.motion.t > ta, true, how)
+		if how == "its end" then tick(HOLD + 5 + 120)
+		elseif how == "the script's word" then KH2Sora.MobHoldFrame(fa, { { "freeze", false } }, now)
+		elseif how == "the enemy goes" then a:Remove()
+		else p1.alive = false; hooks["PlayerDeath/kh2sora_mobrc"](p1) end
+		tick(12)
+		check.eq(b.still, false, how); check.eq(fb.run.boss.motion.t > t, true, how); check.eq(count("ERROR"), 0, how .. table.concat(logs, " | "))
+	end
+end)
+
+check.run("an attack its script makes for the player is his, also just after the hold", function()
+	fresh(1)
+	p1.pos = Vector(100, 0, 0)
+	local e, got = put(0), {}; tick(2)
+	local f, was = KH2Sora.MobFight(e), KH2Sora.MobScriptAttack
+	KH2Sora.MobScriptAttack = function(...) got[#got + 1] = { ... } end
+	local ev = { "pattack", 619, 450, 0, 0, 0, h = 50 }
+	KH2Sora.MobHoldFrame(f, { ev }, now); check.eq(#got, 0, "nobody was held")
+	press(p1); tick(1); KH2Sora.MobHoldFrame(f, { ev }, now)
+	check.eq(#got, 1); check.eq(got[1][1], f); check.eq(got[1][2], p1); check.eq(got[1][3], ev); check.eq(ev[7], 50)
+	tick(HOLD + 3); check.eq(cap(p1), 0); KH2Sora.MobHoldFrame(f, { ev }, now); check.eq(#got, 2)
+	KH2Sora.MobScriptAttack = nil; KH2Sora.MobHoldFrame(f, { ev }, now) -- (a build without it)
+	KH2Sora.MobScriptAttack = was
+end)
+
+check.run("an enemy's script sees the others about it, and that another holds him; one who is no Sora cannot be held", function()
+	fresh(1)
+	p1.pos = Vector(100, 0, 0)
+	local a, b, c = put(0), put(160), put(400); tick(3)
+	local fa, fb = KH2Sora.MobFight(a), KH2Sora.MobFight(b)
+	local o = fa.run.boss.pos
+	local l = fa.run.ctx.others(o.x, o.y, o.z, 1e5)
+	check.eq(#l, 2); check.near(math.sqrt((l[1].pos.x - o.x) ^ 2 + (l[1].pos.z - o.z) ^ 2), 160 * 2.54, 30, "in cm, from its own middle")
+	check.eq(#fa.run.ctx.others(o.x, o.y, o.z, 500), 1)
+	c:Remove(); tick(1); check.eq(#fa.run.ctx.others(o.x, o.y, o.z, 1e5), 1); check.eq(fa.run.world.obj(l[2].handle), nil)
+	p1.pos = Vector(60, 0, 0); tick(2); press(p1); tick(2); check.eq(cap(p1), 253)
+	local h = KH2Sora.MobShare.M.BossFight.handle(fb.run.fight, 1)
+	check.eq(fb.run.world.obj(h).taken, true); check.eq(fa.run.world.obj(h).taken, nil)
+	tick(HOLD + 3); check.eq(fb.run.world.obj(h).taken, nil)
+	p1.sora = false; tick(2); check.eq(fb.run.world.obj(h).taken, true); p1.sora = true
+	check.eq(count("ERROR"), 0, table.concat(logs, " | "))
 end)

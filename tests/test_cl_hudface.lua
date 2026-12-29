@@ -19,7 +19,7 @@ end
 
 local function rig(o)
 	o = o or {}
-	local S = Stub.new({ nomesh = true, groups = { { 122, {} }, { 125, {} }, { 126, {} }, { 127, {} } }, edit = function(T)
+	local S = Stub.new({ nomesh = true, made = o.made, groups = { { 122, {} }, { 125, {} }, { 126, {} }, { 127, {} } }, edit = function(T)
 		frame8(T, 137); frame8(T, 132)
 		if o.roxas then T.sheets.face_roxas = { mat = ROXAS, w = 8, h = 8, tw = 8, th = 8, scale = 1, src = "GUESS made-up fixture" } end
 	end })
@@ -74,8 +74,8 @@ end)
 
 -- size and place fitted to the user's vanilla screenshot (2026-12-21): 62 units, centre 16.5 units above the orb; the hair
 -- reaches over the ring's inner edge (37) at the top, the picture stays inside the ring (45) at the sides
-check.run("test_hudface_not_cut", function()
-	local S = rig()
+check.run("test_hudface_not_cut", function() -- (the shop portrait: a build without KH2's own face)
+	local S = rig({ made = true })
 	S.paint()
 	local HudData, HudLayout = require("kh2sora.core.huddata"), require("kh2sora.core.hudlayout")
 	local L = HudLayout.frame(1920, 1080)
@@ -188,7 +188,7 @@ end)
 
 -- minor 5: Sora's own face sequence, Roxas only a shop portrait: the hurt state must still end while his shop picture shows
 check.run("test_hudface_hurt_ends_without_a_sequence", function()
-	local S = Stub.new({ nomesh = true, groups = { { 122, {} }, { 125, {} }, { 126, {} }, { 127, {} } }, edit = function(T)
+	local S = Stub.new({ nomesh = true, made = true, groups = { { 122, {} }, { 125, {} }, { 126, {} }, { 127, {} } }, edit = function(T)
 		frame8(T, 137); frame8(T, 132)
 		addFaceSeq(T, "face")
 		T.sheets.face_roxas = { mat = ROXAS, w = 8, h = 8, tw = 8, th = 8, scale = 1, src = "GUESS made-up fixture" }
@@ -223,7 +223,7 @@ end)
 local VALOR_ID, LIMIT_ID, FINAL_ID = 1, 3, 5
 local function formRig(o)
 	o = o or {}
-	local S = Stub.new({ nomesh = true, groups = { { 122, {} }, { 125, {} }, { 126, {} }, { 127, {} } }, edit = function(T)
+	local S = Stub.new({ nomesh = true, made = o.made, groups = { { 122, {} }, { 125, {} }, { 126, {} }, { 127, {} } }, edit = function(T)
 		frame8(T, 137); frame8(T, 132)
 		addFaceSeq(T, "face")
 		for _, n in ipairs({ "valor", "limit" }) do addFaceSeq(T, "face_" .. n) end
@@ -268,7 +268,7 @@ check.run("test_hudface_form_cuts_the_hurt_face", function() -- EXE makes the ne
 end)
 
 check.run("test_hudface_form_without_a_picture", function() -- an older bake, or that form's file is missing: Sora's stays
-	local S = formRig()
+	local S = formRig({ made = true })
 	S.me.form, S.me.left, S.me.total = FINAL_ID, 1800, 1800
 	for _ = 1, 3 do S.paint() end
 	check.eq(S.who(), "sora")

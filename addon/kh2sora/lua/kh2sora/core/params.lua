@@ -293,6 +293,11 @@ local Params = {
 	slashSlam = { value = 24, unit = "GFR", src = "GUESS (ours, D-GC-11): from here on he goes to the slam's height" },
 	slashCarryEnd = { value = 50, unit = "GFR", src = "DATA P_EX100.mset slot 688: the slam's window ends" },
 	slashEase = { value = 0.45, unit = "", src = "GUESS (ours, D-GC-11): the share of the way left that he goes in 2 GFR" },
+	hslashEnd = { value = 44, unit = "GFR", src = "DATA P_EX100.mset slot 772: the second window ends" },
+	hslashReach = { value = 300, unit = "cm", src = "GUESS (ours, D-GC-12, user): Horizontal Slash follows a target that is this much out of the blade's way" },
+	hslashSlack = { value = 30, unit = "cm", src = "GUESS (ours, D-GC-12): farther off than slashGap by more than this = he follows" },
+	hslashLow = { value = 18, unit = "cm", src = "GUESS (ours, D-GC-12): the target's middle over his soles, at least (lower would put him on the floor beside a small one)" },
+	hslashHigh = { value = 130, unit = "cm", src = "GUESS (ours, D-GC-12): the same, at most" },
 	slashStep = { value = 120, unit = "cm", src = "GUESS (ours, D-GC-11): at most this far in 2 GFR" },
 	turnNear = { value = 50, unit = "cm", src = "EXE" },
 	-- Task 4 Step 0: the 2 (EXE = 2.0f) multiplies the window's deg x pi/180 ONCE PER GFR: EXE is reached from the

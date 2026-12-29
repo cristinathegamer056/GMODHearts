@@ -86,6 +86,16 @@ function Rehit.can(book, key, g)
 	return h.n
 end
 
+-- how many hits these attacks have landed on the target together (the n of a window that goes on with another one's hit group, Blade.window lead)
+function Rehit.landed(book, ...)
+	local n = 0
+	for _, key in ipairs({ ... }) do
+		local h = book.hit[key]
+		n = n + (h and h.n or 0)
+	end
+	return n
+end
+
 local function free_slot(book, key, now)
 	for i = 1, Params.rehitSlots.value do
 		local t = book.slots[i]

@@ -228,6 +228,45 @@ check.run("hook_mode0_no_invuln", function()
 	check.eq(take(s, dmginfo(BLAST, world)), nil, "world blast in mode 0 with inv 50: damage")
 end)
 
+-- a boss's or an enemy's blow (decided, 2026-12-29: Sephiroth's long blade got through the Guard): from him, wherever the blade touches; his script's attack
+-- from where it is (core/bosshits.lua guard_from)
+check.run("hook_boss_blow_from_him", function()
+	cvars.kh2sora_feature_guard = 1
+	local BossHits = require("kh2sora.core.bosshits")
+	local function hit(at, r, pos)
+		tick = tick + 200
+		local s, b = sora("guard", 10), ent({ npc = true, pos = at })
+		_G.KH2Sora.BossAtk = BossHits.bracket(b, { react = 3, type = 0 }, BossHits.guard_from(r, pos))
+		local got, ba = take(s, dmginfo(4, b)), _G.KH2Sora.BossAtk
+		_G.KH2Sora.BossAtk = nil
+		return got == true and ba.blocked or false
+	end
+	check.eq(hit(AHEAD, { motion = true }, BEHIND), "window", "his blade reaches past Sora: still from the front")
+	check.eq(hit(BEHIND, { motion = true }, AHEAD), false, "he stands behind him: no Guard, wherever the blade is")
+	check.eq(hit(AHEAD, {}, BEHIND), false, "an orb that comes from behind")
+	check.eq(hit(BEHIND, {}, AHEAD), "window", "an orb from the front, he behind")
+end)
+
+-- kh2sora_feature_easyguard (decided, 2026-12-29): the last blow of Sephiroth's combo met the Guard at GFR 59
+check.run("hook_easyguard", function()
+	cvars.kh2sora_feature_guard = 1
+	local function hit(easy, mode, gfr, at)
+		tick = tick + 200
+		cvars.kh2sora_feature_easyguard = easy
+		local s, b = sora(mode, gfr), ent({ npc = true, pos = at or AHEAD })
+		local got = take(s, dmginfo(CLUB, b))
+		cvars.kh2sora_feature_easyguard = nil
+		return got == true, s.bseq
+	end
+	local got, seq = hit(0, "guard", 59)
+	check.eq(got, false, "off: KH2's own window, 6..37"); check.eq(seq, 0)
+	got, seq = hit(1, "guard", 59)
+	check.eq(got, true, "on: blocked to the end"); check.eq(seq, 1, "a full block: the Reflect and its 80 frames")
+	check.eq((hit(1, "guard", 5)), false, "the start is KH2's")
+	check.eq((hit(1, "guard", 59, BEHIND)), false, "still only from the front")
+	check.eq((hit(1, "ground", 59)), false, "no Guard, no block")
+end)
+
 -- type1guard (EXE): another Sora's Type 1 swing (bracket magic, sv_combat.lua) is not blocked and not repelled
 check.run("hook_type1_swing", function()
 	tick = 150

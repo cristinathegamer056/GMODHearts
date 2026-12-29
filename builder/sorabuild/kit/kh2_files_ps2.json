@@ -399,6 +399,12 @@
    "78bca8a9e9f5f956c83bf72f348daa041199148552ebccf3c1ef7897d4db967c"
   ],
   [
+   "kh2_fifth/original/obj/M_EX050.mdlx",
+   "KH2/obj/M_EX050.mdlx",
+   240432,
+   "83bc9170afbc01edc5e1a7576e304a15d31883814f9043c117b000b8cb1dc3dc"
+  ],
+  [
    "kh2_fifth/original/obj/M_EX050.mset",
    "KH2/obj/M_EX050.mset",
    720704,
@@ -435,10 +441,52 @@
    "abe3a856b279b81225bd3b8a40f9d475454ad5a94d74ed4b8a408ed871f8709d"
   ],
   [
+   "kh2_fifth/original/obj/M_EX520.a.us",
+   "KH2/obj/M_EX520.a.fm",
+   210048,
+   "7606db0b5bf0812acb37e02b7327c43ec84ff397deca5bff92b7ff28dba4669e"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX520.mdlx",
+   "KH2/obj/M_EX520.mdlx",
+   70784,
+   "83454f5fa643e991f0a6e0e8c9a42e9b5273332ddd4705739c05736cd8ad6ff9"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX520.mset",
+   "KH2/obj/M_EX520.mset",
+   225968,
+   "a63a645d1af6cb781dcd57a537efaa7706db7a35ba05323662c933db82f91528"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX660.a.us",
+   "KH2/obj/M_EX660.a.fm",
+   187871,
+   "ed4fc6fb7895d01a9739a0f440776d16f463a0ee4e823dcd621798b8eb74041c"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX660.mdlx",
+   "KH2/obj/M_EX660.mdlx",
+   79124,
+   "48ab26abfa6bb67c5d6030d3d1d3a0fe991353cad619e147142f2152abd6c75d"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX660.mset",
+   "KH2/obj/M_EX660.mset",
+   171888,
+   "55f02af67986182805b0ba084b0fa1636c6ff5543d43bb47531b42790fa9779d"
+  ],
+  [
    "kh2_fifth/original/obj/M_EX760.a.us",
    "KH2/obj/M_EX760.a.fm",
    196120,
    "00de769167f13f9da43ce711442063232db2cf87d55dcd150ea392faea287cf6"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX760.mdlx",
+   "KH2/obj/M_EX760.mdlx",
+   141576,
+   "3ba5a9509ad369ca9241a3815d13923a54aaf7f13ddf58ca309e8da435cb63df"
   ],
   [
    "kh2_fifth/original/obj/M_EX760.mset",
@@ -457,6 +505,42 @@
    "KH2/obj/M_EX770.mset",
    275568,
    "e770f106568904c154322222585c3a0e6a10d9abead60b32ef160ceec3cc6411"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX780.a.us",
+   "KH2/obj/M_EX780.a.fm",
+   132547,
+   "4b472cbb8eaa718c368babeea32ceca33b6c27a8d1d6486056437712f5b59c07"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX780.mdlx",
+   "KH2/obj/M_EX780.mdlx",
+   159936,
+   "2abf36dac6a17b0d1a6451a559a9a181748433bc8cf9f4fb37cefad6e4f44688"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX780.mset",
+   "KH2/obj/M_EX780.mset",
+   141568,
+   "a765bc9c268a51c7549947c9d30358eca0a95be7c31f59bb3aac5b0ded6bfd04"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX880.a.us",
+   "KH2/obj/M_EX880.a.fm",
+   174745,
+   "54d6cb8155e5f49c8cec2dc2a053fa59c9a9fae8350cc280d05275e997344daf"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX880.mdlx",
+   "KH2/obj/M_EX880.mdlx",
+   181748,
+   "930a0081411b4c1648451b02daa9024469d91cba7ec451a140d88d4329f75eed"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX880.mset",
+   "KH2/obj/M_EX880.mset",
+   381850,
+   "882d8695e3fbe21162296ca457606d7e6f934f417d9c10ab0df2240e6519fc19"
   ],
   [
    "kh2_fifth/original/obj/M_EX890.mset",
@@ -483,6 +567,12 @@
    "0f9589d5735cdbe73225de7f3ad16954284864a2377885e71168efb82e85fe7c"
   ],
   [
+   "kh2_fifth/original/obj/M_EX910.mdlx",
+   "KH2/obj/M_EX910.mdlx",
+   234160,
+   "8ac10183d8cfe73dd5055404c3298f16eff562376767d67423c40ed57c2e1a4d"
+  ],
+  [
    "kh2_fifth/original/obj/M_EX910.mset",
    "KH2/obj/M_EX910.mset",
    557152,
@@ -499,6 +589,24 @@
    "KH2/obj/M_EX920.mset",
    257552,
    "5609a6dcc53d7d0d1c19494402ca54e942e59dc414c4d3f027e9f07fb666abd4"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX930.a.us",
+   "KH2/obj/M_EX930.a.fm",
+   252247,
+   "5c96568c85fc2e5d458675c1b1128a69c69cd2ee566e07dae05f211ab2d65cb1"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX930.mdlx",
+   "KH2/obj/M_EX930.mdlx",
+   192440,
+   "6d17dd835bead71483fd5bddf3ef4972d4746081c250aae09843a0bbc9f4f444"
+  ],
+  [
+   "kh2_fifth/original/obj/M_EX930.mset",
+   "KH2/obj/M_EX930.mset",
+   758912,
+   "9278987edef567d238b50a351f818e1bea8c9086dcf0360de623288e00ed7cdf"
   ],
   [
    "kh2_fifth/original/obj/N_EX560.mdlx",
@@ -2159,7 +2267,7 @@
    "count": 35,
    "proven": true,
    "max_id": 35,
-   "used": 0,
+   "used": 23,
    "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
    "seb": {
     "file": "obj/M_EX050.a.us",
@@ -2375,7 +2483,7 @@
    "count": 48,
    "proven": true,
    "max_id": 48,
-   "used": 0,
+   "used": 32,
    "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
    "seb": {
     "file": "obj/M_EX910.a.us",
@@ -2410,7 +2518,7 @@
    "count": 44,
    "proven": true,
    "max_id": 44,
-   "used": 0,
+   "used": 20,
    "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries; excluded ids (patterns differ): [40, 41, 43]",
    "seb": {
     "file": "obj/M_EX760.a.us",
@@ -4482,6 +4590,176 @@
     }
    ],
    "ps2_present": 16,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se205.win32.scd": {
+   "kind": "se",
+   "pc_count": 25,
+   "count": 25,
+   "proven": true,
+   "max_id": 25,
+   "used": 13,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/M_EX520.a.us",
+    "ps2": "KH2/obj/M_EX520.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX520.a.us",
+    "ps2": "KH2/obj/M_EX520.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 8
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 13,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se288.win32.scd": {
+   "kind": "se",
+   "pc_count": 29,
+   "count": 29,
+   "proven": true,
+   "max_id": 29,
+   "used": 15,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/M_EX780.a.us",
+    "ps2": "KH2/obj/M_EX780.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX780.a.us",
+    "ps2": "KH2/obj/M_EX780.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 8
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 1
+    }
+   ],
+   "ps2_present": 15,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se252.win32.scd": {
+   "kind": "se",
+   "pc_count": 24,
+   "count": 24,
+   "proven": true,
+   "max_id": 24,
+   "used": 12,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/M_EX660.a.us",
+    "ps2": "KH2/obj/M_EX660.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX660.a.us",
+    "ps2": "KH2/obj/M_EX660.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 10
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 2
+    }
+   ],
+   "ps2_present": 12,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se255.win32.scd": {
+   "kind": "se",
+   "pc_count": 22,
+   "count": 22,
+   "proven": true,
+   "max_id": 22,
+   "used": 10,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/M_EX880.a.us",
+    "ps2": "KH2/obj/M_EX880.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX880.a.us",
+    "ps2": "KH2/obj/M_EX880.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 10
+    },
+    {
+     "file": "se/wave0001.wd",
+     "ps2": "KH2/se/wave0001.wd",
+     "sounds": 3
+    }
+   ],
+   "ps2_present": 10,
+   "excluded_ids": [],
+   "pattern_diff": 0,
+   "where": "a.fm type 31"
+  },
+  "se/se269.win32.scd": {
+   "kind": "se",
+   "pc_count": 33,
+   "count": 33,
+   "proven": true,
+   "max_id": 33,
+   "used": 13,
+   "note": "1 .a.fm hold this bank, 1 with identical type 31+32 entries",
+   "seb": {
+    "file": "obj/M_EX930.a.us",
+    "ps2": "KH2/obj/M_EX930.a.fm",
+    "bar_type": 31
+   },
+   "wd": {
+    "file": "obj/M_EX930.a.us",
+    "ps2": "KH2/obj/M_EX930.a.fm",
+    "bar_type": 32
+   },
+   "slot_wd": [
+    {
+     "file": "se/wave0000.wd",
+     "ps2": "KH2/se/wave0000.wd",
+     "sounds": 12
+    }
+   ],
+   "ps2_present": 13,
    "excluded_ids": [],
    "pattern_diff": 0,
    "where": "a.fm type 31"

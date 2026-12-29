@@ -21,7 +21,7 @@
 --   drawn (KH2Sora.BladeDrawn, cl_parts.lua) or Sora is not anim-active (dead, not Sora). A Sora not drawn this frame
 --   is neither stepped nor drawn.
 --   Look: gen/fx.lua kiseki tex / blend / color, Trail.strip(r, kiseki.segs) as quads (core/fxpick.lua trail_quads).
---   GUESS: kiseki.keys (element 10's colour keys) are not decoded: flat colour.
+--   kiseki.color's 4th value = its strength (255 = full), kiseki.tail = the looks of its last steps after the window.
 -- Hit spark (core/fxplay.lua): the hit message kh2sora_snd (sv_sound.lua sends it while sound OR fx is on; cl_sound.lua's
 --   receiver hands it here first) -> the attacker's drawn swing -> its atkp row's effect (core/fxpick.lua hit_element:
 --   1 hit, 2 hit_finish, else none) -> spawned at the sent position (the target may already be gone), the attacker's
@@ -901,7 +901,9 @@ local TRAIL_BONE_L = "kc02" -- the left Keyblade's W_EX010 bone 2 (builder/gmod/
 local function handStep(ply, s, now, pick, data, kb, bone, base)
 	local m = data[pick.base]
 	local window = type(m) == "table" and m.trail or not m and KH2Sora.BossHoldTrail and KH2Sora.BossHoldTrail(pick.base) or nil -- (held: the boss's file has it)
-	if not window then return trailStop(ply, s, pick.base, pick.frame) end
+	local look = Pub.kb_look(ply, bone == TRAIL_BONE_L) or fxData.elements.kiseki
+	local tail = look and look.tail
+	if not window and not (s.r.active and tail) then return trailStop(ply, s, pick.base, pick.frame) end
 	-- KH2's basis: the Keyblade part's kb02 (W_EX010 bone 2), its local -y (KH -X). Without kb02: the part's b178 + the
 	-- measured blade line (the body's b178 has no bone matrix here, measured s7; the body is the last fallback)
 	local ent = IsValid(kb) and kb or ply
@@ -931,7 +933,7 @@ local function handStep(ply, s, now, pick, data, kb, bone, base)
 	local span = spanOf(ply, bone == TRAIL_BONE_L)
 	s.look = Pub.kb_look(ply, bone == TRAIL_BONE_L)
 	Trail.set_span(s.r, span)
-	Trail.update(s.r, key, pick.frame, base, axis, now, window)
+	Trail.update(s.r, key, pick.frame, base, axis, now, window, tail)
 	logSpan(ply, s, span, bone == TRAIL_BONE_L)
 	local tag = s.r.active and (tostring(s.r.key) .. ":" .. tostring(s.r.widx)) or nil
 	trailTag(s, tag, pick.base, pick.frame, ply)
@@ -2124,7 +2126,7 @@ local function drawPass()
 					if h.r.active then
 						local L = h.look or K -- kbhit: his own Keyblade's
 						h.strip, h.quads = h.strip or {}, h.quads or {}
-						local v = FxPick.trail_quads(Trail.strip(h.r, L.segs or 64, h.strip), L.color or WHITE, h.quads)
+						local v = FxPick.trail_quads(Trail.strip(h.r, L.segs or 64, h.strip), Trail.look(h.r, L.color or WHITE, L.tail), h.quads)
 						h.maxq = math.max(h.maxq or 0, #v / (4 * STRIDE))
 						quads(L, v, ply)
 					end

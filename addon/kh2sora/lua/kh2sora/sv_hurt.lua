@@ -61,7 +61,7 @@
 -- A boss's attack (plan 3 Task 4; sv_boss.lua brackets its TakeDamageInfo with KH2Sora.BossAtk = core/bosshits.lua's
 --   bracket, attacker = the boss entity): the hurt mapping takes the atkp row's react / ks1 / ks2; the Guard judges it as
 --   KH2 does: a Type 1 row (unguardable) passes every Guard / deflect window like a Sora's Type 1 swing ("magic", EXE
---   EXE), and the front test uses the attack's own place (bracket pos), not the boss's body. Whatever stops it
+--   EXE), and the front test uses the place of a script's attack (bracket pos), for a blow of his body or weapon (no pos) his own. Whatever stops it
 --   is written back: .blocked = the kind (window / reflect / deflect / invuln / barrier / leaf / aerial), .refused =
 --   invulnerable frames (roll, the 80 after a block); sv_boss.lua then counts no hit for his script.
 -- Support abilities stage A, the victim's side (support_a task 4, kh2sora_feature_support 1; rules core/support.lua): Damage
@@ -108,6 +108,7 @@ local Abil = need("kh2sora/core/abil.lua")
 
 local cvHurt = GetConVar("kh2sora_feature_hurt")
 local cvGuard = GetConVar("kh2sora_feature_guard")
+local cvEasyGuard = GetConVar("kh2sora_feature_easyguard") -- ours: the Guard blocks to its end
 local cvReflectRepel = GetConVar("kh2sora_feature_reflectrepel") -- fbguard
 local cvDebug = GetConVar("kh2sora_debug_move")
 local cvAerial = GetConVar("kh2sora_feature_aerialrecovery")
@@ -216,6 +217,18 @@ local function repel(sora, att, dx, dy, combo)
 		return
 	end
 	if debug() then KH2Sora.Log("GUARD repel ent=%s how=%s dir=%.2f,%.2f", tostring(att), how, dx, dy) end
+end
+
+-- his own swing met a guard that no player holds (Large Body's belly, core/mobguard.lua): KH2's rule for him (Guard.clash; self, other = the two rows' RefactSelf / RefactOther),
+-- dx, dy = from that guard to him; dull = the guard has shown its own (sv_mobhit.lua MobGuardSpark). Once a tick, as above: two windows, or two enemies, make one rebound. -> "rebound" | "spark" | "deflect" (not built, as above: he goes on)
+function KH2Sora.SwingMet(att, self, other, dx, dy, dull)
+	local clash = Guard.clash(self or 0, other, att.GetMode and AIR_MODES[Pack.mode_name(att:GetMode()) or ""] or false)
+	local tick = engine.TickCount()
+	if att.kh2sora_repel_tick == tick then return clash end
+	att.kh2sora_repel_tick = tick
+	if clash == "rebound" then KH2Sora.QueueHit(att, { react = Hurt.REBOUND, ks1 = 0, ks2 = 0 }, dx, dy) end
+	if not dull then KH2Sora.QueueSpark(att, -dx, -dy) end -- (system.13, before him: EXE draws it for both answers)
+	return clash
 end
 
 -- final fix I1: the invulnerable KH frames left after a block. Mode 0 = no Loco state (the engine moves him: ladder,
@@ -349,7 +362,7 @@ local function guardHit(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 	local combo = KH2Sora.GuardCombo
 	combo = combo and combo.ent == ent and combo or nil
 	local ba = bossAtk(att)
-	if ba and ba.pos then -- plan 3 Task 4: the boss's attack is judged where it is (a ball / line of his script)
+	if ba and ba.pos then -- plan 3 Task 4: an attack of the boss's script is judged where it is (a ball / line); his blows from him: core/bosshits.lua guard_from
 		srcPos = ba.pos
 		local l = math.sqrt((sp.x - srcPos.x) ^ 2 + (sp.y - srcPos.y) ^ 2)
 		if l > 0 then dx, dy = (sp.x - srcPos.x) / l, (sp.y - srcPos.y) / l end
@@ -366,6 +379,7 @@ local function guardHit(ent, dmg, att, inf, fromTrigger, hasAtt, dtype)
 	local form = cvDrive and cvDrive:GetBool() and ent.GetKS_form and ent:GetKS_form() or 0
 	local onBody = KH2Sora.BodyVolData ~= nil and KH2Sora.BodyVolData[form] == true
 	state.form = form ~= 0 and form or nil -- limit task 9: the form's own Guard window (Limit 1..35)
+	state.easy = cvEasyGuard ~= nil and cvEasyGuard:GetBool() or nil
 	-- (Limit Form's own windows, K401 / K402 / K303 atkp 162, need no ability: limit task 9)
 	if (SWING_MODES[mode] or mode == "hover") and ent.GetKS_atk then
 		local n = mode == "hover" and "hover" or Attack.motion_name(ent:GetKS_atk())
@@ -535,6 +549,8 @@ function KH2Sora.HurtTake(ent, dmg)
 	local dpos = dmg:GetDamagePosition()
 	if dpos:IsZero() then dpos = nil end
 	local blast = bit.band(dtype, HitMap.DMG.BLAST) ~= 0
+	-- the hold ends, then the blow. An enemy's: first, for he is put down where it has taken him, and from there he flies (Dancer: 3.8 m from where he stood)
+	local moved = KH2Sora.MobHolding and KH2Sora.MobHolding(ent) and Hurt.class(hit.react) >= 2 and KH2Sora.BossHitHeld and KH2Sora.BossHitHeld(ent, false)
 	local sp = ent:GetPos()
 	local dx, dy = HitMap.hit_dir(blast, xy(sp), hasAtt and xy(att:GetPos()) or nil, dpos and xy(dpos) or nil,
 		forceV.x, forceV.y)
@@ -542,7 +558,7 @@ function KH2Sora.HurtTake(ent, dmg)
 		local a = math.rad(ent:GetYaw()) -- on top of him: push him backwards
 		dx, dy = -math.cos(a), -math.sin(a)
 	end
-	if KH2Sora.BossHitHeld and Hurt.class(hit.react) >= 2 then KH2Sora.BossHitHeld(ent, false) end -- the hold ends, then the blow
+	if not moved and KH2Sora.BossHitHeld and Hurt.class(hit.react) >= 2 then KH2Sora.BossHitHeld(ent, false) end
 	KH2Sora.QueueHit(ent, hit, dx, dy)
 	if cvDebug and cvDebug:GetBool() then
 		KH2Sora.Log("HURT dmg=%d force=%.0f react=%d dir=%.2f,%.2f", dmg:GetDamageType(), force, hit.react, dx, dy)

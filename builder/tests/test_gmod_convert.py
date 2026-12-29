@@ -1029,6 +1029,18 @@ class GroundC(unittest.TestCase):   # abilities_c: Upper Slash .. Magnet Burst (
             "a321": [(2, 22, 1582, 2, 100), (36, 50, 1583, 2, 65)], "a342": [(12, 22, 963, 2, 50), (36, 44, 967, 2, 100)],
             "a346": [(64, 70, 1903, 3, 150), (20, 56, 1901, 23, 25)]})
 
+    @unittest.skipUnless(HAVE_BAKE and os.path.isdir(BAKE + ".work"), "no bake with its extract (tools/Build-KH2.ps1)")
+    def test_more_windows(self):   # DATA range trigger 33 of W_EX010.mset / W_EX010_KH1F.mset, read 2026-12-29; the hits file has range 10 only
+        from gmod import combatdata
+        slots = gcompile.load_slots()
+        spin, middle = (20, 33, 975, 2, 100, 1), (23, 30, 963, 2, 50, 1)
+        self.assertEqual(combatdata.more_windows(BAKE, "W_EX010", slots), {"a313": [spin], "a342": [middle]})
+        self.assertEqual(combatdata.more_windows(BAKE, "W_EX010_KH1F", {"a313": 656}), {"a313": [spin]})
+        old, new = combatdata.build_blade(BAKE, slots), combatdata.build_blade(BAKE, slots, mset="W_EX010")
+        self.assertEqual(new["a342"]["win"], [(12, 22, 963, 2, 50), middle, (36, 44, 967, 2, 100)])
+        self.assertEqual(new["a313"]["win"], [(9, 20, 968, 2, 100), spin])
+        self.assertEqual({n for n in new if new[n] != old[n]}, {"a313", "a342"})
+
     @unittest.skipUnless(HAVE_BAKE, "no bake (tools/Build-KH2.ps1)")
     def test_atkp_gc(self):   # DATA 00battle atkp
         from gmod import combatdata

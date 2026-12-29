@@ -127,8 +127,12 @@ end
 -- name and the networked move type; GetPhysicsObject is NULL on a client, and on the server nearly every solid has
 -- one): prop_physics* / func_physbox* moving by VPhysics, not a vehicle. Doors, brushes, trains, dynamic props, ragdolls
 -- and vehicles stay solid ("other").
+-- A door that turns is a kind of its own, "door" (a player's film, 2026-12-28: he opened one, ran through, it swung into him and he hung there, for the hull that starts in
+-- it could go nowhere and found no floor): solid from outside, but one that has him inside lets him walk out, with props_on. Doors that slide stay "other": a lift is one
+local DOORS = { prop_door_rotating = true, func_door_rotating = true }
 local PHYS_CLASS = { "^prop_physics", "^func_physbox" }
 function M.prop_kind(class, vphysics, vehicle)
+	if DOORS[class] then return "door" end
 	if type(class) ~= "string" or not vphysics or vehicle then return "other" end
 	for _, pat in ipairs(PHYS_CLASS) do
 		if class:find(pat) then return "physics" end
@@ -137,7 +141,7 @@ function M.prop_kind(class, vphysics, vehicle)
 end
 
 function M.overlap_skips(kind, props_on)
-	return kind == "actor" or (props_on == true and kind == "physics")
+	return kind == "actor" or (props_on == true and (kind == "physics" or kind == "door"))
 end
 
 -- P2 (kh2sora_feature_actorpush): KH2's actor push-out (EXE, called per actor pair by the move solve

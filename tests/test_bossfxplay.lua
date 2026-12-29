@@ -407,6 +407,20 @@ check.run("ribbon_look: nothing in the delay, its colour, then the tail's colour
 	local _, a = look(51 + 5 / 60); check.near(a, 0.5, 1e-6)
 end)
 
+check.run("ribbon_look: a row with a look: colour and strength by its age; a tail's strength its own; the effect's fade on top", function()
+	local band = { color = { 9, 9, 9 }, look = { { 1, 10, 20, 30, 510 }, { 11, 40, 50, 60, 102 }, { 21, 40, 50, 60, 0 } }, tail = { { 200, 0, 0, 51 } } }
+	local q, inst = begin("bind", 19)
+	local function look(g) local c, a = P.ribbon_look(inst, 50 + g / 60, nil, band) return c and c[1], c and c[3], a end
+	local function is(g, c, b, a) local x, y, z = look(g) check.eq(x, c, "GFR " .. g); check.eq(y, b); check.near(z, a, 1e-6) end
+	is(1, 10, 30, 2); is(10.9, 10, 30, 2); is(11, 40, 60, 0.4); is(21, 40, 60, 0); is(500, 40, 60, 0)
+	local c1, c2 = P.ribbon_look(inst, 50 + 5 / 60, nil, band), P.ribbon_look(inst, 50 + 6 / 60, nil, band)
+	check.eq(rawequal(c1, c2), true, "no new table for a frame")
+	P.step(q, rec("fade", 7, 50 + 5 / 60, { n = 10, free = true }), EL); is(10, 10, 30, 1)
+	q, inst = begin("bind", 19)
+	P.step(q, rec("loop_end_kill", 7, 50 + 5 / 60), EL)
+	is(5, 10, 30, 2); is(6, 200, 0, 0.2); is(7, 200, 0, 0.2); check.eq(look(8), nil)
+end)
+
 check.run("bind_other on an unknown one is drawn nowhere, its handle still steers", function()
 	local q, inst = begin("bind_other", 71, 50, { ent = 0 })
 	check.eq(inst.nobody, true); check.eq(P.wants_bone(inst, 50), false); check.eq(P.place(inst, RING), nil)
@@ -556,6 +570,23 @@ check.run("a struck fighter's body burns: one fire a fighter, a new hit starts i
 	P.step(q, rec("motion", 9, 50, { id = 17 }), COL)
 	P.push(q, { op = OP.bind_other, handle = -203, id = 6, ent = 3, t = 51, burn = true }); P.push(q, rec("bind_other", 10, 51, { id = 6, ent = 3 }))
 	local l = P.hits_left(q); check.eq(#l.live, 2); check.eq(#l.recs, 1); check.eq(l.recs[1].handle, -203); check.eq(#q.live, 1)
+end)
+
+check.run("a beaten enemy's shards and heart (its element 2) play to their end where they were, without it; a boss's element 2 and an enemy's others go with him", function()
+	local el = { [2] = { bound = true, bone = 0x4000, flags = 1, delay = 1, total = 90, off = { 0, 0, 0 } }, [7] = { bound = true, bone = 0x4000, flags = 1, delay = 1, total = 90, off = { 0, 0, 0 } } }
+	local function made()
+		local q = P.new(64)
+		P.step(q, rec("bind", 1, 50, { id = 2 }), el); P.step(q, rec("bind", 2, 50, { id = 7 }), el)
+		P.stand(P.map(q, 1), { x = 5, y = 6, z = 7 }, FxBind.root(0))
+		return q
+	end
+	check.eq(P.hits_left(made()), nil, "a boss")
+	local l = P.hits_left(made(), true)
+	check.eq(#l.live, 1); local i = l.live[1]; check.eq(i.id, 2); check.eq(P.wants_bone(i, 50.6), false, "nobody's bone is asked for")
+	local p = P.place(i); check.near(p.x, 5, 1e-6); check.near(p.z, 7, 1e-6)
+	P.sweep(l, 51.4); check.eq(#l.live, 1, "84 GFR old"); P.sweep(l, 51.6); check.eq(#l.live, 0, "96: over")
+	local q = P.new(64); P.step(q, rec("bind", 1, 50, { id = 2 }), el)
+	i = P.hits_left(q, true).live[1]; check.eq(P.wants_bone(i, 50.6), false); check.eq(P.place(i), nil, "never seen: nowhere")
 end)
 
 -- Opt-in: a build's lua/kh2sora/gen/boss_axel.lua (never git). His own script, all his starts and what his hits show (Task 14's elements)

@@ -25,26 +25,40 @@ end
 
 -- calls[set][id] for BdxVM.new. Each fn gets (vm, args, ctx, th) (th = the calling context: tag, pc, base, stack), ctx = { boss =, world =, fight = }.
 local logged = setmetatable({}, { __mode = "k" }) -- fight -> { [name] = true }; survives a rebuilt table
+local function bind(calls, ctx, set, id, r)
+	local fn = r.fn
+	if r.tag ~= "GUESS" then return function(vm, args, th) return fn(vm, args, ctx, th) end end
+	return function(vm, args, th)
+		local key = ctx and ctx.fight or calls
+		local seen = logged[key]
+		if not seen then seen = {}; logged[key] = seen end
+		local nm = name_of(set, id)
+		if not seen[nm] then
+			seen[nm] = true
+			vm.log("BDX guess " .. nm)
+		end
+		return fn(vm, args, ctx, th)
+	end
+end
 function BdxCall.table(ctx)
 	local calls = {}
 	for set, ids in pairs(REG) do
 		calls[set] = {}
-		for id, r in pairs(ids) do
-			local fn, guess = r.fn, r.tag == "GUESS"
-			calls[set][id] = function(vm, args, th)
-				if guess then
-					local key = ctx and ctx.fight or calls
-					local seen = logged[key]
-					if not seen then seen = {}; logged[key] = seen end
-					local nm = name_of(set, id)
-					if not seen[nm] then
-						seen[nm] = true
-						vm.log("BDX guess " .. nm)
-					end
-				end
-				return fn(vm, args, ctx, th)
-			end
-		end
+		for id, r in pairs(ids) do calls[set][id] = bind(calls, ctx, set, id, r) end
+	end
+	return calls
+end
+-- the same, but each fn is made when it is first asked for: a script uses some 70 of the hundreds, and every enemy has a table of its own (so pairs() does not find them all)
+function BdxCall.lazy(ctx)
+	local calls = {}
+	for set, ids in pairs(REG) do
+		calls[set] = setmetatable({}, { __index = function(t, id)
+			local r = ids[id]
+			if not r then return nil end
+			local fn = bind(calls, ctx, set, id, r)
+			t[id] = fn
+			return fn
+		end })
 	end
 	return calls
 end

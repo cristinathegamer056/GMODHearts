@@ -92,6 +92,15 @@ function KH2Sora.BossAdd(ent)
 end
 
 local NetEnd = include("kh2sora/core/netend.lua") -- how a net message ends and goes
+-- his effects and sounds are ready to be shown here: what runs already is asked for (core/bossfxnet.lua). Once a frame for both files
+local asked = setmetatable({}, { __mode = "k" })
+function KH2Sora.BossFxAsk(ent)
+	if asked[ent] == FrameNumber() then return end
+	asked[ent] = FrameNumber()
+	net.Start("kh2sora_boss_fxask")
+	net.WriteUInt(ent:EntIndex(), 16)
+	NetEnd.server()
+end
 local BossDraw = include("kh2sora/core/bossdraw.lua")
 local BossClock = include("kh2sora/core/bossclock.lua")
 local BossFinish = include("kh2sora/core/bossfinish.lua")
@@ -129,6 +138,11 @@ local function stateOf(ent)
 end
 local PP, PA = {}, {}
 for i = 0, BossClock.KEEP - 1 do PP[i], PA[i] = "GetPP" .. i, "GetPA" .. i end
+local reading -- (the one whose ring is read now)
+local function readPlace(i)
+	local p = reading[PP[i]](reading)
+	return p.x, p.y, p.z, reading[PA[i]](reading)
+end
 -- his frames, the new ones taken in
 local function history(ent)
 	local st = stateOf(ent)
@@ -137,10 +151,9 @@ local function history(ent)
 		if n ~= h.n then
 			local ps = ent.GetPStep and ent:GetPStep() or 0
 			st.lag = BossClock.lag(ps % 8)
-			BossClock.take(h, n, ent:GetPT(), function(i)
-				local p = ent[PP[i]](ent)
-				return p.x, p.y, p.z, ent[PA[i]](ent)
-			end, ps % 8, math.floor(ps / 8))
+			reading = ent
+			BossClock.take(h, n, ent:GetPT(), readPlace, ps % 8, math.floor(ps / 8))
+			reading = nil
 		end
 		h[#h].hp = ent.GetBossHp and ent:GetBossHp() or nil -- (his HP as of the newest frame)
 	end
@@ -469,18 +482,17 @@ local function target(st, ent, c, b)
 end
 
 local function pose(ent, st, g)
-	local rec = { slot = ent:GetMSlot(), set = ent:GetMSet(), start = ent:GetMStart(), f0 = ent:GetMF0(),
-		speed = ent:GetMSpeed(), blend = ent.GetMBlend and ent:GetMBlend() or 0, hide = ent.GetMHide and ent:GetMHide() or 0 } -- plan 4 Task 3: MBlend
-	if not rec.start or rec.start == 0 then return nil end -- no record yet
+	local slot, set, start, f0, speed = ent:GetMSlot(), ent:GetMSet(), ent:GetMStart(), ent:GetMF0(), ent:GetMSpeed()
+	local blend, hide = ent.GetMBlend and ent:GetMBlend() or 0, ent.GetMHide and ent:GetMHide() or 0 -- plan 4 Task 3: MBlend
+	if not start or start == 0 then return nil end -- no record yet
 	-- the records seen, oldest first (at most RECS): several can arrive before the drawn time reaches the first one's
 	-- start (fix round 1), so each one applies from its own start
 	st.recs = st.recs or {}
 	local q = st.recs
 	local cur = q[#q]
-	if not cur or cur.slot ~= rec.slot or cur.set ~= rec.set or cur.start ~= rec.start or cur.f0 ~= rec.f0
-		or cur.speed ~= rec.speed or cur.blend ~= rec.blend or cur.hide ~= rec.hide then
-		rec.from = BossClock.snap(st.h, rec.start) -- on his places' own time (the float of the net is up to 2 ms off)
-		q[#q + 1] = rec
+	if not cur or cur.slot ~= slot or cur.set ~= set or cur.start ~= start or cur.f0 ~= f0 or cur.speed ~= speed or cur.blend ~= blend or cur.hide ~= hide then
+		q[#q + 1] = { slot = slot, set = set, start = start, f0 = f0, speed = speed, blend = blend, hide = hide,
+			from = BossClock.snap(st.h, start) } -- on his places' own time (the float of the net is up to 2 ms off)
 		if #q > RECS then table.remove(q, 1) end
 	end
 	local t = drawnTime()
@@ -536,7 +548,7 @@ local function drawModel(ent, st, g, whole)
 				end
 			end
 			-- parts KH2 scales to zero
-			local parts = BossDraw.parts(sp, r.slot, r.set, frame, r.hide)
+			local parts = BossDraw.parts(sp, r.slot, r.set, frame, r.hide, st.parts)
 			st.parts, st.groups = parts, sp and sp.groups -- plan 5 Task 5: BossBlade
 			local main = sp and sp.models and sp.models[1]
 			for gid, on in pairs(parts) do
@@ -545,10 +557,10 @@ local function drawModel(ent, st, g, whole)
 				if who then who:SetBodygroup(grp.bodygroup, on and 0 or 1) end
 			end
 			-- soft bone scale: this frame's factors; the bones scaled before and not now go back to 1
-			local soft = BossDraw.soft(sp, r.slot, r.set, frame)
-			local was = st.scaled or {}
-			st.scales = st.scales or {}
-			local now = {}
+			st.scales, st.soft = st.scales or {}, st.soft or {}
+			local soft = BossDraw.soft(sp, r.slot, r.set, frame, st.soft)
+			local was, now = st.scaled or {}, st.scaledOld or {} -- (two tables in turn)
+			for b in pairs(now) do now[b] = nil end
 			for b, f in pairs(soft) do
 				local tg = target(st, ent, c, b)
 				if tg then
@@ -565,7 +577,7 @@ local function drawModel(ent, st, g, whole)
 			for b, tg in pairs(was) do
 				if not now[b] and IsValid(tg[1]) then tg[1]:ManipulateBoneScale(tg[2], ONE) end
 			end
-			st.scaled = now
+			st.scaled, st.scaledOld = now, was
 			if debug() and RealTime() >= (st.logAt or 0) then
 				st.logAt = RealTime() + 1
 				local ps = {}
@@ -700,7 +712,7 @@ function KH2Sora.BossTarget(t, kh)
 	for _, b in ipairs(rows) do
 		local m = KH2Sora.BossBone(t.ent, b.bone)
 		if m then
-			l[#l + 1] = { pos = kh(BossRibbon.point({ x = b.x, y = 0, z = 0 }, m:GetTranslation(), KH2Sora.FX.bone_basis(m, false))), r = b.r or rows.r }
+			l[#l + 1] = { pos = kh(BossRibbon.point({ x = b.x, y = b.y or 0, z = 0 }, m:GetTranslation(), KH2Sora.FX.bone_basis(m, false))), r = b.r or rows.r }
 		end
 	end
 	if l[1] then t.balls = l end
@@ -729,7 +741,7 @@ function KH2Sora.BossContact(ent, rel, ball)
 	for _, b in ipairs(one and { one } or rows) do
 		local m = KH2Sora.BossBone(ent, b.bone)
 		if m then
-			local p = BossRibbon.point({ x = b.x, y = 0, z = 0 }, m:GetTranslation(), KH2Sora.FX.bone_basis(m, false))
+			local p = BossRibbon.point({ x = b.x, y = b.y or 0, z = 0 }, m:GetTranslation(), KH2Sora.FX.bone_basis(m, false))
 			local d = (p.x - c.x) ^ 2 + (p.y - c.y) ^ 2 + (p.z - c.z) ^ 2
 			if not bd or d < bd then best, bd, wide = p, d, b.r or rows.r end
 		end
@@ -775,6 +787,7 @@ end
 -- Reversal begins (KH2's push of two bodies on one spot) are one 60 Hz picture in KH2, in the very frame its hold begins: a cut here too, as between any two holds. A tick is
 -- one or a few KH2 frames
 local HOLD_SPEED, HOLD_GAP = Units.khcm_to_u(60) * 60, 5 / 60
+local FLY_SPEED = Units.khcm_to_u(120) * 60 -- (Rising Sun: its script asks for 80 cm a GFR in the last dive, DATA M_EX760.bdx, and a tick is not always the same length)
 -- who holds this player, or fights him: his boss (NW2Entity kh2sora_boss), else the ordinary enemy whose hold he is in (kh2sora_mob; sv_mobrc.lua) | nil
 function KH2Sora.BossHolder(ply)
 	local b = ply:GetNW2Entity("kh2sora_boss")
@@ -824,9 +837,10 @@ function KH2Sora.BossHold(ply)
 	while h.moves and h.moves[1] and h.moves[1].t <= t do local m = table.remove(h.moves, 1); h.at, h.stood, h.stoodt, h.yaw, h.faced = m.at, m.at, m.t, m.yaw, m.yaw end
 	-- the script makes him go (Data Axel plan Task 7b): the way between two ticks' places; only when the server says that he walks, and not farther than a held one goes in that time: else he was put there, a cut
 	local a, m = h.stood, h.moves and h.moves[1]
-	if a and m and ply:GetNW2Int("kh2sora_capwalk", 0) == 1 then
+	local goes = ply:GetNW2Int("kh2sora_capwalk", 0)
+	if a and m and goes > 0 then
 		local dt = m.t - h.stoodt
-		if dt > 0 and dt < HOLD_GAP and a:DistToSqr(m.at) <= (HOLD_SPEED * dt) ^ 2 then
+		if dt > 0 and dt < HOLD_GAP and a:DistToSqr(m.at) <= ((goes == 2 and FLY_SPEED or HOLD_SPEED) * dt) ^ 2 then
 			local k = (t - h.stoodt) / dt
 			h.at = a + (m.at - a) * k
 			if h.faced and m.yaw then h.yaw = h.faced + BossDraw.yaw_delta(h.faced, m.yaw) * k end

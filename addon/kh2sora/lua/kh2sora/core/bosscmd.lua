@@ -105,7 +105,13 @@ BossCmd.MARK = { [675] = { on = 58, off = 57, push = 77, button = 30, curve = tr
 	[443] = { on = 64, off = 63, push = 80, button = 30, curve = true, at = { 666, 550, 150 } },
 	-- Heartless and Nobodies: Mark 1 (24) and 2 -> 50 and 52 in the same table: the big triangle that closes round it, no button and no "PUSH!". FOOTAGE (PS4, Cyclone and
 	-- three Reversals, by the distance of its lines): the marks' half size and KH2's own curve at 60 frames a second, as the bosses' signs (decided, 2026-12-26, beside KH2)
-	[24] = { on = 50, off = 49, curve = true }, [34] = { on = 52, off = 51, curve = true }, [69] = { on = 52, off = 51, curve = true }, [331] = { on = 52, off = 51, curve = true } }
+	[24] = { on = 50, off = 49, curve = true }, [35] = { on = 52, off = 51, curve = true }, [105] = { on = 52, off = 51, curve = true }, [676] = { on = 52, off = 51, curve = true },
+	[269] = { on = 52, off = 51, curve = true }, [301] = { on = 52, off = 51, curve = true }, [37] = { on = 54, off = 53, curve = true },
+	[300] = { on = 54, off = 53, curve = true }, [427] = { on = 54, off = 53, curve = true }, -- (Mark 3 both: DATA cmd)
+	-- Mark 7 and 8 (DATA cmd; EXE [7] = 62, [8] = 64; EXE: 62 has "PUSH!" 79, 64 has 80, both the button)
+	[36] = { on = 64, off = 63, push = 80, button = 30, curve = true }, [480] = { on = 62, off = 61, push = 79, button = 30, curve = true },
+	[285] = { on = 62, off = 61, push = 79, button = 30, curve = true }, [34] = { on = 52, off = 51, curve = true }, [69] = { on = 52, off = 51, curve = true }, [331] = { on = 52, off = 51, curve = true } }
+BossCmd.GOES_ON = 427 -- Rising Sun's next dive: offered also when its first enemy is gone
 -- at: the sign's place, cm to his left, up, ahead: KH2 puts it on the type 3 collision row of the command's own group (EXE,
 -- EXE). Only group 21 has one (DATA B_EX110_LV99.mdlx row 38: 666, -430, -150, ph 120), and Sora is there by then (FOOTAGE,
 -- 57.68 s); else his lock-on part, group 0
@@ -115,10 +121,19 @@ BossCmd.LIT = 1.03 -- s a used command stays in the slot (PUBLIC: measured twice
 BossCmd.LIT_OF = { [444] = 1.23, [443] = 3.2 } -- those that stay longer (FOOTAGE: Data Axel, 1.23 once and 1.2 twice until the next one took its place; 3.2 three times)
 -- .. and one that stays while Sora is in these motions of the boss's file, then goes with them, whatever time that is. Block: 252 waits for the blow, 253 stops it (FOOTAGE: five times,
 -- 82 to 84 GFR after the blow; DATA N_HB630.mset 253: 80)
-BossCmd.LIT_HELD = { [664] = { [252] = true, [253] = true } }
+-- Duel Stance: while the duel waits (252); The End pressed (253): gone at once; not pressed: LIT_AFTER s more, past the blow (FOOTAGE W53: 47.42 to 49.03 s)
+BossCmd.LIT_HELD = { [664] = { [252] = true, [253] = true }, [301] = { [252] = true } }
+BossCmd.LIT_AFTER = { [301] = 1.6 }
 BossCmd.NAME = { [672] = "The End", [675] = "Reversal", [104] = "?", -- PUBLIC (header)
 	[444] = "Burst Frontier", [490] = "Overtaker", [443] = "Clear Light", -- Axel's, PUBLIC
-	[664] = "Block" } -- Sephiroth's, PUBLIC
+	[664] = "Block", -- Sephiroth's, PUBLIC
+	-- Large Body, Hook Bat, Rapid Thruster, Samurai: those that follow another command have no row of their own on the enemy (PUBLIC; DATA msg/us/sys.bar 1182 .. 1184 for 35 to 37)
+	[35] = "Guard", [36] = "Kickback", [37] = "Full Swing", [480] = "Full Swing", [105] = "Bat Cry", [676] = "Bat Cry", [269] = "Speed Trap", [285] = "Aero Blade",
+	[301] = "Duel Stance", [302] = "The End" }
+-- The capture motions of the enemy's file that a command begins with (DATA the REACTION_CALLBACK of M_EX050, 520, 660, 760, 910.bdx): a build without one of them does not offer it. Rising
+-- Sun: all it goes through, or he would be let go in the middle of the air
+BossCmd.NEEDS = { [35] = { 252 }, [36] = { 254 }, [37] = { 255 }, [480] = { 255 }, [105] = { 252 }, [676] = { 252 }, [269] = { 252 }, [285] = { 253 }, [300] = { 252, 253, 254 },
+	[427] = { 253, 254 }, [301] = { 252 }, [302] = { 253 } }
 -- Heartless and Nobodies: each kind's own (core/mobrows.lua cmds: 69 and 24 Reversal, 34 Cyclone, 331 Wind Dance), so a later kind needs no line here
 local MobRows
 if include then MobRows = include("kh2sora/core/mobrows.lua") else MobRows = require("kh2sora.core.mobrows") end

@@ -46,19 +46,19 @@ check.run("trail_window_only", function()
 	check.eq(#Trail.samples(r), 0)
 	Trail.update(r, "a300#1", 24, B0, axis_at(0.1), 0.2, W)
 	check.eq(#Trail.strip(r, 8), 0, "after the window")
-	-- both ends belong to the window
+	-- KH2 runs a range while start <= frame < end (EXE): the start is in, the end is out
 	local q = Trail.new()
 	Trail.update(q, "a300#1", 13, B0, axis_at(0), 0, W)
 	check.eq(#Trail.samples(q), 1, "13 is in")
 	local p = Trail.new()
 	Trail.update(p, "a300#1", 23, B0, axis_at(0), 0, W)
-	check.eq(#Trail.samples(p), 1, "23 is in")
-	-- the window is tested on the whole motion frame: 23.9 is still frame 23, 24.0 is past it
+	check.eq(#Trail.samples(p), 0, "23 is out")
+	-- the window is tested on the whole motion frame: 22.9 is still frame 22, 23.0 is past it
 	local h = Trail.new()
-	Trail.update(h, "a300#1", 23.9, B0, axis_at(0), 0, W)
-	check.eq(#Trail.samples(h), 1, "23.9 is in")
-	Trail.update(h, "a300#1", 24.0, B0, axis_at(0), 0.1 / 60, W)
-	check.eq(#Trail.samples(h), 0, "24.0 is out")
+	Trail.update(h, "a300#1", 22.9, B0, axis_at(0), 0, W)
+	check.eq(#Trail.samples(h), 1, "22.9 is in")
+	Trail.update(h, "a300#1", 23.0, B0, axis_at(0), 0.1 / 60, W)
+	check.eq(#Trail.samples(h), 0, "23.0 is out")
 	local g = Trail.new()
 	Trail.update(g, "a300#1", 12.9, B0, axis_at(0), 0, W)
 	check.eq(#Trail.samples(g), 0, "12.9 is out")
@@ -141,16 +141,16 @@ check.run("trail_alpha_by_position", function()
 end)
 
 check.run("trail_gone_after_window", function()
-	local r = run60(11) -- gfr 13..23
+	local r = run60(10) -- gfr 13..22
 	check.eq(#Trail.strip(r, 8) > 0, true, "alive at the window's last frame")
-	Trail.update(r, "a300#1", 23.5, B0, axis_at(10.5 * DT), 10.5 * DT, W)
-	check.eq(#Trail.strip(r, 8) > 0, true, "still there within frame 23")
-	Trail.update(r, "a300#1", 24, B0, axis_at(11 * DT), 11 * DT, W)
+	Trail.update(r, "a300#1", 22.5, B0, axis_at(9.5 * DT), 9.5 * DT, W)
+	check.eq(#Trail.strip(r, 8) > 0, true, "still there within frame 22")
+	Trail.update(r, "a300#1", 23, B0, axis_at(10 * DT), 10 * DT, W)
 	check.eq(#Trail.strip(r, 8), 0, "gone past the end")
 	-- a second window in the same motion is a new trail (grows from nothing again)
-	local q = run60(11, { { 13, 23 }, { 25, 30 } })
-	Trail.update(q, "a300#1", 25, B0, axis_at(1), 1, { { 13, 23 }, { 25, 30 } })
-	check.eq(#Trail.samples(q), 1, "second window starts fresh")
+	local q = run60(10, { { 13, 23 }, { 23, 30 } })
+	Trail.update(q, "a300#1", 23, B0, axis_at(1), 10 * DT, { { 13, 23 }, { 23, 30 } })
+	check.eq(#Trail.samples(q), 1, "second window starts fresh, also right at the first one's end")
 end)
 
 check.run("trail_reset_on_new_motion", function()
@@ -291,4 +291,24 @@ check.run("test_trail_default_span", function()
 	check.eq(#x, 8); check.eq(#y, 8)
 	for i = 1, 8 do same(x[i].outer, y[i].outer, 0, "outer " .. i); same(x[i].inner, y[i].inner, 0, "inner " .. i) end
 	same(x[1].outer, edge(B0, axis_at(30 * DT), OUTER), 1e-9, "Params")
+end)
+
+check.run("the window closes: KH2's trail plays out on the blade (EXE), its look step by step (2 GFR)", function()
+	local W = { { 0, 11 } } -- its last frame is 10
+	local function run(tail, upto, window2)
+		local r = Trail.new()
+		for g = 0, upto do Trail.update(r, g > 14 and "next" or "a", g, { x = g, y = 0, z = 0 }, { x = 0, y = 0, z = 1 }, g / 60, g > 14 and window2 or W, tail) end
+		return r
+	end
+	local T = { { 9, 9, 9, 171 }, { 8, 8, 8, 102 }, { 7, 7, 7, 44 } }
+	check.eq(run(nil, 11).active, false, "no tail known: gone at once, as before"); check.eq(run(T, 10).ended, nil)
+	check.eq(Trail.look(run(T, 11), "loop", T), "loop", "its first frame after the end is still the loop's (as core/bossfxplay.lua ribbon_look)")
+	for g, want in pairs({ [12] = 1, [13] = 1, [14] = 2, [15] = 2, [16] = 3, [17] = 3 }) do
+		local r = run(T, g); check.eq(r.active, true, "GFR " .. g); check.eq(Trail.look(r, "loop", T), T[want], "GFR " .. g)
+	end
+	check.eq(run(T, 18).active, false)
+	check.eq(Trail.look(run(T, 10), "loop", T), "loop")
+	local a, b = run(T, 13), run(T, 14)
+	check.eq(Trail.samples(b)[1].inner.x - Trail.samples(a)[1].inner.x > 0, true, "it still follows the blade")
+	local n = run(T, 16, { { 15, 20 } }); check.eq(n.ended, nil, "a new window: a new ribbon"); check.eq(n.key, "next")
 end)

@@ -153,10 +153,73 @@ check.run("cl_magic_press", function()
 	check.eq(S.MagicCast(1, "pad"), false); check.eq(S.MagicRows(), nil); check.eq(S.ShortcutHeld(), false)
 end)
 
+-- D-LIM-23: in Limit Form the shortcut page holds the form's four commands (EXE), asked of the server as its menu page does
+local function limitForm(f)
+	fresh()
+	local asked, why, rows = {}, nil, nil
+	local function set(o)
+		rows = {}
+		for i, k in ipairs({ "sonic_rave", "ars_arcanum", "strike_raid", "ragnarok" }) do rows[i] = { id = k, mp = 60 + i, grey = o ~= nil and o.grey == true, below = o and o.below } end
+		rows[5] = { id = "revert", grey = false }
+	end
+	set()
+	S.DriveRows = function() return rows end
+	S.DriveMenuPick = function(id) asked[#asked + 1] = id; return why == nil, why end
+	me.form = 3
+	f(asked, set, function(w) why = w end)
+	S.DriveRows, S.DriveMenuPick = nil, nil
+end
+check.run("cl_magic_limit_press", function()
+	limitForm(function(asked, _, refuse)
+		for slot = 1, 4 do check.eq(S.MagicCast(slot, "pad"), true) end
+		check.eq(table.concat(asked, " "), "ars_arcanum strike_raid ragnarok sonic_rave", "Triangle, Square, Cross, Circle"); check.eq(S.TakeCast(), 0, "no spell")
+		check.eq(#ui, 0, "silent, as a spell's shortcut"); check.eq(seen("SCUT 4 limit=sonic_rave ok=1 why=- src=pad"), 1)
+		refuse("air"); local ok, w = S.MagicCast(4, "live"); check.eq(ok, false); check.eq(w, "air"); check.eq(ui[1], "error")
+		refuse(nil)
+		for _, k in ipairs({ "dead", "engine" }) do me[k] = true; check.eq(S.MagicCast(1, "pad"), false, k); me[k] = false end
+		me.kb = false; check.eq(S.MagicCast(1, "pad"), false, "a gun"); me.kb = true
+		S.AbilMenuOpen = function() return true end; check.eq(S.MagicCast(1, "pad"), false, "behind a full screen"); S.AbilMenuOpen = nil
+		check.eq(#asked, 5, "nothing asked")
+		check.eq(select(2, S.MagicPick("fire", "pad")), "form", "a spell itself stays refused")
+		me.form = 1; check.eq(select(2, S.MagicCast(1, "pad")), "form", "Valor: as before"); me.form = 0
+		check.eq(S.MagicCast(1, "pad"), true); check.eq(S.TakeCast(), 1, "base Sora: his spell"); check.eq(#asked, 5)
+	end)
+end)
+check.run("cl_magic_limit_keys_and_rows", function()
+	limitForm(function(asked, set)
+		local bind = hooks["PlayerBindPress/kh2sora_magic"]
+		cmds["+kh2sora_shortcut"]()
+		for i = 1, 4 do check.eq(bind(me, "slot" .. i, true), true) end
+		cmds["-kh2sora_shortcut"]()
+		check.eq(table.concat(asked, " "), "sonic_rave ars_arcanum strike_raid ragnarok", "key n = row n of the page")
+		cmds.kh2sora_cast(me, "", { "2" }); check.eq(asked[5], "ars_arcanum")
+		local r = S.ShortcutRows()
+		check.eq(#r, 4); check.eq(r[1].name, "Sonic Blade"); check.eq(r[1].slot, 4); check.eq(r[1].cost, 60); check.eq(r[1].state, 0)
+		set({ below = true }); check.eq(S.ShortcutRows()[2].state, 2); set({ grey = true }); check.eq(S.ShortcutRows()[2].state, 5)
+		check.eq(S.ShortcutRows({ { id = "sonic_rave", mp = 60, grey = false } })[1].state, 0, "the menu's own rows")
+		local paint = hooks["HUDPaint/kh2sora_magic"]
+		S.ShortcutL1(true); paint(); local t = table.concat(texts, "|")
+		check.eq(t:find("B / Circle|Sonic Blade|60 MP", 1, true) ~= nil, true, "the plain box: " .. t)
+		S.ShortcutL1(false); me.form = 0; r = S.ShortcutRows(); check.eq(r[1].name, "Fire"); check.eq(r[1].slot, nil, "his spells are untouched")
+	end)
+end)
+check.run("cl_magic_limit_without_magic", function()
+	limitForm(function(asked)
+		cvars.kh2sora_feature_magic = 0
+		check.eq(S.LimitShort(me), true); S.ShortcutL1(true); check.eq(S.ShortcutHeld(), true); check.eq(S.ShortcutPad(), true)
+		local paint = hooks["HUDPaint/kh2sora_magic"]; paint(); check.eq(#texts > 0, true, "the page"); check.eq(ui[1], "page")
+		check.eq(S.MagicCast(4, "pad"), true); check.eq(asked[1], "sonic_rave"); check.eq(S.TakeCast(), 0); check.eq(S.MagicRows(), nil)
+		cmds.kh2sora_cast(me, "", { "1" }); check.eq(asked[2], "sonic_rave")
+		me.form = 0; check.eq(S.LimitShort(me), false); check.eq(S.ShortcutHeld(), false); check.eq(S.MagicCast(4, "pad"), false); check.eq(#asked, 2)
+		texts = {}; paint(); check.eq(#texts, 0); me.form = 3; S.ShortcutL1(false); ui = {}; paint(); check.eq(#ui, 0, "no page sound for a page long gone")
+	end)
+end)
+
 check.run("cl_magic_keys", function()
 	fresh()
 	local bind = hooks["PlayerBindPress/kh2sora_magic"]
 	check.eq(bind(me, "slot1", true), nil, "GMod's weapon key"); cmds["+kh2sora_shortcut"](); check.eq(S.ShortcutHeld(), true)
+	check.eq(S.ShortcutPad(), false, "a key, no pad button"); S.ShortcutL1(true); check.eq(S.ShortcutPad(), true); S.ShortcutL1(false)
 	check.eq(bind(me, "slot2", true), true); check.eq(S.TakeCast(), 2); check.eq(bind(me, "slot5", true), nil); check.eq(bind(me, "+attack", true), nil)
 	me.kb = false; check.eq(bind(me, "slot1", true), nil, "another weapon"); me.kb = true
 	cmds["-kh2sora_shortcut"](); check.eq(bind(me, "slot1", true), nil); check.eq(S.ShortcutHeld(), false)

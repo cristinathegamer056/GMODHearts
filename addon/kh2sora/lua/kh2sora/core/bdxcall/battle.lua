@@ -45,6 +45,9 @@ M.ATK0 = BdxVM.SCRATCH + 0x400000 -- attack handles (KH2: a pointer to the attac
 M.ATK_STEP = 0x140
 M.DMG = BdxVM.SCRATCH + 0x330000 -- the damage records the glue hands to the script's damage trigger (core/bossrun.lua:
 M.DMG_STEP = 0x80 --              one per live trigger 6, M.DMG + k x DMG_STEP; plan 3 Task 4 carry 2)
+M.LOCK = BdxVM.SCRATCH + 0x370000 -- obj_lockon_target's records
+M.LOCK_R = 60 -- cm (ours, GUESS): how near to the place he is locked on to an enemy's part is
+M.LOCK_UP = 400 -- cm (ours): .. and how far from its feet that part may be: the others are asked for by their feet
 M.DMG_ROW = 0x70 -- (ours) where in a record's step the attack row lies that its word +0x20 points to
 
 local function slot(k) return BdxVM.SCRATCH + 16 * BdxMath.SLOT[k] end
@@ -54,12 +57,16 @@ local function setv(vm, a, x, y, z, w)
 	poke(vm, a, f2b(x)); poke(vm, a + 4, f2b(y)); poke(vm, a + 8, f2b(z)); poke(vm, a + 12, f2b(w))
 end
 local function clean(vm, a) -- KH2 zeroes a NaN part of an input vector in place
-	for i = 0, 12, 4 do
-		local v = rd(vm, a + i)
-		if v ~= v then poke(vm, a + i, 0) end
-	end
-	return getv(vm, a)
+	local x, y, z, w = getv(vm, a)
+	if x ~= x then poke(vm, a, 0); x = 0 end
+	if y ~= y then poke(vm, a + 4, 0); y = 0 end
+	if z ~= z then poke(vm, a + 8, 0); z = 0 end
+	if w ~= w then poke(vm, a + 12, 0); w = 0 end
+	return x, y, z, w
 end
+-- the answer of a call that is asked every frame: one table for all of them, read at once (core/bdxvm.lua syscall) and never kept
+local ANSWER = {}
+local function one(v) ANSWER[1] = v; return ANSWER end
 local function b(v) return v and 1 or 0 end
 local function ft(ctx)
 	local v = ctx and ctx.fight and ctx.fight.frametime or 1
@@ -79,7 +86,7 @@ local function fight_of(ctx) return ctx and ctx.fight end
 local function boss_of(ctx, h)
 	if h == 0 or not ctx then return nil end
 	if ctx.boss and ctx.boss.handle == h then return ctx.boss end
-	if ctx.world and ctx.world.obj then return ctx.world.obj(h) end
+	return ctx.world and ctx.world.obj and ctx.world.obj(h) or BdxMath.far(ctx, h)
 end
 local function rec_handle(vm, a) -- an obj record address -> its engine handle (the word at +4)
 	if a == 0 then return 0 end
@@ -107,7 +114,52 @@ local function t_clear(vm, t) t_set(vm, t, 0, 0, 0, -1) end -- EXE
 
 local function atk_rec(ctx, h)
 	local fight = fight_of(ctx)
-	return fight and fight.attacks[h]
+	return fight and (fight.attacks[h] or fight.swings and fight.swings[h])
+end
+-- A blow of a fighter's own weapon as the script may ask about it (who, 2,24; which row, 2,25): what an act's callbacks 9 and 12 get (EXE). It touches nobody.
+-- The last eight are kept
+--   M.swing(fight, id, atkp) -> handle | 0
+M.SWING0, M.SWINGS = BdxVM.SCRATCH + 0x374000, 8
+function M.swing(fight, id, atkp)
+	local owner = fight and BossFight.handle(fight, id) or 0
+	if owner == 0 then return 0 end
+	fight.swing_n = ((fight.swing_n or 0) + 1) % M.SWINGS
+	fight.swings = fight.swings or {}
+	local h = M.SWING0 + 16 * fight.swing_n
+	fight.swings[h] = { handle = h, atkp_row = atkp or 0, sub = 0, shape = { r = 0, r2 = 0, set_r = 0, set_r2 = 0 }, owner = owner, owner_fighter = id, pax = owner, flags = 0x100, reflecter = 0 }
+	return h
+end
+
+-- Every enemy has a machine of its own, and in it the same handle: another one gets one apart here (core/bdxcall/math.lua far), with its own record
+M.FAR0 = 0x7B000000 -- (outside VM memory, as BossFight.FIGHTER0)
+local function far_handle(vm, ctx, o)
+	if o == ctx.boss then return o.handle end
+	local f = ctx.far or { n = 0, by = {}, of = {} }
+	ctx.far = f
+	local h = f.of[o]
+	if not h then
+		for k, q in pairs(f.by) do if q.left then f.by[k], f.of[q] = nil, nil end end
+		h, f.n = M.FAR0 + 16 * f.n, f.n + 1
+		f.by[h], f.of[o] = o, h
+		poke(vm, h + 4, h)
+	end
+	return h
+end
+
+-- An attack a script gives a fighter in his own hand (a command's shock wave): whoever stands near is hit, and those are other enemies, each a run of its own. So the glue does it:
+-- { "pattack", atkp, r, x, y, z, id =, handle =, h = half its height, frames, r0, h0 } once, when the script has said where and how big; frames: it grows from r0, h0 in that time
+local function told(vm, ctx)
+	local list = ctx.pattacks
+	for i = #list, 1, -1 do
+		local r = list[i]
+		local s = r.shape
+		if s.pos and s.set_r > 0 then
+			table.remove(list, i)
+			local tm = s.time
+			BossObj.event(ctx.boss, { "pattack", r.atkp_row, s.set_r, s.pos[1], s.pos[2], s.pos[3], id = r.owner_fighter, handle = r.handle, h = s.set_r2,
+				frames = tm and tm.frames or 0, r0 = tm and tm.r_from or s.set_r, h0 = tm and tm.r_to or s.set_r2 })
+		elseif band(r.flags, 0x800) ~= 0 then table.remove(list, i) end
+	end
 end
 
 -- EXE: an attack target exists while the attack does; else the object must be alive
@@ -164,6 +216,16 @@ local function own_target(vm, ctx, h)
 	end
 	vm.bdx_tgt = vm.bdx_tgt or { n = 0 }
 	local t = vm.bdx_tgt[h]
+	local me = ctx and ctx.boss
+	if me and ctx.world and ctx.world.mob and ctx.fight and BossFight.id_of(ctx.fight, h) then -- a player's own target is an enemy: of all of them this machine knows its own, whose command he has taken
+		if not t then
+			t = M.TGT + 16 * vm.bdx_tgt.n
+			vm.bdx_tgt.n, vm.bdx_tgt[h] = vm.bdx_tgt.n + 1, t
+			BossFight.pick_target(ctx.fight, ctx.fight.now) -- (one with no pick makes it now, as it always did here: without this the draws of Dusk's fight with 4 come in another order)
+		end
+		t_set(vm, t, me.left and 0 or me.handle, 0, 0, 0)
+		return t
+	end
 	if not t then
 		t = M.TGT + 16 * vm.bdx_tgt.n
 		vm.bdx_tgt.n = vm.bdx_tgt.n + 1
@@ -270,8 +332,37 @@ local function new_attack(vm, ctx, owner_h, atkp, group, sub, th)
 		only = th and th.fighter and owner_h == 0 and 0 or th and th.only or nil, -- the one fighter it may meet (core/bossparty.lua); nil = everybody; 0 = nobody: it is a fighter's who is out
 		by = th,
 	}
+	if id and ctx.world and ctx.world.mob then
+		if not ctx.pattacks then
+			ctx.pattacks, vm.after = {}, vm.after or {}
+			vm.after[#vm.after + 1] = function(v) if ctx.pattacks[1] then told(v, ctx) end end
+		end
+		ctx.pattacks[#ctx.pattacks + 1] = fight.attacks[h]
+	end
 	if fight.attack_log ~= false then fight.log(("kh2sora: boss attack new %d atkp %d"):format(h, atkp)) end
 	return h
+end
+
+local function set_pos(ctx, r, x, y, z) -- EXE
+	local s = r.shape
+	if band(r.flags, 1) == 0 or not s.pos then s.from = { x, y, z }
+	else
+		s.from = s.pos
+		local d = math.sqrt((x - s.pos[1]) ^ 2 + (y - s.pos[2]) ^ 2 + (z - s.pos[3]) ^ 2)
+		if d <= 2 * ft(ctx) then r.flags = band(r.flags, bnot(4)) else r.flags = bor(r.flags, 4) end
+	end
+	s.pos, s.line = { x, y, z }, false
+	r.flags = bor(band(r.flags, bnot(0x20)), 1)
+end
+-- The attacks that hang on an effect (2,61), once a frame after the objects have moved and before the attacks grow (EXE): each to its effect's place; the effect gone: freed
+function M.follow(fight, o)
+	for _, r in pairs(fight.attacks) do
+		if r.fx and band(r.flags, 0x800) == 0 then
+			local e = o.fx and o.fx[r.fx]
+			if e and BossFx.active(e) then set_pos({ fight = fight }, r, BossFx.pos(o, e))
+			else r.flags = bor(r.flags, 0x800) end
+		end
+	end
 end
 
 local function attack_rv(vm, ctx, r) -- EXE -> the static EXE
@@ -300,12 +391,110 @@ local function attack_rv(vm, ctx, r) -- EXE -> the static EXE
 	return slot("reflect")
 end
 
+-- the way a hit goes (the damage record's first vector) -> x, z, flat, long 1. A record without one: from whoever hit it last to it, else against its face
+local function hit_dir(vm, ctx, o, dmg)
+	local x, _, z = unit(rd(vm, dmg), 0, rd(vm, dmg + 8))
+	if x ~= 0 or z ~= 0 then return x, z end
+	local fight = fight_of(ctx)
+	local px, _, pz
+	if fight and fight.last_hitter then px, _, pz = BossFight.where(fight, fight.last_hitter) end
+	if px then x, _, z = unit(o.pos.x - px, 0, o.pos.z - pz) end
+	if x == 0 and z == 0 then x, z = -o.dirv[1], -o.dirv[3] end
+	return x, z
+end
+local function done(vm, dmg) poke(vm, dmg + 0x18, bor(peek(vm, dmg + 0x18), 1)) end
+local function hurt(vm, ctx, a, kind) -- a = { obj, dmg, power }
+	local o = boss_of(ctx, rec_handle(vm, a[1]))
+	if not o or a[2] == 0 then return end
+	local x, z = hit_dir(vm, ctx, o, a[2])
+	local w = peek(vm, a[2] + 0x24)
+	BossObj.hurt(o, { kind = kind, raw = band(bit.rshift(w, 24), 0xFF), arg = band(w, 0xFF), ks1 = b2f(a[3]), ks2 = 0, dir = { x, z }, by = ctx.fight and ctx.fight.last_hitter })
+	done(vm, a[2])
+end
+
+-- target_searcher (set 6): +0 how many it remembers, +4 the next place, +8 how many are in, +0xC kind, +0x10 / +0x14 from .. to how far, +0x18 how far aside (rad), +0x1C the list
+-- { handle, part } .. (EXE)
+local LIST = 0x1C
+local function sees(vm, s, h)
+	for i = 0, peek(vm, s + 8) - 1 do if peek(vm, s + LIST + 8 * i) == h then return true end end
+	return false
+end
+local function remember(vm, s, h) -- EXE: once; a full list begins again at its first place
+	local n = peek(vm, s)
+	if h == 0 or n <= 0 or sees(vm, s, h) then return end
+	local i = band(peek(vm, s + 4), 0xFF)
+	poke(vm, s + LIST + 8 * i, h); poke(vm, s + LIST + 8 * i + 4, 0)
+	BossFight.poke8(vm, s + 4, (i + 1) % n)
+	poke(vm, s + 8, math.min(peek(vm, s + 8) + 1, n))
+end
+local function enemies(ctx, x, y, z, r) -- this one and the others there (ctx.others: core/mobrun.lua; nobody without it)
+	local out, me = { ctx.boss }, ctx.boss
+	for _, o in ipairs(ctx.others and ctx.others(x, y, z, r) or {}) do if o ~= me then out[#out + 1] = o end end
+	return out
+end
+
 local DEFS = {
 	------------------------------------------------------------------ target
+	-- obj_lockon_target(obj) (EXE): the target record of whom a player is locked on to, cleared: nobody. Ours: the glue knows the place alone (fight.lock): the enemy nearest to it
+	{ 1, 191, "EXE", function(vm, a, ctx)
+		local fight, h = fight_of(ctx), rec_handle(vm, a[1])
+		local id = fight and BossFight.id_of(fight, h)
+		vm.bdx_lock = vm.bdx_lock or { n = 0 }
+		local t = vm.bdx_lock[h]
+		if not t then
+			t = M.LOCK + 16 * vm.bdx_lock.n
+			vm.bdx_lock.n, vm.bdx_lock[h] = vm.bdx_lock.n + 1, t
+		end
+		t_clear(vm, t)
+		local x, y, z
+		if id and fight.lock then x, y, z = fight.lock(id) end
+		if x then
+			local best, bd
+			for _, o in ipairs(enemies(ctx, x, y, z, M.LOCK_R + M.LOCK_UP)) do
+				local ox, oy, oz = BossObj.aim(o)
+				local d = math.sqrt((ox - x) ^ 2 + (oy - y) ^ 2 + (oz - z) ^ 2)
+				if not o.left and d <= M.LOCK_R and (not bd or d < bd) then best, bd = o, d end
+			end
+			if best then t_set(vm, t, far_handle(vm, ctx, best), 0, 0, -1) end
+		end
+		return { t }
+	end },
+	{ 6, 3, "EXE", function(vm, a) -- target_searcher_init(s, n)
+		for i, v in ipairs({ a[2], 0, 0, 0, 0, f2b(1000), f2b(PI) }) do poke(vm, a[1] + 4 * i - 4, v) end
+	end },
+	{ 6, 4, "EXE", function(vm, a) poke(vm, a[1] + 8, 0); BossFight.poke8(vm, a[1] + 4, 0) end }, -- target_searcher_reset(s): it remembers nobody
+	-- target_searcher_search(s, out, pos, dir, near, flat, keep) (EXE): of the enemies that can be locked on to, not attached, not yet in the list (keep), as far as the searcher
+	-- says and no more aside of dir than its angle: the nearest (near = 0: the farthest) -> out, and into the list (keep)
+	{ 6, 5, "EXE", function(vm, a, ctx)
+		local s, keep = a[1], a[7] ~= 0
+		t_clear(vm, a[2])
+		local x, y, z = clean(vm, a[3])
+		local dx, _, dz = clean(vm, a[4])
+		local least, most, angle = rd(vm, s + 0x10), rd(vm, s + 0x14), rd(vm, s + 0x18)
+		local best, bd
+		for _, o in ipairs(enemies(ctx, x, y, z, most)) do
+			local f = BossObj.check_flag
+			if not (o.left or o.attach or f(o, 5) or f(o, 15) and band(bit.rshift(peek(vm, s + 4), 16), 1) ~= 0) then
+				local ox, oy, oz = BossObj.aim(o)
+				local vx, vy, vz = ox - x, a[6] ~= 0 and 0 or oy - y, oz - z
+				local d = math.sqrt(vx * vx + vy * vy + vz * vz)
+				local ok = d >= least and d <= most
+				if ok and angle < PI then ok = math.abs(wrapf(math.atan2(dx, dz) - math.atan2(vx, vz))) < angle end
+				if ok and (not bd or a[5] ~= 0 and d < bd or a[5] == 0 and d > bd) then
+					local h = far_handle(vm, ctx, o)
+					if not (keep and sees(vm, s, h)) then best, bd = h, d end
+				end
+			end
+		end
+		if not best then return end
+		t_set(vm, a[2], best, 0, 0, -1)
+		if keep then remember(vm, s, best) end
+	end },
+	{ 6, 8, "EXE", function(vm, a) remember(vm, a[1], rec_handle(vm, a[2])) end }, -- target_searcher_add(s, obj)
 	{ 1, 120, "EXE", function(vm, a, ctx) -- target_pos(t) -> the shared object vector, w 1 (EXE)
 		local x, y, z = t_pos(vm, ctx, a[1])
 		setv(vm, slot("obj"), x, y, z, 1)
-		return { slot("obj") }
+		return one(slot("obj"))
 	end },
 	{ 1, 121, "EXE", function(vm, a, ctx) -- target_search(t, obj, kind) (EXE)
 		t_search(vm, ctx, a[1], a[3])
@@ -347,7 +536,7 @@ local DEFS = {
 
 	------------------------------------------------------------------ btlobj / enemy / sheet / damage
 	{ 2, 23, "EXE", function(vm, a, ctx) -- btlobj_target(obj) -> the object's own target record
-		return { own_target(vm, ctx, rec_handle(vm, a[1])) }
+		return one(own_target(vm, ctx, rec_handle(vm, a[1])))
 	end },
 	-- btlobj_set_sheet(obj, enmp row, x): a new sheet from that row (EXE); the
 	-- third argument is not passed on. Rule 6's HP scale is applied in BossFight.set_sheet.
@@ -365,7 +554,7 @@ local DEFS = {
 	end },
 	{ 2, 5, "EXE", function(vm, a, ctx) -- enemy_is_no_control(obj): obj+0x18C bit 9 (the motion's
 		local o = boss_of(ctx, rec_handle(vm, a[1])) -- no-control bit, the same one obj_motion_is_no_control reads)
-		return { b(o and o.motion and o.motion.no_control) }
+		return one(b(o and o.motion and o.motion.no_control))
 	end },
 	{ 2, 6, "EXE", function(vm, a, ctx) -- enemy_is_damage_motion(obj): a hurt motion plays (EXE, as obj_is_damage_motion)
 		local o = boss_of(ctx, rec_handle(vm, a[1]))
@@ -400,6 +589,27 @@ local DEFS = {
 		local g = M.REACT[k] or k
 		return { b(g > 1) }
 	end },
+	{ 2, 64, "EXE", function(vm, a) return { a[1] ~= 0 and band(bit.rshift(peek(vm, a[1] + 0x24), 24), 0xFF) or 0 } end }, -- damage_orig_reaction(dmg): the hit's own kind
+	{ 2, 85, "EXE", function(vm, a) -- damage_element(dmg): byte +9 of the attack's row
+		local row = a[1] ~= 0 and peek(vm, a[1] + 0x20) or 0
+		return { row ~= 0 and band(bit.rshift(peek(vm, row + 8), 8), 0xFF) or 0 }
+	end },
+	-- What the script does with a hit itself; the engine then does nothing (the record's done bit). enemy_exec_damage_blow(obj, dmg, front, back, up, out) (EXE): it turns to the
+	-- hit and plays `front`, or away and `back`, and flies as after a blow. _small(obj, dmg, power) (EXE): the flinch and the push, in the air the hop. _hitback (EXE): the push alone
+	{ 2, 1, "EXE", function(vm, a, ctx)
+		local o = boss_of(ctx, rec_handle(vm, a[1]))
+		if not o or a[2] == 0 then return end
+		local x, z = hit_dir(vm, ctx, o, a[2])
+		local front = o.dirv[1] * x + o.dirv[3] * z < 0
+		if x ~= 0 or z ~= 0 then BossObj.set_dir(o, front and -x or x, 0, front and -z or z) end
+		o.late = true
+		BossObj.motion_start(o, front and a[3] or a[4], 0, 0)
+		o.late = nil
+		BossObj.blow(o, x, z, b2f(a[5]), b2f(a[6]))
+		done(vm, a[2])
+	end },
+	{ 2, 2, "EXE", function(vm, a, ctx) hurt(vm, ctx, a, 3) end },
+	{ 2, 3, "EXE", function(vm, a, ctx) hurt(vm, ctx, a, 1) end },
 	-- damage_attack_param_id(dmg) -> the number of the attack it was: the u16 at +2 of the row the record's word +0x20 points to
 	{ 2, 45, "EXE", function(vm, a)
 		local row = a[1] ~= 0 and peek(vm, a[1] + 0x20) or 0
@@ -425,16 +635,7 @@ local DEFS = {
 	{ 2, 12, "EXE", function(vm, a, ctx)
 		local x, y, z = clean(vm, a[2])
 		local r = atk_rec(ctx, a[1])
-		if not r then return end
-		local s = r.shape
-		if band(r.flags, 1) == 0 then s.from = { x, y, z }
-		else
-			s.from = s.pos
-			local d = math.sqrt((x - s.pos[1]) ^ 2 + (y - s.pos[2]) ^ 2 + (z - s.pos[3]) ^ 2)
-			if d <= 2 * ft(ctx) then r.flags = band(r.flags, bnot(4)) else r.flags = bor(r.flags, 4) end
-		end
-		s.pos, s.line = { x, y, z }, false
-		r.flags = bor(band(r.flags, bnot(0x20)), 1)
+		if r then set_pos(ctx, r, x, y, z) end
 	end },
 	{ 2, 19, "EXE", function(vm, a, ctx) -- attack_set_line(atk, a, b): a line from a to b (EXE)
 		local bx, by, bz = clean(vm, a[3])
@@ -479,6 +680,18 @@ local DEFS = {
 		if not r then setv(vm, slot("reflect"), 0, 0, 0, 1); return { slot("reflect") } end
 		return { attack_rv(vm, ctx, r) }
 	end },
+	{ 2, 24, "EXE", function(vm, a, ctx) -- attack_get_owner(atk) -> the object that attacks (its record)
+		local r = atk_rec(ctx, a[1])
+		return { r and r.owner or 0 }
+	end },
+	-- attack_set_effect(atk, fx) (EXE): from the next frame on it is where that effect is and ends with it (M.follow). Until then: ours, his place
+	{ 2, 61, "EXE", function(vm, a, ctx)
+		local r, o = atk_rec(ctx, a[1]), ctx.boss
+		local e = o and o.fx and o.fx[a[2]]
+		if not (r and e) then return end
+		r.fx = a[2]
+		if e.fresh then set_pos(ctx, r, o.pos.x, o.pos.y, o.pos.z) else set_pos(ctx, r, BossFx.pos(o, e)) end
+	end },
 	{ 2, 25, "EXE", function(vm, a, ctx) -- attack_get_param_id(atk) -> the atkp id (+0x18)
 		local r = atk_rec(ctx, a[1])
 		return { r and r.atkp_row or 0 }
@@ -519,9 +732,24 @@ local DEFS = {
 
 	------------------------------------------------------------------ teamwork / strike / limit
 	-- teamwork_alloc(id, n) -> a zeroed n + 1 byte block per id; asked again: the same block, its first byte set to 1
-	-- (EXE; KH2: one list for the game, ours: per fight)
+	-- (EXE; KH2: one list for the game). An enemy: ctx.teamwork(kind) (core/mobrun.lua) is the table all of its kind have in common, and the blocks lie in it. Else per fight
 	{ 2, 21, "EXE", function(vm, a, ctx)
 		local fight = fight_of(ctx) or {}
+		local own = ctx and ctx.teamwork and not vm.shared and select(2, BdxMath.kind(ctx))
+		own = own and ctx.teamwork(own)
+		if own then
+			own.words, own.blocks, own.top = own.words or {}, own.blocks or {}, own.top or BdxVM.SHARED
+			vm.shared, vm.bdx_team = own.words, own
+		end
+		local team = vm.bdx_team
+		if team then
+			local at = team.blocks[a[1]]
+			if at then BossFight.poke8(vm, at, 1); return { at } end
+			at = team.top
+			team.top, team.blocks[a[1]] = at + math.ceil((a[2] + 1) / 16) * 16, at
+			for i = 0, a[2], 4 do poke(vm, at + i, 0) end
+			return { at }
+		end
 		fight.teamwork = fight.teamwork or {}
 		local addr = fight.teamwork[a[1]]
 		if addr then BossFight.poke8(vm, addr, 1); return { addr } end
@@ -555,8 +783,9 @@ M.REACT = BossObj.REACT_GROUP -- EXE (core/bossobj.lua)
 -- immune = the victim's two element bytes multiply to 0 (EXE): +0x18 bit 2 (4) and +0x26 = 0, and the
 -- patterns leave it alone (EXE tests the bit first); +0x27 stays the hit's own.
 -- atkp = the attack row's number (nil: 0, a hit without one): +0x20 points to a row that holds only that, a u16 at +2 (2,45)
---   M.damage_rec(vm, kind, addr, o[, immune[, atkp]]) -> addr, kind after the patterns
-function M.damage_rec(vm, kind, addr, o, immune, atkp)
+-- more = { elem = the attack's element (byte +9 of that row: 2,85), arg = the struck part's (+0x24), dir = { x, z } the way the hit goes (+0) } | nil: 0 each, and 2,1 to 2,3 find the way
+--   M.damage_rec(vm, kind, addr, o[, immune[, atkp[, more]]]) -> addr, kind after the patterns
+function M.damage_rec(vm, kind, addr, o, immune, atkp, more)
 	addr = addr or M.DMG
 	kind = kind or 0
 	for i = 0, 0x3C, 4 do poke(vm, addr + i, 0) end
@@ -565,6 +794,11 @@ function M.damage_rec(vm, kind, addr, o, immune, atkp)
 	BossFight.poke8(vm, addr + 0x27, kind)
 	BossFight.poke8(vm, addr + 0x26, final)
 	poke(vm, addr + M.DMG_ROW, bit.lshift(atkp or 0, 16))
+	poke(vm, addr + M.DMG_ROW + 8, bit.lshift(more and more.elem or 0, 8))
+	if more then
+		if more.arg then BossFight.poke8(vm, addr + 0x24, more.arg) end
+		if more.dir then setv(vm, addr, more.dir[1], 0, more.dir[2], 0) end
+	end
 	poke(vm, addr + 0x20, addr + M.DMG_ROW)
 	return addr, final
 end

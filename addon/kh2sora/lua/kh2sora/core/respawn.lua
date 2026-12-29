@@ -6,7 +6,18 @@
 --     A button that goes down at least wait (WAIT) s after the death counts (not the fight's last presses, nor one still held from then);
 --     from there a press in every second command until he lives, for TRY s at most: where the dead wait for the next round
 --     (a gamemode of rounds) he does not press on; then the next press counts again.
-local Respawn = { WAIT = 1, TRY = 4 }
+--   q = Respawn.hush()                       he lives again: the press that brought him back is still under way
+--   Respawn.quiet(q, down) -> bool           once per command; down = one of the keys is. true = over: UP commands in a row without any (one alone is the gap
+--     between two of step's presses, which go on until the client has heard of his life), and not before LEAST commands: his client hears a moment later that he is
+--     Sora again, and until then what he holds is in no command (seen live 2026-12-28: three empty ones, then the jump)
+local Respawn = { WAIT = 1, TRY = 4, UP = 3, LEAST = 20 }
+
+function Respawn.hush() return { up = 0, n = 0 } end
+function Respawn.quiet(q, down)
+	q.up = down and 0 or q.up + 1
+	q.n = q.n + 1
+	return q.up >= Respawn.UP and q.n >= Respawn.LEAST
+end
 
 function Respawn.new() return { since = nil, last = 0, go = false, down = false } end
 

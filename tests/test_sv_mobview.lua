@@ -14,13 +14,15 @@ end
 local function at(p, x, y) p.pos = Vector(x * M, (y or 0) * M, 0) end
 local function shot(by, n) return { GetAttacker = function() return by end, GetDamage = function() return n end } end
 -- one who stands and does nothing: its idle motion (slot 0) from the start; act: { motion = .. } put into its object after each frame
-local function idler(name, len, top)
+local function idler(name, len, top, row)
 	local A, BT = require("lib.bdxasm"), require("kh2sora.core.bosstest")
 	local def = BT.def()
 	def.bdx = A.asm({ "init", { "pop.wp", 4 }, { "push.wp", 0 }, { "push", 1 }, { "push", 0 }, { "syscall", 2, 9 },
 		{ "push.d.wp", 4 }, { "push", 0 }, { "push.s", 0 }, { "syscall", 1, 11 }, { "ret" }, "main", { "halt" }, { "b", "main" } }, { triggers = { [0] = "init", [1] = "main" }, work = 0x80 })
 	def.motions = { [0] = { len = len or 60, loop_top = top or 0 } }
-	KH2Sora.MobRegister(name, def, { label = "Idler", cost = 8, cmds = {} })
+	row = row or {}
+	row.label, row.cost, row.cmds = "Idler", 8, {}
+	KH2Sora.MobRegister(name, def, row)
 end
 idler("idler")
 
@@ -164,6 +166,26 @@ check.run("another area of Twilight Town is as far as the moon: it rests", funct
 	KH2Sora.TownApart = function(p) return p == p2 end
 	tick(1); check.eq(frames(e), n + 1); check.eq(aims(e), "1")
 	KH2Sora.TownWorld, KH2Sora.TownApart = nil, nil
+end)
+
+check.run("one that flies for good rests in the air too, and goes on from there; not while it is thrown; one of the others never in the air", function()
+	idler("bat", nil, nil, { fly = true, wall = { 75, 115 } })
+	local O = KH2Sora.BossShare.load().BossObj
+	for _, c in ipairs({ { "bat", true }, { "idler", false } }) do
+		clear(); at(p1, 5); at(p2, -5)
+		local e = put(0, 0, c[1])
+		local b = F(e).run.boss
+		check.eq(F(e).run.world.fly, c[2] or nil, "its world knows it")
+		b.pos.y = -200; O.fly(b, 0, 0, 0, 0, 0)
+		tick(10); at(p1, 100); at(p2, -100); tick(20)
+		local n = frames(e); tick(10)
+		check.eq(frames(e) == n, c[2], c[1]); check.near(b.pos.y, -200, 1e-6)
+		if c[2] then
+			at(p1, 5); tick(2); check.eq(frames(e) > n, true, "awake"); check.eq(b.flying ~= nil, true)
+			b.flying.stop = 0; b.vel = { 1, 0 }
+			at(p1, 100); tick(20); n = frames(e); tick(10); check.eq(frames(e) > n, true, "thrown")
+		end
+	end
 end)
 
 check.run("the kill feed names the kind; everything else as before", function()

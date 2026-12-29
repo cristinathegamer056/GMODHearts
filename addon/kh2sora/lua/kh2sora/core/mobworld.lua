@@ -1,6 +1,6 @@
 -- The world as one enemy meets it: core/ring.lua's (line, hit, floor, space) without a ring, with floor, walls and roof of its own, and a step's edge. Pure.
 -- Under GMod: include("kh2sora/core/mobworld.lua"); LuaJIT: require.
---   MobWorld.new(origin, trace[, shut, things]) -> world, ring       origin = { x, y, z } (u): the middle of the enemy's own space, where it was put; trace = sv_ring.lua's
+--   MobWorld.new(origin, trace[, shut, things, row]) -> world, ring       origin = { x, y, z } (u): the middle of the enemy's own space, where it was put; trace = sv_ring.lua's
 --       RingLine | nil (a flat floor: tests). ring = that space for core/ring.lua (Ring.to_gmod, Ring.put)
 --       shut() -> { x, y, z, r } | nil (u): the round place it may not enter now (a boss's ring, its own body counted in): it slides along the edge. Who is inside goes free
 --       things | nil = what players have put there, props and doors (decided, 2026-12-26: they stop an enemy; sv_mobworld.lua has them, in u):
@@ -11,6 +11,9 @@
 --           things.close(..)   its middle, against those that this last box left out; without the ones its middle is in
 --           things.gap(..)     as wide, against the map alone: a doorway half shut by a prop. No hit if it stands in the map's own
 --       One in which it stands, for it was put or dropped there, does not count until it is out of it: so nothing ever holds it. The others do
+--       row | nil = what its kind is (core/mobrows.lua): fly = true: it flies for good, so no drop holds it as long as there is a floor of the map under it, however deep
+--           (D-MOB-222), and "stuck" is no reason to give up (world.fly: core/bossobj.lua); wall = { r, up } cm: how near a wall comes to its middle, and with up the height
+--           of that middle: a roof stops it at up + r. nil = WALL, HEAD below (D-MOB-223). waits = true: range 21 holds its act (world.waits)
 --   world.thing                                              the last way ended at a thing (core/bossobj.lua: no reason to give up)
 --   world.mob = true                                         by it core/bossobj.lua knows that this is an ordinary enemy and no boss
 --   world.move(o, dx, dy, dz) -> x, y, z, floor | nil        floor = its height under that place, as far as Ring.GROUND_DOWN below
@@ -30,6 +33,7 @@ local PH, BALL = 115, 90 -- cm: DATA obj/M_EX020, M_EX990, M_EX010, M_EX420.mdlx
 MobWorld.STEP = 0.4 * PH -- cm: 46. EXE x obj+0x73C: what check_step calls level. Ours: also how high it steps up and how far down it stays on the floor
                          -- (KH2: 25 and 24): 18 u = 45.7 cm is the highest step of Garry's Mod's maps
 MobWorld.HEAD = PH + BALL -- cm over its feet: what a roof stops
+MobWorld.DEEP = 100000 -- cm: so far down KH2 looks for a floor (EXE); here only for one that flies for good
 MobWorld.AHEAD = 0.2 * BALL -- cm: how far over its step it feels for an edge. EXE x obj+0x6F0
 MobWorld.WALL = 45 -- cm: the widest of their push rows (DATA; 40 to 45): how near a wall comes to its middle
 MobWorld.LOW = 15 -- cm: the same for what is lower than two steps, so that stairs are none (ours, GUESS)
@@ -44,10 +48,15 @@ local TOUCH = 0.05 -- cm
 
 local function len(x, z) return math.sqrt(x * x + z * z) end
 
-function MobWorld.new(origin, trace, shut, things)
+function MobWorld.new(origin, trace, shut, things, row)
 	local ring = { x = origin.x, y = origin.y, z = origin.z, r = MobWorld.R }
 	local w = Ring.world(ring, trace)
 	w.mob, w.SNAP, w.AHEAD = true, MobWorld.STEP, MobWorld.AHEAD
+	w.fly, w.waits = row and row.fly or nil, row and row.waits or nil
+	local size = row and row.wall or {}
+	local WALL, middle = size.r or size[1] or MobWorld.WALL, size.up or size[2]
+	local HEAD = middle and middle + WALL or MobWorld.HEAD
+	local DOWN = w.fly and MobWorld.DEEP or Ring.GROUND_DOWN
 	local both = things and Ring.world(ring, things.line).line
 	local function any(a, b) -- the map and the things
 		if both then
@@ -60,7 +69,7 @@ function MobWorld.new(origin, trace, shut, things)
 	local kx, ky, kz, kg, kn, age = nil, nil, nil, nil, nil, 0 -- the last answer: place, floor, its normal
 	function w.ground(x, y, z)
 		if x == kx and y == ky and z == kz and age < MobWorld.STILL then return kg end
-		local hit, p, n, solid = any({ x = x, y = y - MobWorld.STEP, z = z }, { x = x, y = y + Ring.GROUND_DOWN, z = z })
+		local hit, p, n, solid = any({ x = x, y = y - MobWorld.STEP, z = z }, { x = x, y = y + DOWN, z = z })
 		kx, ky, kz, age = x, y, z, 0
 		if solid then kg, kn = y, nil -- (in something solid, a door shut on it: it stays as high as it is and can get out)
 		else kg, kn = hit and p.y or nil, hit and n or nil end
@@ -70,7 +79,7 @@ function MobWorld.new(origin, trace, shut, things)
 	-- a face before p on the way (dx, dz), up cm over its feet -> its normal (flat, toward p), how far p's middle is from it | nil; solid
 	local function face(p, dx, dz, up)
 		local l, y = len(dx, dz), p.y - up
-		local k = (l + 2 * MobWorld.WALL) / l
+		local k = (l + 2 * WALL) / l
 		local hit, h, n, solid = w.line({ x = p.x, y = y, z = p.z }, { x = p.x + dx * k, y = y, z = p.z + dz * k })
 		if solid then return nil, nil, nil, true end
 		local f = hit and len(n.x, n.z) or 0
@@ -176,12 +185,18 @@ function MobWorld.new(origin, trace, shut, things)
 			if solid then return dx, dz end
 			local r, over = MobWorld.LOW, 0
 			if nx then
-				if s + dx * nx + dz * nz < MobWorld.WALL then
+				if s + dx * nx + dz * nz < WALL then
 					local hx, hz, hs = high(p, dx, dz, nx, nz, s)
-					if hx and hs + dx * hx + dz * hz < MobWorld.WALL then nx, nz, s, r = hx, hz, hs, MobWorld.WALL end
+					if hx and hs + dx * hx + dz * hz < WALL then nx, nz, s, r = hx, hz, hs, WALL end
 				end
 				r = math.max(0, math.min(r, s)) -- (nearer already: no farther in, and not pushed out)
 				over = r - (s + dx * nx + dz * nz)
+			end
+			if w.fly and up and middle then -- what is beside its middle, over those two lines: a wall over a low passage (D-MOB-223). In it already: it gets out
+				local mx, mz, ms = face(p, dx, dz, middle)
+				local mr = mx and math.max(0, math.min(WALL, ms)) or 0
+				local more = mx and mr - (ms + dx * mx + dz * mz) or 0
+				if more > over then nx, nz, s, r, over = mx, mz, ms, mr, more end
 			end
 			if things then -- one of the two holds it back more
 				local tx, tz, tr, ts, more, close = theirs(p, dx, dz)
@@ -214,9 +229,9 @@ function MobWorld.new(origin, trace, shut, things)
 		if not free then dx, dz = walls(p, dx, dz, up) end
 		local x, y, z = p.x + dx, p.y + dy, p.z + dz
 		if y < p.y and up and not free then
-			local over, h, _, solid = any({ x = x, y = p.y - Ring.CHEST, z = z }, { x = x, y = y - MobWorld.HEAD, z = z })
+			local over, h, _, solid = any({ x = x, y = p.y - Ring.CHEST, z = z }, { x = x, y = y - HEAD, z = z })
 			if solid then x, y, z = p.x, p.y, p.z
-			elseif over then y = math.min(p.y, math.max(y, h.y + MobWorld.HEAD)) end
+			elseif over then y = math.min(p.y, math.max(y, h.y + HEAD)) end
 			if x == p.x and z == p.z then return x, y, z end
 		end
 		local g = w.ground(x, p.y, z)

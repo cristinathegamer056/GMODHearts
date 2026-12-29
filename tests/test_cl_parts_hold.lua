@@ -43,6 +43,7 @@ _G.ClientsideModel = function(path)
 	c.GetPos, c.GetAngles = function() return Vector(0, 0, 0) end, function() return Angle(0, 0, 0) end
 	c.ResetSequence = function() c.played = c.asked end
 	c.Remove = function() c.gone = true end
+	c.GetSkin, c.CreateShadow = function() return c.skin or 0 end, function() c.casts = true end
 	c.SetSkin = function(_, n) c.skin, c.skins = n, (c.skins or 0) + 1 end
 	-- the engine keeps a picture's bones: whoever asks first has them set up, from where his Sora stands then and the cycle there is then
 	c.SetCycle = function(_, v) c.cyc = v end
@@ -62,7 +63,7 @@ local function ply(i)
 	local p = { sora = true }
 	p.EntIndex, p.GetPos, p.GetAngles, p.LookupBone = function() return i end, function() return Vector(0, 0, 0) end, function() return Angle(0, 0, 0) end, nop
 	p.Alive, p.GetSequence, p.GetCycle, p.GetSequenceName = function() return true end, function() return 1 end, function() return 0 end, function() return "idle" end
-	p.ManipulateBoneScale, p.GetRagdollEntity = nop, function() return NULL end
+	p.ManipulateBoneScale, p.GetRagdollEntity, p.DrawShadow = nop, function() return NULL end, function(_, on) p.shadow = on end
 	return p
 end
 local function think() hooks.Think.kh2sora_parts() end
@@ -94,7 +95,7 @@ check.run("a costume: four parts and the Keyblade, his own body hidden; dead: th
 	rag.IsDormant, rag.GetPhysicsObjectCount = function() return false end, function() return 0 end
 	p.Alive, p.GetRagdollEntity = function() return false end, function() return rag end
 	think()
-	check.eq(#made, 9, "without the Keyblade"); check.eq(made[6].path, W .. "body.mdl"); check.eq(made[9].path, W .. "coat.mdl"); check.eq(made[9].parent, rag); check.eq(rag.hiddenBody, true)
+	check.eq(#made, 9, "without the Keyblade"); check.eq(made[6].path, W .. "body.mdl"); check.eq(made[9].path, W .. "coat.mdl"); check.eq(made[9].parent, rag); check.eq(rag.hiddenBody, true); check.eq(rag.shadow, false, "not Sora's shadow"); check.eq(made[6].casts, true)
 	p.char = "nm" -- (the ragdoll keeps what he died in)
 	think(); think()
 	check.eq(#made, 14, "his own parts made anew once"); check.eq(made[1].gone, true); check.eq(made[6].gone, nil); check.eq(made[10].path, "models/kh2sora/costume/nm/sora_body.mdl")
@@ -102,6 +103,30 @@ check.run("a costume: four parts and the Keyblade, his own body hidden; dead: th
 	think(); think()
 	for i = 1, 14 do check.eq(made[i].gone, true, "left over: " .. i .. " " .. made[i].path) end
 	check.eq(#made, 18); check.eq(p.hiddenBody, false); check.eq(KH2Sora.PartEnt(p, "skin"), nil)
+	p.gone = true; think()
+	players, made, logs = {}, {}, {}
+end)
+check.run("his shadow's models: the look he is drawn in, no fingers, one of Roxas' two hairs, the Keyblade while it is in his hand; the page of a silhouette has the parts without the hidden body", function()
+	for i = #made, 1, -1 do made[i] = nil end
+	local p = ply(6)
+	p.GetModel, p.SetupBones = function() return "models/kh2sora/sora_body.mdl" end, function() p.setups = (p.setups or 0) + 1 end
+	players = { p }
+	think()
+	local function look() local t = KH2Sora.ShadowLook(p, {}) return t.body:gsub("models/kh2sora/", "") .. " " .. table.concat(t.parts, " "):gsub("models/kh2sora/", ""):gsub("%.mdl", ""), t end
+	local words, t = look()
+	check.eq(words, "sora_body.mdl sora_hair sora_coat", "the Keyblade is not drawn yet"); check.eq(#t.skins, 2)
+	draw(p); words, t = look(); check.eq(words, "sora_body.mdl sora_hair sora_coat keyblade_kingdomkey"); check.eq(t.blades[3], true); check.eq(t.blades[2], false)
+	KH2Sora.ShadowPage = true
+	check.eq(hooks.PrePlayerDraw.kh2sora_parts(p, 1), nil, "normal Sora: his body is his own")
+	p.char = "roxas"
+	think(); draw(p)
+	words, t = look()
+	check.eq(words, "roxas/sora_body.mdl roxas/sora_own keyblade_kingdomkey")
+	local before = made[#made - 4].drawn
+	check.eq(hooks.PrePlayerDraw.kh2sora_parts(p, 1), true, "his hidden body is not on the page"); check.eq(made[#made - 4].drawn, before + 1); check.eq(p.setups, 1)
+	KH2Sora.ShadowPage = nil
+	check.eq(hooks.PrePlayerDraw.kh2sora_parts(p, 1), nil)
+	check.eq(KH2Sora.ShadowLook(ply(7), {}), nil)
 	p.gone = true; think()
 	players, made, logs = {}, {}, {}
 end)
@@ -116,7 +141,9 @@ check.run("Roxas: KH2's own hair and clothes where he has the move, physics else
 	local swing, moves = made[3], made[5]
 	local function drawn() local a, b = swing.drawn, moves.drawn; draw(p); return (swing.drawn - a) .. (moves.drawn - b) end
 	check.eq(drawn(), "01", "idle: KH2's own"); check.eq(swing.setups, nil, "no fade at the start")
-	name = "roll_b8"; check.eq(drawn(), "10", "he has no roll: physics"); check.eq(moves.setups, 1, "the old one's bones for the fade")
+	local function from() local t = KH2Sora.ShadowLook(p, {}); for i, m in ipairs(t.parts) do if m:find("_own") then return t.from[i] end end end
+	check.eq(from(), moves, "his shadow follows the one that is drawn")
+	name = "roll_b8"; check.eq(drawn(), "10", "he has no roll: physics"); check.eq(from(), swing); check.eq(moves.setups, 1, "the old one's bones for the fade")
 	local function num(v) -- a matrix with a number in the place of each vector
 		local m = { t = v }
 		m.GetForward, m.GetUp, m.GetTranslation = function() return setmetatable({}, { __add = function(a) return a end, __sub = function(a) return a end, __mul = function(a) return a end, __index = { AngleEx = function() return 0 end } }) end, nil, function() return m.t end

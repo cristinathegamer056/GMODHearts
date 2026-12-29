@@ -21,9 +21,10 @@
 --     the clock's frame at t is more than TOL off the object's (a restart, a jump, KH2's 0 -> 2 first step).
 --   BossDraw.frame(def, rec, t) -> frame, motion row | nil   the frame to draw at time t (the client's drawn time)
 --   BossDraw.probe(side, ent, def, rec, t, x, y, z) -> "ACTOR ..." line | nil   the sync probe at mark t (Task 7)
---   BossDraw.parts(sp, slot, set, frame[, hide]) -> {[group id] = on}   scaleparts.events (a part KH2 scales to zero); hide = 1: all off
+--   BossDraw.parts(sp, slot, set, frame[, hide[, into]]) -> {[group id] = on}   scaleparts.events (a part KH2 scales to zero); hide = 1: all off
 --     (D-BOSS-56. Roxas' script hides parts 1 and 2 together, his two Keyblades, and they are his only group: DATA)
---   BossDraw.soft(sp, slot, set, frame) -> {[b<bone>] = {x, y, z}}   scaleparts.soft[slot][bone].f: per-frame
+--   (into, keep: the asker's own table, filled anew and given back: many enemies ask in every picture. Nothing given: a new one)
+--   BossDraw.soft(sp, slot, set, frame[, keep]) -> {[b<bone>] = {x, y, z}}   scaleparts.soft[slot][bone].f: per-frame
 --     ManipulateBoneScale factors from GFR `from` (builder/gmod/actor.py; D-T7-1 as Sora's scalekeys.lua), lerped
 --   Facing snaps (plan 4 Task 8, D-BOSS-25): KH2 sets the yaw at once on the frame of set_dir / xyzrot (EXE,
 --   EXE) and turn_dir steps at most rate x 2 a frame (EXE: 0.069813 x 2 = 8 deg). A snap is marked on its frame
@@ -125,8 +126,10 @@ function BossDraw.probe(side, ent, def, rec, t, x, y, z)
 		f, x, y, z, t, span)
 end
 
-function BossDraw.parts(sp, slot, set, frame, hide)
-	local on = {}
+local whens = setmetatable({}, { __mode = "k" }) -- a slot's events -> their frames in order
+function BossDraw.parts(sp, slot, set, frame, hide, into)
+	local on = into or {}
+	for id in pairs(on) do on[id] = nil end
 	if type(sp) ~= "table" then return on end
 	for id in pairs(sp.groups or {}) do on[id] = hide ~= 1 end
 	if hide == 1 then return on end
@@ -134,17 +137,27 @@ function BossDraw.parts(sp, slot, set, frame, hide)
 	ev = ev and ev[slot]
 	if not ev then return on end
 	local g = math.floor(frame)
-	local keys = {}
-	for f in pairs(ev) do if f <= g then keys[#keys + 1] = f end end
-	table.sort(keys)
+	local keys = whens[ev]
+	if not keys then
+		keys = {}
+		for f in pairs(ev) do keys[#keys + 1] = f end
+		table.sort(keys)
+		whens[ev] = keys
+	end
 	for _, f in ipairs(keys) do
+		if f > g then break end
 		for _, e in ipairs(ev[f]) do on[e[1]] = e[2] and true or false end
 	end
 	return on
 end
 
-function BossDraw.soft(sp, slot, set, frame)
-	local out = {}
+function BossDraw.soft(sp, slot, set, frame, keep)
+	local out, rows
+	if not keep then out = {} else
+		out, rows = keep.out, keep.rows
+		if not out then out, rows = {}, {}; keep.out, keep.rows = out, rows end
+		for b in pairs(out) do out[b] = nil end
+	end
 	if type(sp) ~= "table" then return out end
 	local _, soft = setOf(sp, set)
 	soft = soft and soft[slot]
@@ -159,11 +172,14 @@ function BossDraw.soft(sp, slot, set, frame)
 				local w = x - i
 				local j = i + 1 < n and i + 1 or i
 				local i0, i1 = 3 * i, 3 * j
-				out[b] = {
-					a[i0 + 1] + (a[i1 + 1] - a[i0 + 1]) * w,
-					a[i0 + 2] + (a[i1 + 2] - a[i0 + 2]) * w,
-					a[i0 + 3] + (a[i1 + 3] - a[i0 + 3]) * w,
-				}
+				local v = rows and rows[b]
+				if not v then
+					v = { 0, 0, 0 }
+					if rows then rows[b] = v end
+				end
+				local x0, y0, z0 = a[i0 + 1], a[i0 + 2], a[i0 + 3]
+				v[1], v[2], v[3] = x0 + (a[i1 + 1] - x0) * w, y0 + (a[i1 + 2] - y0) * w, z0 + (a[i1 + 3] - z0) * w
+				out[b] = v
 			end
 		end
 	end

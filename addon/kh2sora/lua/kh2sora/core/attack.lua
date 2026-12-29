@@ -161,13 +161,32 @@ function Attack.start_air(s, entry, tgt)
 	return h, v
 end
 
+-- Ours (D-GC-11, D-GC-12): is he in a slash that goes to its target, and is it not over yet?
+function Attack.carries(s)
+	local stop = s.mode == "airattack" and (s.atk == "a321" and P("slashCarryEnd") or s.atk == "a342" and P("hslashEnd"))
+	return stop and s.gfr < stop or false
+end
+-- Ours (the user's wish, D-GC-12: both hits of Horizontal Slash land): KH2's own way (nil) while the blade meets the target; when it would go over,
+-- under or past it, he follows, only as far as is missing
+function Attack.follow(aim, d, gap, step)
+	local mid = (aim.dy or 0) + P("soraPartUp") -- the target's middle over his soles
+	local up = mid < P("hslashLow") and mid - P("hslashLow") or mid > P("hslashHigh") and mid - P("hslashHigh") or 0
+	gap = math.max(gap - P("hslashSlack"), 0)
+	if gap == 0 and up == 0 or gap > P("hslashReach") or math.abs(up) > P("hslashReach") then return nil end
+	local k, cap = P("slashEase") * step / 2, P("slashStep") * step / 2
+	local go = math.min(gap * k, cap)
+	if d < 1e-3 then return 0, clamp(up * k, -cap, cap), 0 end
+	return aim.dx / d * go, clamp(up * k, -cap, cap), aim.dz / d * go
+end
+
 -- Ours (the user's wish, D-GC-11: every hit of Retaliating Slash lands): from a throw a321 carries him to his target while it is within reach, and
 -- goes with it till the slam is over. aim = the target of now (Loco input.combo_ctx.aim); no memory: client and server do the same.
 --   -> x, y, z KH cm for a step of `step` GFR | nil (another swing, no target, out of reach, the slam is over)
 function Attack.carry(s, aim, step)
-	if s.atk ~= "a321" or s.mode ~= "airattack" or not aim or s.gfr >= P("slashCarryEnd") then return nil end
+	if not aim or not Attack.carries(s) then return nil end
 	local d = sqrt(aim.dx * aim.dx + aim.dz * aim.dz)
 	local gap = d - ((aim.radius or 0) + P("slashGap"))
+	if s.atk == "a342" then return Attack.follow(aim, d, gap, step) end
 	local up = (aim.dy or 0) + P("soraPartUp") - (s.gfr < P("slashSlam") and P("slashSpinUp") or P("slashSlamUp"))
 	if gap > P("slashReach") or math.abs(up) > P("slashReachUp") then return nil end
 	local k, cap = P("slashEase") * step / 2, P("slashStep") * step / 2

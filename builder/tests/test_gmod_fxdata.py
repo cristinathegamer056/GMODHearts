@@ -1075,7 +1075,37 @@ class Ribbon(unittest.TestCase):
         b = self.build(hit=(0xC00, 8))
         self.assertEqual((b.get("hit_body"), "hit" in b), ({"4": 19}, False), "0x400: on the struck player's own body (EXE)")
         self.assertNotIn("hit_body", self.build(hit=(0x801, 8)))
+        b = self.build(hit=(0x10, 8))
+        self.assertEqual((b.get("hit_guard"), "hit" in b), ({"4": 19}, False), "0x10: his guard met another attack (EXE)")
+        self.assertNotIn("hit_guard", self.build(hit=(1, 8)))
         self.assertNotIn("hit", self.build())
+
+    def test_an_effect_of_more_than_its_ribbon(self):
+        """the Dancer's 4, 5 and 6: other pictures come first, the ribbon only from GFR 36 / 60 on. Its look is the ribbon's, not theirs; a mob's row says when"""
+        from unittest import mock
+        spark = batch(0, 1, 6, [vert(5, 0, 0, 1, 1, 0, 0.0, 1.0, (16384, 0, 0, 16384))] * 6)
+        curl = batch(0, 1, 6, [vert(0, 0, 0, 0, 0, 0, 0.0, 1.0, (0, 16384, 0, 0))] * 12)   # (another trail, not yet grown: as flat as the ribbon, shorter)
+        band = batch(1, 1, 6, [vert(0, 0, 0, 0, 0, 0, 0.0, 1.0, (16384, 16384, 16384, 0))] * 48)
+        frames = [[]] + [[spark]] * 60 + [[curl, band]] * 11 + [[spark, band]] * 5 + [[spark]] * 4 + [[band]] * 2 + [[]] * 5
+        def build(frames, mob):   # noqa: E306
+            fx = boss_effects()
+            fx["bex390.19"] = (frames, {"bone": 96, "flags": 0xAA1})
+            d = tempfile.mkdtemp()
+            self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+            bake, kh2 = make_bake(os.path.join(d, "bake"), fx), os.path.join(d, "kh2")
+            write_recipe(bake)
+            os.makedirs(kh2)
+            ribbon_files(kh2)
+            with mock.patch.object(fxdata.roster, "is_mob", lambda n: mob):
+                _r, gen, self.msgs = run_build(bake, os.path.join(d, "addon"), kh2=kh2)
+            return read_index(gen)["boss"]["roxas"]
+        b = build(frames, True)
+        r = b["ribbon"]["19"]
+        self.assertEqual((r["tex"], r["color"], r["segs"], r["on"]), ("fx1", [128, 128, 128], 8, [[61, 76], [81, 82]]))
+        self.assertIn("19", b["el"], "the rest of it is drawn as every other effect")
+        self.assertNotIn("on", build(frames, False)["ribbon"]["19"], "the bosses stay as they were")
+        self.assertNotIn("on", build([[]] + [[band]] * 9 + [[]] * 2, True)["ribbon"]["19"], "as long as the effect: nothing to say")
+        self.assertEqual(build([[]] * 21 + [[band]] * 9, True)["ribbon"]["19"]["on"], [[21, 99999]], "to the end of the recording: as long as it lives")
 
     def test_offsets_only_when_the_row_says_so(self):
         r = self.build(moved=0)["ribbon"]["19"]
@@ -1087,6 +1117,90 @@ class Ribbon(unittest.TestCase):
                                                                     for n in ("B_EX390", "W_EX010_ROXAS_LIGHT", "W_EX010_ROXAS_DARK")])
         self.assertNotIn("ribbon", self.build(command=201))
         self.assertEqual([m for m in self.msgs if "ribbon 19" in m], ["WARNING fx: roxas: no ribbon 19: no PPP command 200 in it"])
+
+
+def pieces_aus(programs, total=200, loop=None):
+    """a made-up B_EX390.a.us: element 19 with one PPP program per ribbon; programs = (start step, steps, colour keys)"""
+    blade = bytearray(0x14)
+    blade[0xE] = 6
+    colour = lambda t, *c: struct.pack("<I4H", t * made.STEP, *(x & 0xFFFF for x in c))   # noqa: E731
+    progs = [made.program([(43, [colour(*k) for k in keys], (0x40, 0)), (200, [bytes(blade)], (0x40, 0x60))], end=n * made.STEP, start=at * made.STEP, **(loop or {}))
+             for at, n, keys in programs]
+    band = made.model(0, [(0, 0, 0), (8, 0, 0), (0, 8, 0), (8, 8, 0)])
+    aus = bytearray(made.pax(made.dpd([made.effect(total * made.STEP, progs, loops=1 if loop else 0)], models=[band]), elements=((7, 19),), flags=0x10001))
+    struct.pack_into("<HHffI", aus, 0x20 + 0x10 + 0x40, 1, 2, -0.5, -4.0, 0)
+    return bytes(aus)
+
+
+class RibbonPieces(unittest.TestCase):
+    """one element may draw several ribbons one after the other: each PPP program has a ring of its own (EXE), so each starts from nothing"""
+    WHITE = (0, 0x2000, 0x2000, 0x2000, 0x2000)     # 64 in each
+
+    def build(self, programs, drawn, length=400, loop=None):
+        """drawn = [(first GFR, last, recorded colour)]"""
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        at = lambda g: next((c for a, b, c in drawn if a <= g <= b), None)   # noqa: E731
+        band = lambda c: [batch(1, 1, 6, [vert(0, 0, 0, 0, 0, 0, 0.0, 1.0, (*c, 0))] * 48)] if c else []   # noqa: E731
+        fx = boss_effects()
+        fx["bex390.19"] = ([band(at(g)) for g in range(length)], {"loops": 0, "bone": 96, "flags": 1})
+        fx.pop("bex390.19~60", None)
+        bake, kh2 = make_bake(os.path.join(d, "bake"), fx), os.path.join(d, "kh2")
+        write_recipe(bake)
+        os.makedirs(kh2)
+        ribbon_files(kh2)
+        with open(os.path.join(kh2, "kh2_fifth", "original", "obj", "B_EX390.a.us"), "wb") as f:
+            f.write(pieces_aus(programs, loop=loop))
+        _r, gen, self.msgs = run_build(bake, os.path.join(d, "addon"), kh2=kh2)
+        return read_index(gen)["boss"]["roxas"].get("ribbon", {}).get("19")
+
+    def test_a_ribbon_that_starts_late(self):
+        """nothing is drawn in the first 60 frames: it was taken for one that is never drawn"""
+        r = self.build([(50, 3, [self.WHITE])], [(101, 106, (16384,) * 3)])
+        self.assertEqual((r["color"], r["samples"], r["segs"]), ([128, 128, 128], 6, 8))
+        self.assertEqual((r.get("on"), r["look"]), (None, [[101, 128, 128, 128, 128], [107, 128, 128, 128, 0]]), "one piece, gone with its program")
+
+    def test_two_programs_are_two_pieces_with_their_own_look(self):
+        blue = (1, -0x1000, -0x1000, 0, -0x1000)     # its second step: 32 32 64 32
+        r = self.build([(60, 2, [self.WHITE]), (10, 4, [self.WHITE, blue])],
+                       [(21, 22, (16384,) * 3), (23, 28, (8192, 8192, 16384)), (121, 124, (16384,) * 3)])
+        self.assertEqual(r["on"], [[21, 28], [121, 124]], "in the order of time, whatever their order in the file")
+        self.assertEqual(r["look"], [[21, 128, 128, 128, 128], [23, 64, 64, 128, 64], [121, 128, 128, 128, 128]])
+        self.assertEqual(r["color"], [128, 128, 128])
+
+    def test_a_program_that_shows_nothing_for_a_while_is_one_piece(self):
+        """its ring goes on unseen: no new start (DATA: an element of B_EX170 goes to alpha 0 and back three times)"""
+        off, on = (2, 0, 0, 0, -0x2000), (4, 0, 0, 0, 0x2000)
+        r = self.build([(10, 6, [self.WHITE, off, on])], [(21, 24, (16384,) * 3), (29, 32, (16384,) * 3)])
+        self.assertNotIn("on", r)
+        self.assertEqual([x[:1] + x[4:] for x in r["look"]], [[21, 128], [25, 0], [29, 128], [33, 0]], "unseen in between")
+
+    def test_one_program_that_changes_its_colour_and_fades(self):
+        """a strength of 128 is full, 255: the ribbon's own corner starts at 128 (EXE), 128 / 255 x 128 / 128 x 1.992188 = 1"""
+        full, turn = (0, 0x2000, 0x2000, 0x2000, 0x4000), (2, 0, -0x1000, -0x1000, -0x3000)
+        r = self.build([(0, 4, [full, turn])], [(1, 4, (16384,) * 3), (5, 8, (16384, 8192, 8192))])
+        self.assertEqual(r["look"], [[1, 128, 128, 128, 255], [5, 128, 64, 64, 64], [9, 128, 64, 64, 0]])
+
+    def test_a_strength_under_zero_is_full(self):
+        """EXE: pppColor takes its sum as a number without a sign: 128 - 129 is 255, not 0"""
+        r = self.build([(0, 4, [self.WHITE, (2, 0, 0, 0, -0x2080)])], [(1, 8, (16384,) * 3)])
+        self.assertEqual([x[0:1] + x[4:] for x in r["look"]], [[1, 128], [5, 508], [9, 0]])
+
+    def test_a_loops_end_is_the_programs_own(self):
+        """no end of it was recorded: after loop_end its program runs on to its own end, one entry for each step"""
+        keys = [self.WHITE, (2, 0, -0x1000, 0, -0x1000), (3, 0, 0, 0, -0x1000)]
+        r = self.build([(0, 5, keys)], [(1, 399, (16384,) * 3)], loop={"pre": 0, "loop": made.STEP})
+        self.assertEqual((r["look"], r["tail"]), ([[1, 128, 128, 128, 128]], [[128, 128, 128, 128], [128, 64, 128, 64]]))
+
+    def test_colours_unlike_the_recording_are_said(self):
+        r = self.build([(0, 4, [self.WHITE])], [(1, 8, (8192,) * 3)])
+        self.assertNotIn("look", r)
+        self.assertEqual([m for m in self.msgs if "ribbon 19" in m], ["WARNING fx: roxas: ribbon 19 keeps its first colour: its program is not what the recording draws"])
+
+    def test_pieces_unlike_the_recording_are_said(self):
+        r = self.build([(60, 2, [self.WHITE]), (10, 4, [self.WHITE])], [(21, 28, (16384,) * 3)])
+        self.assertIsNone(r)
+        self.assertEqual([m for m in self.msgs if "ribbon 19" in m], ["WARNING fx: roxas: no ribbon 19: its pieces are not where the recording draws them"])
 
 
 def kb_effects(sets=("n0", "10")):

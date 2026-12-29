@@ -60,7 +60,7 @@ Try these in this order, one at a time:
 at once.
 
 **Steam Deck and Linux:** we have not tested them. One player told us that GMODHearts runs on a Steam Deck, sometimes well and sometimes slowly, from one start to
-the next. Setup itself needs Windows. **To take your Sora to your own Deck:** after Setup, press **Copy for my Steam Deck** in its window (or type `Setup.cmd -Deck "E:\"`) and choose a USB stick or SD card. In the
+the next. **The Deck has its own Setup:** `GMODHearts-...-SteamDeck.tar.gz` on the release page makes Sora on the Deck itself (extract it in Desktop Mode, then double-click **GMODHearts Setup**). If it stops, send us `setup.log` from its folder. **To take your Sora from a Windows PC to your own Deck instead:** after Setup, press **Copy for my Steam Deck** in its window (or type `Setup.cmd -Deck "E:\"`) and choose a USB stick or SD card. In the
 Deck's Desktop Mode open the folder on it and double-click **Copy GMODHearts to this Deck**. If a double-click does nothing, see `READ-ME-FIRST.txt` beside it, way 2. The copy is made from your own game: please do not share it.
 **Its controls:** GMODHearts reads the Deck's buttons through Garry's Mod and gives them Kingdom Hearts II's places. We could not try it on a Deck. In Steam's
 controller settings for Garry's Mod choose a **Gamepad** layout: with **Keyboard and Mouse** the Deck sends keys, and this cannot work. If the controller still does nothing, type `joystick 1`. Connect a controller before you start Garry's Mod: it may not look for one later. A attacks and B jumps; for the other way

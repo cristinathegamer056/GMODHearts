@@ -20,11 +20,14 @@ import test_boss_axel as chained  # noqa: E402
 import test_boss_roster as second  # noqa: E402
 import test_boss_roxas as made  # noqa: E402   (it sets the paths up)
 import test_gmod_ppp as fx  # noqa: E402
-from boss import bossbake, roster  # noqa: E402
+from boss import bossbake, mobs, roster  # noqa: E402
 from gmod import bosscap, bossdata, compile as gcompile, ppp  # noqa: E402
 from hd import roster as hd  # noqa: E402
 
 FOUR = ("shadow", "dusk", "soldier", "neoshadow")
+EIGHT = ("largebody", "hookbat", "knocker", "thruster", "knight", "creeper", "samurai", "dancer")   # plan 2026-12-28-more-enemies.md
+PLAYED = {"hookbat": (11,), "dancer": (4, 5)}   # trails that the recorder did not get right, all PPP 241: the swung bat's in Bat Cry, the Dancer's in her spins 206 and 207
+ALL = FOUR + EIGHT
 KIT = os.path.join(made.BUILDER, "sorabuild", "kit")
 LUA = os.path.join(made.REPO, "addon", "kh2sora", "lua", "kh2sora", "core")
 BODY = ["ai.bdx", "model.bin", "skel.txt", "motion.bin", "pose.bin"]
@@ -40,68 +43,74 @@ def text(*p):
 
 def kind(test, row=ONE, caps=(252,)):
     """`made` is a Heartless with that row for as long as the test runs"""
-    from boss import mobs
     for p in (mock.patch.dict(roster.BOSSES, made=row), mock.patch.object(roster, "MOBS", roster.MOBS + ("made",)), mock.patch.dict(mobs.CAPTURES, made=tuple(caps))):
         p.start()
         test.addCleanup(p.stop)
 
 
 class Rows(unittest.TestCase):
-    def test_the_four(self):
-        self.assertEqual(roster.MOBS, FOUR)
-        self.assertEqual(tuple(roster.BOSSES)[-4:], FOUR, "behind the bosses: the pictures of their effects keep their numbers")
+    def test_the_kinds(self):
+        self.assertEqual(roster.MOBS, ALL)
+        self.assertEqual(tuple(roster.BOSSES)[-12:], ALL, "behind the bosses: the pictures of their effects keep their numbers")
+        self.assertEqual({n: roster.BOSSES[n].obj for n in EIGHT}, {"largebody": "M_EX050", "hookbat": "M_EX520", "knocker": "M_EX780", "thruster": "M_EX660", "knight": "M_EX760",
+                         "creeper": "M_EX880", "samurai": "M_EX910", "dancer": "M_EX930"})
+        for n in EIGHT:
+            self.assertEqual((roster.BOSSES[n].fx, roster.BOSSES[n].pkg), (roster.BOSSES[n].obj.lower().replace("_", ""), "kh2_fifth"))
         self.assertEqual({n: (roster.BOSSES[n].obj, roster.BOSSES[n].fx) for n in FOUR}, {"shadow": ("M_EX020", "mex020"), "dusk": ("M_EX990", "mex990"),
                          "soldier": ("M_EX010", "mex010"), "neoshadow": ("M_EX420", "mex420")})
-        for n in FOUR:
+        for n in ALL:
             r = roster.BOSSES[n]
-            self.assertEqual((r.set2, r.hook, r.hands, r.ally_ids, r.fx_hands, r.mission, r.start, r.voice, r.tail_late, r.played), (None, None, {}, {}, {}, None, None, "none", {}, ()), n)
+            self.assertEqual((r.set2, r.hook, r.hands, r.ally_ids, r.fx_hands, r.mission, r.start, r.voice, r.tail_late, r.played), (None, None, {}, {}, {}, None, None, "none", {}, PLAYED.get(n, ())), n)
             self.assertTrue(roster.is_mob(n))
         self.assertFalse(any(map(roster.is_mob, ("roxas", "axel", "sephiroth", "nobody"))))
-        self.assertEqual([len(roster.BOSSES[n].keep) for n in FOUR], [3, 18, 11, 12], "DATA PAX: every element of the file")
+        self.assertEqual([len(roster.BOSSES[n].keep) for n in ALL], [3, 18, 11, 12, 17, 12, 13, 8, 19, 9, 18, 18], "DATA PAX: every element of the file")
 
     def test_their_sheets_are_the_games(self):
         """core/mobgen.lua refuses a gen table without the kind's sheet"""
         lua = text(LUA, "mobrows.lua")
-        self.assertEqual(tuple(re.findall(r'"(\w+)"', re.search(r"MobRows\.LIST = \{([^}]*)\}", lua).group(1))), FOUR)
-        for n in FOUR:
+        self.assertEqual(tuple(re.findall(r'"(\w+)"', re.search(r"MobRows\.LIST = \{([^}]*)\}", lua).group(1))), ALL)
+        for n in ALL:
             self.assertEqual(roster.BOSSES[n].sheets, {"story": int(re.search(r"\t%s = \{ label[^\n]* sheet = (\d+)" % n, lua).group(1))}, n)
 
     def test_their_loops_end_without_a_loop_end(self):
         """no script of theirs calls effect_loop_end (DATA, fxrec/loopend.py): a tail asked for would cost the whole file on the PC (recordall.py). Neoshadow's two
-        loops fade when the motion changes (DATA PAX flags 0x40)"""
-        self.assertEqual([roster.BOSSES[n].loops for n in FOUR], [[]] * 4)
+        loops fade when the motion changes (DATA PAX flags 0x40). The Knight's and the Samurai's scripts do call it"""
+        self.assertEqual({n: roster.BOSSES[n].loops for n in ALL if roster.BOSSES[n].loops}, {"knight": [17], "samurai": [17]})
 
     def test_nobody_offers_them_as_a_boss(self):
         self.assertEqual(roster.names(), ("roxas", "axel", "sephiroth"))
         for f in ("bossgen.lua", "bosspage.lua"):
-            self.assertEqual([n for n in FOUR if re.search(r"\b%s\b" % n, text(LUA, f))], [], f)
+            self.assertEqual([n for n in ALL if re.search(r"\b%s\b" % n, text(LUA, f))], [], f)
         ps = text(made.REPO, "tools", "Build-KH2.ps1")
         rows = {k: re.findall(r"'([^']+)'", v) for k, v in re.findall(r"^\$(Bosses|Mobs)\s*=\s*@\(([^)]*)\)", ps, re.M)}
-        self.assertEqual((rows["Bosses"], rows["Mobs"]), (list(roster.names()), list(FOUR)))
+        self.assertEqual((rows["Bosses"], rows["Mobs"]), (list(roster.names()), list(ALL)))
 
     def test_files(self):
         self.assertEqual(roster.outputs("dusk"), ["dusk.json"] + BODY)
         self.assertEqual([roster.extras(n) for n in FOUR], [[], ["capture_pose.bin"], ["capture_pose.bin", "capture_motion.bin"], ["capture_pose.bin", "capture_motion.bin"]])
+        both = ["capture_pose.bin", "capture_motion.bin"]
+        self.assertEqual({n: roster.extras(n) for n in EIGHT}, dict(largebody=both, hookbat=both, knocker=[], thruster=both, knight=both[:1], creeper=[], samurai=both[:1], dancer=both))
         r = subprocess.run([sys.executable, "-I", "-B", os.path.join(made.BUILDER, "boss", "roster.py"), "--files", "neoshadow"], capture_output=True, text=True)
         self.assertEqual(r.stdout.splitlines(), ["neoshadow.json"] + BODY, r.stderr)
 
     def test_no_fight_hangs_on_a_command(self):
         """Axel cannot be beaten without his captures; a Soldier can: his Keyblade windows and ways are an extra"""
         self.assertTrue(roster.BOSSES["soldier"].blade and roster.BOSSES["soldier"].capture_roots)
-        self.assertEqual([roster.chain(roster.BOSSES[n]) for n in FOUR + ("axel", "roxas", "sephiroth")], [False] * 4 + [True, False, True])
+        self.assertEqual([roster.chain(roster.BOSSES[n]) for n in ALL + ("axel", "roxas", "sephiroth")], [False] * 12 + [True, False, True])
 
 
 class Lists(unittest.TestCase):
     """every file a build needs of them is in the lists, PC and disc the same ones"""
     pc = json.loads(text(KIT, "kh2_files.json"))
     ps2 = json.loads(text(KIT, "kh2_files_ps2.json"))
-    BANK = {"shadow": 201, "dusk": 214, "soldier": 200, "neoshadow": 236}
+    BANK = {"shadow": 201, "dusk": 214, "soldier": 200, "neoshadow": 236, "largebody": 202, "hookbat": 205, "knocker": 288, "thruster": 252, "knight": 282,
+            "creeper": 255, "samurai": 268, "dancer": 269}
 
     own = json.loads(text(made.BUILDER, "boss", "kh2_bosses.json"))["files"]
 
     def test_both_name_the_same_files(self):
         pc, ps2 = {r[0] for r in self.pc["files"] + self.own}, {r[0]: r[1] for r in self.ps2["files"]}
-        for n in FOUR:
+        for n in ALL:
             r = roster.BOSSES[n]
             for e in ("mdlx", "mset", "a.us"):
                 p = "%s/original/obj/%s.%s" % (r.pkg, r.obj, e)
@@ -119,36 +128,37 @@ class Lists(unittest.TestCase):
 
     def test_effect_pictures(self):
         """the PC recorder wants every one of them (phf2write.py "HD asset missing")"""
-        got = [len([1 for r in self.own if "/remastered/obj/%s.a.us/" % roster.BOSSES[n].obj in r[0]]) for n in FOUR]
-        self.assertEqual(got, [1, 4, 1, 8])
+        got = [len([1 for r in self.own if "/remastered/obj/%s.a.us/" % roster.BOSSES[n].obj in r[0]]) for n in ALL]
+        self.assertEqual(got, [1, 4, 1, 8, 10, 4, 4, 2, 5, 4, 13, 4])
 
     def test_sharper_pictures(self):
         want = {r[0] for r in json.loads(text(made.BUILDER, "hd", "kh2_hd.json"))["files"]}
-        self.assertEqual([len(hd.files("boss_" + n)) for n in FOUR], [1, 1, 4, 2])
-        for n in FOUR:
+        self.assertEqual([len(hd.files("boss_" + n)) for n in ALL], [1, 1, 4, 2, 3, 1, 3, 2, 2, 1, 2, 2])
+        for n in ALL:
             row = hd.WHO["boss_" + n]
             self.assertEqual((row.pkg, row.obj, row.face), (roster.BOSSES[n].pkg, roster.BOSSES[n].obj, None))
             self.assertLessEqual(set(hd.files("boss_" + n)), want)
 
     def test_sounds(self):
         import mine_sounds
-        self.assertEqual({n: mine_sounds.SE_BANK.get(roster.BOSSES[n].obj) for n in FOUR}, self.BANK)
+        self.assertEqual({n: mine_sounds.SE_BANK.get(roster.BOSSES[n].obj) for n in ALL}, self.BANK)
         self.assertEqual(mine_sounds.bank_gaps(), [])
-        self.assertEqual(mine_sounds.blade_cues(), [14], "the hits of Cyclone and Wind Dance (cues 4 and 9) are Sora's own swings' too: nothing to bring")
-        for n in FOUR:
+        self.assertEqual(mine_sounds.blade_cues(), [11, 14], "the hits of Cyclone and Wind Dance (cues 4 and 9) are Sora's own swings' too: nothing to bring. Full Swing's, Aero Blade's and Rapid Blow's are not")
+        self.assertEqual([n for n in ALL if "se/se%d.win32.scd" % self.BANK[n] not in mine_sounds.TRACK_BANKS], [], "nearly every sound of theirs has a random pitch")
+        for n in ALL:
             b, f = self.ps2["banks"]["se/se%d.win32.scd" % self.BANK[n]], {"file": "obj/%s.a.us" % roster.BOSSES[n].obj, "ps2": "KH2/obj/%s.a.fm" % roster.BOSSES[n].obj}
-            self.assertEqual((b["kind"], b["where"], b["proven"], b["count"] == b["pc_count"], b["excluded_ids"]), ("se", "a.fm type 31", True, True, []), n)
+            self.assertEqual((b["kind"], b["where"], b["proven"], b["count"] == b["pc_count"], b["excluded_ids"]), ("se", "a.fm type 31", True, True, [40, 41, 43] if n == "knight" else []), n)   # (those three: nothing of the Knight's names them)
             self.assertEqual((b["seb"], b["wd"]), (dict(f, bar_type=31), dict(f, bar_type=32)))
 
     def test_the_effect_recorder(self):
         rec = second.fresh_fxrec()
         k = rec.keep_json()
-        for n in FOUR:
+        for n in ALL:
             r = roster.BOSSES[n]
             self.assertEqual((k["elements"][r.fx], r.fx in k["optional"]), (r.keep, True), n)
             self.assertIn("obj/%s.a.us %s\n" % (r.obj, r.fx), rec.record_list())
             self.assertRegex("obj/%s.a.us" % r.obj, rec.ONLY)
-        self.assertEqual([t for t in k["tails"] if t.startswith("mex")], [])
+        self.assertEqual({t: v for t, v in k["tails"].items() if t.startswith("mex")}, {"mex760.17": [60], "mex910.17": [60]}, "only what a script ends")
         self.assertEqual(rec.GAPS, [])
 
 
@@ -218,6 +228,106 @@ class Tables(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "being-hit row: shape 1"):
             self.gen()
 
+    GUARDS = [(7, 13, 3, 1, -9, 0, 0, 0, 95, 95, 2033), (5, 13, 0, 2, 0, 0, 0, 0, 90, 60, 1822), (4, 13, 3, 2, 0, 0, 0, 0, 9, 9, 1822)]
+
+    def test_guards(self):
+        """type 13 rows (DATA M_EX050.mdlx: the Large Body's belly). Group 7 is on from the start (the table's word at +4), 5 by a motion's range 4, 4 never (the Creeper's five)"""
+        rows = [r for r in made.COLS if r[1] != bossbake.HURT_TYPE] + [(0, 2, 3, 2, 0, 0, 0, 0, 30, 30)] + self.GUARDS
+        table = bytearray(made.col_entry([r[:10] for r in rows]))
+        for k, r in enumerate(rows):
+            if len(r) > 10:
+                struct.pack_into("<h", table, 0x42 + 20 * k, r[10])
+        struct.pack_into("<I", table, 4, 0x81)
+        self.put("kh2_fifth", "B_MADE.mdlx", made.bar([(4, "mdl", b"x" * 32), (3, "ai", made.build_script()[0]), (23, "col", bytes(table))]))
+        self.put("kh2_fifth", "B_MADE.mset", made.mset({0: made.anb(30, 30), 1: made.anb(10, 10, ranges=[(4, 0, -1, [5])])}, n=256, nested={}))
+        with mock.patch.dict(roster.BOSSES, made=ONE):
+            t = self.tables(captures=False)
+            self.assertEqual((t["groups0"], [r[0] for r in t["guards"]]), (0x81, [7, 5]))
+            self.assertLessEqual({2033, 1822}, set(t["atkp_ids"]))
+            p = os.path.join(self.bake, "params", "atkp.json")
+            with open(p, encoding="utf-8") as f:
+                a = json.load(f)
+            for r in a["rows"]:
+                r[a["cols"].index("ReflectRange")], r[a["cols"].index("ReflectAngle")] = 70, 3
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(a, f)
+            made.write_pose(os.path.join(self.d, "pose.bin"), {0: [[(0.0, 100.0, float(g)), (1.0, 100.0, float(g)), (0.0, 0.0, 0.0)] for g in range(61)]}, nb=3)
+            g, _said = self.gen()
+        self.assertEqual(g["guards"], [
+            {"bone": "b001", "x": -9, "y": 0, "z": 0, "r": 95, "h": 95, "group": 7, "kind": 3, "atkp": 2033, "angle": 0},   # (no such row in the made-up table)
+            {"bone": "b002", "x": 0, "y": 0, "z": 0, "r": 90, "h": 60, "group": 5, "kind": 0, "atkp": 1822, "angle": 70}])
+        self.assertEqual((len(g["motions"][0]["guard"]), list(g["motions"][0]["guard"])[:3]), (61 * 6, [-8, 100, 0]))
+
+    def test_a_blade_without_a_root(self):
+        """the Armored Knight's Rising Sun (DATA M_EX760.mset 253): the Keyblade hits, Sora's root goes nowhere: no capture_motion.bin is made for it"""
+        with mock.patch.dict(roster.BOSSES, made=CHAIN._replace(capture_roots=())):
+            self.tables()
+            os.remove(os.path.join(self.d, "capture_motion.bin"))
+            g, said = self.gen()
+        self.assertEqual([ln for ln in said if "WARNING" in ln], [])
+        self.assertTrue([s for s, r in g["captures"].items() if r.get("blade")])
+        self.assertEqual([s for s, r in g["captures"].items() if "root" in r], [])
+
+    def test_a_half_for_another_body_is_refused(self):
+        """DATA M_EX780.mset 252 to 254: "0200", the lion's"""
+        inner = made.bar([(17, "0200", made.anb(30, 30)), (17, "0201", made.anb(30, 30))])
+        self.put("kh2_fifth", "B_MADE.mset", made.mset({0: made.anb(30, 30)}, n=256, nested={252: inner}))
+        with mock.patch.dict(roster.BOSSES, made=ONE), mock.patch.dict(mobs.CAPTURES, made=(252,)):
+            with self.assertRaisesRegex(bossbake.BossError, "another body"):
+                self.tables(captures=False)
+
+    def test_no_guards_no_key(self):
+        """the tables of the kinds before stay byte for byte"""
+        t = self.tables()
+        g, _said = self.gen()
+        self.assertEqual(("guards" in t, "guards" in g, [m for m in g["motions"].values() if "guard" in m]), (False, False, []))
+
+    def test_a_window_without_a_ball_is_none(self):
+        """DATA the Creeper's 235: row 788 with part 0, which no row of its has"""
+        rows, pose = {0: {"len": 4, "rg": [[10, 0, 2, [788, 0]]]}}, None
+        bossdata._hits(rows, [[1, 6, 3, 0x4000, 0, 0, 0, 0, 5, 5]], pose, empty=True)
+        self.assertNotIn("hits", rows[0])
+        with self.assertRaisesRegex(ValueError, "no attack row"):
+            bossdata._hits(rows, [[1, 6, 3, 0x4000, 0, 0, 0, 0, 5, 5]], pose)
+
+    def test_a_capture_that_turns_him(self):
+        """the Large Body's Full Swing (255) goes once round while the blade hits: its balls go round with him, + = to his left"""
+        self.tables()
+        z = (0.0, 0.0, 0.0)
+        n = self.N
+        made.write_pose(os.path.join(self.d, "capture_pose.bin"), {s: [[z] * 5 + [(0.0, 100.0, 50.0)] + [z] * 9 for _g in range(n + 1)] for s in (252, 254)}, nb=15)
+        chained.skrm(os.path.join(self.d, "capture_motion.bin"), {252: [(0, 0, 7, 0 if g < 5 else 1.5707963) for g in range(n + 1)], 254: [(0, 0, 40 * g, 0) for g in range(n + 1)]})
+        g, said = self.gen()
+        self.assertEqual([ln for ln in said if "WARNING" in ln], [])
+        tr = g["captures"][252]["blade"][0]["shapes"][0]["track"]
+        a, b = tr[4], tr[5]
+        self.assertAlmostEqual(a[2] - 7, b[0], 1, "what was ahead of him is at his left")
+        self.assertAlmostEqual(-a[0], b[2] - 7, 1)
+        self.assertEqual(a[1], b[1])
+
+    def test_the_sounds_all_of_them_share(self):
+        """an effect's own sound from the bank for everything (DATA M_EX050.a.us elements 0, 1, 2: 105 coming, 106 leaving, 110 beaten; the Nobodies' 111 to 113)"""
+        real = bossbake.paxlife.elements
+        def with_sounds(aus, **kw):
+            el = real(aus, **kw)
+            for i, n in zip(sorted(el), (105, 0, 202016)):
+                el[i]["se"] = n
+            return el
+        with mock.patch.object(bossbake.paxlife, "elements", with_sounds):
+            se = self.tables()["snd"]["se"]
+        self.assertEqual([i for i in se if i < 1000 or i == 202016], [105], "its own bank comes whole")
+
+    def test_only_the_halves_its_script_starts(self):
+        """DATA the Large Body's 241 and 242: copies of 255 and 254 that nothing starts"""
+        with mock.patch.dict(mobs.CAPTURES, made=(254,)), mock.patch.dict(roster.BOSSES, made=CHAIN._replace(blade={254: 2})):
+            self.assertEqual(sorted(self.tables()["captures"]), [254])
+
+    def test_a_command_inside_a_hold_is_known(self):
+        """range 20 of a capture (DATA M_EX050.mset 253: Kickback)"""
+        half = made.anb(self.N / 2, self.N / 2, ranges=[(20, 3, -1, [1822])])
+        self.put("kh2_fifth", "B_MADE.mset", made.mset({0: made.anb(30, 30)}, n=256, nested={s: made.bar([(17, "0010", half), (17, "0012", b""), (17, "0011", half)]) for s in (252, 254)}))
+        self.assertIn(1822, self.tables()["cmd_ids"])
+
     def test_the_numbers_of_his_captures(self):
         """Cyclone's and Wind Dance's attack rows stand in the Keyblade's half, a harmless one in Sora's own (DATA M_EX010.mset 252: row 406)"""
         t = self.tables()
@@ -264,7 +374,7 @@ class Tables(unittest.TestCase):
         lines = []
         with mock.patch.object(gcompile, "log", lines.append):
             r = gcompile.write_bosses(type("A", (), {"bake": self.bake, "out": self.out})())
-        self.assertEqual(r, {"roxas": "ok", "axel": "none", "sephiroth": "none", "shadow": "ok", "dusk": "failed", "soldier": "ok", "neoshadow": "ok", "made": "ok"})
+        self.assertEqual(r, dict(dict.fromkeys(EIGHT, "none"), roxas="ok", axel="none", sephiroth="none", shadow="ok", dusk="failed", soldier="ok", neoshadow="ok", made="ok"))
         self.assertEqual([re.match(r"WARNING boss (\w+): ", ln).group(1) for ln in lines if "WARNING" in ln], ["dusk"])
         self.assertEqual(sorted(os.listdir(os.path.dirname(bossdata.gen_path(self.out, "x")))), sorted("boss_%s.lua" % n for n in r if r[n] == "ok"))
 
@@ -307,7 +417,7 @@ class BakeStep(unittest.TestCase):
     def test_steps(self):
         import sorabuild
         steps = sorabuild.load_steps({})
-        for n in FOUR:
+        for n in ALL:
             self.assertEqual((set(steps["mob_" + n].deps), steps["mob_" + n].outputs), ({"cs_build"}, ["boss/%s/%s" % (n, f) for f in roster.outputs(n)]))
             self.assertNotIn("boss_" + n, steps, "tools/Setup.ps1 says 'Data <name> ready' for those")
         self.assertIn("boss_roxas", steps)
@@ -354,9 +464,10 @@ class BuildScript(unittest.TestCase):
 
 class Capture(unittest.TestCase):
     def test_sequence_names(self):   # the server's: core/bosscmd.lua BossCmd.hold_seq
-        from boss import mobs
         self.assertEqual({bosscap.seq_name(n, s) for n in FOUR for s in mobs.CAPTURES[n]}, {"dusk_cap241", "dusk_cap242", "soldier_cap252", "soldier_cap253", "neoshadow_cap252"})
-        for n in FOUR:
+        self.assertEqual({n: mobs.CAPTURES[n] for n in EIGHT}, dict(largebody=(252, 253, 254, 255, 256), hookbat=(252,), knocker=(), thruster=(252, 253), knight=(252, 253, 254),
+                         creeper=(), samurai=(252, 253), dancer=(252,)))
+        for n in ALL:
             self.assertEqual(tuple(roster.BOSSES[n].blade), mobs.CAPTURES[n], "each with the Keyblade's own half")
             self.assertLessEqual(set(roster.BOSSES[n].capture_roots), set(mobs.CAPTURES[n]))
 

@@ -6,7 +6,7 @@
 --       why = "off" | "nobuild" (this server's build has it not) | "full" (core/mobcap.lua) | "ring" (a boss fight is on there) | "place"
 --       (something solid is there)
 --   KH2Sora.MobRemove(ent, how)         how = "leave" (KH2's own act: it fades) | "now"
---   KH2Sora.MobOf(ent) -> mob | nil     core/mobrun.lua's     KH2Sora.Mobs() -> { [ent] = mob }
+--   KH2Sora.MobOf(ent) -> mob | nil     core/mobrun.lua's     KH2Sora.Mobs() -> { [ent] = mob }; Mobs(true): with those that are only there for a hold (haunts)
 --   KH2Sora.MobFight(ent) -> f | nil    its record, in the shape of a boss's fight for the functions of KH2Sora.BossShare: { ent, run, mob, name, ring, ply = { [id] = player },
 --       clock, send, hist, balls, body, stamp, room, since, at, hold, killer = the player who beat it | nil, .. }
 --   KH2Sora.MobMay(ply) -> bool         may he call one (kh2sora_enemy_admins; Global2 "kh2sora_enemy_who" tells the menus "admins" | "all")
@@ -26,6 +26,7 @@
 --   KH2Sora.MobShare                    for sv_mobhit.lua
 -- Asked for if they are there (sv_mobrc.lua, plan T8): KH2Sora.MobHoldFrame(f, evs, ft) after each KH2 frame of its script, KH2Sora.MobHoldTick(f) once a tick,
 --   KH2Sora.MobLetGo(f) when it goes, however: nobody stays held
+-- An enemy that is gone while a player still flies in the hold it began (Rising Sun): haunts, below. MobGone is told at once, KH2Sora.Mobs() and the limit know it no more
 -- Whom they may aim at (MobSees comes after that): every living player who is not hidden from NPCs (notarget, ai_ignoreplayers), watching, in a vehicle, beaten, or in a boss's fight.
 -- Log: "MOB ..": spawn, gone, off, ERROR (one line; only the one with the error goes); kh2sora_debug_boss 1: each hit
 if not SERVER then return end
@@ -43,7 +44,7 @@ local cvIgnore
 local nameFeed -- (below)
 local M, S -- the loaded cores; sv_boss.lua's KH2Sora.BossShare
 local defs, handmade = {}, {}
-local mobs, nMobs = {}, 0 -- ent -> f
+local mobs, nMobs, nGhosts = {}, 0, 0 -- ent -> f; how many enemies, how many that are only there for a hold (haunts)
 local spots = {} -- whom any of them may aim at in this tick: id -> { player, place }
 local eyes, nEyes = {}, 0 -- every player in this tick: { player, place, d = u squared to the nearest enemy that is awake, f = that one }
 local order = {} -- the enemies of this tick
@@ -119,16 +120,17 @@ function KH2Sora.MobRegister(name, def, row) handmade[name] = MobGen.adopt(name,
 -- ------------------------------------------------------------------ there and gone
 function KH2Sora.MobFight(ent) return mobs[ent] end
 function KH2Sora.MobOf(ent) return mobs[ent] and mobs[ent].mob or nil end
-function KH2Sora.Mobs()
+function KH2Sora.Mobs(ghosts)
 	local out = {}
-	for ent, f in pairs(mobs) do out[ent] = f.mob end
+	for ent, f in pairs(mobs) do if ghosts or not f.ghost then out[ent] = f.mob end end
 	return out
 end
 
 local function forget(ent)
 	local f = mobs[ent]
 	if not f then return nil end
-	mobs[ent], nMobs = nil, nMobs - 1
+	mobs[ent] = nil
+	if f.ghost then nGhosts = nGhosts - 1 else nMobs = nMobs - 1 end
 	if KH2Sora.MobLetGo then
 		local ok, err = pcall(KH2Sora.MobLetGo, f)
 		if not ok then L("ERROR let go: %s", tostring(err)) end
@@ -140,18 +142,39 @@ local function tell(...) -- another addon's error is not ours: one line, nothing
 	local ok, err = pcall(hook.Run, ...)
 	if not ok then L("ERROR %s: %s", (...), tostring(err)) end
 end
+local function tellGone(ent, f) -- once for each
+	if f.told then return end
+	f.told = true
+	tell("KH2Sora.MobGone", ent, f.name, IsValid(f.killer) and f.killer or nil, f.group)
+end
 local function drop(ent)
 	local f = forget(ent)
 	if not f then return end
 	ent.kh2sora_done = true
 	ent:Remove()
-	tell("KH2Sora.MobGone", ent, f.name, IsValid(f.killer) and f.killer or nil, f.group)
+	tellGone(ent, f)
+end
+-- It is gone, but a player still flies in the hold it began (Rising Sun, core/mobrun.lua haunt): no enemy any more for anybody, but its script and its entity, which nobody sees, stay for
+-- that hold: his client finds the hold and the next command by it (NW2Entity kh2sora_mob). f.ghost -> does it stay
+local function haunts(ent, f)
+	if f.leaves or not M.MobRun.haunt(f.mob) then return false end
+	if not f.ghost then
+		f.ghost = true
+		nMobs = nMobs - 1; nGhosts = nGhosts + 1
+		M.BossObj.fade(f.run.boss, 0, 0)
+		tellGone(ent, f)
+	end
+	return true
 end
 hook.Add("EntityRemoved", "kh2sora_mob", function(ent) -- (the remover, a map cleanup)
 	local f = ent.kh2sora_mob and forget(ent)
-	if f then tell("KH2Sora.MobGone", ent, f.name, IsValid(f.killer) and f.killer or nil, f.group) end
+	if f then tellGone(ent, f) end
 end)
-local function dropAll() for ent in pairs(KH2Sora.Mobs()) do drop(ent) end end
+local function dropAll()
+	local all = {}
+	for ent in pairs(mobs) do all[#all + 1] = ent end
+	for _, ent in ipairs(all) do drop(ent) end
+end
 local LEAVE, LEAVE_MAX = 30, 300 -- KH2 frames: our own fade for a script without the act "leave" (DATA: all four have it, and it fades 30); the most that act may take (ours)
 function KH2Sora.MobRemove(ent, how)
 	local f = mobs[ent]
@@ -198,6 +221,7 @@ end
 function KH2Sora.MobSees(f, ply)
 	local id = ply:UserID()
 	local s = spots[id]
+	if f.hold and f.hold[id] and s then return true end -- (it has him, however far he flies)
 	if not f.struck[id] and far2(f, s and s[1] == ply and s[2] or ply:GetPos()) > (f.sees[id] and LOSE2 or REST2) then return false end
 	if KH2Sora.TownWorld and KH2Sora.TownApart(ply, f.ent) then return false end -- (another area of Twilight Town)
 	return true
@@ -216,6 +240,21 @@ local function shut(r)
 	shutAt.x, shutAt.y, shutAt.z, shutAt.r = ring.x, ring.y, ring.z, ring.r + r
 	return shutAt
 end
+
+-- who was hit is safe from every other attack for a while, whichever enemy makes it (EXE; core/bossrun.lua SAFE): one record a player, D-MOB-271
+local safe = {}
+local function hurting(p)
+	local now = p and p.GetMode and KH2Sora.AnimPick and KH2Sora.AnimPick.mode_name(p:GetMode())
+	return S.HURT_MODES[now or ""] or false
+end
+local function agesafe()
+	if next(safe) == nil then return end
+	local who = {}
+	for i = 1, nEyes do who[eyes[i][1]:UserID()] = eyes[i][1] end
+	for id in pairs(safe) do if not who[id] then safe[id] = nil end end
+	M.BossRun.age_targets(safe, FrameTime() * M.Clock.GFR_PER_SECOND, function(id) return hurting(who[id]) end)
+end
+share.safe = safe -- tests
 
 -- is it (pos, u) in the ring of a boss's fight, with the body of this kind: no enemy may come there. sv_mobtown.lua asks before it makes a group
 function KH2Sora.MobShut(pos, name)
@@ -285,7 +324,7 @@ function KH2Sora.MobSpawn(name, pos, yaw, by, opt)
 		return nil, "nobuild"
 	end
 	local costs = {}
-	for _, f in pairs(mobs) do costs[#costs + 1] = f.cost end
+	for _, f in pairs(mobs) do if not f.ghost then costs[#costs + 1] = f.cost end end
 	if not MobCap.may(costs, d.cost, cvLimit and cvLimit:GetInt() or 50) then return nil, "full" end
 	load()
 	local ent = ents.Create("kh2sora_mob")
@@ -303,7 +342,7 @@ function KH2Sora.MobSpawn(name, pos, yaw, by, opt)
 		ent:Remove()
 		return nil, "ring"
 	end
-	local world, ring = KH2Sora.MobWorld(M.MobWorld, pos, function() return shut(wide) end)
+	local world, ring = KH2Sora.MobWorld(M.MobWorld, pos, function() return shut(wide) end, d.mob)
 	ent.kh2sora_setup = true
 	ent:SetBossName(name)
 	ent:SetPos(pos)
@@ -324,11 +363,8 @@ function KH2Sora.MobSpawn(name, pos, yaw, by, opt)
 		face = function(id) local p = plyOf(f, id); return p and p.GetYaw and -math.rad(p:GetYaw()) or nil end,
 		star = function(id) local p = plyOf(f, id); return p ~= nil and KH2Sora.HurtStar ~= nil and KH2Sora.HurtStar(p) or false end,
 		air = function(id) local p = plyOf(f, id); return p ~= nil and KH2Sora.InAir ~= nil and KH2Sora.InAir(p) or false end,
-		hurting = function(id)
-			local p = plyOf(f, id)
-			local now = p and p.GetMode and KH2Sora.AnimPick and KH2Sora.AnimPick.mode_name(p:GetMode())
-			return S.HURT_MODES[now or ""] or false
-		end,
+		hurting = function(id) return hurting(plyOf(f, id)) end,
+		tgt = safe,
 		form = function(h)
 			local p = f.run and plyOf(f, M.BossFight.id_of(f.run.fight, h))
 			return p and p.GetKS_form and p:GetKS_form() or 0
@@ -338,6 +374,14 @@ function KH2Sora.MobSpawn(name, pos, yaw, by, opt)
 			return M.Forms.param(p and p.GetKS_form and p:GetKS_form() or 0, "turnSpeed") or M.Params.turnSpeed.value
 		end,
 		held_step = function(id, ...) return S.heldStep(f, id, ...) end,
+		-- (only the kind whose script asks whom he is locked on to: Rising Sun flies there first, DATA M_EX760.bdx)
+		lock = d.mob.cmds and d.mob.cmds[M.BossCmd.GOES_ON] and function(id)
+			local p = plyOf(f, id)
+			local g = p and p.GetLockTarget and mobs[p:GetLockTarget()]
+			if not g or g.ghost or not KH2Sora.MobUp(g.ent) then return nil end
+			local x, y, z = M.BossObj.aim(g.run.boss)
+			return M.Ring.from_gmod(ring, M.Ring.to_gmod(g.ring, x, y, z))
+		end or nil,
 	})
 	if not ok then
 		L("ERROR %s spawn: %s", name, tostring(mob))
@@ -384,10 +428,11 @@ local function roused(f, now)
 		end
 	end
 end
--- may its script stand still now: it has been shown, on the ground, nothing begun, in its idle motion (0; after IDLE frames without it in any)
+-- may its script stand still now: it has been shown, on the ground (one that flies for good: in the air, not thrown), nothing begun, in its idle motion (0; after IDLE frames without it in any)
 local function calm(f)
 	local b = f.run.boss
-	if not f.frame or f.leaves or f.hold and next(f.hold) or M.MobRun.state(f.mob) ~= "on" or M.BossObj.is_air(b) or b.root_air or b.attach or next(f.run.fight.attacks) then return false end
+	local up = M.BossObj.is_air(b) and not (f.def.mob.fly and b.flying and not b.flying.stop and not M.BossObj.in_air(b))
+	if not f.frame or f.leaves or f.hold and next(f.hold) or M.MobRun.state(f.mob) ~= "on" or up or b.root_air or b.attach or next(f.run.fight.attacks) then return false end
 	return b.motion.slot == 0 and b.motion.blend <= 0 and not b.act_th or f.lone > MobView.IDLE
 end
 local function rests(f, now)
@@ -452,7 +497,7 @@ local function think(ent, f, now)
 		KH2Sora.MobBlades(f)
 		M.BossRun.end_frame(run)
 		if f.leaves then f.leaves = f.leaves - 1 end
-		if M.MobRun.state(mob) == "gone" or f.leaves and f.leaves < 0 then
+		if M.MobRun.state(mob) == "gone" and not haunts(ent, f) or f.leaves and f.leaves < 0 then
 			S.flushEvents(ent)
 			return drop(ent)
 		end
@@ -487,14 +532,27 @@ local function think(ent, f, now)
 	end
 end
 
+-- Whoever sees a player whom an enemy flies about (Rising Sun) needs that enemy too: he is drawn on its clock (cl_boss.lua BossHold), and an entity out of a client's sight stands still there
+hook.Add("SetupPlayerVisibility", "kh2sora_mob", function()
+	for ent, f in pairs(mobs) do
+		if f.hold and next(f.hold) and IsValid(ent) then
+			for id in pairs(f.hold) do
+				local p = f.ply[id]
+				if IsValid(p) and p:GetNW2Int("kh2sora_capwalk", 0) == 2 then AddOriginToPVS(ent:GetPos() + Vector(0, 0, 40)) end
+			end
+		end
+	end
+end)
+
 hook.Add("Think", "kh2sora_mob", function()
-	if nMobs == 0 then return end
+	if nMobs + nGhosts == 0 then return end
 	if not on() then return dropAll() end
 	targets()
 	local now, list = CurTime(), order
 	for i = #list, 1, -1 do list[i] = nil end
 	for ent in pairs(mobs) do list[#list + 1] = ent end -- (they come and go meanwhile)
 	measure(list)
+	agesafe()
 	for _, ent in ipairs(list) do
 		local f = mobs[ent]
 		if f and f.wake and now >= f.wake then

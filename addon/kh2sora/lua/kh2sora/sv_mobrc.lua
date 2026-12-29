@@ -19,14 +19,51 @@ local BLANK = { fight = { f = {} } } -- a run in which nobody is offered anythin
 
 local told = {} -- id -> { p, ent = what his kh2sora_mob is, was, wasAt = the one before, new = since when he has one at all, cam = the camera text an enemy put on him }
 local book = {} -- id -> his offer as it was sent last (KH2Sora.BossShare.offers' f.offer, one for all enemies)
+local NOTHING, AGAIN = "0,0,0,0,0", "again" -- in the book: he was told that there is none; what there is now is to be said, whatever it is
 local used = nil -- the cores MobRc has
+local room = {} -- core/mobrun.lua MobRun.room
 
 local function cores()
-	if used ~= share.M then used = share.M; MobRc.use(used) end
+	if used ~= share.M then
+		used = share.M
+		MobRc.use(used)
+		used.MobRun.room = room
+	end
 	return share.M, share.S
 end
 local function stands(p) return IsValid(p) and p:Alive() and not (KH2Sora.DownT0 and KH2Sora.DownT0(p) > 0) end
 local function may(p) return stands(p) and KH2Sora.IsSora(p) and not KH2Sora.MobSpares(p) end
+-- what one enemy asks about the server's others (core/mobrun.lua room)
+function room.taken(mob, id)
+	local f = mob.ent and mobs[mob.ent]
+	if not f then return nil end
+	local p = f.ply[id]
+	if IsValid(p) and not may(p) then return true end
+	return MobRc.taken(mobs, f, id)
+end
+function room.others(mob, x, y, z, r)
+	local f, M, out = mob.ent and mobs[mob.ent], share.M, {}
+	if not f then return out end
+	local function place(g)
+		local p = g.run.boss.pos
+		return M.Ring.from_gmod(f.ring, M.Ring.to_gmod(g.ring, p.x, p.y, p.z))
+	end
+	for ent, g in pairs(mobs) do
+		if g ~= f and KH2Sora.MobUp(ent) then
+			local ax, ay, az = place(g)
+			local d = (ax - x) ^ 2 + (ay - y) ^ 2 + (az - z) ^ 2
+			if d <= r * r then
+				out[#out + 1] = { key = g, obj = g.run.boss, d = d, place = function()
+					if mobs[ent] ~= g or not KH2Sora.MobUp(ent) then return nil end
+					local bx, by, bz = place(g)
+					return bx, by, bz, g.run.boss.dir
+				end }
+			end
+		end
+	end
+	table.sort(out, function(a, b) return a.d < b.d end)
+	return out
+end
 local function has(t, k) return t ~= nil and next(t) ~= nil and (k == nil or t[k] ~= nil) end
 
 local function camOff(t)
@@ -59,6 +96,7 @@ local function free(f, id, stay)
 	local M, S = cores()
 	local p = f.ply[id]
 	M.BossRun.let_go(f.run, id)
+	if f.duel and f.duel.id == id then f.duel = nil end
 	S.holdMarks(f, math.max(f.stamp or 0, CurTime()))
 	if stay then
 		f.hold[id], f.at[id] = nil, nil
@@ -73,13 +111,23 @@ local function free(f, id, stay)
 end
 
 function KH2Sora.MobHoldFrame(f, evs, ft)
-	local _, S = cores()
+	local M, S = cores()
+	f.run.ent = f.ent -- (whose windows these are: BossRun.capture_hits)
 	S.holdMarks(f, ft)
 	S.camMarks(f, evs, ft)
 	for _, e in ipairs(evs) do
 		if e[1] == "screen" then
 			f.white = f.white or {}
 			f.white[#f.white + 1] = { e[2], ft, e[3] or 0, who = e.who }
+		elseif e[1] == "freeze" then -- (once each, core/bdxcall/mob.lua 6,46 / 6,47; a duel that is broken off ends by itself: MobRc.duel)
+			local id = e[2] and e[2] ~= 0 and (e.id or M.BossRun.holding(f.run))
+			f.duel = id and { id = id, at = f.run.frames } or nil
+		elseif e[1] == "pattack" then -- an attack of the player's that its script makes: whom it holds, or held last
+			local fight = f.run.fight
+			local id = e.id or fight.captured and M.BossFight.id_of(fight, fight.captured)
+			local p = id and M.BossFight.is_in(fight, id) and share.plyOf(f, id)
+			e[7] = e[7] or e.h
+			if p and KH2Sora.MobScriptAttack then KH2Sora.MobScriptAttack(f, p, e) end
 		end
 	end
 end
@@ -98,8 +146,24 @@ function KH2Sora.MobHoldTick(f)
 	end
 end
 
+-- who stands still for a duel: its script's frames (core/mobrun.lua still), and its effects on every screen (cl_bossfx.lua)
+local function stills()
+	local some = false
+	for _, f in pairs(mobs) do if f.duel or f.mob.frozen then some = true break end end
+	if not some then return end
+	for ent, on in pairs(MobRc.stills(mobs)) do
+		local f = mobs[ent]
+		if on ~= (f.mob.frozen ~= nil) then
+			share.M.MobRun.still(f.mob, on)
+			ent:SetNW2Bool("kh2sora_still", on)
+		end
+	end
+end
+
 function KH2Sora.MobLetGo(f)
 	local S = KH2Sora.BossShare
+	if share.M then share.M.MobRun.forget(f.mob) end
+	f.duel = nil
 	local was = {}
 	for id in pairs(f.hold or {}) do was[#was + 1] = id end
 	local ok, err = pcall(S.holdsClear, f)
@@ -138,13 +202,19 @@ local function choose()
 	for _, p in ipairs(player.GetAll()) do
 		if may(p) then local id = p:UserID(); ids[#ids + 1] = id; who[id] = p end
 	end
+	stills()
 	local out = MobRc.offers(mobs, ids)
 	for _, id in ipairs(ids) do
 		local p, o = who[id], out[id]
 		point(p, o and o[1] or MobRc.beside(mobs, id))
-		local t = told[id]
-		if t and t.new and CurTime() - t.new > SETTLE then t.new = nil; book[id] = nil end -- (said again if there is one)
-		speak(p, o and (o.held or o[2] ~= 0) and mobs[o[1]].run or BLANK)
+		local t, run = told[id], o and (o.held or o[2] ~= 0) and mobs[o[1]].run or BLANK
+		if t and t.new and CurTime() - t.new > SETTLE then
+			t.new = nil
+			-- said again, or that it is over if it ended in this very moment. Never an empty book for who has been told something: it reads "he was told nothing",
+			-- and then its end is not said and it stays on his screen for good
+			if book[id] and book[id] ~= NOTHING then book[id] = AGAIN end
+		end
+		speak(p, run)
 	end
 	for id, t in pairs(told) do
 		if not IsValid(t.p) then told[id], book[id] = nil, nil

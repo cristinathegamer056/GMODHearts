@@ -315,7 +315,7 @@ void Model(string outPath) {
 //           the root move of sora_motion.bin (translation + yaw relative to frame 0) taken out: drawn at the entity,
 //           which the runtime moves by that same root delta, it lands where KH2 draws it.
 System.Numerics.Matrix4x4 RootAt(Slot s, int f) =>
-    System.Numerics.Matrix4x4.CreateRotationY(s.Eval(4, s.Start + f)) *
+    WinTrig.RotY(s.Eval(4, s.Start + f)) *
     System.Numerics.Matrix4x4.CreateTranslation(s.Eval(6, s.Start + f), s.Eval(7, s.Start + f), s.Eval(8, s.Start + f));
 
 // (s58 helper GOOFYSHIELD) PARTYBAKE_SEEK=1: start each slot's emu at its FrameStart (Slot.Start, GFR) instead of 0.
@@ -431,8 +431,8 @@ void KbInfo() {
     var M = anb.GetAnimProvider(new MemoryStream(File.ReadAllBytes(mdlxPath))).ProvideMatrices(0);
     Console.WriteLine($"sora bones {sora.Bones.Count}, matrices {M.Length}");
     System.Numerics.Matrix4x4 Loc(OpenKh.Kh2.Models.ModelCommon.Bone b) =>
-        System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * System.Numerics.Matrix4x4.CreateRotationX(b.RotationX) *
-        System.Numerics.Matrix4x4.CreateRotationY(b.RotationY) * System.Numerics.Matrix4x4.CreateRotationZ(b.RotationZ) *
+        System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * WinTrig.RotX(b.RotationX) *
+        WinTrig.RotY(b.RotationY) * WinTrig.RotZ(b.RotationZ) *
         System.Numerics.Matrix4x4.CreateTranslation(b.TranslationX, b.TranslationY, b.TranslationZ);
     var W = new System.Numerics.Matrix4x4[sora.Bones.Count];
     for (int b = 0; b < W.Length; b++) W[b] = Loc(sora.Bones[b]) * (sora.Bones[b].ParentIndex >= 0 ? W[sora.Bones[b].ParentIndex] : System.Numerics.Matrix4x4.Identity);
@@ -676,8 +676,8 @@ void Obj(string modelPath, string posePath, int slot, int frame, string outPath)
 // ------------------------------------------------------------------------------------------- bind pose + ragdoll map
 // KH2 bone local matrix (row vectors): S * Rx * Ry * Rz * T, as Kh2AnimEmu composes the skeleton.
 System.Numerics.Matrix4x4 BoneLocal(OpenKh.Kh2.Models.ModelCommon.Bone b) =>
-    System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * System.Numerics.Matrix4x4.CreateRotationX(b.RotationX) *
-    System.Numerics.Matrix4x4.CreateRotationY(b.RotationY) * System.Numerics.Matrix4x4.CreateRotationZ(b.RotationZ) *
+    System.Numerics.Matrix4x4.CreateScale(b.ScaleX, b.ScaleY, b.ScaleZ) * WinTrig.RotX(b.RotationX) *
+    WinTrig.RotY(b.RotationY) * WinTrig.RotZ(b.RotationZ) *
     System.Numerics.Matrix4x4.CreateTranslation(b.TranslationX, b.TranslationY, b.TranslationZ);
 
 List<OpenKh.Kh2.Models.ModelCommon.Bone> SoraBones() {

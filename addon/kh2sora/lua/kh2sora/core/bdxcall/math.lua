@@ -10,8 +10,9 @@
 -- Angles in radians, yaw = atan2(x, z); frametime = 60 Hz frames this step (1 in normal play).
 -- ctx.fight: rng = the random state (a seed number; KH2 keeps one for the whole game), frametime (default 1),
 -- debug = log the script's put* lines as "BDX say ..." (the caller sets it from kh2sora_debug_boss).
-local BdxVM
-if include then BdxVM = include("kh2sora/core/bdxvm.lua") else BdxVM = require("kh2sora.core.bdxvm") end
+local BdxVM, MobRows
+if include then BdxVM, MobRows = include("kh2sora/core/bdxvm.lua"), include("kh2sora/core/mobrows.lua")
+else BdxVM, MobRows = require("kh2sora.core.bdxvm"), require("kh2sora.core.mobrows") end
 local bit = bit or require("bit")
 local band, rshift = bit.band, bit.rshift
 local f2b, b2f, peek, poke = BdxVM.f2b, BdxVM.b2f, BdxVM.peek, BdxVM.poke
@@ -37,12 +38,16 @@ local function setv(vm, a, x, y, z, w)
 end
 -- KH2 zeroes a NaN part of an input vector in place before using it
 local function clean(vm, a)
-	for i = 0, 12, 4 do
-		local v = rd(vm, a + i)
-		if v ~= v then poke(vm, a + i, 0) end
-	end
-	return getv(vm, a)
+	local x, y, z, w = getv(vm, a)
+	if x ~= x then poke(vm, a, 0); x = 0 end
+	if y ~= y then poke(vm, a + 4, 0); y = 0 end
+	if z ~= z then poke(vm, a + 8, 0); z = 0 end
+	if w ~= w then poke(vm, a + 12, 0); w = 0 end
+	return x, y, z, w
 end
+-- the answer of a call that is asked every frame: one table for all of them, read at once (core/bdxvm.lua syscall) and never kept
+local ANSWER = {}
+local function one(v) ANSWER[1] = v; return ANSWER end
 local function f(v) return b2f(f2b(v)) end -- round to float32
 local function norm3(x, y, z)
 	local l = math.sqrt(x * x + y * y + z * z)
@@ -88,6 +93,19 @@ local function heap(vm)
 	return h
 end
 
+-- another enemy, one of another machine, that a call here has given a handle (core/bdxcall/battle.lua far_handle): that object while it is there | nil
+function M.far(ctx, h)
+	local o = ctx and ctx.far and ctx.far.by[h]
+	return o and not o.left and o or nil
+end
+
+-- which ordinary enemy's fight this is: by its sheet, each kind has one of its own (core/mobrows.lua) -> row, name | nil (a boss)
+function M.kind(ctx)
+	if not (ctx and ctx.world and ctx.world.mob) then return nil end
+	local sheet = ctx.fight and ctx.fight.sheet_row
+	for name, r in pairs(MobRows.ROWS) do if r.sheet == sheet then return r, name end end
+end
+
 -- a heap block of n bytes (16-aligned), its address; also the battle calls' blocks (teamwork_alloc)
 function M.alloc(vm, bytes)
 	local h = heap(vm)
@@ -129,7 +147,7 @@ local DEFS = {
 	{ 0, 2, "EXE", function(vm, a, ctx) say(vm, ctx, cstr(vm, a[1])) end }, -- puts(label)
 	{ 0, 24, "EXE", function(vm, a, ctx) say(vm, ctx, cstr(vm, a[2]) .. " " .. a[1]) end }, -- stputi
 	-- frametime: the game's step in 60 Hz frames x game speed, at most 6 (EXE set by EXE)
-	{ 0, 3, "EXE", function(vm, a, ctx) return { f2b(ft(ctx)) } end },
+	{ 0, 3, "EXE", function(vm, a, ctx) return one(f2b(ft(ctx))) end },
 	{ 0, 23, "EXE", function(vm, a) return { f2b(math.abs(b2f(a[1]))) } end }, -- absf
 	{ 0, 43, "EXE", function(vm, a) -- fixrad: not finite -> 0, else wrapped
 		local v = b2f(a[1])
@@ -140,30 +158,30 @@ local DEFS = {
 		local x, y, z, w = clean(vm, a[1])
 		local p, q, r, s = clean(vm, a[2])
 		setv(vm, slot("add"), x + p, y + q, z + r, w + s)
-		return { slot("add") }
+		return one(slot("add"))
 	end },
 	{ 0, 5, "EXE", function(vm, a) -- vector_sub(a, b): a - b, all 4
 		local x, y, z, w = clean(vm, a[1])
 		local p, q, r, s = clean(vm, a[2])
 		setv(vm, slot("sub"), x - p, y - q, z - r, w - s)
-		return { slot("sub") }
+		return one(slot("sub"))
 	end },
 	{ 0, 6, "EXE", function(vm, a) -- vector_len(v): |xyz|
 		local x, y, z = getv(vm, a[1])
-		return { f2b(math.sqrt(x * x + y * y + z * z)) }
+		return one(f2b(math.sqrt(x * x + y * y + z * z)))
 	end },
 	{ 0, 7, "EXE", function(vm, a) -- vector_normalize(v): in place, length into w, answers the length
 		local x, y, z = getv(vm, a[1])
 		local nx, ny, nz, l = norm3(x, y, z)
 		setv(vm, a[1], nx, ny, nz, l)
-		return { f2b(l) }
+		return one(f2b(l))
 	end },
 	{ 0, 13, "EXE", function(vm, a) -- vector_roty(v, ang): about +y, +x by pi/2 -> -z (EXE)
 		local x, y, z, w = clean(vm, a[1])
 		local t = wrap(b2f(a[2]))
 		local s, c = math.sin(t), math.cos(t)
 		setv(vm, slot("roty"), c * x + s * z, y, c * z - s * x, w)
-		return { slot("roty") }
+		return one(slot("roty"))
 	end },
 	{ 0, 68, "EXE", function(vm, a) -- vector_rotx(v, ang): about +x, +y by pi/2 -> +z (EXE)
 		local x, y, z, w = clean(vm, a[1])
@@ -186,7 +204,7 @@ local DEFS = {
 		local x, y, z, w = clean(vm, a[1])
 		local k = b2f(a[2])
 		setv(vm, slot("mul"), x * k, y * k, z * k, w * k)
-		return { slot("mul") }
+		return one(slot("mul"))
 	end },
 	{ 0, 42, "EXE", function(vm, a) -- vector_atan_xz(v): yaw = atan2(x, z)
 		local x, _, z = clean(vm, a[1])
@@ -242,7 +260,7 @@ local DEFS = {
 		return { math.floor(s / math.floor((n - 1 + 4294967296) / n)) }
 	end },
 	{ 0, 17, "EXE", function(vm, a, ctx) -- random_getf(k): k x [0, 1)
-		return { f2b(unit_rand(ctx) * b2f(a[1])) }
+		return one(f2b(unit_rand(ctx) * b2f(a[1])))
 	end },
 	{ 0, 18, "EXE", function(vm, a, ctx) -- random_range(lo, hi): lo + (hi - lo) x [0, 1)
 		local u = unit_rand(ctx)

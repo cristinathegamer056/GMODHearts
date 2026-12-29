@@ -214,6 +214,7 @@ check.run("overlap_skips: a hull that starts inside an actor, or (propoverlap on
 	check.eq(M.overlap_skips("actor", true), true)
 	check.eq(M.overlap_skips("physics", true), true, "a blocked thrown crate left overlapping Sora")
 	check.eq(M.overlap_skips("physics", false), false, "propoverlap 0: the old rule")
+	check.eq(M.overlap_skips("door", true), true, "a door that swung into him (a player's film, 2026-12-28)"); check.eq(M.overlap_skips("door", false), false)
 	check.eq(M.overlap_skips("world", true), false)
 	check.eq(M.overlap_skips("other", true), false)
 	check.eq(M.overlap_skips(nil, true), false)
@@ -230,10 +231,11 @@ check.run("prop_kind: only free physics props count (both realms: class + movety
 	check.eq(M.prop_kind("prop_physics", false, false), "other", "not moving by physics (e.g. parented): solid")
 	check.eq(M.prop_kind("prop_vehicle_jeep", true, true), "other")
 	check.eq(M.prop_kind("prop_physics", true, true), "other", "a vehicle")
-	for _, c in ipairs({ "prop_dynamic", "prop_door_rotating", "func_door", "func_door_rotating", "func_brush",
+	for _, c in ipairs({ "prop_dynamic", "func_door", "func_brush",
 		"func_movelinear", "func_tracktrain", "func_breakable", "prop_ragdoll", "gmod_button" }) do
 		check.eq(M.prop_kind(c, true, false), "other", c)
 	end
+	for _, c in ipairs({ "prop_door_rotating", "func_door_rotating" }) do check.eq(M.prop_kind(c, false, false), "door"); check.eq(M.prop_kind(c, true, false), "door") end
 	check.eq(M.prop_kind(nil, true, false), "other")
 end)
 

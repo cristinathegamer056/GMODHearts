@@ -166,53 +166,98 @@ local KEYS = { [KEY_UP] = "up", [KEY_W] = "up", [KEY_DOWN] = "down", [KEY_S] = "
 	[KEY_RIGHT] = "right", [KEY_D] = "right", [KEY_ENTER] = "confirm", [KEY_PAD_ENTER] = "confirm", [KEY_SPACE] = "confirm",
 	[KEY_BACKSPACE] = "cancel", [KEY_Q] = "l1", [KEY_E] = "r1" }
 
--- the look is ours (GUESS): KH2's item page is camp-menu art, which comes with HUD H4's page drawing
-local BACK, FRAME, ROW, SEL = Color(8, 14, 40, 235), Color(120, 150, 230), Color(30, 42, 92, 220), Color(70, 104, 200, 240)
-local TEXT, GREY = Color(235, 240, 255), Color(150, 160, 190)
-local fontH = 0
-local function fonts(h)
-	if h == fontH then return end
-	fontH = h
-	surface.CreateFont("kh2sora_items", { font = "Verdana", size = math.max(12, math.floor(h / 36)), weight = 700, extended = true })
-	surface.CreateFont("kh2sora_items_small", { font = "Verdana", size = math.max(10, math.floor(h / 54)), weight = 500, extended = true })
-end
+-- the look: KH2's menu, drawn with the settings screen's pieces (KH2Sora.SetDraw, cl_setmenu.lua: KH2's camp sheet and letters, or its plain look
+-- where the build has none); the places are ours. All in 1920 x 1080 units, in the middle of the screen
+local ROW_X, ROW_Y, ROW_W, ROW_H, ROW_STEP = 190, 200, 900, 64, 80
+local WHITE, YELLOW, GOLD, DIM, SOFT, WARN = { 230, 230, 230 }, { 255, 255, 0 }, { 255, 215, 90 }, { 130, 130, 130 }, { 200, 205, 225 }, { 255, 170, 90 }
+local BLUE, C_ROW, C_ON, C_GREY = { 120, 190, 255 }, { 0, 44, 84, 225 }, { 0, 96, 40, 240 }, { 50, 50, 56, 225 }
+local PLATES = { items = { 600, 330 }, kb = { 950, 330 } } -- the two names above: x, width
 
-local function geometry(w, h)
-	local rh = math.floor(h / 18)
-	local pw = math.floor(h * 0.62)
-	local ph = rh * (Items.SLOTS + 3)
-	return math.floor((w - pw) / 2), math.floor((h - ph) / 2), pw, ph, rh
-end
-
-local function rowAt(p)
+local function rowAt(p) -- the row under the mouse | nil, the tab under it
+	local w, h = p:GetSize()
 	local x, y = p:CursorPos()
-	local px, py, pw, _, rh = geometry(p:GetSize())
-	local i = math.floor((y - py) / rh)
-	if x < px or x > px + pw then return nil end
-	return i >= 1 and i <= Items.SLOTS and i or nil, i == 0 and (x < px + pw / 2 and "items" or "kb") or nil
+	local s = math.min(w / 1920, h / 1080)
+	x, y = (x - (w - 1920 * s) / 2) / s, (y - (h - 1080 * s) / 2) / s
+	for tab, t in pairs(PLATES) do
+		if y >= 24 and y <= 102 and x >= t[1] and x <= t[1] + t[2] then return nil, tab end
+	end
+	local i = math.floor((y - ROW_Y) / ROW_STEP) + 1
+	return x >= ROW_X and x <= ROW_X + ROW_W and i >= 1 and i <= Items.SLOTS and i or nil
 end
 
-local HELD = Color(255, 214, 110)
-local function paintKeyblades(x, y, pw, rh)
-	local me = LocalPlayer()
-	local held, locked = IsValid(me) and KH2Sora.HeldKeyblade(me) or "00", kbLocked()
+local function does(r) -- what an item gives, in words, out of its own row
+	local what = r.hp and r.mp and "HP and MP" or r.hp and "HP" or "MP"
+	local much = r.value >= 100 and "all your " .. what or r.value .. "% of your " .. what
+	return "Gives back " .. much .. "." .. (r.mega and " Your friends get it too." or "")
+end
+
+local function row(D, i, on, grey)
+	local y = ROW_Y + (i - 1) * ROW_STEP
+	D.pill(ROW_X, y, ROW_W, ROW_H, on and C_ON or grey and C_GREY or C_ROW)
+	if on then D.glove(ROW_X - 100, y - 3) end
+	return y + 13
+end
+
+local function paintItems(D)
 	for i = 1, Items.SLOTS do
-		local n = ed.top + i - 1
-		local r = ed.kbrows[n]
+		local r, on = Items.ROWS[ed.list[i]], i == ed.cur
+		local y = row(D, i, on, not r)
+		D.say(ROW_X + 40, y, tostring(i), BLUE, 0.7)
+		D.say(ROW_X + 110, y, r and r.name or "---", on and YELLOW or r and WHITE or DIM, 0.74)
+		if on then D.say(ROW_X + ROW_W - 40, y, "<  >", YELLOW, 0.7, "right") end
+	end
+	local r = Items.ROWS[ed.list[ed.cur]]
+	D.say(1210, 206, "Slot " .. ed.cur, BLUE, 0.6)
+	D.say(1210, 250, r and r.name or "Empty", GOLD, 0.95)
+	for i, t in ipairs(D.wrap(r and does(r) or "Nothing is in this slot.", 0.7, 570, 4)) do D.say(1210, 290 + i * 44, t, WHITE, 0.7) end
+	return "Your slots are filled like this from your next respawn."
+end
+
+local function paintKeyblades(D)
+	local me = LocalPlayer()
+	local held, locked, n = IsValid(me) and KH2Sora.HeldKeyblade(me) or "00", kbLocked(), #ed.kbrows
+	for i = 1, Items.SLOTS do
+		local r = ed.kbrows[ed.top + i - 1]
 		if r then
-			local ry, has = y + rh * i, r.set == held
-			draw.RoundedBox(4, x + rh * 0.4, ry + 2, pw - rh * 0.8, rh - 4, n == ed.kb and SEL or ROW)
-			draw.SimpleText(r.name, "kh2sora_items", x + rh * 0.8, ry + rh / 2, has and HELD or locked and GREY or TEXT, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-			draw.SimpleText(string.format("%sStrength %d   Magic %d", has and "In hand     " or "", r.str, r.mag), "kh2sora_items_small", x + pw - rh * 0.8,
-				ry + rh / 2, has and HELD or GREY, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+			local on, has = ed.top + i - 1 == ed.kb, r.set == held
+			local y = row(D, i, on, locked and not has)
+			local right = has and D.width("In hand", 0.58) + 60 or 40
+			D.say(ROW_X + 40, y, D.fit(r.name, 0.74, ROW_W - 60 - right), on and YELLOW or has and GOLD or locked and DIM or WHITE, 0.74)
+			if has then D.say(ROW_X + ROW_W - 40, y + 5, "In hand", GOLD, 0.58, "right") end
 		end
 	end
+	if n > Items.SLOTS then
+		local all = Items.SLOTS * ROW_STEP - (ROW_STEP - ROW_H)
+		D.pill(1106, ROW_Y, 12, all, { 0, 0, 60 })
+		D.pill(1106, ROW_Y + all * (ed.top - 1) / n, 12, all * Items.SLOTS / n, BLUE)
+	end
 	local r = ed.kbrows[ed.kb]
-	local abil = r and not tonumber(r.label) and r.label ~= "" and "     Ability: " .. r.label or ""
-	draw.SimpleText(string.format("%d of %d%s", ed.kb, #ed.kbrows, abil), "kh2sora_items_small", x + pw / 2, y + rh * (Items.SLOTS + 1.5), TEXT,
-		TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-	draw.SimpleText(locked and "The host gives everyone the same Keyblade." or "Up / Down: Keyblade   Left / Right: page   Confirm: hold it   Cancel: close",
-		"kh2sora_items_small", x + pw / 2, y + rh * (Items.SLOTS + 2.3), GREY, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+	if r then
+		D.say(1210, 206, ed.kb .. " of " .. n, BLUE, 0.6)
+		D.say(1210, 250, D.fit(r.name, 0.95, 580), GOLD, 0.95)
+		for i, t in ipairs({ { "Strength", r.str }, { "Magic", r.mag } }) do
+			D.say(1210, 290 + i * 54, t[1], WHITE, 0.74)
+			D.say(1770, 290 + i * 54, tostring(t[2]), YELLOW, 0.74, "right")
+		end
+		if r.label ~= "" and not tonumber(r.label) then
+			D.rect(1210, 466, 560, 2, { 60, 90, 200 })
+			D.say(1210, 486, "Ability", BLUE, 0.6)
+			D.say(1210, 526, D.fit(r.label, 0.8, 570), WHITE, 0.8)
+		end
+	end
+	return locked and "The host gives everyone the same Keyblade." or "The Keyblade you choose is in your hand at once.", locked
+end
+
+local NAMES = { ps = { "Circle", "Cross" }, xbox = { "B", "A" } }
+local function keysShown(kb) -- the lines at the bottom left: a button, what it does
+	local dev = Glyph.device(KH2Sora.InputDevice, KH2Sora.PadName and KH2Sora.PadName())
+	local tabs = TABS[dev] or TABS.ps
+	if dev == "kb" then
+		return { { "Arrows", kb and "Move, page" or "Slot, item" }, { "Enter", kb and "Hold it" or "Next item" }, { "Esc", kb and "Close" or "Save, close" } }, tabs
+	end
+	local cv, n = GetConVar(KH2Sora.LAYOUT_CVAR or "kh2sora_layout"), NAMES[dev] or NAMES.ps
+	local yes = Btn.roles(cv and cv:GetString() or nil).confirm == 0x0002 and 1 or 2 -- (0x0002 = the right one of the four)
+	return { { "D-pad", kb and "Move, page" or "Slot, item" }, { n[yes], kb and "Hold it" or "Next item" }, { n[3 - yes], kb and "Close" or "Save, close" } }, tabs
 end
 
 local function makePanel()
@@ -240,36 +285,30 @@ local function makePanel()
 	end
 	function p:OnMouseWheeled(d) press({ up = d > 0, down = d < 0 }, "key") end
 	function p:Paint(w, h)
-		if not ed then return end
-		fonts(h)
-		local x, y, pw, ph, rh = geometry(w, h)
-		draw.RoundedBox(8, x - 2, y - 2, pw + 4, ph + 4, FRAME)
-		draw.RoundedBox(8, x, y, pw, ph, BACK)
+		local D = KH2Sora.SetDraw
+		if not ed or not D then return end
+		D.begin(w, h)
 		IM.tabs(ed, KH2Sora.ItemsOn(), kbOn())
 		local kb = ed.tab == "kb"
+		local keys, tabs = keysShown(kb)
+		D.backdrop(w, h, "MENU")
 		if ed.items and ed.kbs then
-			draw.RoundedBox(4, x + (kb and pw / 2 or rh * 0.4), y + 4, pw / 2 - rh * 0.4, rh - 6, SEL)
-			draw.SimpleText("Items", "kh2sora_items", x + pw * 0.27, y + rh * 0.5, kb and GREY or TEXT, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-			draw.SimpleText("Keyblades", "kh2sora_items", x + pw * 0.73, y + rh * 0.5, kb and TEXT or GREY, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-			local keys = TABS[Glyph.device(KH2Sora.InputDevice, KH2Sora.PadName and KH2Sora.PadName())]
-			draw.SimpleText(keys[1], "kh2sora_items_small", x + rh * 0.7, y + rh * 0.5, TEXT, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-			draw.SimpleText(keys[2], "kh2sora_items_small", x + pw - rh * 0.7, y + rh * 0.5, TEXT, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+			D.say(585, 44, tabs[1], GOLD, 0.62, "right")
+			D.plate(PLATES.items[1], PLATES.items[2], "Items", kb)
+			D.plate(PLATES.kb[1], PLATES.kb[2], "Keyblades", not kb)
+			D.say(1290, 44, tabs[2], GOLD, 0.62)
 		else
-			draw.SimpleText(kb and "Keyblades" or "Items", "kh2sora_items", x + rh * 0.5, y + rh * 0.5, TEXT, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+			D.plate(PLATES.items[1], PLATES.items[2], kb and "Keyblades" or "Items")
 		end
-		if kb then return paintKeyblades(x, y, pw, rh) end
-		for i = 1, Items.SLOTS do
-			local ry, on = y + rh * i, i == ed.cur
-			local r = Items.ROWS[ed.list[i]]
-			draw.RoundedBox(4, x + rh * 0.4, ry + 2, pw - rh * 0.8, rh - 4, on and SEL or ROW)
-			draw.SimpleText(i .. ".", "kh2sora_items", x + rh * 0.8, ry + rh / 2, GREY, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-			draw.SimpleText(r and r.name or "---", "kh2sora_items", x + rh * 2, ry + rh / 2, r and TEXT or GREY, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-			if on then draw.SimpleText("<  >", "kh2sora_items", x + pw - rh * 0.8, ry + rh / 2, TEXT, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER) end
+		D.frame(84, 176, 1060, 690, D.inside)
+		D.frame(1164, 176, 670, 690, D.inside)
+		local note, warn = (kb and paintKeyblades or paintItems)(D)
+		D.mickey()
+		for i, k in ipairs(keys) do
+			D.say(64, 860 + i * 44, k[1], GOLD, 0.6)
+			D.say(230, 860 + i * 44, k[2], SOFT, 0.6)
 		end
-		draw.SimpleText("Up / Down: slot     Left / Right: item     Cancel: save and close", "kh2sora_items_small", x + pw / 2, y + rh * (Items.SLOTS + 1.5),
-			TEXT, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-		draw.SimpleText("Your slots are filled like this from your next respawn", "kh2sora_items_small", x + pw / 2, y + rh * (Items.SLOTS + 2.3), GREY,
-			TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+		for i, t in ipairs(D.wrap(note, 0.66, 920, 3)) do D.say(600, 862 + i * 38, t, warn and WARN or WHITE, 0.66) end
 	end
 	return p
 end

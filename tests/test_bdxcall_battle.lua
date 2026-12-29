@@ -52,7 +52,7 @@ end
 local function getv(vm, a) return b2f(peek(vm, a)), b2f(peek(vm, a + 4)), b2f(peek(vm, a + 8)), b2f(peek(vm, a + 12)) end
 
 check.run("the groups are registered with their EXE tags", function()
-	local want = { target = 9, attack = 16, btlobj = 3, enemy = 3, sheet = 3, damage = 2, teamwork = 1, strike = 1, limit = 1 }
+	local want = { target = 13, attack = 18, btlobj = 3, enemy = 6, sheet = 3, damage = 4, teamwork = 1, strike = 1, limit = 1 }
 	local got = {}
 	for _, d in ipairs(Battle.DEFS) do
 		local r = BdxCall.get(d[1], d[2])

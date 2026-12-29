@@ -81,8 +81,9 @@ for _, p in ipairs({ "cl_parts", "cl_boss", "cl_gunpose", "cl_weapons" }) do
 	ok(n > 0, p .. ": its places are found")
 	ok(s:find("local boneMoved = KH2Sora.BoneMoved", 1, true), p .. ": boneMoved")
 end
+-- (cl_bodyshadow.lua: on a ClientsideModel of its own alone)
 for f in io.popen('dir /b "addon\\kh2sora\\lua\\kh2sora\\*.lua"'):lines() do
-	if text("kh2sora/" .. f):find(":ManipulateBone%a+%(") then ok(({ ["cl_parts.lua"] = 1, ["cl_boss.lua"] = 1, ["cl_gunpose.lua"] = 1, ["cl_weapons.lua"] = 1 })[f], f .. " moves bones: into this list") end
+	if f ~= "cl_bodyshadow.lua" and text("kh2sora/" .. f):find(":ManipulateBone%a+%(") then ok(({ ["cl_parts.lua"] = 1, ["cl_boss.lua"] = 1, ["cl_gunpose.lua"] = 1, ["cl_weapons.lua"] = 1 })[f], f .. " moves bones: into this list") end
 end
 -- setting a bone back to 1 makes the object as well (seen in the game: 7 of 15 Soras this client never drew): only where one was set
 ok(text("kh2sora/cl_parts.lua"):find("if t[1] == ply and t.on ~= nil then ply:ManipulateBoneScale(t[2], ONE) end", 1, true), "cl_parts: only a bone that was set goes back")

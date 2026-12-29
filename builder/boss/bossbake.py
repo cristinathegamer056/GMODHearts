@@ -28,7 +28,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..")))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "sorabuild", "sounds", "mine")))
-from boss import bdxextract, bdxscan, evcam, paxlife, roster  # noqa: E402
+from boss import bdxextract, bdxscan, evcam, mobs, paxlife, roster  # noqa: E402
 from gmod import kbreach  # noqa: E402
 import kh2bin  # noqa: E402
 
@@ -44,6 +44,8 @@ PATN_ROW = 0x20                        # DATA 00battle patn: header (version, co
                                        # bytes 1..31 the new reaction kind by the hit's own kind (255 = keep); EXE
                                        # walks them in file order (loaded EXE) (plan 4 Task 1)
 HURT_TYPE = 2   # a collision row an attack of others is tested on (EXE: the list obj+0x640)
+GUARD_TYPE = 13   # what stops an attack while its group is on (EXE: every frame a guard out of each such row, its word at +2 = the attack row): the Large Body's belly
+R_GROUP_ON = 4                         # range trigger: a collision group on [group]
 AIM_TYPE = 3    # his target part: where others aim at him (EXE; DATA B_EX390.mdlx row 2: bone 118)
 BTL_BITS = 2                           # EXE: obj+0x6C8 bit 1, ORed by the battle-character constructor EXE, called by
                                        # the battle-object constructor EXE whose class table EXE holds the hit
@@ -72,6 +74,9 @@ CMD_TOP = "trap_command_override_top"  # (id1..id4, obj) EXE
 REACT_TYPE = 5                         # collision row type 5 = a reaction row: its i16 at +2 is the command id (EXE;
                                        # DATA B_EX390.mdlx: one row, group 14, cmd 675, ball r 300 at ph 115) (plan 3 Task 5)
 REACTION_TRIGGER = 11                  # PUBLIC (Bdxio): trigger 11 = REACTION_CALLBACK, a switch on the command id
+
+
+SORA_HALF = "001"                      # the name of a half begins with whose body it is for: DATA 0010 = P_EX100's 228 bones, 0200 = the lion's 133 (P_LK100), 0140 = 229, 0270 = 238
 
 
 class BossError(Exception):
@@ -173,6 +178,13 @@ def hurt_rows(path, kind=HURT_TYPE):
             if ty == kind:
                 out.append([g, ty, sh, bone, x, y, z, ph, r, h, arg])
     return out
+
+
+def guard_rows(path, set1, base):
+    """the type 13 rows (as hurt_rows) whose group is ever on: always (base = groups_on's word) or by a range trigger of a motion. The Creeper has five in groups 5 and 6
+    that nothing of its own switches on (DATA M_EX880.mset, .bdx)"""
+    on = {p[0] for r in set1.values() for ty, _a, _b, p in r["rg"] if ty == R_GROUP_ON and p}
+    return [r for r in hurt_rows(path, GUARD_TYPE) if r[0] in on or base >> r[0] & 1]
 
 
 def reaction_rows(path):
@@ -412,11 +424,21 @@ def build(row, kh2, pkg, calls=None):
     for s, r in set2.items():   # the same bytes as set 1's slot: the body bake keeps one pose of it (boss_<name> pose_2)
         if d1.get(s) == d2[s]:
             r["same"] = True
-    captures = capture_rows(mset, nested, hook, row.blade, row.keyhalf)
+    if roster.is_mob(name):   # (what its script never starts is no sequence on Sora's bodies: mobs.py CAPTURES)
+        halves = {s: n for s, n in nested.items() if s in mobs.CAPTURES[name]}
+    else:
+        halves = nested
+    captures = capture_rows(mset, halves, hook, row.blade, row.keyhalf)
+    for s, r in captures.items() if roster.is_mob(name) else ():
+        if r["name"][:3].isdigit() and r["name"][:3] != SORA_HALF:
+            raise BossError("capture entry %d: %s is for another body than Sora's own" % (s, r["name"]))
     sounding = {s: dict(r, ft=r["ft"] + r.pop("blade_ft", [])) for s, r in captures.items()}   # as they are heard: Sora's half and the blade's
     chain = {}   # only what this boss has: Roxas' table stays as it was
     if mdlx and groups_on(mdlx) != 1:
         chain["groups0"] = groups_on(mdlx)
+    guards = guard_rows(mdlx, set1, groups_on(mdlx)) if mdlx and roster.is_mob(name) else []   # (Roxas has one too, 1819: his guard is core/bossrun.lua's own)
+    if guards:
+        chain["guards"] = guards
     thrown = [w for c in captures.values() for w in c.get("blade", []) + (c.get("key") or {}).get("guard", [])]
     if thrown:   # the blade's own attack rows: the Kingdom Key's; part 4 is the same in every Keyblade of Sora's (DATA W_EX010*.mdlx, 29 files)
         p = k.find("obj/%s.mdlx" % BLADE, prefer=prefer)
@@ -475,25 +497,27 @@ def build(row, kh2, pkg, calls=None):
         if p:
             with open(p, "rb") as f:
                 kb_bank[h] = seb_bank(f.read())
+    el = paxlife.elements(aus, late=row.tail_late)
+    shared = {r["se"] for r in el.values() if 0 < r["se"] < 1000}   # (the bank for everything, se000: the enemies' coming, leaving and end)
     t = {
         "v": 1, "obj": row.obj, "pkg": pkg,
         "ai": {"bytes": len(bdx), "name": bdxscan.load(bdx).name},
         "motions": set1, "motion_sets": {} if hook is None else {hook: set2}, "nested": nested,
         "script": dict(scan, missing=missing),
         "sheets": sheets, "lv": lvpm(battle), "patn": patn(battle), "btl_bits": BTL_BITS,
-        "atkp_ids": sorted(set(scan["atkp"]).union(row.atkp, *(ALLY_ATKP.get(i, ()) for i in row.ally_ids.values()), *(trig_ids(r, "atkp") for r in sets + held), {w[3][0] for w in thrown})),
-        "cmd_ids": sorted(set(scan["cmd"]) | set(scan["react_cmd"]) | set().union(*(trig_ids(r, "cmd") for r in sets))
+        "atkp_ids": sorted(set(scan["atkp"]).union(row.atkp, *(ALLY_ATKP.get(i, ()) for i in row.ally_ids.values()), *(trig_ids(r, "atkp") for r in sets + held), {w[3][0] for w in thrown}, {r[10] for r in guards})),
+        "cmd_ids": sorted(set(scan["cmd"]) | set(scan["react_cmd"]) | set().union(*(trig_ids(r, "cmd") for r in sets + held))
                           | {r[1] for r in reactions}),
         "sounds": {"se": sorted(set(se)), "banks": sorted({x // 1000 for x in se if x // 1000 != SE_WEAPON_BANK}),
                    "seb": bank, "voice": {"bank": row.voice, "cues": sorted(trig_ids(set1, "voice") | trig_ids(set2, "voice"))}},
         "fx": {"pax": "%s.a.us" % row.obj, "ids": sorted(x for x in trig_ids(set1, "fx") | trig_ids(set2, "fx") | set(scan["fx"]) if x >= 0),   # -1 = no effect (GUESS: frame triggers with an empty caster)
                "script": scan["fx"], "kb": {h: sorted(trig_ids(r, "fx")) for h, r in kb.items()},
-               "el": paxlife.elements(aus, late=row.tail_late)},
+               "el": el},
         "keyblades": {h: {"model": n, "slots": sorted(kb[h])} for h, n in row.hands.items()},
         "ally": ally,
         "cols": cols, "hurt": hurt, "aim": aim,
         # plan 5 Task 7: builder/gmod/sounddata.py boss_section (gen/sounds.lua boss.<name>)
-        "snd": {"bank": bank, "voice": row.voice, "kb": kb_bank, "se": sorted(set(se) | {i for i in trig_ids(sounding, "se") if roster.is_mob(name)}),
+        "snd": {"bank": bank, "voice": row.voice, "kb": kb_bank, "se": sorted(set(se) | shared | {i for i in trig_ids(sounding, "se") if roster.is_mob(name)}),
                 "trig": sound_triggers(set1, set2, sounding, name, hook)},
         "captures": captures, "reactions": reactions, "cams": cams(aus, name),
         "finish": finish(msn, battle, name), "gameover": gameover(battle, name),

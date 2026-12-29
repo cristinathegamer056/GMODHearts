@@ -21,7 +21,8 @@
 -- rooms have been entered, one that is entered twice counts once; EXE); the others of its group are there again at the next visit. A town with fewer areas: all the
 -- others it has. The last of a group removed, not beaten: those not beaten come again once its boxes have been empty. One that comes in parts (it costs more than the limit by itself):
 -- the others are asked for as long as somebody is in a box.
--- MobTown.STORY: the story of KH2 whose lists these are (the days as Roxas), for the scripts that ask (core/bdxcall/mob.lua 0,15): the Dusk leaves other orbs then
+--   MobTown.story(set) -> { [flag] = true } | nil      what of KH2's story has happened when this set is on, for the scripts that ask (core/bdxcall/mob.lua 0,15): in the days as
+--       Roxas the Dusk and the Creeper leave other orbs. The late set (b_21) is long after them: nil = as one that is called by hand
 local MobCap
 if include then MobCap = include("kh2sora/core/mobcap.lua") else MobCap = require("kh2sora.core.mobcap") end
 local MobTown = {}
@@ -29,8 +30,11 @@ local MobTown = {}
 MobTown.CAME = 3 -- s: so long somebody has "just come in" (ours, GUESS)
 MobTown.NEAR = 118 -- u: 3 m round him no enemy appears then (ours, GUESS)
 MobTown.ROOMS = 3 -- other areas entered until the beaten ones are back (EXE with the depth 3 of its caller EXE; an area's program may set another: DATA, not modelled)
-MobTown.STORY = { [2267] = true, [2091] = true } -- DATA M_EX990.bdx: 2267 without 2256 = the days as Roxas; then 2091 -> przt row 119, four small HP orbs (2122 -> 120: the same orbs)
+MobTown.STORY = { [2267] = true, [2091] = true } -- DATA M_EX990.bdx: 2267 without 2256 = the days as Roxas; then 2091 -> przt row 119, four small HP orbs (2122 -> 120: the same orbs). M_EX880.bdx asks 2267 and 2256 alone -> row 121
+MobTown.LATE = { b_21 = true } -- DATA ard/us/tt*.ard: the Dancers, Samurai and Berserkers of the end stand in it
 MobTown.AGAIN = 0.5 -- s until a group that had no room is tried again (ours)
+
+function MobTown.story(set) if MobTown.LATE[set] then return nil end return MobTown.STORY end
 
 local function numbers(t, from, to)
 	if type(t) ~= "table" then return false end

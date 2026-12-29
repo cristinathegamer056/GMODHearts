@@ -52,11 +52,12 @@ local function setv(vm, a, x, y, z, w)
 	poke(vm, a, f2b(x)); poke(vm, a + 4, f2b(y)); poke(vm, a + 8, f2b(z)); poke(vm, a + 12, f2b(w))
 end
 local function clean(vm, a) -- KH2 zeroes a NaN part of an input vector in place
-	for i = 0, 12, 4 do
-		local v = rd(vm, a + i)
-		if v ~= v then poke(vm, a + i, 0) end
-	end
-	return getv(vm, a)
+	local x, y, z, w = getv(vm, a)
+	if x ~= x then poke(vm, a, 0); x = 0 end
+	if y ~= y then poke(vm, a + 4, 0); y = 0 end
+	if z ~= z then poke(vm, a + 8, 0); z = 0 end
+	if w ~= w then poke(vm, a + 12, 0); w = 0 end
+	return x, y, z, w
 end
 local function b(v) return v and 1 or 0 end
 local function ev(ctx, e) if ctx and ctx.boss then BossObj.event(ctx.boss, e) end end

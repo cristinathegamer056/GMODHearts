@@ -668,6 +668,14 @@ class BossSounds(unittest.TestCase):   # plan 5 Task 7: gen/sounds.lua boss.<nam
         for names, clip in ((["roxas"], True), ([], True), (["axel"], False), (["made"], True)):
             self.assertNotIn(14, hit(names, clip)["hit"], (names, clip))
 
+    def test_the_shared_sounds_of_an_enemys_effects(self):
+        """ids under 1000 are cues of se000 (as system.11's 108): coming, leaving, beaten. One without a clip stays silent"""
+        r, t, s = fixture()
+        t["se/se000.win32.scd#105"] = snd_wav("se/se000", 105)
+        d = sounddata.build_sounds(r, t, s, True, bosses={"largebody": {"bank": 202, "voice": "none", "trig": {}, "se": [105, 110]}})
+        self.assertEqual(d["boss"]["largebody"]["se"], {105: "se/se000.win32.scd#105"})
+        self.assertIn("se/se000.win32.scd#105", d["files"])
+
     def test_the_discs_lines_cut_each_other(self):
         """Sephiroth plan Task 13 (FOOTAGE): on the PS2 the second line of his combo is heard, on the HD versions it is lost. His disc build says so; Roxas and Axel as they were"""
         def cuts(name, **kw):

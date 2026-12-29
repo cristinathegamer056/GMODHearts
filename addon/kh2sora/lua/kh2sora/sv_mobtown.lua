@@ -107,7 +107,7 @@ local function come(n, g, rest, dead) -- rest = { [i] = true }: only these of it
 	for _, p in ipairs(places) do
 		local m = p[1]
 		local wait = m[6] - first
-		local ent, why = KH2Sora.MobSpawn(m[1], p[2], m[5], nil, { group = "town:" .. id, delay = wait > 0 and wait * GFR or nil, story = MobTown.STORY })
+		local ent, why = KH2Sora.MobSpawn(m[1], p[2], m[5], nil, { group = "town:" .. id, delay = wait > 0 and wait * GFR or nil, story = MobTown.story(g.set) })
 		if not ent then
 			back()
 			if why ~= "nobuild" then return nil, why end

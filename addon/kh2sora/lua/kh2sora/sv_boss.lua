@@ -279,10 +279,49 @@ local evq, evDrop = {}, 0
 local fxq = setmetatable({}, { __mode = "k" }) -- boss entity -> records not sent yet
 local fxStat = { msgs = 0, recs = 0, bits = 0, skip = 0 }
 local fxWriter
-local function queueFx(ent, run, evs, t, fx0)
+-- what runs of each, for who gets the entity later and asks (core/bossfxnet.lua)
+util.AddNetworkString("kh2sora_boss_fxask")
+util.AddNetworkString("kh2sora_boss_fxnow")
+local ASKED = 0.5 -- s between two looks whether those who asked are near enough (ours)
+local fxRuns, fxAsks = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- entity -> its list ; -> { at = the next look, by = { [ply] = true } }
+net.Receive("kh2sora_boss_fxask", function(_, p)
+	local e = Entity(net.ReadUInt(16))
+	if not (IsValid(p) and IsValid(e) and (e.kh2sora_boss or e.kh2sora_ally)) then return end
+	fxAsks[e] = fxAsks[e] or { at = 0, by = {} }
+	fxAsks[e].by[p] = true
+end)
+local function fxSend(name, ent, recs, to)
+	fxWriter = fxWriter or { UInt = net.WriteUInt, Float = net.WriteFloat, Bool = net.WriteBool }
+	local from = 1
+	while from do
+		local bits
+		net.Start(name)
+		from, bits = M.BossFxNet.write(fxWriter, ent:EntIndex(), recs, from)
+		if to then NetEnd.to(to) else NetEnd.all() end
+		fxStat.msgs, fxStat.bits = fxStat.msgs + 1, fxStat.bits + math.ceil(bits / 8) * 8
+	end
+	fxStat.recs = fxStat.recs + #recs
+end
+local function answerFx(ent) -- after what is new was sent: so he misses nothing that ends from here on
+	local A, t = fxAsks[ent], CurTime()
+	if not A or t < A.at then return end
+	A.at = t + ASKED
+	local to, far = {}, false
+	if ent.kh2sora_mob then -- (who is far away hears nothing of it, so not its end either: he waits)
+		for _, p in ipairs(KH2Sora.MobHears(ent)) do if A.by[p] then to[#to + 1] = p; A.by[p] = nil end end
+		for p in pairs(A.by) do if IsValid(p) then far = true else A.by[p] = nil end end
+	else
+		for p in pairs(A.by) do if IsValid(p) then to[#to + 1] = p end end
+	end
+	if not far then fxAsks[ent] = nil end
+	local recs = to[1] and fxRuns[ent] and M.BossFxNet.running(fxRuns[ent], t)
+	if recs then fxSend("kh2sora_boss_fxnow", ent, recs, to) end
+end
+local function queueFx(ent, run, evs, t, fx0, o) -- fx0, o: another object's than his (sv_bossally.lua)
 	local q = fxq[ent] or {}
 	fxq[ent] = q
-	local function entOf(h) -- an engine handle (a fighter's or his own) -> entity index
+	local function entOf(h) -- an engine handle (a fighter's or his own), or the struck entity itself -> entity index
+		if type(h) ~= "number" then return IsValid(h) and h:EntIndex() or 0 end
 		if h == run.boss.handle then return fx0 == nil and ent:EntIndex() or fight and IsValid(fight.ent) and fight.ent:EntIndex() or 0 end
 		local id = M.BossFight.id_of(run.fight, h)
 		local p = id and Player(id)
@@ -290,7 +329,13 @@ local function queueFx(ent, run, evs, t, fx0)
 	end
 	for _, e in ipairs(evs) do
 		local r, bad = M.BossFxNet.record(e, t, fx0 or M.BossObj.FX0, entOf)
-		if r then q[#q + 1] = r elseif bad then fxStat.skip = fxStat.skip + 1 end
+		if r then
+			q[#q + 1] = r
+			if r.handle > 0 and e.handle or fxRuns[ent] then
+				fxRuns[ent] = fxRuns[ent] or {}
+				M.BossFxNet.keep(fxRuns[ent], r, e, o or run.boss)
+			end
+		elseif bad then fxStat.skip = fxStat.skip + 1 end
 	end
 end
 local function flushFx(ent)
@@ -299,17 +344,9 @@ local function flushFx(ent)
 	if to and not to[1] then fxq[ent], q = nil, nil end
 	if q and #q > 0 then
 		fxq[ent] = nil
-		fxWriter = fxWriter or { UInt = net.WriteUInt, Float = net.WriteFloat, Bool = net.WriteBool }
-		local from = 1
-		while from do
-			local bits
-			net.Start("kh2sora_boss_fx")
-			from, bits = M.BossFxNet.write(fxWriter, ent:EntIndex(), q, from)
-			if to then NetEnd.to(to) else NetEnd.all() end
-			fxStat.msgs, fxStat.bits = fxStat.msgs + 1, fxStat.bits + math.ceil(bits / 8) * 8
-		end
-		fxStat.recs = fxStat.recs + #q
+		fxSend("kh2sora_boss_fx", ent, q, to)
 	end
+	answerFx(ent)
 	local t = CurTime()
 	fxStat.at = fxStat.at or t
 	if t - fxStat.at < FXNET_LOG then return end
@@ -801,7 +838,7 @@ end
 -- (every exit): the camera name cleared, he stands out of the boss's body and (fix round 1, ours MP: two overlapping
 -- player hulls stick in Source) out of every other fighter still in (BossCmd.free_spot), swept (walls), on the floor.
 -- Data Axel plan Task 7b: the script may also make him go and turn (heldStep): a new place each KH2 frame, the same way to the real player; cl_boss.lua
--- BossHold draws the way between two of them while NW2Int "kh2sora_capwalk" is 1 (from his first step in a hold to its end; a placing alone is a cut).
+-- BossHold draws the way between two of them while NW2Int "kh2sora_capwalk" is 1, or 2: he flies, faster (from his first step in a hold to its end; a placing alone is a cut).
 -- Log (always, one per placement / release; the steps of one who goes only with debug): "BOSS place <id> at=x,y,z yaw=<deg>[ wall]" / "BOSS release <id> at=x,y,z"
 local PLACE_LIFT = 18 -- u: the sweep runs this high (a step's height: GMod's default StepSize; ours)
 local FLOOR_DOWN = 256 -- u: the floor probe under a placed / released fighter (ours)
@@ -847,14 +884,53 @@ local function standUp(p)
 	if p.GetMoveType and p:GetMoveType() ~= MOVETYPE_WALK then p:SetMoveType(MOVETYPE_WALK) end
 	return out
 end
+-- A held player who flies (an ordinary enemy's hold: Rising Sun; core/bossobj.lua held_move): from one place to another through the air, with his whole hull: along whatever is in the
+-- way (walls, props, roof, floor), never into the ring of a boss's fight -> the place
+local FLY_PLANES = 4 -- (ours, as Source's own mover)
+local RING_SKIN = 17 -- u: half his hull and a little (ours)
+local function flyTo(f, p, from, to)
+	local ring = KH2Sora.BossShare.ring()
+	if ring and ring ~= f.ring and math.abs(to.z - ring.z) <= M.Ring.BAND then
+		local dx, dy, r = to.x - ring.x, to.y - ring.y, ring.r + RING_SKIN
+		local d, fx, fy = math.sqrt(dx * dx + dy * dy), from.x - ring.x, from.y - ring.y
+		if d < r and fx * fx + fy * fy >= ring.r ^ 2 then
+			if d < 1e-3 then dx, dy, d = fx, fy, math.sqrt(fx * fx + fy * fy) end
+			to = Vector(ring.x + dx * r / d, ring.y + dy * r / d, to.z)
+		elseif d < r and math.abs(from.z - ring.z) > M.Ring.BAND then to = Vector(to.x, to.y, from.z) end -- (from over it: he stays over it)
+	end
+	local at, way = from, to - from
+	local first
+	for _ = 1, FLY_PLANES do
+		local tr = hullTrace(f, p, at, at + way)
+		if tr.StartSolid then return at end
+		if not tr.Hit then return at + way end
+		local n, rest = tr.HitNormal, 1 - (tr.Fraction or 0)
+		at = tr.HitPos
+		way = way * rest
+		way = way - n * way:Dot(n)
+		if first and way:Dot(first) < 0 then -- (a corner: along the edge of the two)
+			local c = n:Cross(first)
+			local l = c:LengthSqr()
+			if l < 1e-6 then return at end
+			way = c * (way:Dot(c) / l)
+		end
+		first = n
+		if way:LengthSqr() < 1e-4 then return at end
+	end
+	return at
+end
 -- one KH2 frame's step of the held fighter as his script asks for it (BossRun.new o.held_step, boss space): inside the ring, up to a wall, on the
 -- floor there; not over an edge more than a step deep, nor up a bank too steep to stand on (his own mover's walls). From where the script has him,
 -- not from the player: a tick may run several of these, the player follows once (place)
-local function heldStep(f, id, x, y, z, tx, ty, tz)
+local function heldStep(f, id, x, y, z, tx, ty, tz, air)
 	local p = f.ply[id]
 	if not IsValid(p) then return x, y, z end
 	local from, to = Vector(M.Ring.to_gmod(f.ring, x, y, z)), Vector(M.Ring.to_gmod(f.ring, tx, ty, tz))
 	if standUp(p) then to = p:GetPos() + (to - from); from = p:GetPos() end
+	if air then
+		local at = flyTo(f, p, from, to)
+		return M.Ring.from_gmod(f.ring, at.x, at.y, at.z)
+	end
 	local function step()
 		local c = M.Ring.clamp(f.room, from, to)
 		local at, _, floor = goTo(f, p, from, Vector(c.x, c.y, c.z), PLACE_LIFT)
@@ -874,6 +950,11 @@ local function heldStep(f, id, x, y, z, tx, ty, tz)
 	end
 	return M.Ring.from_gmod(f.ring, at.x, at.y, at.z)
 end
+-- the real player to where the script has flown him: each step of that way was free (flyTo), so only what has closed there since keeps him from it -> the place
+local function flown(f, p, to)
+	if not hullTrace(f, p, to, to).StartSolid then return to end
+	return flyTo(f, p, p:GetPos(), to)
+end
 local function normYaw(y) y = y % 360; if y > 180 then y = y - 360 end return y end
 local function place(f, id, pl)
 	local p = f.ply[id]
@@ -882,7 +963,8 @@ local function place(f, id, pl)
 	local last = f.placed[id]
 	if last and last.x == pl.x and last.y == pl.y and last.z == pl.z and last.yaw == pl.yaw then return end
 	f.placed[id] = { x = pl.x, y = pl.y, z = pl.z, yaw = pl.yaw }
-	local to, wall = goTo(f, p, p:GetPos(), Vector(M.Ring.to_gmod(f.ring, pl.x, pl.y, pl.z)), FLOOR_DOWN)
+	local to, wall = Vector(M.Ring.to_gmod(f.ring, pl.x, pl.y, pl.z)), nil
+	if pl.fly then to = flown(f, p, to) else to, wall = goTo(f, p, p:GetPos(), to, FLOOR_DOWN) end
 	p:SetPos(to)
 	local yaw = normYaw(M.BossRun.gmod_yaw(pl.yaw))
 	if p.SetYaw then p:SetYaw(yaw) end
@@ -895,10 +977,14 @@ local function release(f, id, p)
 	if not (IsValid(p) and p:Alive()) then return end
 	local q, high = p:GetPos(), 0
 	local l = f.run and M.BossRun.left(f.run, id)
-	if l and l.high then -- an enemy's: the way there is walked already (BossObj.root_walk): down onto the floor there, not once more from where he stands
+	if l and l.air then -- he was flying: there, and he falls by himself
+		q = flown(f, p, Vector(M.Ring.to_gmod(f.ring, l.x, l.y, l.z)))
+		if p.SetYaw then p:SetYaw(normYaw(M.BossRun.gmod_yaw(l.yaw))) end
+	elseif l and l.high then -- an enemy's: the way there is walked already (BossObj.root_walk): down onto the floor there, not once more from where he stands
 		high = math.max(0, M.Units.khcm_to_u(l.high))
 		local to = Vector(M.Ring.to_gmod(f.ring, l.x, l.y, l.z)) - vz(high)
-		q = goTo(f, p, to, to, FLOOR_DOWN)
+		local at = goTo(f, p, to, to, FLOOR_DOWN)
+		q = hullTrace(f, p, at, at).StartSolid and goTo(f, p, q, to, FLOOR_DOWN) or at -- (something has closed round it since: as far as he gets from where he stands)
 		if p.SetYaw then p:SetYaw(normYaw(M.BossRun.gmod_yaw(l.yaw))) end
 	elseif l then -- the motion has taken him somewhere (Clear Light: 2.8 m back): there, on the floor, then up to its height, and he falls from it
 		local to = Vector(M.Ring.to_gmod(f.ring, l.x, l.y, l.z))
@@ -922,7 +1008,7 @@ local function release(f, id, p)
 		end
 	end
 	local x, y = M.BossCmd.free_spot(q.x, q.y, p:OBBMaxs().x, blockers, p.GetYaw and p:GetYaw() or 0)
-	local to = goTo(f, p, q, Vector(x, y, q.z), FLOOR_DOWN)
+	local to = l and l.air and flyTo(f, p, q, Vector(x, y, q.z)) or goTo(f, p, q, Vector(x, y, q.z), FLOOR_DOWN)
 	if high > 1 then
 		local tr = hullTrace(f, p, to, to + vz(high))
 		if not tr.StartSolid then to = tr.Hit and tr.HitPos or to + vz(high) end
@@ -1003,12 +1089,13 @@ end
 -- on which KH2 frame (t) each hold began or ended: a tick may have run several
 local function holdMarks(f, t)
 	local hs = M.BossRun.holds(f.run)
+	f.watch = f.watch or {} -- (sent in holds: after the hold itself)
+	if not next(hs) and not next(f.since) then return end -- (it has never held anybody: most enemies)
 	for id in pairs(f.ply) do
 		local h, s = hs[id], f.since[id]
 		local key = h and h.slot .. ":" .. h.n or ""
 		local new = (s and s.key or "") ~= key
 		if new then f.since[id] = { key = key, t = t } end
-		f.watch = f.watch or {} -- (sent in holds: after the hold itself)
 		f.watch[id] = h and h.watch and (not new and f.watch[id] or t) or nil
 	end
 end
@@ -1065,7 +1152,8 @@ local function holds(f)
 		if h.place then place(f, id, h.place) end
 		local p = f.ply[id]
 		if IsValid(p) then
-			if h.place and h.place.walk and p:GetNW2Int("kh2sora_capwalk", 0) == 0 then p:SetNW2Int("kh2sora_capwalk", 1) end
+			local goes = h.place and h.place.walk and (h.place.fly and 2 or 1) or 0
+			if goes > p:GetNW2Int("kh2sora_capwalk", 0) then p:SetNW2Int("kh2sora_capwalk", goes) end
 			watchSend(f, id, p, f.watch and f.watch[id] or 0)
 			local q, at, yaw = p:GetPos(), f.at[id], p.GetYaw and p:GetYaw() or 0
 			local o = h.off
@@ -1597,8 +1685,14 @@ local function takeHit(ent, ply, row, attack, kh2, boost, ball, atkp)
 	-- trigger (its damage record, EXE); ks1 / ks2: DATA atkp KnockbackStrength1 / 2, his knock-back on a flinch, up / out of a blow (plan 4
 	-- Task 1, EXE)
 	local hurt = fight.balls and fight.balls.rows[ball or 0] -- arg: the ball he was hit on picks the flinch (EXE); an old build: 0
-	local _, spared = M.BossRun.hit_boss(run, id, dmg, row.revenge or 0, row.react or 0,
+	local ok, spared = M.BossRun.hit_boss(run, id, dmg, row.revenge or 0, row.react or 0,
 		{ arg = hurt and hurt.arg or 0, ks1 = row.ks1, ks2 = row.ks2, immune = immune, kills = M.BossHits.kills(row), atkp = atkp }) -- D-BOSS-60
+	-- D-BOSS-340: he is heard, beside the Keyblade's own sound and the voice of his hurt motion. An ordinary enemy: sv_mobhit.lua strike
+	local cry = ok and not immune and M.BossHits.cry(M.BossObj.REACT_GROUP[row.react or 0] or row.react or 0, fight.cries or 0)
+	if cry and defs[fight.name].seb then
+		fight.cries = (fight.cries or 0) + 1
+		queueFx(ent, run, { { "se", defs[fight.name].seb * 1000 + cry, run.boss.pos.x, run.boss.pos.y, run.boss.pos.z } }, CurTime())
+	end
 	fight.hint = fight.hint or {}
 	local hint = M.BossCmd.hint(fight.hint, CurTime(), spared, run.chain_def ~= nil and M.BossFight.spares(run.fight, true))
 	if hint then
@@ -1675,7 +1769,7 @@ function KH2Sora.BossBalls(ent, ply, tick)
 	local x, y, z, yaw, e = M.BossClock.at(f.hist, ply and tick and seenBack(f, ply, tick) or engine.TickCount() * engine.TickInterval())
 	if not e.hurt then return nil end
 	local l = M.BossBody.place(f.balls, e.hurt, x, y, z, yaw)
-	l.place = Vector(x, y, z)
+	l.place, l.seen, l.yaw = Vector(x, y, z), e, yaw -- (seen: his record of that moment; an enemy's own guard asks, sv_mobhit.lua MobGuards)
 	return l
 end
 -- the same for a target of core/spells.lua / shots.lua / limitshot.lua hits: t.balls = { { pos, r } .. } KH cm, at = the same in units;
@@ -1702,7 +1796,7 @@ end
 -- his sheet (Strength, MaxStrength, MinStrength: +0x188 / +0x198 / +0x19C) vs the Sora level's Defense with KH2 armour on
 -- (D-BOSS-38, BossHits.worn; EXE),
 -- then GMod damage; the row's reaction, knock-back and Type through sv_hurt.lua (KH2Sora.BossAtk bracket: a Type 1 row
--- goes through the Guard; the attack's place is the Guard's front test). A fighter who stopped it (Guard, Reflect, Leaf
+-- goes through the Guard; its front test: BossHits.guard_from). A fighter who stopped it (Guard, Reflect, Leaf
 -- Bracer, invulnerable frames: .blocked / .refused) is done with that attack (invulnerable frames: a hit for the script, its callback runs, EXE); a stop by a
 -- Guard / Reflect / deflect window, the barrier or the bubble reflects a script attack (plan 4 Task 6, report_block).
 -- D-BOSS-46: what the struck one shows (EXE): on the ball of his body that was hit (Blade.on_body; who is not Sora: in his box), on the side of the attack, turned from the boss to him, as
@@ -1741,7 +1835,7 @@ local function hurt(f, h)
 	dmg:SetDamageType(DMG_SLASH)
 	dmg:SetDamage(gmod)
 	dmg:SetDamagePosition(at or p:WorldSpaceCenter())
-	local ba = M.BossHits.bracket(f.ent, row, at)
+	local ba = M.BossHits.bracket(f.ent, row, M.BossHits.guard_from(h.r, at))
 	if opening(f) or h.refused or KH2Sora.TownPassing and KH2Sora.TownPassing(p) then ba.refused = true -- as any hit on one whom nothing can hurt now
 	else
 		KH2Sora.BossAtk = ba

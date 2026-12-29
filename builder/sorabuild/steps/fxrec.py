@@ -222,6 +222,11 @@ def cmdline(py, kit, kh2, exe, out, keepf, bash=None, jobs=1):
          "--only", ONLY, "--keep", keepf]
     if bash:
         c += ["--sh", bash]
+    wine = os.path.join(kit, "wine", "wine.sh")   # only a Linux kit has it (tools/deck/mklinuxkit.py): fxrec_boot.exe is a Windows program
+    if os.path.isfile(wine):
+        # fxrec/runfile.sh splits this word at spaces (that file stays as it is: its text is in every recording's signature). Such a kit's wine.sh is
+        # named alone: tools/deck/player/build.py has its folder on the PATH
+        c += ["--wine", wine if re.fullmatch(r"[\w/.+@:,\\-]+", wine) else "wine.sh"]
     return c
 
 

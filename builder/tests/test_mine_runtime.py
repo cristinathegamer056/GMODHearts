@@ -175,7 +175,7 @@ class RuntimeSounds(unittest.TestCase):
     def test_the_thrown_blades_hit_sound(self):
         """Data Axel plan Task 19: Burst Frontier's blade (DATA 00battle atkp 2033 / 2034, sound 500014) sounds from the bank of the Keyblade that flies
         (EXE): cue 14 of the Kingdom Key's bank and of every bank the tools take the hit cue 12 from (kbhitse.py), once each, by bank"""
-        self.assertEqual(mine_sounds.blade_cues(), [14])
+        self.assertEqual(mine_sounds.blade_cues(), [11, 14], "11: the Large Body's and the Rapid Thruster's commands (atkp 148, 603)")
         def clip(b, i):
             return "se/se%d.win32.scd#%d" % (b, i), {"file": "se/se%d/%03d.wav" % (b, i)}
         full = dict(clip(b, i) for b in (500, 501, 503, 535, 588) for i in (10, 12, 14) if (b, i) != (588, 14))
@@ -205,7 +205,8 @@ class RuntimeSounds(unittest.TestCase):
         """fx task 6 M4: se500 #10 (the Keyblade wall rebound's clank) is selected even when no tool traces it, and is no
         longer dropped as a tool extra, so gen/sounds.lua gets effects.wall"""
         key = "se/se500.win32.scd#10"
-        self.assertEqual(mine_sounds.RUNTIME_KEYS, (key,))
+        self.assertEqual(mine_sounds.RUNTIME_KEYS[0], key)
+        self.assertEqual(mine_sounds.RUNTIME_KEYS[1:], tuple("se/se000.win32.scd#%d" % n for n in (105, 106, 109, 110, 111, 112, 113)), "the enemies' coming, leaving, end")
         self.assertNotIn(key, mine_sounds.TOOL_EXTRA)
         r = rec(10)
         r.update(file="se/se500/010.wav", scd="kh2_first/original/se/se500.win32.scd")

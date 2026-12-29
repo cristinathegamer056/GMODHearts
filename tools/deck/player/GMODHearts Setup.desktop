@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=GMODHearts Setup
+Comment=Makes Sora from your own Kingdom Hearts II and puts him into Garry's Mod on this Steam Deck
+Exec=bash -c "cd \\"\\$(dirname \\"\\${1#file://}\\")\\" && [ -f setup.sh ] && exec bash ./setup.sh; command -v kdialog && kdialog --error \\"Its folder was not found. Please see READ-ME-FIRST.txt.\\"" deck %k
+Icon=applications-games
+Terminal=false
+Categories=Utility;

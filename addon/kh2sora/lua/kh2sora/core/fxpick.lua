@@ -39,9 +39,8 @@
 --   FxPick.trail_quads(strip, color[, into]) -> flat verts, stride 9 (x,y,z, u,v, r,g,b,a), 4 per quad   from Trail.strip:
 --       quad i = inner_i, outer_i, outer_i+1, inner_i+1; u inset to KH2's 1/256 .. 255/256 (4.12 0x10 .. 0xFF0, EXE
 --       EXE); v 255/256 at the grip's edge (point A), 1/256 at the tip (EXE: 0xFF0 at the first point); colour = element 10's
---       vertex colour (DATA kh2_fx.bin); alpha = strip alpha x 255 (KH2's 128 = 1.0 -> 255).
---       GUESS: element 10's colour keys (pppColAccele / pppColMove / pppColor, gen/fx.lua kiseki.keys) are not decoded
---       (research B: "not decoded"); the ribbon is drawn with the flat colour only.
+--       vertex colour (DATA kh2_fx.bin); alpha = strip alpha x color[4] (its program's strength, KH2's 128 = 255; nil = 255).
+--       The colour does not change while the window is open (DATA, all 24); after it: gen kiseki.tail
 --   FxPick.mat_name(tex, blend, over, way) -> "kh2sora_fx_<tex|white>_<blend>[_over][_way]"   one material per (texture, blend); no texture =
 --       a plain white one.
 local Units
@@ -51,6 +50,7 @@ else
 	Units = require("kh2sora.core.units")
 end
 
+local min = math.min
 local floor, atan2, deg, sqrt = math.floor, math.atan2, math.deg, math.sqrt
 
 local FxPick = {}
@@ -199,11 +199,11 @@ local function put(v, n, p, u, vv, c, a)
 end
 
 function FxPick.trail_quads(strip, color, into)
-	local v, n = into or {}, 0
+	local v, n, k = into or {}, 0, color[4] or 255
 	for i = 1, #strip - 1 do
 		local p, q = strip[i], strip[i + 1]
 		local up, uq = U0 + p.u * (U1 - U0), U0 + q.u * (U1 - U0)
-		local ap, aq = floor(p.alpha * 255 + 0.5), floor(q.alpha * 255 + 0.5)
+		local ap, aq = min(255, floor(p.alpha * k + 0.5)), min(255, floor(q.alpha * k + 0.5))
 		n = put(v, n, p.inner, up, U1, color, ap)
 		n = put(v, n, p.outer, up, U0, color, ap)
 		n = put(v, n, q.outer, uq, U0, color, aq)

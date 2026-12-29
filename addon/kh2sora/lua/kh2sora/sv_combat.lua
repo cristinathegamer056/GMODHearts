@@ -106,6 +106,7 @@ local Drive = need("kh2sora/core/drive.lua") -- drive task 7 fix 1: Drive.fills
 local Support = need("kh2sora/core/support.lua") -- support_a task 4
 local Abil = need("kh2sora/core/abil.lua")
 local BodyVol = need("kh2sora/core/bodyvol.lua") -- abilities_b task 6
+local MobGuard = need("kh2sora/core/mobguard.lua") -- an enemy's own guard (Large Body's belly)
 local BossBody = need("kh2sora/core/bossbody.lua") -- bossodd work: where a boss is hit
 
 -- the blade data (gen/blade.lua, KH2-derived build output, git-ignored): may be absent -> no hits
@@ -433,6 +434,7 @@ end
 local function hitsStart(ply, swing)
 	local old = ply.kh2sora_hits or {}
 	local prev = ply.kh2sora_hitlast
+	ply.kh2sora_bounced = nil
 	ply.kh2sora_hits = { [swing] = Blade.hits_new() }
 	if prev and prev ~= swing then ply.kh2sora_hits[prev] = old[prev] end
 	ply.kh2sora_hitlast = swing
@@ -839,6 +841,40 @@ local function contact(ply, kind, c, mn, mx, ent, balls, i)
 end
 KH2Sora.HitContact = contact
 
+-- An enemy's own guard (core/mobguard.lua; sv_mobhit.lua MobGuards: nil for everybody without one, and that is all it costs). KH2 lets the attacks of a frame meet each
+-- other before it looks at a body: so from the first GFR in which one of his attacks meets the guard on, that attack is stopped by it, wherever else it touches him.
+-- -> { [window] = the shape that met it } | nil     spheres in g order; wiOf(s) = its window
+local function guardStops(ply, ent, balls, spheres, wiOf, form)
+	local g = ent.kh2sora_mob and KH2Sora.MobGuards and KH2Sora.MobGuards(ent, balls)
+	if not g then return nil end
+	local p, out = ply:GetPos(), nil
+	local from = { x = p.x - g.at.x, y = p.y - g.at.y }
+	for _, s in ipairs(spheres) do
+		local wi = wiOf(s)
+		if not (out and out[wi]) and MobGuard.stops(g, g.face, from, { x = s.c.x, y = s.c.y, z = s.c.z, r = s.r, h = s.kind ~= "sphere" and s.h or nil }, atkRow(s.win, form)) then
+			out = out or {}
+			out[wi] = s
+		end
+	end
+	return out
+end
+local function bodyWi(s) return s.wi end
+-- his attack met it: no damage, no reaction, no gauge, no hit sound; it connected (EXE: +0x120 bit 25), and he bounces off or goes on (KH2Sora.SwingMet).
+-- After a bounce that attack hits nobody any more, from that GFR on (its flag 0x40)
+local function guardMet(ply, h)
+	local row, d = h.row or atkRow(h.win, h.form), ply:GetPos() - h.ent:GetPos()
+	if h.swing == ply:GetKS_swing() then ply:SetKS_connected(true) end
+	local s = h.stop
+	local spark = not KH2Sora.MobGuardSpark or KH2Sora.MobGuardSpark(h.ent, h.balls, ply:GetPos(), { x = s.c.x, y = s.c.y, z = s.c.z, r = s.r, h = s.kind ~= "sphere" and s.h or nil }, row.refself)
+	local how = KH2Sora.SwingMet and KH2Sora.SwingMet(ply, row.refself, MobGuard.OTHER, d.x, d.y, not spark) or "spark"
+	if how == "rebound" then
+		local b = ply.kh2sora_bounced or {}
+		ply.kh2sora_bounced = b
+		b[h.attack] = math.min(b[h.attack] or math.huge, h.when)
+	end
+	if debug() then KH2Sora.Log("HIT swing=%s win=%d atkp=%d ent=%s guard=%s wep=%s", tostring(h.swing), h.win.index, h.win.atkp, tostring(h.ent), how, h.sw.class) end
+end
+
 hook.Add("FinishMove", "kh2sora_combat", function(ply)
 	local steps = ply.kh2sora_steps
 	if not steps then return end
@@ -960,10 +996,13 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 					-- touching sphere whose g the target's timer allows lands
 					local mn, mx, balls = seenBox(ply, ent)
 					local landed = {} -- window index -> landed this step
+					local stops = guardStops(ply, ent, balls, sw.spheres, handWi, sw.form)
 					for _, s in ipairs(sw.spheres) do
 						local wi = handWi(s) -- drive task 7 (R11): the left blade's own windows; base = the index
 						local many = copies(s, kind, sw.wsw)
-						local ball = not landed[copyKey(wi, many)] and met(s.c, s.r, s.h, mn, mx, balls)
+						local stop = stops and stops[wi]
+						if stop and s.g < stop.g then stop = nil end
+						local ball = not landed[copyKey(wi, many)] and (stop and 0 or met(s.c, s.r, s.h, mn, mx, balls))
 						for c = 1, ball and many or 0 do
 							local wi = copyKey(wi, c)
 							local book = ent.kh2sora_rehit
@@ -976,14 +1015,22 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 							if n then
 								landed[wi] = true
 								local atk = atkRow(s.win, sw.form)
+								local group = key
+								if s.win.lead then -- one hit group with the window before: its hits count too (Slide Dash's spin after the lunge: 25, not 100)
+									local own = handWi(s)
+									local base = Blade.hand_wi(s.win.lead, s.hand and HAND_OF[s.hand] or nil)
+									group = Rehit.key(ply:UserID(), serial, base)
+									n = Rehit.landed(book, group, group .. "+2", Rehit.key(ply:UserID(), serial, own), Rehit.key(ply:UserID(), serial, own) .. "+2")
+								end
 								local row, sub = Rehit.row(atk, n)
 								Rehit.land(book, key, s.g, row.interval or 0, clockG)
 								-- finalair: beside the spell, and the other hand, on the same target: KH2's rule for two attacks
 								local st = sw.cast and (ent.kh2sora_spellst or {}) or nil
 								if st then ent.kh2sora_spellst = st end
-								if not st or Rehit.meet(st, "kb:" .. key, clockG, kind == "player" or kind == "sora") then hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
+								if not st or Rehit.meet(st, "kb:" .. group, clockG, kind == "player" or kind == "sora") then hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
 									pos = s.c, at = s.c, mn = mn, mx = mx, balls = balls, ball = ball, sw = sw.wsw,
 									row = row, sub = sub, n = n, g = s.g, form = sw.form, hand = s.hand, atk = sw.atk, d74 = sw.d74,
+									attack = (sw.key or sw.swing) .. ":" .. wi, when = s.g, stop = stop,
 									kb = sw.kb, motion = sw.motion } end
 							end
 						end
@@ -991,17 +1038,20 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 				elseif kind then
 					local mn, mx, balls = seenBox(ply, ent)
 					local tried = {} -- window index -> asked h:first already (the first touching sphere of a window decides)
+					local stops = guardStops(ply, ent, balls, sw.spheres, handWi, sw.form)
 					for _, s in ipairs(sw.spheres) do
 						local wi = handWi(s) -- drive task 7 (R11)
 						local many = copies(s, kind, sw.wsw)
-						local ball = not tried[copyKey(wi, many)] and met(s.c, s.r, s.h, mn, mx, balls)
+						local stop = stops and stops[wi]
+						if stop and s.g < stop.g then stop = nil end
+						local ball = not tried[copyKey(wi, many)] and (stop and 0 or met(s.c, s.r, s.h, mn, mx, balls))
 						for c = 1, ball and many or 0 do
 							local wi = copyKey(wi, c)
 							if not tried[wi] and hs:first(ent:EntIndex(), sw.key or sw.swing, wi) then
 								-- at: the spark's contact point comes from mn, mx after the sweep (contact above)
 								hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
 									pos = s.c, at = s.c, mn = mn, mx = mx, balls = balls, ball = ball, sw = sw.wsw, form = sw.form, hand = s.hand,
-									atk = sw.atk, d74 = sw.d74, kb = sw.kb,
+									atk = sw.atk, d74 = sw.d74, kb = sw.kb, attack = (sw.key or sw.swing) .. ":" .. wi, when = s.g, stop = stop,
 									motion = sw.motion }
 							end
 							tried[wi] = true
@@ -1010,8 +1060,11 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 				end
 				if kind and #body > 0 then -- the shapes come in g order, the target's timers decide (abilities_b task 6, anti task 6)
 					local mn, mx, balls = seenBox(ply, ent)
+					local stops = guardStops(ply, ent, balls, body, bodyWi, sw.form)
 					for _, s in ipairs(body) do
-						local ball = balls and met(s.c, s.r, s.kind == "ellipsoid" and s.h or nil, mn, mx, balls) or not balls and BodyVol.touch(s, mn, mx) and 0
+						local stop = stops and stops[s.wi]
+						if stop and s.g < stop.g then stop = nil end
+						local ball = stop and 0 or balls and met(s.c, s.r, s.kind == "ellipsoid" and s.h or nil, mn, mx, balls) or not balls and BodyVol.touch(s, mn, mx) and 0
 						for c = 1, ball and copies(s, kind, sw.wsw) or 0 do
 							ent.kh2sora_rehit = ent.kh2sora_rehit or Rehit.new()
 							local row, n, sub = BodyVol.land(ent.kh2sora_rehit, Rehit.key(ply:UserID(), serial, copyKey(s.wi, c)), s.g,
@@ -1019,7 +1072,8 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 							if row then
 								hits[#hits + 1] = { ent = ent, kind = kind, win = s.win, swing = sw.swing, yaw = sw.yaw,
 									pos = s.c, at = s.c, mn = mn, mx = mx, balls = balls, ball = ball, sw = sw.wsw, row = row, sub = sub, n = n, g = s.g,
-									form = sw.form, bvol = s.group, atk = sw.atk, d74 = sw.d74, kb = sw.kb }
+									form = sw.form, bvol = s.group, atk = sw.atk, d74 = sw.d74, kb = sw.kb,
+									attack = (sw.key or sw.swing) .. ":b" .. s.wi, when = s.g, stop = stop }
 							end
 						end
 					end
@@ -1034,10 +1088,18 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 	end
 	local t1 = t0 and SysTime()
 
+	local function done(h) -- (its attack bounced off a guard)
+		local at = ply.kh2sora_bounced and ply.kh2sora_bounced[h.attack]
+		return at and h.when >= at
+	end
 	for _, h in ipairs(hits) do
-		h.at, h.atYaw, h.rel, h.ball = contact(ply, h.kind, h.at, h.mn, h.mx, h.ent, h.balls, h.ball)
+		if h.stop and not done(h) then guardMet(ply, h) end -- (all of them before any body: KH2's order)
+	end
+	for _, h in ipairs(hits) do
+		local lands = not h.stop and not done(h)
+		if lands then h.at, h.atYaw, h.rel, h.ball = contact(ply, h.kind, h.at, h.mn, h.mx, h.ent, h.balls, h.ball) end
 		-- a target an earlier hit of this command killed is not hit again
-		if IsValid(h.ent) and not ((LIVING[h.kind] or h.ent.kh2sora_mob) and KH2Sora.IsDead(h.ent)) then applyHit(ply, h) end
+		if lands and IsValid(h.ent) and not ((LIVING[h.kind] or h.ent.kh2sora_mob) and KH2Sora.IsDead(h.ent)) then applyHit(ply, h) end
 	end
 	if t0 then KH2Sora.Log("BVOL cost sweep=%.2f hits=%.2f ms n=%d", (t1 - t0) * 1000, (SysTime() - t1) * 1000, #hits) end
 end)

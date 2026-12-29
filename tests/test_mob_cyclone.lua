@@ -241,3 +241,41 @@ check.run("a hold whose motion ends with none pushed after it leaves him at its 
 	local _, _, z, _, high = BossObj.left_at(o)
 	check.eq(o.capture, false); check.eq(z, 80); check.eq(high, 0)
 end)
+
+-- Large Body's Guard: his half of the command holds the Keyblade up (a window of row 122), and the enemy's own blow (Type 0) meets it before any body
+local MobGuard = require("kh2sora.core.mobguard")
+local function guardKind(name, o)
+	local shapes = function(z) return { { kind = 1, r = 60, at = { 0, 100, z } } } end
+	local w = { start = 2, stop = -1, atkp = MobGuard.HELD, group = 1, shapes = shapes(50) }
+	local reg, seen = KH2Sora.MobRegister, nil -- (kind makes it; then it gets its own blow)
+	KH2Sora.MobRegister = function(n, d, r) seen = { n, d, r } end
+	kind(name, nil, { [252] = { len = 60, loop_top = 60, rg = { { 22, 0, -1, { 30 } } }, blade = { w } } })
+	KH2Sora.MobRegister = reg
+	local def = seen[2]
+	def.motions, def.motions_exact = { [0] = { len = 40, loop_top = 0, hits = { { start = 5, stop = 30, atkp = 14, group = 1, n = 0, shapes = shapes(60) } } }, [141] = { len = 30, loop_top = 30 } }, true
+	def.tables.atkp[14] = { power = 200, react = 7, ks1 = 10, ks2 = 70, type = o.type or 0, refself = o.refself or 0, refmotion = 141 }
+	def.tables.atkp[MobGuard.HELD] = { power = 0, react = 0, type = 2, refself = 2 }
+	reg(name, def, seen[3])
+end
+guardKind("slide", {}); guardKind("wave", { type = 1 }); guardKind("on", { refself = 2 })
+check.run("a held Keyblade that guards: his blow meets it, hurts nobody and he staggers in his reflected motion; the guard strikes nobody; a Type 1 blow passes, one that goes on is not over", function()
+	local M = KH2Sora.BossShare.load()
+	local R, was = M.BossRun, M.BossRun.report_block
+	local function go(name)
+		clear(); only(1)
+		p1.pos, p1.yaw, p1.hurt = Vector(60, 0, 0), 180, {}
+		local e, met, slots, strikes = nil, {}, {}, 0
+		local take = KH2Sora.MobTakeHit
+		KH2Sora.MobTakeHit = function(...) strikes = strikes + 1; return take(...) end
+		R.report_block = function(run, r, id, h, how) if h.by then met[#met + 1] = { r.atkp_row, id, h.by.atkp, h.by.id, how } end; return was(run, r, id, h, how) end
+		e = put(0, 0, name); M.BossObj.motion_start(KH2Sora.MobOf(e).run.boss, 0, 0, 0) -- (the script starts none)
+		for _ = 1, 35 do tick(1); local o = KH2Sora.MobOf(e); if o then slots[o.run.boss.motion.slot] = true end end
+		R.report_block, KH2Sora.MobTakeHit = was, take
+		return met, slots, #p1.hurt, strikes
+	end
+	local met, slots, hurt, strikes = go("slide")
+	check.eq(#met, 1, "once, then it is over"); check.eq(met[1][1], 14); check.eq(met[1][3], 122); check.eq(met[1][2], met[1][4]); check.eq(met[1][5], "window")
+	check.eq(slots[141], true, "KH2's reflected motion"); check.eq(hurt, 0); check.eq(strikes, 0)
+	met, slots = go("wave"); check.eq(#met, 0); check.eq(slots[141], nil)
+	met, slots = go("on"); check.eq(#met > 0, true); check.eq(slots[141], nil)
+end)

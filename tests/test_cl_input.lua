@@ -251,6 +251,24 @@ check.run("test_cl_input_shortcut_off", function()
 	end)
 end)
 
+check.run("test_cl_input_shortcut_limit", function() -- Limit Form's own shortcuts with magic switched off (D-LIM-23)
+	withMagic(function()
+		local form = true
+		S.LimitShort = function() return form end
+		magicOn = false
+		for slot, b in ipairs({ TRI, SQUARE, CROSS, CIRCLE }) do
+			fresh(); on = false; casts, taken = {}, 0
+			ptick(L1); check.eq(l1on, true, "the page")
+			local c = ptick(L1 + b); check.eq(casts[1], slot .. "pad"); none(c, "no jump / roll / attack")
+			ptick(0)
+		end
+		form = false; l1on = true; casts = {}
+		local c = ptick(L1); check.eq(l1on, false, "out of the form: no page")
+		c = ptick(L1 + CROSS); check.eq(c:KeyDown(IN_JUMP), true, "a jump, as before"); check.eq(#casts, 0)
+		S.LimitShort = nil
+	end)
+end)
+
 check.run("test_cl_input_shortcut_duel", function() -- over a duel invite Triangle + L1 is a spell, not the answer
 	withMagic(function()
 		local sent = 0
@@ -363,6 +381,18 @@ check.run("test_cl_input_react_held", function()
 		check.eq(c:KeyDown(IN_USE), false, "taken until it is let go"); ptick(0)
 		check.eq(ptick(nil, IN_USE):KeyDown(IN_USE), true, "as main again")
 	end)
+end)
+
+check.run("test_cl_input_shortcut_limit_runs", function() -- L1 + Triangle while a Limit runs is the shortcut, never the follow-up (EXE)
+	withMagic(function() withLimit(function()
+		for _, magic in ipairs({ true, false }) do
+			S.LimitShort, magicOn = function() return true end, magic
+			fresh(); seenRc = {}; casts = {}
+			check.eq(rc(ptick(L1)), false); check.eq(rc(ptick(L1 + TRI)), false, "no follow-up"); check.eq(casts[1], "1pad")
+			ptick(0); check.eq(rc(ptick(TRI)), true, "L1 let go: the follow-up"); check.eq(#casts, 1); ptick(0)
+		end
+		S.LimitShort = nil
+	end) end)
 end)
 
 check.run("test_cl_input_react_live_and_duel", function()

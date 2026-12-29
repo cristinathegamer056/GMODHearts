@@ -276,6 +276,15 @@ check.run("the Sandlot gives its three Dusks: at KH2's places, on the ground whe
 	check.eq(W.has("^MOB town come area=tt04 group=225 set=b_00 n=3$") ~= nil, true); check.eq(W.has("^MOB town beaten area=tt04 group=225$") ~= nil, true)
 end)
 
+check.run("the late set b_21: no days as Roxas; a build with it has one visit more in the turn, the early ones stay as they were", function()
+	check.eq(MobTown.story("b_21"), nil); for _, s in ipairs({ "b_00", "b_10", "b_20" }) do check.eq(MobTown.story(s), MobTown.STORY, s) end
+	local late = groups("tt04", group(225), group(313, "b_21", nil, { { "dancer", 100, 0, 0, 90, 0 }, { "dusk", 200, 0, 0, 90, 5 } }))
+	local W = town({ disk = { [MOBS .. "tt04.lua"] = late, [GEN .. "tt04.lua"] = ground("tt04") }, areas = {} })
+	local p = W.player({ x = -250, y = 0 }); W.go(2); check.eq(W.n, 3); check.eq(W.list()[1].opt.story[2267], true)
+	p.alive = false; W.go(2); check.eq(W.n, 0); p.alive = true; W.go(300)
+	local l = W.list(); check.eq(#l, 2, table.concat(W.logs, " | ")); check.eq(l[1].kind, "dancer"); check.eq(l[1].opt.story, nil); check.eq(l[2].opt.story, nil)
+end)
+
 check.run("two areas share the limit, first come; the second gets its one when there is room again; the empty area's go at once", function()
 	local W = town()
 	local a, b = W.player({ x = -250, y = 0 }), W.player({ x = 5000 - 250, y = 0 })
@@ -469,16 +478,20 @@ check.run("sv_mob.lua: a group comes, is beaten, comes again; the area goes whil
 	check.eq(n(), 0); check.eq(hooks["Think/kh2sora_mobtown"], nil); check.eq(hooks["KH2Sora.MobGone/kh2sora_mobtown"], nil)
 end)
 
-check.run("the player's own Sandlot: three Dusks, 39 of 50 (KH2SORA_MOB_GEN)", function()
+check.run("the player's own Sandlot: three Dusks, 39 of 50; late in the story a Dancer and two, 41 (D-MOB-235) (KH2SORA_MOB_GEN)", function()
 	local dir = os.getenv("KH2SORA_MOB_GEN")
 	local f = dir and io.open(dir .. "/mobs/tt04.lua", "rb")
 	if not f then return print("SKIP no mobs/tt04.lua in KH2SORA_MOB_GEN") end
 	f:close()
 	local sets = MobTown.read(dofile(dir .. "/mobs/tt04.lua"))
-	local g, cost = sets[1].groups[1], 0
-	check.eq(#sets, 1); check.eq(#sets[1].groups, 1)
-	for _, m in ipairs(g.list) do check.eq(m[1], "dusk"); cost = cost + Rows[m[1]].cost end
-	check.eq(cost, 39)
+	check.eq(#sets, 2)
+	for i, want in ipairs({ { "dusk dusk dusk", 39 }, { "dancer dusk dusk", 41 } }) do
+		local names, cost = {}, 0
+		check.eq(#sets[i].groups, 1)
+		for _, m in ipairs(sets[i].groups[1].list) do names[#names + 1] = m[1]; cost = cost + Rows[m[1]].cost end
+		table.sort(names)
+		check.eq(table.concat(names, " "), want[1]); check.eq(cost, want[2])
+	end
 end)
 
 check.run("a boss's ring over one of the places: nobody of the group is made and taken back again and again; the ring gone: they come", function()

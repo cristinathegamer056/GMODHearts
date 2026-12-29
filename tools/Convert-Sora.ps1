@@ -37,9 +37,10 @@
 # to its garrysmod\addons\kh2sora, kh2mot goes to <Work>\kh2mot. In a developer checkout only a games copy is accepted.
 # The recorder's shell is the kit's busybox (players have no Git bash).
 # Exit: 0 done, 1 failed or lock busy, 2 bad input.
+# -HeldBy <name>: the caller holds the heavy lock under this name for several builds at once (our notes, heavy jobs): it is checked, not taken or given back
 param([int]$N, [string]$GMod = '', [string]$Bake = '', [string]$Out = '', [string]$Work = '',
       [string]$Kit = '', [double]$Scale = 0, [switch]$NoCompile, [switch]$Phys, [switch]$NoPhys, [string]$Kh2Mot = '', [switch]$Ps2SfxStereo,
-      [string]$KH2 = '', [switch]$NoFx, [switch]$NoKbSounds)
+      [string]$KH2 = '', [switch]$NoFx, [switch]$NoKbSounds, [string]$HeldBy = '')
 . "$PSScriptRoot\Common.ps1"
 if (-not $Kit) { $Kit = $DefaultKit }
 if (-not $KH2) { $KH2 = $DefaultKH2 }
@@ -102,7 +103,7 @@ if ($Ps2SfxStereo) { $pyArgs += '--ps2-sfx-stereo' }
 if ($Phys -and $NoPhys) { Write-Output 'Convert-Sora: -Phys and -NoPhys together'; exit 1 }
 if ($NoPhys) { $pyArgs += '--no-phys' } else { $pyArgs += '--phys' }   # ragdoll collision model for sora_body (sora_body.phy)
 
-& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Take -Owner convert-sora
+if ($HeldBy) { & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Check -Owner $HeldBy } else { & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Take -Owner convert-sora }
 if ($LASTEXITCODE -ne 0) { Write-Output 'Convert-Sora: heavy lock busy'; exit 1 }
 try {
     $rc = 0
@@ -133,7 +134,7 @@ try {
         $rc = $LASTEXITCODE
     }
 } finally {
-    & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Release -Owner convert-sora | Out-Null
+    if (-not $HeldBy) { & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\HeavyLock.ps1" -Release -Owner convert-sora | Out-Null }
 }
 if ($rc -ne 0) { Write-Output "Convert-Sora: failed (exit $rc)"; exit 1 }
 Write-Output "Convert-Sora: done -> $Out"

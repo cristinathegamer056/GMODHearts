@@ -1052,6 +1052,7 @@ end)
 --   aimby <who>                <who> looks at its middle (then `kh2sora_dbg_cmd_as <who> attack 1`: his physgun takes it)
 --   freeze | loose             its physics object's motion off / on
 --   parent | off               parented to a new frozen crate where it stands / unparented (the crate is removed)
+--   open | shut                a door
 --   remove                     gone (doors, jeeps, crates, NPCs of one test)
 --   all                        one "debug: at <ent> pos=x,y,z mt=<movetype> held=<0|1>" line for each living one of the class
 --   speed <ticks>              its highest speed and the nearest it came to each player in that time: "debug: speed <ent> max=<u/s> near=<nick>:<u> .."
@@ -1125,6 +1126,8 @@ concommand.Add("kh2sora_dbg_ent", function(ply, _, args)
 			KH2Sora.Log("debug: speed %s max=%.0f near=%s", tostring(e), max, table.concat(row, " "))
 		end)
 		return
+	elseif op == "open" or op == "shut" then
+		e:Fire(op == "open" and "Open" or "Close")
 	elseif op == "remove" then
 		KH2Sora.Log("debug: ent %s remove", tostring(e))
 		return e:Remove()

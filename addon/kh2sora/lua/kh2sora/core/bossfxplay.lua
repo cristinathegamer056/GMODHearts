@@ -35,6 +35,8 @@
 --       recording, tail = { at =, frames = } the recorded end of a loop (loop_end sent at frame `at`) | nil
 --   BossFxPlay.ribbon_look(inst, t, scene, band) -> color, alpha | nil   a ribbon (core/bossribbon.lua) now: band.color, after
 --       loop_end band.tail's colours one after the other, then nothing (as recorded: GFR 1, 3, 5 after it)
+--       a row with look = { {GFR, r, g, b, a}, .. } has colour and strength of its age (EXE; a: 255 = 1, may be more), a tail's {r, g, b, a} its
+--       own; both times the effect's alpha
 --   BossFxPlay.wants_bone(inst, t, scene) -> bool   it follows its bone now, or has not stood anywhere yet
 --   BossFxPlay.on_view(row) -> bool   flags 0x20000: it hangs on the camera, not on its bone (EXE -> +0x70 bit 1;
 --       EXE every frame: the view matrix of EXE inverted, x the row's offset, turn and scale).
@@ -91,6 +93,8 @@ local BossFxPlay = {}
 
 BossFxPlay.CAP = 64 -- live instances per boss (ours)
 BossFxPlay.RIBBON = 0x10000 -- EXE (header)
+BossFxPlay.DEATH = 2 -- DATA: the element every enemy's act "dead" binds on it (its shards, its heart); a boss's 2 is something else
+BossFxPlay.DEAD, BossFxPlay.DEAD_FADE = 4, 4 -- how many of those live, over all enemies; the oldest fades over so many GFR (EXE)
 BossFxPlay.VIEW = 0x20000 -- (on_view)
 local EPS = 1e-4 -- GFR: 0.1 s of server time must read as 6 GFR, not 5.9999999
 local NONE = {}
@@ -151,14 +155,18 @@ end
 
 -- he goes: what fighters he struck show goes on without him (D-BOSS-46), also what is still to start -> a queue of its own | nil.
 -- KH2 keeps him and all his effects when Sora falls (EXE: no commands, the music out); here he is gone
-function BossFxPlay.hits_left(q)
+-- mob: an enemy. Its script takes the body away 31 frames after the blow; its shards and heart (60 or 90 GFR, DATA) play to their end
+-- where they were (FOOTAGE: Creeper 8012.1 to 8012.8 s, Large Body's heart 902.0 to 902.4 s)
+function BossFxPlay.hits_left(q, mob)
 	local n = BossFxPlay.new(q.cap)
 	for _, rec in ipairs(q.recs) do
 		if Net.NAME[rec.op] == "hit" or rec.burn then n.recs[#n.recs + 1] = rec end
 	end
 	for i = #q.live, 1, -1 do
 		local inst = q.live[i]
-		if inst.on or inst.burn then
+		local dead = mob and inst.id == BossFxPlay.DEATH and inst.tied
+		if dead then inst.tied, inst.lost = false, not inst.origin end -- (never drawn: nowhere)
+		if inst.on or inst.burn or dead then
 			table.remove(q.live, i)
 			q.by[inst.handle] = nil
 			table.insert(n.live, 1, inst)
@@ -275,7 +283,8 @@ local function start(q, rec, kind, row)
 	local fresh = q.many ~= nil and q.many[rec.id] ~= nil
 	if #q.live >= q.cap then BossFxPlay.sweep(q, rec.t) end -- (several records in one frame: what is over makes room)
 	if not fresh then room(q, old, q.cap - 1) end
-	local inst = { handle = rec.handle, id = rec.id, row = row, t0 = rec.t, kind = kind, type = kind == "death" and 3 or 0 }
+	local inst = { handle = rec.handle, id = rec.id, row = row, t0 = rec.t, kind = kind, type = kind == "death" and 3 or 0,
+		late = rec.late } -- (told to who came later: core/bossfxnet.lua)
 	inst.tied = row.bound == true and OWNED[kind] == true
 	inst.owned = inst.tied -- stays when it is unbound: it stands on the bone once at least
 	if kind == "bind_other" then
@@ -383,15 +392,31 @@ function BossFxPlay.picture(inst, t, scene, frames, tail)
 	return "main", g, a
 end
 
+local LOOKS = setmetatable({}, { __mode = "k" }) -- [row.look] = its colours as {r, g, b, a} (once: a ribbon asks every drawn frame)
+local function looks(look)
+	local l = LOOKS[look]
+	if not l then
+		l = {}
+		for i, e in ipairs(look) do l[i] = { e[2], e[3], e[4], e[5] } end
+		LOOKS[look] = l
+	end
+	return l
+end
+
 function BossFxPlay.ribbon_look(inst, t, scene, band)
 	local g = BossFxPlay.age(inst, t, scene)
 	if g < (inst.row.delay or 0) - EPS or over(inst, g) then return nil end
 	local c = band.color
+	if band.look then
+		local n = 1
+		for i, e in ipairs(band.look) do if e[1] <= g + EPS then n = i end end
+		c = looks(band.look)[n]
+	end
 	if inst.ended then
 		local i = floor((g - inst.ended + 1 + EPS) / 2) -- KH2 steps its colour every 2 GFR
 		if i > 0 then c = band.tail and band.tail[i] end
 	end
-	return c, alpha_at(inst, g)
+	return c, alpha_at(inst, g) * (c and c[4] or 255) / 255
 end
 
 -- ---- where ----

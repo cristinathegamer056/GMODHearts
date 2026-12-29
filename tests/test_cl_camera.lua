@@ -496,6 +496,31 @@ check.run("whatever the lock-on camera was doing before the hold: 420 cm and abo
 	KH2Sora.HasKeyblade, KH2Sora.DrawYaw, KH2Sora.Pad, cvs.kh2sora_feature_lockon = nil, nil, nil, nil
 end)
 
+-- user, 2026-12-28: "when you dodge roll and continue pushing the left stick forward, the camera moves a little bit". The roll's motion creeps back
+-- at its end (DATA A180: 438.4 cm at GFR 24, 437.4 at 34); by the way he moves he then faced the camera, and it began to go round him (3.3 deg)
+check.run("the turn behind him goes by where he faces, not by the way he moves (EXE reads his direction, +0x60)", function()
+	local at, vel, auto = me.pos, me.GetVelocity, cvs.kh2sora_camera_auto
+	cvs.kh2sora_camera_auto = "1"
+	KH2Sora.Pad = { BTN = { R3 = 1 }, Read = function() return { lx = 0, ly = 1, rx = 0, ry = 0, r2 = 0, buttons = 0 } end }
+	local face = 0
+	KH2Sora.BossViewOn, KH2Sora.BossHoldView, KH2Sora.DrawYaw = function() return true end, function() return true end, function() return 0 end
+	view(); KH2Sora.BossViewOn, KH2Sora.BossHoldView, KH2Sora.DrawYaw = nil, nil, nil
+	KH2Sora.FaceYaw = function() return face end
+	local function go(speed, n)
+		me.GetVelocity = function() return Vector(speed, 0, 0) end
+		local v
+		for _ = 1, n do me.pos = me.pos + Vector(speed / 60, 0, 0) v = view() end
+		return v.angles.y
+	end
+	check.near(go(189, 30), 0, 0.01, "behind him, running")
+	check.near(go(-3.8, 12), 0, 0.01, "the end of a roll")
+	face = 40
+	check.eq(go(189, 60) > 20, true, "it does turn to where he faces")
+	face = nil -- Garry's Mod moves him (water): by the way he goes, as ever
+	check.eq(go(189, 200) < 1, true, "back by his way")
+	me.pos, me.GetVelocity, cvs.kh2sora_camera_auto, KH2Sora.Pad, KH2Sora.FaceYaw = at, vel, auto, nil, nil
+end)
+
 check.run("R3 just before a lock-on: the turn behind Sora goes on in the lock-on camera (EXE: the same +0x5C / +0x60)", function()
 	local target = { OBBCenter = function() return Vector(0, 0, 36) end, LocalToWorld = function() local v = me.pos + Vector(0, 150, 36); v.ToScreen = function() return { x = 0, y = 0 } end; return v end }
 	KH2Sora.HasKeyblade = function() return false end

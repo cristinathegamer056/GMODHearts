@@ -1,9 +1,10 @@
 # One heavy job at a time (KH2 build, bake, GMod compile, building a game copy). Lock: locks\heavy.lock
 #   HeavyLock.ps1 -Take -Owner <name> [-WaitSeconds 600]   exit 0 = taken, 1 = busy (after waiting) or HOLD set
 #   HeavyLock.ps1 -Release -Owner <name>
+#   HeavyLock.ps1 -Check -Owner <name>                      exit 0 = <name> holds it now and no HOLD: for a job that runs under its caller's lock (-HeldBy)
 #   HeavyLock.ps1                                           show status
 # A lock older than 45 minutes is treated as stale and taken over (logged).
-param([switch]$Take, [switch]$Release, [string]$Owner = '', [int]$WaitSeconds = 600)
+param([switch]$Take, [switch]$Release, [switch]$Check, [string]$Owner = '', [int]$WaitSeconds = 600)
 . "$PSScriptRoot\Common.ps1"
 New-Item -ItemType Directory -Force $LockDir | Out-Null
 $lock = Join-Path $LockDir 'heavy.lock'
@@ -34,6 +35,11 @@ if ($Take) {
             Start-Sleep -Seconds 5
         }
     }
+} elseif ($Check) {
+    $cur = Read-Lock
+    if (Test-Hold) { Write-Output "HOLD file set ($HoldFile): no heavy jobs now"; exit 1 }
+    if (-not $Owner -or $null -eq $cur -or -not $cur.StartsWith("$Owner ")) { Write-Output "not held by '$Owner': $cur"; exit 1 }
+    Write-Output "held by $Owner"; exit 0
 } elseif ($Release) {
     $cur = Read-Lock
     if ($null -eq $cur) { Write-Output 'not locked'; exit 0 }

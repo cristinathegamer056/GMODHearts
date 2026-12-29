@@ -385,7 +385,7 @@ check.run("client: bodies, bone sizes, places and effects by part; a word starts
 end)
 
 -- ------------------------------------------------------------------ the live files (only in the private repo)
-local LIVE = { "mobs_ground", "mobs_cost_test", "mobs_cost", "mobs_cost_mp", "mobs_looks", "mobs_mp", "mobs_film" }
+local LIVE = { "mobs_ground", "mobs_cost_test", "mobs_cost", "mobs_cost_mp", "mobs_cost_new", "mobs_cost_new_mp", "mobs_looks", "mobs_mp", "mobs_film" }
 if io.open("docs/RESUME.md") then
 	local LiveCmd, Policy = require("kh2sora.core.live_cmd"), require("kh2sora.core.live_policy")
 	local function slurp(path) local h = assert(io.open(path, "rb"), path); local s = h:read("*a"); h:close(); return (s:gsub("\r", "")) end
@@ -454,7 +454,7 @@ if io.open("docs/RESUME.md") then
 	end)
 
 	check.run("live files of the cost: the place alone first, measured before they are put, long enough, the right number, all given back", function()
-		for _, f in ipairs({ "mobs_cost_test", "mobs_cost", "mobs_cost_mp" }) do
+		for _, f in ipairs({ "mobs_cost_test", "mobs_cost", "mobs_cost_mp", "mobs_cost_new", "mobs_cost_new_mp" }) do
 			local cs = read(f)
 			local on, there, case, waited, cases, boss, off, clients, settled = false, 0, nil, 0, 0, "0", {}, {}, 0
 			check.eq(cs[1].text, "MOBCOST start", f)

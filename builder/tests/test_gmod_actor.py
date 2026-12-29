@@ -227,6 +227,19 @@ class ScaleParts(unittest.TestCase):
         self.assertEqual(sp["events"][201], {0: [[1, True]], 12: [[1, False]], 15: [[1, True]]})
         self.assertEqual(sp["soft"][201]["b002"]["frames"], [[10, 11], [15, 15]])
 
+    def test_one_that_changes_its_shape_by_scale(self):
+        """the Creeper (boss/mobs.py SHRINKS; DATA M_EX880.mset 201: 20 of its 24 bones to a hundredth, the hands' to 3 times): no triangle is ever switched off"""
+        from unittest import mock
+        from boss import mobs
+        slots = {0: frames(3), 1: frames(6, (2, 3, 4), s=0.00001)}
+        self.assertTrue(self.analyse(slots)[0]["scaleparts"]["groups"])
+        with mock.patch.object(mobs, "SHRINKS", ("roxas",)):
+            a, _lines = self.analyse(slots)
+        sp = a["scaleparts"]
+        self.assertEqual((sp["groups"], {h for _g, _t, _w, h in a["tris"]}, any(sp["events"].values())), ({}, {0}, False))
+        f = sp["soft"][1]["b002"]
+        self.assertEqual((f["from"], min(f["f"])), (2, 0.001), "never 0")
+
     def test_hidden_in_reference_pose_refused(self):
         with self.assertRaises(ValueError):
             self.analyse({0: frames(5, range(5))})

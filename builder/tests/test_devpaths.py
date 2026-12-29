@@ -38,6 +38,18 @@ class DevPaths(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_the_named_build_counts_while_it_is_there(self):
+        """a default build of an old day had Valor alone, and test_gmod_kbreach failed on it for two weeks"""
+        tmp = tempfile.mkdtemp()
+        try:
+            old, new = os.path.join(tmp, "build", "kh2"), os.path.join(tmp, "build", "big")
+            self.assertEqual(devpaths.pick_bake(None, tmp), old)
+            self.assertEqual(devpaths.pick_bake(new, tmp), old)      # cleaned away, or not finished
+            os.makedirs(os.path.join(new, "out"))
+            self.assertEqual(devpaths.pick_bake(new.replace("\\", "/"), tmp), new)
+        finally:
+            shutil.rmtree(tmp)
+
 
 if __name__ == "__main__":
     unittest.main()

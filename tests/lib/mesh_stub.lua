@@ -44,9 +44,11 @@ return function(S, H)
 			if #p >= 3 then S.polys[#S.polys + 1] = p end
 		end
 	end
+	local cut = {}
 	_G.render.SetScissorRect = function(x0, y0, x1, y1, on)
 		assert(not on or (x0 % 1 == 0 and y0 % 1 == 0 and x1 % 1 == 0 and y1 % 1 == 0), "whole pixels")
-		S.scissor = on and { x0, y0, x1, y1 } or nil
+		cut[1], cut[2], cut[3], cut[4] = x0, y0, x1, y1 -- (one table: the stub's own garbage must not count as the HUD's)
+		S.scissor = on and cut or nil
 	end
 	_G.MATERIAL_QUADS = 7
 	_G.Mesh = not H.none and function()

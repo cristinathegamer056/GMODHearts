@@ -70,7 +70,7 @@ SetMenu.DROP = 10 -- entries of an open list on the screen at once
 SetMenu.GROUPS = {
 	{ "Screen and music", "hud", "music", "town" },
 	{ "Drive Forms", "drive", "master", "wisdom", "limit", "final", "anti", "antipick", "formroot" },
-	{ "Moving and guarding", "aerialdodge", "ledge", "guardface", "board" },
+	{ "Moving and guarding", "aerialdodge", "ledge", "guardface", "easyguard", "board" },
 	{ "Keyblades and abilities", "keyblades", "abilities_a", "abilities_b", "abilities_c", "support" },
 	{ "Magic and items", "magic", "curefriends", "magic2", "reflectrepel", "mpabil", "formmagic", "items" },
 	{ "Players and weapons", "duel", "pvp", "costumes", "formclothes", "nametags", "weapons" },
@@ -222,7 +222,7 @@ function SetMenu.rows()
 	head = "Magic shortcuts"
 	for i, b in ipairs({ "Triangle / Y", "Square / X", "Cross / A", "Circle / B" }) do
 		add("list", "shortcut" .. i, b, { need = "magic", cvar = "kh2sora_magic_shortcuts",
-			help = "The spell this button casts while you hold L1 (Xbox: LB) or your shortcut key. Only for you.",
+			help = "The spell this button casts while you hold L1 (Xbox: LB) or your shortcut key. In Limit Form the four buttons have its own attacks. Only for you.",
 			get = function(env) return shortcuts(env)[i] or "none" end,
 			options = function(env)
 				local o = {}
@@ -454,7 +454,7 @@ function SetMenu.rows()
 		get = function(env) return env.str("kh2sora_enemy_limit") end,
 		options = function() return { { tostring(MobPage.KH2), ("Like KH2 (%d)"):format(MobPage.KH2) }, { "100", "100" }, { "200", "200" } } end,
 		args = function(_, v) return { "kh2sora_menu_enemy_limit", v } end,
-		help = ("Strong enemies take more room than weak ones, as in Kingdom Hearts II: %d is 3 to 6 of them. More can make the game slow. Never more than %d enemies."):format(MobPage.KH2, MobCap.HEADS) })
+		help = ("Strong enemies take more room than weak ones, as in Kingdom Hearts II: %d is 2 to 7 of them. More can make the game slow. Never more than %d enemies."):format(MobPage.KH2, MobCap.HEADS) })
 	add("list", "enemy_admins", "Who can call them", { host = true, on = ENEMIES, cvar = "kh2sora_enemy_admins", words = "admins spawn enemies",
 		get = function(env) return ("%d"):format(num(env, "kh2sora_enemy_admins")) end,
 		options = function() return { { "-1", "Automatic" }, { "0", "Everyone" }, { "1", "Only admins" } } end,
@@ -572,20 +572,23 @@ local function bossRows(env)
 	if mobs ~= "" then for _, r in ipairs(calls) do r.head = "Bosses" end end
 	songRows(list, calls) -- (under the bosses, over the enemies: they have a heading of their own)
 	if mobs == "" then return calls end
+	-- no `leaves`: the screen stays open, one press = one more of them (decided, 2026-12-28), as on the Q menu's page
 	for _, g in ipairs(MobPage.groups(mobs)) do
 		for _, m in ipairs(g.kinds) do
-			calls[#calls + 1] = { kind = "button", id = "enemy_" .. m.name, label = m.label, cat = "bosses", head = g.label, button = "Call one", leaves = true, call = true, words = MobPage.TITLE,
-				help = MobPage.HELP, args = function() return MobPage.command(m.name) end,
+			calls[#calls + 1] = { kind = "button", id = "enemy_" .. m.name, label = m.label, cat = "bosses", head = g.label, call = true, words = MobPage.TITLE,
+				button = function(_, n) return (n or 1) > 1 and "Call " .. n or "Call one" end, atmost = MobPage.atmost,
+				most = function(e) return MobPage.most(m.name, tonumber(e.str("kh2sora_enemy_limit"))) end, -- a button with a number (decided, 2026-12-28: "pick the number of the specific heartless and nobodies")
+				help = MobPage.help(m.name), args = function(_, n) return MobPage.command(m.name, n) end,
 				why = function(e) return MobPage.refused(e.enemy_who, e.may_set) or e.down and MobPage.line("down") or nil end }
 		end
 	end
-	calls[#calls + 1] = { kind = "button", id = "enemy_clear", label = "Remove all", cat = "bosses", head = MobPage.TITLE, button = "Remove all", leaves = true, call = true,
+	calls[#calls + 1] = { kind = "button", id = "enemy_clear", label = "Remove all", cat = "bosses", head = MobPage.TITLE, button = "Remove all", call = true,
 		help = "Sends Heartless and Nobodies away: the host and admins all of them, everybody else those he called.", args = function() return MobPage.CLEAR end }
 	return calls
 end
 
-function SetMenu.say(v, env) -- a text or fn(env); none = ""
-	if type(v) == "function" then v = v(env) end
+function SetMenu.say(v, env, n) -- a text or fn(env[, n]); none = ""
+	if type(v) == "function" then v = v(env, n) end
 	return v or ""
 end
 
@@ -721,6 +724,10 @@ function SetMenu.window(st, items, height)
 	return first, last(first)
 end
 
+-- a button with a number (r.most(env) = the highest): the one picked for this row, kept in st.counts for the next time the screen opens; other buttons: nil
+function SetMenu.count(st, r, env)
+	return r.most and math.max(1, math.min(r.most(env), st.counts and st.counts[r.id] or 1)) or nil
+end
 function SetMenu.value(st, r, env) -- what is shown: the player's new value until the ConVar has it
 	local p = st.pend
 	if p and p.id == r.id then return p.v end
@@ -843,7 +850,7 @@ function SetMenu.route(st, rows, env, ev)
 	anchor(st, list)
 	r = list[st.cur]
 	if ev.to and r.id ~= ev.to_id then ev.to = nil end -- the slider that is dragged, no other row
-	local side = (ev.right and 1 or 0) - (ev.left and 1 or 0)
+	local side = ev.side or (ev.right and 1 or 0) - (ev.left and 1 or 0) -- ev.side: the mouse on an arrow
 	if side == 0 and not ev.confirm and not ev.to then return out end
 	st.armed = nil
 	if SetMenu.why(r, env) then
@@ -856,7 +863,15 @@ function SetMenu.route(st, rows, env, ev)
 	end
 	local v = SetMenu.value(st, r, env)
 	if r.kind == "button" then
-		if ev.confirm then out.run, out.sound, out.close = { r.args(env) }, "decide", r.leaves end
+		local n = SetMenu.count(st, r, env)
+		if ev.confirm then out.run, out.sound, out.close = { r.args(env, n) }, "decide", r.leaves
+		elseif n then
+			local to = math.max(1, math.min(r.most(env), n + side * (ev.n or 1)))
+			if to ~= n then
+				st.counts = st.counts or {}
+				st.counts[r.id], out.sound = to, "cursor"
+			elseif side > 0 then out.note = r.atmost(to) end
+		end
 	elseif r.kind == "check" then
 		local to = side > 0 and 1 or side < 0 and 0 or v == 1 and 0 or 1
 		if to ~= v then out.set, out.run, out.sound = { r, to }, { r.args(env, to) }, "decide" end

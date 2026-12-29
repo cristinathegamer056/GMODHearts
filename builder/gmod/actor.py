@@ -10,6 +10,8 @@
            there: its triangles go to a bodygroup ("hide<n>": the part, or blank) that scaleparts.events turns off on
            those frames. Any other scale off the reference pose's by more than SOFT_EPS is listed in scaleparts.soft (frame
            ranges) with one WARNING line: Source cannot show it (the reference pose's scale stays in the mesh).
+           boss/mobs.py SHRINKS (the Creeper): it changes its shape by its bones' scale, 20 of its 24 go under ZERO_SCALE while the others make the blade. Nothing is hidden there: a
+           triangle between a small bone and a big one closes the shape. All of it is soft, down to LEAST
   check    tools/actor_check.py <bake>/out/boss/<name> <addon>: every vertex of the compiled models per frame vs the bake.
 Output is KH2-derived: git-ignored, never commit.
 """
@@ -18,11 +20,14 @@ import os
 
 import numpy as np
 
+from boss import mobs  # noqa: E402  (builder/ is on sys.path: hdtex wants it there too)
+
 from . import combatdata, hdtex, qc, scalekeys, skel, skrg, skrp, smd, textures
 
 MAX_BONES = 128      # Source's limit per model (builder/gmod/split.py)
 ZERO_SCALE = 0.1     # GUESS: a part KH2 shrinks under 10 % on every axis is "hidden" (research s16 counted b212's 29
                      # frames at this line); measured on Roxas: his hidden parts sit at 0.001 (DATA pose_2.bin)
+LEAST = 0.001        # ours: the smallest factor of a SHRINKS one (1 m = 1 mm): a bone scaled to exactly 0 has no directions left for its light
 SOFT_EPS = 0.01      # scale off the reference by more than 1 % = shown wrong in Source (compile.scale_keys' line)
 SECTION_FRAMES = (30, 100000)   # studiomdl `$sectionframes`: no sections (qc.text: a still bone far out = half-float steps; p242)
 SET2 = 161           # the second motion set's key (motion_hook 161, gen motion_sets[161]; DATA B_EX390 mset entry 161)
@@ -222,7 +227,7 @@ def analyse(bake_dir, name, log=print):
     hidden, soft = {}, {}
     for n, _ in seqs:
         ax = np.linalg.norm(frames[n][:, weighted, :3, :3], axis=-2)         # (frames, wb, 3)
-        hid = ax.max(axis=2) < ZERO_SCALE
+        hid = ax.max(axis=2) < (ZERO_SCALE if name not in mobs.SHRINKS else 0)
         ratio = ax / ref_ax[None]
         off = (np.abs(ratio - 1).max(axis=2) > SOFT_EPS) & ~hid
         for i, b in enumerate(weighted):
@@ -234,6 +239,8 @@ def analyse(bake_dir, name, log=print):
                 a0, a1 = runs[0][0], runs[-1][1]
                 # plan 3 Task 3: per-frame ManipulateBoneScale factors over the soft span, given back in game (D-T7-1)
                 keys = scalekeys.ratio(frames[n][a0:a1 + 1, b], ref_k[b])
+                if name in mobs.SHRINKS:
+                    keys = np.maximum(keys, LEAST)
                 soft.setdefault(n, {})[f"b{b:03d}"] = {"min": round(float(r.min()), 4), "max": round(float(r.max()), 4),
                                                        "frames": runs, "from": a0,
                                                        "f": [round(float(v), 4) for v in keys.reshape(-1)]}

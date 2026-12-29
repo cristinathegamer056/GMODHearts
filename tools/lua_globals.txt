@@ -93,10 +93,12 @@ MATERIAL_FOG_LINEAR STUDIO_TRANSPARENCY
 # and the figures' shadows on its streets (cl_townshadow.lua): a figure that fades
 RENDERMODE_NORMAL
 # Twilight Town (cl_townload.lua): the second flag on what is hidden
-EF_ITEM_BLINK EF_NORECEIVESHADOW
+EF_ITEM_BLINK EF_NORECEIVESHADOW EF_NOSHADOW
 # D-FX-26 (cl_fxready.lua): whom this player fought last
 cookie
 # cl_townload.lua (PUBLIC, GMod wiki: where the last picture was seen from)
 MainEyePos
 # the jump out of the water (sh_engmove.lua)
 FL_WATERJUMP EffectData
+# sv_mob.lua (PUBLIC, GMod wiki: what else a client is sent, inside SetupPlayerVisibility)
+AddOriginToPVS

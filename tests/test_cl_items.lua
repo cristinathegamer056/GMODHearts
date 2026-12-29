@@ -23,9 +23,7 @@ _G.Color = function(...) return { ... } end
 _G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
 _G.gui = { IsGameUIVisible = function() return false end }
 _G.input = { LookupKeyBinding = function(k) return k == 99 and "kh2sora_items_menu" or nil end }
-_G.surface = { CreateFont = function() end }
 local drawn = {}
-_G.draw = { RoundedBox = function() end, SimpleText = function(t) drawn[#drawn + 1] = t end }
 _G.timer = { Simple = function(t, f) timers[#timers + 1] = { t, f } end }
 _G.file = { Read = function(n) return files[n] end, Write = function(n, s) files[n] = s end, CreateDir = function() end }
 local cur
@@ -54,6 +52,9 @@ _G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) en
 local Gate = require("kh2sora.core.padgate")
 KH2Sora.PadGate = Gate.new()
 KH2Sora.Pad.Read = function() return Gate.pad(KH2Sora.PadGate, KH2Sora.Pad.ReadRaw()) end
+local function nop() end
+KH2Sora.SetDraw = { begin = nop, backdrop = nop, plate = function(_, _, t) drawn[#drawn + 1] = t end, glove = nop, mickey = nop, pill = nop, rect = nop, frame = nop, inside = {},
+	say = function(_, _, t) assert(type(t) == "string") drawn[#drawn + 1] = t end, fit = function(t) return t end, wrap = function(t) return { t } end, width = function(t) return #t * 20 end }
 dofile("addon/kh2sora/lua/kh2sora/cl_items.lua")
 local S, think = KH2Sora, function() hooks["Think/kh2sora_items"]() end
 
@@ -223,13 +224,15 @@ check.run("test_cl_items_keyblade_tab", function() -- user 2026-12-16: L1 / R1 o
 	local function page() drawn = {} panel:Paint(1920, 1080) return table.concat(drawn, "|") end
 	tap(0x0200); check.eq(page():find("Keyblades", 1, true) ~= nil and page():find("Potion", 1, true) ~= nil, true, "opens on the items, the other tab named")
 	tap(0x0020); local t = page(); check.eq(t:find("Blade1", 1, true) ~= nil and t:find("In hand", 1, true) ~= nil, true); check.eq(t:find("900", 1, true), nil, "an ability without a name is left out")
-	tap(0x2000); check.eq(page():find("Ability: Combo Boost", 1, true) ~= nil, true)
+	tap(0x2000); check.eq(page():find("Ability|Combo Boost", 1, true) ~= nil, true)
 	tap(B.roles("jp").confirm); check.eq(table.concat(ran, "|"), "kh2sora_menu_keyblade 01"); check.eq(S.ItemsMenuOpen(), true, "stays open")
-	panel.mx, panel.my = 960, math.floor((1080 - 60 * (Items.SLOTS + 3)) / 2) + 60 * 4 + 10 -- the 4th row
+	panel.mx, panel.my = 960, 200 + 80 * 3 + 10 -- the 4th row
 	panel:OnMousePressed(MOUSE_LEFT); check.eq(ran[2], "kh2sora_menu_keyblade 03"); panel:OnMousePressed(MOUSE_RIGHT); check.eq(#ran, 2)
 	cv.kh2sora_keyblade_lock = 1; tap(B.roles("jp").confirm); check.eq(#ran, 2, "the host's one for all"); check.eq(sounds[#sounds], "error")
 	check.eq(page():find("The host gives", 1, true) ~= nil, true); cv.kh2sora_keyblade_lock = nil
 	panel:OnKeyCodePressed(KEY_Q); check.eq(page():find("Potion", 1, true) ~= nil, true, "Q: back")
+	panel.mx, panel.my = 1100, 60; panel:OnMousePressed(MOUSE_LEFT); check.eq(page():find("Strength", 1, true) ~= nil, true, "a click on the other name")
+	panel.mx = 700; panel:OnMousePressed(MOUSE_LEFT); check.eq(page():find("Gives back 40% of your HP.", 1, true) ~= nil, true, "and back; what the item does")
 	tap(0x0010); tap(0x0200); check.eq(S.ItemsMenuOpen(), false); check.eq(#sent, 0, "no item changed: nothing saved or sent")
 	fresh(); cv.kh2sora_feature_items = 0; tap(0x0200); check.eq(S.ItemsMenuOpen(), true, "Items off: the Keyblades alone"); check.eq(page():find("Potion", 1, true), nil)
 	kb = false; think(); check.eq(S.ItemsMenuOpen(), false, "both off")

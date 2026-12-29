@@ -109,6 +109,7 @@ take_new() {
         if [[ $who =~ ^[0-9]+$ ]] && [ "$who" != $$ ]; then
             local args=(); { mapfile -d '' -t args < "/proc/$who/cmdline"; } 2>/dev/null
             if [[ "${args[*]}" == *copy-to-deck.sh* ]]; then stop 2 'The copy is already running in another window. Please wait for that one.'; fi
+            if [[ "${args[*]}" == */deck/player/setup.py* ]]; then stop 2 'GMODHearts Setup is putting Sora into the game in another window. Please wait for that one.'; fi
         fi
         if [ -d "$new/old" ] && [ -e "$addon" ]; then spare=1; fi   # (the swap was done, but maybe never reached the drive)
         if [ $spare = 1 ] && [ -d "$new/kh2sora" ] && [ ! -e "$addon/gmodhearts-setup.txt" ]; then stop 2 "Your Sora of before is in $new/old, and there is another one in $addon." 'Move one of them away, then start this again.'; fi
@@ -229,6 +230,8 @@ main() {
     addon="$gmod/garrysmod/addons/kh2sora"; new="$gmod/garrysmod/gmodhearts-new"
     is_link "$gmod/garrysmod"; is_link "$gmod/garrysmod/addons"; is_link "$addon"; is_link "$new"
     if game_runs; then stop 2 "Garry's Mod is running. Please close it, then start this again." "$(aside_is)"; fi
+    # the same lock as the Setup for the Deck itself takes: the two never work in there at once. It ends with this process
+    if command -v flock > /dev/null && { exec 9< "$gmod/garrysmod"; } 2>/dev/null; then flock -n 9 || stop 2 'GMODHearts Setup, or another copy, is working in another window. Please wait for that one.'; fi
     take_new    # (first this: it puts back what a stop between the two renames left aside, whatever is wrong with the stick)
     read_list
     plan_pad

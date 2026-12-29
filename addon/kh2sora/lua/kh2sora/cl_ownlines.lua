@@ -25,6 +25,7 @@ function KH2Sora.OwnLine(text, about, mark)
 	text = tostring(text or "")
 	if text == "" then return end
 	KH2Sora.Log("MESSAGE %s", text)
+	if KH2Sora.SetMenuNote then KH2Sora.SetMenuNote(text, about) end -- (it waits here as well, for when that screen is closed)
 	if not cv:GetBool() then return toChat(text) end
 	local over = OwnLines.add(st, text, about, mark)
 	if over then toChat(over) end

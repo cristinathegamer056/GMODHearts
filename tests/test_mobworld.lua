@@ -375,3 +375,84 @@ check.run("the ring of a boss has the last word", function()
 	local x, y = Ring.to_gmod(ring, o.pos.x, o.pos.y, o.pos.z)
 	check.eq((x - 400) ^ 2 + y ^ 2 >= 299.9 ^ 2, true, x .. " " .. y)
 end)
+
+-- a kind that flies for good, or is wider than today's four (core/mobrows.lua fly, wall)
+local function sized(blocks, x, y, z, size)
+	local m = map(blocks)
+	local w, ring = MobWorld.new({ x = 0, y = 0, z = 0 }, m.trace, nil, nil, size)
+	local px, py, pz = Ring.from_gmod(ring, x, y, z)
+	local o = O.new({ motions_exact = true, pos = { px, py, pz }, motions = { [0] = { len = 60, loop_top = 0, rg = {}, ft = {} }, [5] = { len = 20, loop_top = 20, rg = {}, ft = {} } } })
+	O.motion_start(o, 0, 0, 0)
+	return o, w, function() return Ring.to_gmod(ring, o.pos.x, o.pos.y, o.pos.z) end
+end
+local function fly(o, w, gx, gy, up, speed, n)
+	O.fly(o, 0, 0, 0, 0, 0)
+	for _ = 1, n do
+		o.movement = { x = -gy, y = -up, z = gx, speed = speed }
+		O.update(o, 1, w)
+	end
+end
+
+check.run("one that flies for good goes over a drop deeper than 12 m, not out of the map; one of today's four does neither", function()
+	local cliff = { box(-500, -500, -64, 100, 500, 0), box(100, -500, -4000, 1000, 500, -3900) }
+	local o, w, at = sized(cliff, 0, 0, 80, { fly = true })
+	fly(o, w, 1, 0, 0, 6, 100)
+	check.eq((at()) > 200, true, (at())); check.near(select(3, at()), 80, 0.05); check.eq(w.fly, true)
+	fly(o, w, 1, 0, 0, 6, 900)
+	check.eq((at()) <= 1000 and (at()) > 990, true, "the map ends there: " .. (at()))
+	fly(o, w, -1, 0, 0, 6, 100); check.eq((at()) < 900, true, "it can turn back")
+	o, w, at = sized(cliff, 0, 0, 80)
+	fly(o, w, 1, 0, 0, 6, 100)
+	check.eq((at()) <= 100, true, (at())); check.eq(w.fly, nil)
+	-- falling there (a whirl let go) it comes down on that floor
+	o, w, at = sized(cliff, 300, 0, 80, { fly = true })
+	O.sysjump(o, 0); still(o, w, 700)
+	check.near(select(3, at()), -3900, 0.05)
+end)
+
+check.run("how near a wall comes, and a roof: by its kind's size", function()
+	local room = { GROUND, box(200, -500, 0, 220, 500, 400), box(-4000, -4000, 200, 4000, 4000, 220) }
+	for _, c in ipairs({ { nil, 45, 205 }, { { 75, 115 }, 75, 190 }, { { r = 130, up = 150 }, 130, 280 } }) do
+		local o, w, at = sized(room, 0, 0, 60, { fly = true, wall = c[1] })
+		fly(o, w, 1, 0, 0, 6, 200)
+		check.near((at()), 200 - c[2] / U, 0.05, "wall")
+		fly(o, w, 0, 0, 1, 6, 200)
+		check.near(select(3, at()), 200 - c[3] / U, 0.05, "roof")
+	end
+	check.eq(MobWorld.WALL, 45); check.eq(MobWorld.HEAD, 205)
+end)
+
+check.run("a flyer does not come into what is over a low passage (Hook Bat, gm_construct, 2026-12-29); lower down it goes through", function()
+	-- a wall from x 100 to 300 with a passage 108 u high in it
+	local pass = { GROUND, box(100, -500, 108, 300, 500, 400) }
+	local size = { fly = true, wall = { 90, 115 } } -- (the Hook Bat's: its middle 115 cm = 45 u up)
+	local mid = 115 / U
+	for _, z in ipairs({ 70, 86, 100 }) do -- the middle beside the wall over the passage, the low lines (18 and 37 u) under it, or not
+		local o, w, at = sized(pass, 0, 0, z, size)
+		fly(o, w, 1, 0, 0, 6, 200)
+		local x, _, h = at()
+		check.eq(x <= 100 - 90 / U + 0.05 or h + mid < 108, true, "z " .. z .. ": " .. x .. ", " .. h)
+	end
+	local o, w, at = sized(pass, 0, 0, 20, size)
+	fly(o, w, 1, 0, 0, 6, 100); check.eq((at()) > 200, true, "it goes through low: " .. (at()))
+	-- on the slant up, as it went in there
+	o, w, at = sized(pass, 40, 0, 30, size)
+	for _ = 1, 60 do fly(o, w, 1, 0, 1, 6, 1); local x, _, h = at(); check.eq(x < 100 or h + mid < 108, true, x .. ", " .. h) end
+	-- one that is in there already comes out again
+	o, w, at = sized(pass, 200, 0, 75, size)
+	fly(o, w, -1, 0, 0, 6, 200); check.eq((at()) < 100, true, "out again: " .. (at()))
+end)
+
+check.run("a wide one on its feet still goes through a door of 48 u, and slides along a wall", function()
+	local o, w, at = sized({ GROUND, box(200, 24, 0, 220, 1000, 200), box(200, -1000, 0, 220, -24, 200) }, 0, 0, 0, { wall = { 130, 150 } })
+	walk(o, w, 1, 0, 6, 200); check.eq((at()) > 260, true, (at()))
+	o, w, at = sized({ GROUND, box(200, -1000, 0, 220, 1000, 200) }, 0, 0, 0, { wall = { 130, 150 } })
+	walk(o, w, 1, 1, 6, 200)
+	local x, y = at()
+	check.near(x, 200 - 130 / U, 0.05); check.eq(y > 200, true, y)
+end)
+
+check.run("range 21 is for the kinds whose row says waits", function()
+	local _, w = sized({ GROUND }, 0, 0, 0, { waits = true }); check.eq(w.waits, true)
+	_, w = sized({ GROUND }, 0, 0, 0, {}); check.eq(w.waits, nil)
+end)

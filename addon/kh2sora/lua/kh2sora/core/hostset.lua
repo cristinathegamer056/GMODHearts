@@ -51,6 +51,8 @@ HostSet.ROWS = {
 		help = "Falling past an edge, Sora catches it. Forward climbs up, jump lets go." },
 	{ key = "guardface", switch = "kh2sora_feature_guardface", label = "Guard turns to the target",
 		help = "Sora faces the locked enemy when he blocks, or the one right by him, as in Kingdom Hearts II." },
+	{ key = "easyguard", switch = "kh2sora_feature_easyguard", label = "Easier guard",
+		help = "Blocking works until the guard move is over. Off: as in Kingdom Hearts II, the end of the move no longer blocks." },
 	{ key = "board", switch = "kh2sora_feature_board", label = "Skateboard",
 		help = "Players can ride Kingdom Hearts II's skateboard on any map, from their settings (page Sora). No fighting on it, only tricks." },
 	{ key = "keyblades", switch = "kh2sora_feature_keyblades", label = "Choose a Keyblade",

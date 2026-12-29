@@ -399,3 +399,20 @@ check.run("ragnarok_falls_from_rest", function() -- EXE: the end of range 3 star
 	for _ = 1, 3 do y = d.y; d.step(); more = more and y - d.y > prev; prev = y - d.y end
 	check.eq(more, true, "and it speeds up")
 end)
+
+-- L1 in Limit Form (D-LIM-23): KH2's fixed table, slots Circle, Triangle, Square, Cross
+check.run("limit_shortcut_rows", function()
+	local by = {}
+	for slot, name in ipairs({ "triangle", "square", "cross", "circle" }) do by[name] = Limit.CMDS[Limit.short_row(slot)].key end
+	check.eq(by.circle, "sonic_rave") check.eq(by.triangle, "ars_arcanum") check.eq(by.square, "strike_raid") check.eq(by.cross, "ragnarok")
+	local out = {}
+	local r = Limit.short_rows({ { id = "sonic_rave", mp = 60, grey = false }, { id = "ars_arcanum", mp = 75, grey = false, below = true },
+		{ id = "strike_raid", mp = 65, grey = true, why = "air" }, { id = "ragnarok", mp = 80, grey = false }, { id = "revert", grey = false } }, out)
+	check.eq(r, out, "the caller's table") check.eq(#r, 4, "Revert is no shortcut")
+	check.eq(r[1].name, Limit.CMDS[1].label) check.eq(r[1].slot, 4, "Circle first") check.eq(r[2].slot, 1) check.eq(r[3].slot, 2) check.eq(r[4].slot, 3)
+	check.eq(r[1].state, 0) check.eq(r[2].state, 2, "below the cost: orange") check.eq(r[3].state, 5, "grey") check.eq(r[3].why, "air") check.eq(r[4].cost, 80)
+	for i = 1, 4 do check.eq(Limit.short_row(r[i].slot), i, "a button and its row agree") end
+	local a = r[1]
+	Limit.short_rows({}, out)
+	check.eq(out[1], a, "reused") check.eq(out[1].state, 5, "Drive off: grey, never white") check.eq(out[1].name ~= nil, true)
+end)

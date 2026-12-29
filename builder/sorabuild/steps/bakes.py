@@ -38,6 +38,7 @@ def _cs_build(ctx):
         if os.path.isdir(src):
             shutil.rmtree(src)
         shutil.copytree(os.path.join(sb.HERE, "cs", t), src)   # build outside the repo: no obj/ in git
+        shutil.copytree(os.path.join(sb.HERE, "cs", "shared"), os.path.join(os.path.dirname(src), "shared"), dirs_exist_ok=True)   # ../shared/WinTrig.cs
         outd = ctx.workp("cs/%s/x" % t)[:-2]
         ctx.run([ctx.dotnet, "build", "-c", "Release", "-o", outd, "-p:OpenKhDir=" + ctx.openkh.replace("\\", "/")], cwd=src, env=env)
         ctx.need(os.path.join(outd, t + sb.EXE))

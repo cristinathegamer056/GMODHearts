@@ -682,10 +682,19 @@ check.run("a player's own table (KH2SORA_TOWN_PIC)", function()
 	end
 	pics["kh2sora/gen/town_aa_pic.lua"] = function()
 		local t = dofile(p)
-		t.key = "aa"
+		if not t.pack then t.key = "aa" end
 		for _, l in ipairs(t.layers) do n, lists = n + (t.parts and 0 or #l.tris / 9), lists + 1 end
 		if t.parts then elsewhere = function() for _, set in ipairs({ t.sky or {}, t.glow and t.glow.lists or {}, t.fx and t.fx.loops or {}, t.fx and t.fx.faces or {}, t.fx and t.fx.sun and { t.fx.sun.core } or {} }) do for _, l in ipairs(set) do n = n - #l.tris / 9 end end for _, m in ipairs(t.objects and t.objects.models or {}) do for _, l in ipairs(m.lists) do n = n - #l.tris / 9 end end end end
 		return t
+	end
+	local head = dofile(p)
+	if head.pack then -- its numbers are packed (core/townpack.lua): the whole of them, counted on their own
+		local dat, Pack = require("lib.town_dat")((p:gsub("\\", "/"):gsub("/[^/]*$", ""))), require("kh2sora.core.townpack")
+		_G.file, _G.util = { Read = dat.Read }, _G.util or {} util.Decompress = dat.Decompress
+		local b = dat.Read("data_static/kh2sora/town/" .. head.key .. ".dat")
+		local at = assert(Pack.open(b, head.key, head.sum, head.parts))
+		for i = 1, head.parts do for _, e in ipairs(assert(Pack.part(b, at, i, util.Decompress, KH2Sora.GenLoadCore.hash))) do n = n + #e[2] / 9 end end
+		pics["kh2sora/gen/town_" .. head.key .. "_pic.lua"], key = pics["kh2sora/gen/town_aa_pic.lua"], head.key
 	end
 	local real = os.clock
 	_G.SysTime = function() return real() end
@@ -707,6 +716,7 @@ check.run("a player's own table (KH2SORA_TOWN_PIC)", function()
 	if elsewhere then elsewhere() end
 	check.eq(corners, n, "every corner is in a mesh")
 	print(frames .. " frames")
+	_G.file = nil
 end)
 
 for _, file in ipairs({ "tests/live/town_picture.live", "tests/live/town_cull.live", "tests/live/town_flicker.live", "tests/live/town_square.live", "tests/live/town_order.live", "tests/live/boss_dark.live" }) do check.run(file .. ": every line is valid", function()

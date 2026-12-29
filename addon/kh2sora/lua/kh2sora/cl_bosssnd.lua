@@ -11,7 +11,8 @@
 --   A fighter held in his capture: Sora's half's sounds at that fighter, on every client that sees the fighter, and the sounds of the
 --     effects that motion starts (its frame triggers 1; no net record, as cl_bossfx.lua): trigger frame + delay. They end as effects do
 --     (Play.motion_start, 0.5 s), not with the motion's sounds. Element 69 hangs on the held player's camera: heard by him only, as drawn.
---   Nothing old is played: a motion / hold seen first in its middle starts from there, a record more than BossSnd.LATE s old is dropped.
+--   Nothing old is played: a motion / hold seen first in its middle starts from there, a record more than BossSnd.LATE s old is dropped. Only a looped
+--     cue of an effect that ran already when this client got him is heard from then on (core/bossfxnet.lua).
 --   What is out of sight (dormant) has no place here: only sounds with a place of their own play then.
 -- Lines: "SOUND boss <name> se=%d voice=%d motions=%d" / "SOUND boss <name>: none in this build (run Setup)" once per name and map;
 --   kh2sora_debug_sound 1: "SND boss ent=%d src=motion|script|fx|held id=%s key=%s" (key none: no clip, as KH2 for some ids).
@@ -82,10 +83,12 @@ end
 -- One sound on an entity, which can be faded: { p = CSoundPatch, ends, .. }. Kept here until it is over: a patch nobody holds is collected and stops
 local playing = {}
 local cvGain = GetConVar("kh2sora_snd_gain")
+local foe = false -- the one whose turn it is is an ordinary enemy: as loud as BossSnd.enemy says
 local inside, hidden = false, false -- of the boss whose turn it is: am I in his fight or at his ring; does he fight where I am not (Twilight Town's hidden arena)
 local function mix(n, key, vol) return BossSnd.mix(key, Params[n].value, vol, cvGain and cvGain:GetFloat() or 1, inside) end -- -> level (0: Source's SNDLVL_NONE), volume
 local function whereIAm(ent)
 	local me = LocalPlayer()
+	foe = ent.kh2sora_mob == true
 	inside, hidden = false, KH2Sora.TownArenaHides ~= nil and KH2Sora.TownArenaHides(ent)
 	if not IsValid(me) then return end
 	inside = me:GetNW2Entity("kh2sora_boss") == ent or KH2Sora.BossScene ~= nil and KH2Sora.BossScene(me) ~= nil
@@ -94,14 +97,36 @@ local function whereIAm(ent)
 	local at = x and me:GetPos()
 	inside = at ~= nil and BossSnd.near(at.x, at.y, at.z, x, y, z, r)
 end
+-- -> level, volume, the flat one's beside it
+local function loudness(n, key, vol, at, stays)
+	if foe then return BossSnd.enemy(vol, at:Distance(EyePos()), stays) end
+	local lev, v = mix(n, key, vol)
+	return lev, v, 0
+end
+local FLAT = Params.snd_level_swing.value -- (as Sora's own: no distance on oneself)
+local Two = {} -- a patch and the flat one on the player himself, as one
+Two.__index = Two
+for _, f in ipairs({ "FadeOut", "Stop" }) do Two[f] = function(s, ...) s[1][f](s[1], ...); s[2][f](s[2], ...) end end
+function Two:SetSoundLevel(l) self[1]:SetSoundLevel(l); self[2]:SetSoundLevel(FLAT) end
+function Two:PlayEx(v, pitch) self[1]:PlayEx(v, pitch); self[2]:PlayEx(self.flat, pitch) end
+local function put(path, pos, lev, v, flat)
+	if v > 0 then sound.Play(path, pos, lev, 100, v) end
+	local me = LocalPlayer()
+	if flat > 0 and IsValid(me) then me:EmitSound(path, FLAT, 100, flat, CHAN_AUTO) end
+end
 local function patch(ent, key)
 	if hidden then return nil end
 	local path, vol, dur, loop = KH2Sora.Sound.clip(key)
 	if not path then return nil end
+	local lev, flat = nil, 0
+	if ent == LocalPlayer() then lev, vol = mix("snd_level_swing", key, vol) -- (on himself: no place, no distance)
+	else lev, vol, flat = loudness("snd_level_swing", key, vol, ent:GetPos(), true) end
 	local p = CreateSound(ent, path)
 	if not p then return nil end
-	local lev
-	lev, vol = mix("snd_level_swing", key, vol)
+	if flat > 0 and IsValid(LocalPlayer()) then
+		local q = CreateSound(LocalPlayer(), path)
+		if q then p = setmetatable({ p, q, flat = flat }, Two) end
+	end
 	p:SetSoundLevel(lev)
 	p:PlayEx(vol, 100)
 	local h = { p = p, vol = vol, dur = dur, loop = loop, ends = CurTime() + dur }
@@ -112,10 +137,10 @@ local function point(pos, key)
 	if hidden then return nil end
 	local path, vol, dur, loop = KH2Sora.Sound.clip(key)
 	if not path then return nil end
-	local lev, v = mix("snd_level_swing", key, vol)
-	sound.Play(path, pos, lev, 100, v)
+	local lev, v, flat = loudness("snd_level_swing", key, vol, pos, loop)
+	put(path, pos, lev, v, flat)
 	if not loop then return nil end
-	local h = { at = pos, key = key, dur = dur, loop = true, ends = CurTime() + dur }
+	local h = { at = pos, key = key, foe = foe, dur = dur, loop = true, ends = CurTime() + dur }
 	playing[#playing + 1] = h
 	return h
 end
@@ -141,8 +166,9 @@ local function sweep()
 				else
 					local path, vol = KH2Sora.Sound.clip(h.key)
 					if path then
-						local lev, v = mix("snd_level_swing", h.key, vol)
-						sound.Play(path, h.at, lev, 100, v)
+						foe = h.foe
+						local lev, v, flat = loudness("snd_level_swing", h.key, vol, h.at, true)
+						put(path, h.at, lev, v, flat)
 					end
 				end
 			end
@@ -189,6 +215,7 @@ local function stateOf(ent)
 		local set = setOf(S.name)
 		if set == nil then return S end
 		S.ok, S.set = set ~= false, set
+		if S.ok and KH2Sora.BossFxAsk then KH2Sora.BossFxAsk(ent) end
 		S.q.many, S.q.keep = BossGen.FEW[S.name], BossGen.lasting(S.name) -- (over the cap: as cl_bossfx.lua's list)
 	end
 	return S
@@ -250,6 +277,10 @@ local function placeNow(e)
 	if e.kh2sora_boss or e.kh2sora_ally then return (KH2Sora.BossPlace(e)) end
 	return e:GetPos()
 end
+local function rounds(S, id) -- a looped cue: who came later hears it from now on
+	local key = seKey(S, id)
+	return key ~= nil and select(4, KH2Sora.Sound.clip(key)) and true or false
+end
 local function sounds(ent, S, t) -- the effects whose first picture is due at t
 	for _, inst in ipairs(S.q.live) do
 		local delay = inst.row.delay or 0
@@ -258,7 +289,8 @@ local function sounds(ent, S, t) -- the effects whose first picture is due at t
 			inst.sounded = true
 			local id = inst.row.se or -1
 			local pos, on_ = nil, nil
-			if id > 0 and Play.age(inst, S.now, S.q.scene) - delay <= BossSnd.LATE * 60 then pos, on_ = placeOf(ent, inst, S.now) end
+			local new = Play.age(inst, S.now, S.q.scene) - delay <= BossSnd.LATE * 60
+			if id > 0 and (new or inst.late and rounds(S, id)) then pos, on_ = placeOf(ent, inst, S.now) end
 			if on_ and on_:IsDormant() then on_ = nil end
 			if (pos or on_) and not BossSnd.heard(S.heard, id, pos or placeNow(on_), first) then
 				local key = seKey(S, id)
@@ -302,9 +334,15 @@ local function mute(S, rec, el)
 end
 
 local function bossTick(ent, S, t)
+	if ent.kh2sora_mob then -- it stands still for a Samurai's duel (as cl_bossfx.lua): what its effects have still to sound waits with them
+		local dt = t - (S.now or t)
+		if dt > 0 and ent.GetNW2Bool and ent:GetNW2Bool("kh2sora_still", false) then
+			for _, inst in ipairs(S.q.live) do inst.t0 = inst.t0 + dt end
+		end
+	end
 	S.now = t
 	whereIAm(ent)
-	S.inside, S.hidden = inside, hidden
+	S.inside, S.hidden, S.foe = inside, hidden, foe
 	local fx = KH2Sora.BossFxTable(S.name)
 	local el = type(fx) == "table" and fx.el or nil
 	for _, rec in ipairs(Play.due(S.q, t)) do
@@ -339,7 +377,7 @@ local left = {} -- the hits of those who are gone, still to be heard (Play.hits_
 local function leftTick(t)
 	for i = #left, 1, -1 do
 		local S = left[i]
-		S.now, inside, hidden = t, S.inside == true, S.hidden == true -- (where I was when he went)
+		S.now, inside, hidden, foe = t, S.inside == true, S.hidden == true, S.foe == true -- (where I was when he went)
 		for _, rec in ipairs(Play.due(S.q, t)) do Play.step(S.q, rec, S.el) end
 		sounds(nil, S, t)
 		Play.sweep(S.q, t)
@@ -348,11 +386,14 @@ local function leftTick(t)
 	end
 end
 local function drop(ent, S)
-	local q = S.ok and Play.hits_left(S.q)
+	local q = S.ok and Play.hits_left(S.q, ent.kh2sora_mob)
 	if q then
 		local fx = KH2Sora.BossFxTable(S.name)
-		local N = { q = q, el = type(fx) == "table" and fx.el or nil, fx = {}, heard = S.heard, set = S.set, inside = S.inside, hidden = S.hidden }
-		for _, inst in ipairs(q.live) do N.fx[inst], S.fx[inst] = S.fx[inst], nil end
+		local N = { q = q, el = type(fx) == "table" and fx.el or nil, fx = {}, heard = S.heard, set = S.set, inside = S.inside, hidden = S.hidden, foe = S.foe }
+		for _, inst in ipairs(q.live) do
+			N.fx[inst], S.fx[inst] = S.fx[inst], nil
+			if inst.owned then inst.sounded = true end -- (its bone is gone: what has not begun does not begin)
+		end
 		left[#left + 1] = N
 	end
 	for _, h in pairs(S.fx) do fade(h, BossSnd.FX_FADE) end
@@ -365,12 +406,12 @@ function KH2Sora.BossSndDrop(ent) -- cl_boss.lua BossDrawGone: while his entity 
 end
 
 -- cl_bossfx.lua hands every message on, whatever kh2sora_feature_fx is
-function KH2Sora.BossSndEvents(ent, recs)
+function KH2Sora.BossSndEvents(ent, recs, late)
 	if KH2Sora.BossDimEvents then KH2Sora.BossDimEvents(ent, recs) end -- how dark the map is (cl_bossdim.lua), also without sounds here
 	if not on() then return end
 	local S = stateOf(ent)
 	if S.ok == false then return end
-	for _, rec in ipairs(recs) do Play.push(S.q, rec) end
+	for _, rec in ipairs(late and BossFxNet.unknown(S.q, recs) or recs) do Play.push(S.q, rec) end
 end
 
 -- ---------------------------------------------------------------- the fighters he holds
@@ -403,7 +444,7 @@ local function heldTick(ply)
 		H.set, H.el, H.boss = set, type(fx) == "table" and fx.el or nil, b
 	end
 	H.now = now
-	inside, hidden = false, false
+	inside, hidden, foe = false, false, false
 	if H.boss and IsValid(H.boss) then whereIAm(H.boss) end
 	local frame = name and BossCmd.hold_frame(len, t0, now) or 0
 	for _, e in ipairs(BossSnd.held(H.st, name or nil, frame, t0, now, seen and set and set.M or {})) do

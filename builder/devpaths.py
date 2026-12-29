@@ -1,6 +1,8 @@
 """Where things are: tools/dev-paths.json on the developer's PC (private, never in a release), else this folder only.
 
 The Python side of tools/Common.ps1. ROOT = the work root (a player's copy: the folder Setup.cmd is in), KIT, BAKE.
+BAKE = the finished build the tests look into: "bake" of dev-paths.json (the newest whole build kept; move it on with the next one), else
+<ROOT>/build/kh2. A build older than a part of the mod (build/kh2 of 2026-12-14 has Valor alone) only skips or fails that part's tests.
 """
 import json
 import os
@@ -20,7 +22,14 @@ _DEV = load(os.path.join(REPO, "tools", "dev-paths.json"))
 DEV = bool(_DEV)
 ROOT = os.path.normpath(_DEV.get("root") or REPO)
 KIT = os.environ.get("GMODSORA_KIT") or (os.path.join(ROOT, "build", "kit") if DEV else os.path.join(ROOT, "kit"))
-BAKE = os.environ.get("GMODSORA_BAKE") or os.path.join(ROOT, "build", "kh2")
+
+
+def pick_bake(named, root=ROOT):
+    """the build dev-paths.json names, while it is there; else <root>/build/kh2"""
+    return os.path.normpath(named) if named and os.path.isdir(os.path.join(named, "out")) else os.path.join(root, "build", "kh2")
+
+
+BAKE = os.environ.get("GMODSORA_BAKE") or pick_bake(_DEV.get("bake"))
 
 
 def in_real_gmod(path, real=None):

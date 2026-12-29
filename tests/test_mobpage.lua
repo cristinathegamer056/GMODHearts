@@ -23,7 +23,7 @@ check.run("every kind of the server's list is on the page once, under its side, 
 end)
 check.run("only what the server has; nothing = no group; a kind this PC does not know is still there; no kind's name stands in the page's code", function()
 	check.eq(#P.groups(""), 0); check.eq(#P.groups("dusk=Dusk"), 1); check.eq(P.groups("dusk=Dusk")[1].label, "Nobodies")
-	local g = P.groups("creeper=Big Creeper;shadow=Shadow")
+	local g = P.groups("berserker=Big Creeper;shadow=Shadow")
 	check.eq(#g, 2); check.eq(g[1].label, "Heartless"); check.eq(g[2].label, "Others"); check.eq(g[2].kinds[1].label, "Big Creeper")
 	for _, f in ipairs({ "core/mobpage.lua", "cl_menu.lua", "sv_mobcall.lua" }) do
 		local s = slurp("addon/kh2sora/lua/kh2sora/" .. f):gsub("%-%-[^\n]*", "")
@@ -59,6 +59,89 @@ check.run("on a slope the box must not stand in the ground: lifted by what its l
 	local nx, nz = math.sin(math.rad(30)), math.cos(math.rad(30))
 	check.near(P.lift(nx, 0, nz), P.HALF * math.tan(math.rad(30)), 1e-6); check.near(P.lift(-nx, 0, nz), P.HALF * math.tan(math.rad(30)), 1e-6)
 	check.eq(P.stands(1), true); check.eq(P.stands(0.8), true); check.eq(P.stands(0), false); check.eq(P.stands(-1), false)
+end)
+
+-- what each one does: MobPage.ABOUT, the player's guide and SETTINGS.md
+local function commands(row) -- the names of its commands, each once
+	local l, seen = {}, {}
+	for _, n in pairs(row.cmds) do if not seen[n] then seen[n] = true; l[#l + 1] = n end end
+	return l
+end
+check.run("every kind says what it does and how to beat it: its own commands by their names, nobody else's; it fits the settings' three lines", function()
+	local all, texts = {}, {}
+	for _, n in ipairs(Rows.LIST) do for _, c in ipairs(commands(Rows.ROWS[n])) do all[c] = true end end
+	for _, n in ipairs(Rows.LIST) do
+		local t, own = P.about(n), {}
+		check.eq(type(t), "string", n); check.eq(texts[t], nil, "one of its own"); texts[t] = true
+		for _, c in ipairs(commands(Rows.ROWS[n])) do own[c] = true; check.eq(t:find(c, 1, true) ~= nil, true, n .. " lacks " .. c) end
+		for c in pairs(all) do if not own[c] then check.eq(t:find(c, 1, true), nil, n .. " has no " .. c) end end
+		check.eq(t:find("%.$") ~= nil and not t:find("kh2sora_"), true, t); check.eq(#P.help(n) <= 235, true, n .. " " .. #P.help(n))
+		check.eq(P.help(n):sub(-#P.HELP), P.HELP, "and where it comes")
+	end
+	check.eq(P.about("berserker"), nil); check.eq(P.help("berserker"), P.PICK .. " " .. P.HELP, "one that this PC does not know: the plain line")
+end)
+check.run("the settings screen's row of each kind says it too", function()
+	local n, st = 0, SetMenu.new()
+	for i, c in ipairs(SetMenu.CATS) do if c.key == "bosses" then st.cat = i end end
+	for _, r in ipairs(SetMenu.list(st, SetMenu.rows(), { enemies = every(), str = function() return "1" end })) do
+		local name = r.id:match("^enemy_(%l+)$")
+		if name and Rows.ROWS[name] then n = n + 1; check.eq(r.help, P.help(name)) end
+	end
+	check.eq(n, #Rows.LIST)
+end)
+-- the user, 2026-12-28: "when spawning enemies in the mod setting menu, we should keep the window open so that players can spawn multiple enemies at once"
+check.run("the settings screen stays open when it calls an enemy or removes them: several presses, several enemies; a boss still closes it", function()
+	local env = { enemies = every(), bosses = "roxas=Roxas", str = function() return "1" end, def = function() return "1" end, sora = true, may_set = true, may_switch = true }
+	local rows, st = SetMenu.rows(), SetMenu.new()
+	for i, c in ipairs(SetMenu.CATS) do if c.key == "bosses" then st.cat = i end end
+	local function at(want)
+		for i, r in ipairs(SetMenu.list(st, rows, env)) do if r.id:match(want) then st.cur = i return r end end
+		error("no row " .. want)
+	end
+	local function press()
+		SetMenu.route(st, rows, env, { now = 10 }) -- the button is up
+		return SetMenu.route(st, rows, env, { confirm = true, hold = true, now = 10 })
+	end
+	at("^enemy_shadow$")
+	for n = 1, 3 do
+		local out = press()
+		check.eq(out.run and table.concat(out.run[1], " "), "kh2sora_enemy shadow", "press " .. n); check.eq(out.close and true or false, false, "stays open"); check.eq(out.sound, "decide")
+	end
+	-- "pick the number of the specific heartless and nobodies" (decided, 2026-12-28)
+	local limit = "50"; env.str = function(k) return k == "kh2sora_enemy_limit" and limit or "1" end
+	local function side(d, n) return SetMenu.route(st, rows, env, { right = d > 0, left = d < 0, n = n, now = 10 }) end
+	local r = at("^enemy_shadow$"); check.eq(SetMenu.say(r.button, env, SetMenu.count(st, r, env)), "Call one")
+	check.eq(side(-1).sound, nil, "not under one"); check.eq(side(1).sound, "cursor"); side(1)
+	check.eq(SetMenu.say(r.button, env, SetMenu.count(st, r, env)), "Call 3"); check.eq(table.concat(press().run[1], " "), "kh2sora_enemy shadow 3")
+	side(1, 10); check.eq(SetMenu.count(st, r, env), 6, "KH2's limit: 6 x 8 of 50"); local o = side(1); check.eq(o.sound, nil); check.eq(o.note, P.atmost(6)); check.eq(o.run, nil)
+	r = at("^enemy_samurai$"); check.eq(SetMenu.count(st, r, env), 1, "each kind has its own"); side(1); side(1); check.eq(SetMenu.count(st, r, env), 2)
+	SetMenu.route(st, rows, env, { side = -1, now = 10 }); check.eq(SetMenu.count(st, r, env), 1, "the mouse on an arrow")
+	r = at("^enemy_shadow$"); limit = "24"; check.eq(SetMenu.count(st, r, env), 3, "the host's limit went down"); limit = "500"; side(1, 10); side(1, 100); check.eq(SetMenu.count(st, r, env), Cap.HEADS)
+	check.eq(SetMenu.count(st, at("^enemy_clear$"), env), nil); check.eq(side(1).note, nil)
+	at("^enemy_clear$"); local out = press()
+	check.eq(out.run and out.run[1][1], "kh2sora_enemy_clear"); check.eq(out.close and true or false, false, "Remove all: too")
+	at("^boss_roxas"); check.eq(press().close, true, "a boss: his start scene waits for no menu")
+end)
+
+check.run("the player's guide has a line for each kind with its commands and how many of it KH2's limit lets in; SETTINGS.md every name for the console", function()
+	local guide, set = slurp("docs/PLAYER_GUIDE.md"), slurp("docs/SETTINGS.md")
+	for _, n in ipairs(Rows.LIST) do
+		local r = Rows.ROWS[n]
+		local line = guide:match("\n(| %*%*" .. r.label .. "%*%* |[^\n]*)")
+		check.eq(line ~= nil, true, "no line for " .. r.label)
+		for _, c in ipairs(commands(r)) do check.eq(line:find("**" .. c .. "**", 1, true) ~= nil, true, r.label .. " lacks " .. c) end
+		if next(r.cmds) == nil then check.eq(line:find("| none |", 1, true) ~= nil, true, line) end
+		check.eq(line:match("| (%d+) |%s*$"), tostring(math.floor(P.KH2 / r.cost)), r.label)
+		check.eq(set:find("`" .. n .. "`", 1, true) ~= nil, true, "SETTINGS lacks " .. n)
+	end
+end)
+check.run("the guide warns of flashing light before the table, with the two commands that turned the whole picture white in the tests' films; the Dancer is 'her' everywhere", function()
+	local part = slurp("docs/PLAYER_GUIDE.md"):match("\n### Heartless and Nobodies(.-)\n### ")
+	local warn, tab = part:find("**Flashing lights:**", 1, true), part:find("**Who does what**", 1, true)
+	check.eq(warn ~= nil and warn < tab, true, "no warning")
+	local box = part:sub(warn, tab)
+	for _, w in ipairs({ "Rising Sun", "Bat Cry", "sensitive to flashing lights" }) do check.eq(box:find(w, 1, true) ~= nil, true, w) end
+	check.eq(P.about("dancer"):find("[Hh]it her") ~= nil, true); check.eq(P.about("dancer"):find("%f[%a]it%f[%A]"), nil, "it")
 end)
 
 -- ------------------------------------------------------------------ the host's rows on the settings screen
@@ -148,6 +231,7 @@ do
 		function w:GetParent() return r end
 		function w:SetText(t) self.text = t end
 		function w:SetEnabled(v) self.on = v end
+		function w:SetTooltip(t) self.tip = t end
 		function w:GetSelected() end
 		w.Button, w.Label, w.TextArea, w.Think = false, false, false, false
 		all[#all + 1] = w
@@ -199,7 +283,12 @@ do
 		check.eq(rawget(b, "icon") and b.icon.model, "models/kh2sora/boss/shadow.mdl"); check.eq(b.icon.mouse, false); check.eq(rawget(button("Dusk"), "icon"), nil)
 		local closed; _G.g_SpawnMenu = { Close = function() closed = true end, SetHangOpen = function() end }
 		b.DoClick(); check.eq(table.concat(ran, "|"), "kh2sora_enemy shadow"); check.eq(logs[#logs], "MENU enemy shadow"); check.eq(closed, nil, "the menu stays: several clicks, several enemies")
-		button("Remove all").DoClick(); check.eq(ran[2], "kh2sora_enemy_clear"); _G.g_SpawnMenu = nil
+		button("Remove all").DoClick(); check.eq(ran[2], "kh2sora_enemy_clear"); for _, w in ipairs(mine()) do if w.kind == "slider" then w.OnValueChanged(w, 4.6); b.DoClick(); check.eq(ran[3], "kh2sora_enemy shadow 5"); w.OnValueChanged(w, 1) end end; _G.g_SpawnMenu = nil
+	end)
+	check.run("the mouse over a button: what this one does", function()
+		g2.kh2sora_enemy_list = every() .. ";berserker=Berserker"; open()
+		for _, n in ipairs(Rows.LIST) do check.eq(rawget(button(Rows.ROWS[n].label), "tip"), P.about(n), n) end
+		check.eq(rawget(button("Berserker"), "tip"), nil)
 	end)
 	check.run("only admins may: a guest's buttons are grey with the reason, his own can still be sent away; an admin's work", function()
 		g2.kh2sora_enemy_list, g2.kh2sora_enemy_who = every(), "admins"
@@ -335,6 +424,32 @@ check.run("server: inside a boss's ring: refused; outside of it: there", functio
 	S.ring = function() return { x = 0, y = 0, z = 0, r = 500 } end
 	look(p1, 100, 0, 0); call(p1, "shadow"); said(p1, "ring"); look(p1, 900, 0, 0); call(p1, "shadow"); check.eq(n(), 1)
 	S.ring = was; clear()
+end)
+local function ticks(k) for _ = 1, k do hooks["Tick/kh2sora_mobcall"]() end end
+local function several(p, kind, k) now = now + 5; chat, logs = {}, {}; cmds.kh2sora_enemy(p, nil, { kind, k }) end
+check.run("server: several at once: one a tick around the place, none in another; one undo takes them all", function()
+	cv.kh2sora_enemy_limit = "500"; look(p1, 300, 0, 0); several(p1, "shadow", "10")
+	check.eq(n(), 1, "the first at once"); ticks(4); check.eq(n(), 5); check.eq(#undone, 0); ticks(20); check.eq(n(), 10); check.eq(#chat, 0)
+	local l = {}; for e in pairs(KH2Sora.Mobs()) do l[#l + 1] = e; check.eq(KH2Sora.MobFight(e).owner, p1); check.near(e.pos.z, 0, 1e-6) end
+	for i = 1, #l do for j = i + 1, #l do check.eq(math.sqrt((l[i].pos.x - l[j].pos.x) ^ 2 + (l[i].pos.y - l[j].pos.y) ^ 2) > 2 * P.HALF, true, "apart") end end
+	check.eq(#undone, 1); check.eq(undone[1].name, "10 x Shadow"); check.eq(undone[1].done, true); check.eq(#cleaned, 10); clear()
+	for _, bad in ipairs({ "0", "-3", "x", "nan", "1.9" }) do several(p1, "shadow", bad); ticks(5); check.eq(n(), 1, bad); clear() end
+	several(p1, "shadow", "1e9"); ticks(200); check.eq(n(), Cap.HEADS, "never more"); check.eq(#chat, 0); clear()
+end)
+check.run("server: several, over the limit: as many as fit, then the sentence once; two kinds one after the other; sent away or dead: no more come", function()
+	cv.kh2sora_enemy_limit = "50"; several(p1, "shadow", "10"); ticks(30); check.eq(n(), 6); said(p1, "full", { limit = 50, n = 6 }); check.eq(#chat, 1); check.eq(#undone, 1); clear()
+	cv.kh2sora_enemy_limit = "500"; several(p1, "shadow", "5"); several(p1, "dusk", "4"); look(p2, 900, 0, 0); several(p2, "dusk", "3"); ticks(12); check.eq(n(), 12); check.eq(#undone, 3); clear()
+	several(p1, "shadow", "9"); ticks(2); now = now + 5; cmds.kh2sora_enemy_clear(p1, nil, {}); local k = 0; ticks(10)
+	for e in pairs(KH2Sora.Mobs()) do k = k + 1; check.eq(KH2Sora.MobFight(e).leaves ~= nil, true) end; check.eq(k <= 3, true); clear()
+	several(p1, "shadow", "9"); ticks(2); p1.alive = false; ticks(10); check.eq(n(), 3); p1.alive = true; ticks(3); check.eq(n(), 3); check.eq(#undone, 1, "those that came can be undone"); clear()
+end)
+check.run("server: several in a narrow place: no seat behind a wall or over an edge; what finds none stands in the middle", function()
+	local was = KH2Sora.MapLine
+	KH2Sora.MapLine = function(t) if t.endpos.z == t.start.z then return { Hit = true, HitPos = t.start, HitNormal = Vector(1, 0, 0) } end return was(t) end
+	look(p1, 300, 0, 0); several(p1, "shadow", "3"); ticks(60); check.eq(n(), 3); for e in pairs(KH2Sora.Mobs()) do check.near(e.pos.x, 300, 1e-6) end; clear()
+	KH2Sora.MapLine = function(t) if t.endpos.z < t.start.z and t.start.x > 310 then return { Hit = false, HitPos = t.endpos, HitNormal = Vector() } end return was(t) end
+	several(p1, "shadow", "8"); ticks(60); check.eq(n(), 8); for e in pairs(KH2Sora.Mobs()) do check.eq(e.pos.x <= 310, true, "not over the edge") end
+	KH2Sora.MapLine = was; cv.kh2sora_enemy_limit = "50"; clear()
 end)
 check.run("server: full: the sentence names KH2's limit; the host raises it: at once one more", function()
 	look(p1, 0, 0, 0)

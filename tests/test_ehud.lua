@@ -45,6 +45,32 @@ check.run("test_ehud_pip_cap", function()
 	local b = view(5000, 5000); check.eq(b.pips, 16); check.eq(b.pips_on, 16); check.eq(b.bars, 25)
 	check.eq(view(5000, 5000, 4700).pips_lost, 16, "a lost bar past the cap is not drawn")
 end)
+check.run("test_ehud_boss_fit", function() -- (decided, 2026-12-29: "is sephiroths health not lowering?": two fighters, 4950 HP = 25 bars)
+	local function boss(max, ...)
+		local st = {}
+		Ehud.track(st, 1, max, max)
+		for _, hp in ipairs({ ... }) do Ehud.track(st, 1, hp, max) end
+		return Ehud.view(st, {}, true)
+	end
+	local b = boss(4950); check.eq(b.pips, 16); check.eq(b.pips_on, 16); check.eq(b.len, 200); check.eq(b.fill, 200)
+	b = boss(4950, 4650); check.eq(b.pips_on, 15, "the first bar and a half lost are seen"); check.eq(b.pips_lost, 16)
+	for _, max in ipairs({ 4950, 6900, 8850 }) do -- two, three, four fighters
+		local last, seen = 16, 0
+		for hp = max, 0, -100 do
+			local on = boss(max, hp).pips_on
+			check.eq(on == last or on == last - 1, true, "one after another"); if on ~= last then seen = seen + 1 end
+			last = on
+		end
+		check.eq(last, 0); check.eq(seen, 16)
+		check.eq(boss(max, 1).fill, 1, "still alive: something is left"); check.eq(boss(max, 0).fill, 0)
+	end
+	for hp = 3000, 0, -50 do -- alone: KH2's own, nothing changed
+		local x, st = boss(3000, hp), {}
+		Ehud.track(st, 1, 3000, 3000); Ehud.track(st, 1, hp, 3000)
+		local y = Ehud.view(st, {})
+		for k, v in pairs(y) do check.eq(x[k], v, k) end
+	end
+end)
 check.run("test_ehud_dead", function()
 	local b = view(50, 50, 0); check.eq(b.fill, 0); check.eq(b.pips_on, 0); check.eq(b.ghost, 50)
 	check.eq(view(50, -12).fill, 0, "below 0")

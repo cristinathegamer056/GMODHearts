@@ -1,7 +1,7 @@
 -- cl_hud.lua and the HUD pieces beside it under small GMod stubs (no game). Glue tests:
 --   local S = require("lib.hud_stub").new({ cv = { ConVar = value }, groups = { {ag, opts}, ... }, files = { "cl_x.lua" } })
 -- The bake = tests/fixtures/hud_fake.lua with `groups` added (S.add_ag; MADE-UP rows), or a real local build's gen/hud.lua
--- with KH2SORA_HUD_GEN=<file> (then `groups` is left out: S.real = true).
+-- with KH2SORA_HUD_GEN=<file> (then `groups` is left out: S.real = true). made = true: the made-up bake always, for a test about rows of its own.
 --   S.K = KH2Sora, S.me = the local player (S.me.nw = his NW2 vars), S.cv, S.logs, S.hooks, S.nets[name] = receiver
 --   S.think(); S.paint() -> number of polygons; S.polys = { { mat, blend, r, g, b, a, {x, y, u, v} ... } } of that paint
 --   S.box(n0) -> x0, y0, x1, y1 of the polygons from n0 on; S.seen(text); S.cost() = KB a frame, warm
@@ -31,7 +31,7 @@ end
 
 function M.new(o)
 	o = o or {}
-	local S = { hooks = {}, logs = {}, polys = {}, nets = {}, now = 100, dt = 1 / 60, real = os.getenv("KH2SORA_HUD_GEN") ~= nil, sounds = {} }
+	local S = { hooks = {}, logs = {}, polys = {}, nets = {}, now = 100, dt = 1 / 60, real = os.getenv("KH2SORA_HUD_GEN") ~= nil and not o.made, sounds = {} }
 	local T
 	if S.real then
 		T = dofile(os.getenv("KH2SORA_HUD_GEN"))

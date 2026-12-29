@@ -25,8 +25,15 @@
 --     MAX; next = the first record left for another message (nil: all written)
 --   BossFxNet.read(r) -> ent_index, records
 --   w = { UInt = f(v, bits), Float = f(v), Bool = f(v) }, r = { UInt = f(bits), Float = f(), Bool = f() }
+--   Who has the entity only later (he joined, or saw it for the first time) asks once (net "kh2sora_boss_fxask": UInt(16) the entity) and gets what still runs,
+--   in the same form (net "kh2sora_boss_fxnow"), D-MOB-305:
+--   BossFxNet.keep(L, r, e, o)       the server's list L of one entity: record r of event e; o = whose effect it is (o.fx, core/bossfx.lua)
+--   BossFxNet.running(L, now) -> records | nil    each one's start and what was set since. Not: what fades or plays its end, a one-time effect with less than LEFT
+--     to go, one that stands where he stood at its start (that place is not in the records)
+--   BossFxNet.unknown(q, records) -> records      the client: those of effects its queue q (core/bossfxplay.lua) does not have, each with late = true
 local BossFxNet = {}
 
+BossFxNet.LEFT = 60 -- GFR (ours)
 BossFxNet.MAX = 255 -- records in one message (UInt 8)
 BossFxNet.NAME = {
 	[0] = "start", "start_pos", "bind", "bind_other", "limit", "motion", "death", "set_pos", "set_rot", "set_scale",
@@ -101,6 +108,63 @@ function BossFxNet.record(e, t, fx0, ent_of)
 	return r
 end
 
+local STARTS, PUTS, ENDS = {}, {}, {}
+for op, name in pairs(BossFxNet.NAME) do
+	STARTS[op] = LAYOUT[name][1] == ID and name ~= "hit" or nil
+	PUTS[op] = name:find("^set_") and true or name == "unbind" or nil
+	ENDS[op] = name:find("^loop_end") and true or name == "kill" or name == "fade" or nil
+end
+function BossFxNet.keep(L, r, e, o)
+	if STARTS[r.op] then
+		for h, k in pairs(L) do if not (k.o.fx and k.o.fx[k.full]) then L[h] = nil end end -- (over by itself)
+		L[r.handle] = { full = e.handle, o = o, r }
+	elseif ENDS[r.op] then L[r.handle] = nil
+	elseif PUTS[r.op] and L[r.handle] then
+		local k = L[r.handle]
+		for i = 2, #k do if k[i].op == r.op then table.remove(k, i) break end end
+		k[#k + 1] = r
+	end
+end
+local STOOD = 3 -- DATA PAX row flags: bit 0 = on a bone, bit 1 = at its start only
+local FREE = { [BossFxNet.OP.start] = true, [BossFxNet.OP.start_pos] = true } -- (on nobody: a point)
+local DRIFT = 0.25 -- s: a clock that stood still meanwhile (a duel, an end scene)
+function BossFxNet.running(L, now)
+	local hs, out = {}, nil
+	for h, k in pairs(L) do
+		local x = k.o.fx and k.o.fx[k.full]
+		local row = x and x.row
+		if row and not (x.ended or x.until_) and (row.loop or (row.delay or 0) + row.total - x.age >= BossFxNet.LEFT)
+			and ((row.flags or 0) % 4 ~= STOOD or FREE[k[1].op]) then hs[#hs + 1] = h end
+	end
+	table.sort(hs, function(a, b) return L[a].full < L[b].full end)
+	for _, h in ipairs(hs) do
+		local k = L[h]
+		local t0 = now - k.o.fx[k.full].age / 60
+		local by = math.abs(t0 - k[1].t) > DRIFT and t0 - k[1].t or 0
+		out = out or {}
+		for _, r in ipairs(k) do
+			local c = {}
+			for n, v in pairs(r) do c[n] = v end
+			c.t = math.min(r.t + by, now)
+			out[#out + 1] = c
+		end
+	end
+	return out
+end
+function BossFxNet.unknown(q, records)
+	local has, out = {}, {}
+	for h in pairs(q.by) do has[h] = true end
+	for _, r in ipairs(q.recs) do if STARTS[r.op] then has[r.handle] = true end end
+	for _, r in ipairs(records) do
+		if not has[r.handle] then
+			local c = { late = true }
+			for n, v in pairs(r) do c[n] = v end
+			out[#out + 1] = c
+		end
+	end
+	return out
+end
+
 function BossFxNet.write(w, ent_index, records, from)
 	from = from or 1
 	local last = math.min(#records, from + BossFxNet.MAX - 1)
@@ -139,5 +203,8 @@ end
 
 -- `hit` with this id is no EffectOnHit: the held Sora's own Keyblade stopped the blow (Sephiroth's Block; core/bossrun.lua parry): KH2's system.13
 BossFxNet.PARRY = 255
+-- `hit` with an id from here on: a guard on his body (Large Body's belly) met another attack: id - MET = the guard's row's EffectOnHit; which element of his file that is, each client
+-- finds as a hit's, with its own bit of the key (EXE: 0x10). It stands at x, y, z from HIM (ent), not from the struck one
+BossFxNet.MET = 128
 
 return BossFxNet
