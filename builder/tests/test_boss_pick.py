@@ -20,7 +20,7 @@ from boss import pickboss, roster  # noqa: E402
 import mine_effects  # noqa: E402
 import mine_sounds  # noqa: E402
 
-WHO = ("roxas", "axel", "sephiroth", "shadow", "dusk", "soldier", "neoshadow",
+WHO = ("roxas", "axel", "sephiroth", "saix", "xaldin", "xigbar", "larxene", "shadow", "dusk", "soldier", "neoshadow",
        "largebody", "hookbat", "knocker", "thruster", "knight", "creeper", "samurai", "dancer")
 
 
@@ -53,7 +53,8 @@ class Lists(unittest.TestCase):
         have = {r[0] for r in self.own} | self.SHARED
         for n in WHO:
             b = roster.BOSSES[n]
-            need = {"%s/original/obj/%s.%s" % (b.pkg, b.obj, e) for e in ("mdlx", "mset", "a.us")} | {"kh2_sixth/original/se/se%d.win32.scd" % mine_sounds.SE_BANK[b.obj]}
+            need = {"%s/original/obj/%s.%s" % (b.pkg, o, e) for o in (b.obj, *b.kin.values()) for e in ("mdlx", "a.us")}
+            need |= {"%s/original/obj/%s.mset" % (b.pkg, m) for m in (roster.mset(b), *(roster.KIN[o].mset for o in b.kin.values()))} | {"kh2_sixth/original/se/se%d.win32.scd" % mine_sounds.SE_BANK[b.obj]}
             need |= {"%s/original/obj/%s.mset" % (b.pkg, b.set2)} if b.set2 else set()
             need |= {"%s/original/obj/%s.%s" % (roster.HANDS_PKG, h, e) for h in b.hands.values() for e in ("mdlx", "mset", "a.us")}
             need |= {"kh2_fifth/original/" + b.mission} if b.mission else set()

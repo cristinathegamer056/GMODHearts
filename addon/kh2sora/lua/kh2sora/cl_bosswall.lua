@@ -351,6 +351,7 @@ function KH2Sora.BossWallNear()
 end
 
 -- ------------------------------------------------------------------ when
+local function body(ent) return ent.GetBodyNo ~= nil and ent:GetBodyNo() > 0 end -- one that does not lead
 hook.Add("Think", HOOK, function()
 	local list = KH2Sora.BossList and KH2Sora.BossList() or NONE
 	if #list == 0 then
@@ -359,9 +360,20 @@ hook.Add("Think", HOOK, function()
 	end
 	local E, name, off, any = nil, nil, false, false
 	for ent in pairs(walls) do if not IsValid(ent) then walls[ent] = nil end end
+	for _, ent in ipairs(list) do -- a boss of several bodies has one wall, of the one who leads; it goes over when another does (sv_bosskin.lua)
+		local w = walls[ent]
+		if w and body(ent) then
+			walls[ent] = nil
+			for _, e in ipairs(list) do
+				local x, y = Ring.of(e)
+				if e ~= ent and not body(e) and x == w.x and y == w.y then walls[e] = walls[e] or w end
+			end
+		end
+	end
 	for _, ent in ipairs(list) do
 		local n = ent:GetBossName()
 		local x, y, z, r = Ring.of(ent)
+		if body(ent) then n = "" end
 		if KH2Sora.TownArenaHides and KH2Sora.TownArenaHides(ent) then walls[ent] = nil -- (Twilight Town: he fights high over it, out of sight)
 		elseif x and n ~= "" and not on(n) then
 			walls[ent], off = nil, true

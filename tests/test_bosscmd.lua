@@ -501,6 +501,37 @@ check.run("T7b: an attached object's own root moves him in the parent's frame (l
 	check.near(x, 210, 1e-6, "the parent moves: he moves with him")
 end)
 
+check.run("D-BOSS-545: hung on another enemy: on that one's frame without its root (EXE 0x4002), and obj_set_dir gives angles there (EXE): five bodies come in from five sides and meet", function()
+	-- a way that begins 0 from the middle, goes 300 ahead, comes back to it
+	local function root(o) o.motion.root = { x = { [0] = 0, 0, 0 }, y = { [0] = 0, 0, 40 }, z = { [0] = 0, 300, 0 }, yaw = { [0] = 0, 0, 0 } } end
+	local par = BossObj.new({ handle = 0x5000, pos = { 100, -80, -50 } })
+	par.dir = 0; root(par)
+	local list = {}
+	for k = 1, 4 do
+		local o = BossObj.new({ handle = 0x5000 + k, pos = { 0, 0, 0 } }); root(o)
+		o.attach, o.attach_local = { 0x5000, 16386, 4, 0, 0 }, { 0, 0, 0, 0 }
+		BossObj.set_dir(o, 0, k * 1.256637, 0)
+		check.near(math.cos(BossObj.facing(o) - k * 1.256637), 1, 1e-9, "turned in the frame (whole turns apart is the same)")
+		list[k] = o
+	end
+	for t, r in ipairs({ { 300, 0 }, { -300, 40 } }) do
+		local z = t == 1 and 300 or 0
+		par.motion.rlast = { 0, r[2], z, 0 }
+		par.pos.x, par.pos.y, par.pos.z = 100, -80 - r[2], -50 + z -- (the root's way is in his place)
+		for k, o in ipairs(list) do
+			local x, y, w = BossObj.follow(o, par, { 0, r[2], r[1], 0 })
+			local a = k * 1.256637
+			check.near(x, 100 + z * math.sin(a), 1e-3, k .. " x at " .. t); check.near(w, -50 + z * math.cos(a), 1e-3, k .. " z at " .. t); check.near(y, -80 - r[2], 1e-3)
+			check.near(math.cos(BossObj.facing(o) - a), 1, 1e-6)
+		end
+	end
+	-- a player's proxy has no root in its place: as it was
+	local p = { proxy = true, pos = { x = 5, y = 0, z = 6 }, dir = 0, motion = { root = par.motion.root, rlast = { 0, 0, 300, 0 } } }
+	list[1].attach_local = { 0, 0, 0, 0 }
+	local x, _, z = BossObj.follow(list[1], p, nil)
+	check.near(x, 5, 1e-6); check.near(z, 6, 1e-6)
+end)
+
 check.run("the white is never missed: it starts with the first frame this client can show it in", function()
 	local F, st = 1 / 60, {}
 	local function a(now, wo, won, wi, win) local o, i = BossCmd.white_seen(st, now, wo, wi); return BossCmd.hold_white(now, o, won, i, win) end
@@ -597,6 +628,23 @@ check.run("T7b fix round 1: free_spot pushes out of every blocker (the boss, ano
 	check.eq(math.sqrt((x - 10) ^ 2 + y * y) >= 34 - 1e-6, true, "out of the other fighter")
 	x, y = BossCmd.free_spot(200, 0, 16, { { x = 0, y = 0, r = 16 } }, 0)
 	check.eq(x .. "," .. y, "200,0", "clear: not moved")
+end)
+
+-- D-BOSS-686. The film: Saix 1.15 m from the round wall of his pit, Sora let go 90 cm from it (KH2's distance, his body's r) and stepped out of Saix to 48 cm: the last camera ended in his body
+check.run("D-BOSS-686: out of the others, but never nearer to the wall than his body: along it", function()
+	local WALL = 100 -- he may come to x = 100
+	local function keep(x, y) return math.min(x, WALL), y end
+	local function off(x, y, b) return math.sqrt((x - b.x) ^ 2 + (y - b.y) ^ 2) end
+	for _, c in ipairs({ { 100, 0, 90, 3 }, { 100, 0, 90, -3 }, { 100, 0, 90, 0 }, { 95, 5, 95, 5 }, { 100, 0, 66, 0 } }) do
+		local b = { x = c[3], y = c[4], r = 16 }
+		local x, y = BossCmd.free_in(c[1], c[2], 16, { b }, 0, keep)
+		check.eq(x <= WALL + 1e-6, true, "not into the wall: " .. x); check.eq(off(x, y, b) >= 34 - 1e-3, true, "out of him: " .. off(x, y, b)); check.eq(math.abs(y - c[2]) <= 40, true, "the short way: " .. y)
+	end
+	local x, y = BossCmd.free_in(100, 0, 16, { { x = 90, y = 3, r = 16 } }, 0, keep); check.eq(y < 0, true, "to the side he is on already")
+	x, y = BossCmd.free_in(50, 7, 16, { { x = 200, y = 0, r = 16 } }, 0, keep); check.eq(x .. "," .. y, "50,7", "clear: not moved")
+	x, y = BossCmd.free_in(50, 0, 16, { { x = 60, y = 0, r = 16 } }, 0, keep); check.near(x, 26, 1e-6); check.near(y, 0, 1e-6, "no wall there: as free_spot")
+	-- shut in on all sides: the wall is what counts
+	x, y = BossCmd.free_in(100, 0, 16, { { x = 90, y = 0, r = 16 }, { x = 100, y = 40, r = 16 }, { x = 100, y = -40, r = 16 } }, 0, keep); check.eq(x <= WALL + 1e-6, true)
 end)
 
 check.run("a started camera is one text: name, place, yaw, start and cancel come together or not at all", function()
@@ -726,6 +774,24 @@ check.run("Axel's three commands: KH2's names; their prompts by cmd Mark 3 / 4 /
 	check.eq(BossCmd.NAME[444], "Burst Frontier"); check.eq(BossCmd.NAME[490], "Overtaker"); check.eq(BossCmd.NAME[443], "Clear Light")
 	local function m(c) local d = BossCmd.MARK[c]; return ("%d %d %s %s"):format(d.on, d.off, tostring(d.push), tostring(d.button)) end
 	check.eq(m(675), "58 57 77 30"); check.eq(m(444), "54 53 nil nil"); check.eq(m(490), "56 55 nil nil"); check.eq(m(443), "64 63 80 30")
+end)
+
+check.run("the signs of Saix's, Xaldin's, Xigbar's and Larxene's commands by cmd Mark (EXE: 2 to 8 = 52 to 64; EXE: 58 to 64 with a button and PUSH! 77 to 80)", function()
+	local mark = { [649] = 2, [492] = 3, [682] = 4, [493] = 5, [658] = 6, [659] = 7, [597] = 7, [598] = 7, [491] = 8 } -- DATA 03system cmd
+	for cmd, n in pairs(mark) do
+		local d, on = BossCmd.MARK[cmd], 48 + 2 * n
+		check.eq(d and d.on, on, cmd); check.eq(d.off, on - 1); check.eq(d.push, n >= 5 and 72 + n or nil, cmd); check.eq(d.button, n >= 5 and 30 or nil); check.eq(d.curve, true); check.eq(BossCmd.NAME[cmd] ~= nil, true)
+	end
+end)
+
+check.run("a sign's place between two that were heard; another body's or ball's at once; none when nothing is heard for long", function()
+	local l = {}
+	check.eq(BossCmd.mark_at(l, 1), nil)
+	BossCmd.mark_push(l, 1, 5, 0, 0, 0); BossCmd.mark_push(l, 1.1, 5, 10, 20, 30); BossCmd.mark_push(l, 1.05, 5, 99, 99, 99)
+	check.near((BossCmd.mark_at(l, 1.05)), 5, 1e-6, "one that came too late counts nothing"); check.near(select(3, BossCmd.mark_at(l, 1.05)), 15, 1e-6)
+	check.eq((BossCmd.mark_at(l, 0.9)), 0); check.eq((BossCmd.mark_at(l, 1.3)), 10); check.eq(BossCmd.mark_at(l, 1.7), nil)
+	BossCmd.mark_push(l, 1.2, 6, 500, 0, 0); check.eq((BossCmd.mark_at(l, 1.15)), 500); BossCmd.mark_push(l, 1.3, 6, 600, 0, 0); check.near((BossCmd.mark_at(l, 1.25)), 550, 1e-6)
+	for i = 1, 100 do BossCmd.mark_push(l, 2 + i, 6, i, 0, 0) end; check.eq(#l, BossCmd.MARK_KEEP)
 end)
 
 check.run("the hint: fire at the first hit it spares him, a last blow only after ten seconds without one; each once a fight (D-BOSS-217)", function()

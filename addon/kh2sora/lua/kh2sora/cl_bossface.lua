@@ -115,13 +115,13 @@ end
 local tap = KH2Sora.BossFaceTap -- { what this file put there, what was there before it }: this file loaded again reads the messages once
 local was = KH2Sora.BossFxEvents
 if tap and was == tap[1] then was = tap[2] end
-function KH2Sora.BossFxEvents(ent, recs)
+function KH2Sora.BossFxEvents(ent, recs, late)
 	if IsValid(ent) and not faceless(ent) then
 		for _, r in ipairs(recs) do
 			if r.op == OP.face or r.op == OP.death then table.insert(stateOf(ent).due, r) end
 		end
 	end
-	if was then return was(ent, recs) end
+	if was then return was(ent, recs, late) end
 end
 KH2Sora.BossFaceTap = { KH2Sora.BossFxEvents, was }
 

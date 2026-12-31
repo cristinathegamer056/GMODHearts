@@ -904,24 +904,24 @@ end)
 check.run("boss_hit_lines_and_immune_sound", function()
 	reset()
 	cv.kh2sora_feature_mpabil = 1
-	local keep, calls, snd, conn, immune = KH2Sora.MPOf, 0, 0, 0, nil
+	local keep, calls, snd, conn, immune, dark = KH2Sora.MPOf, 0, 0, 0, nil, nil
 	KH2Sora.MPOf = function() return { charge = 0 } end
 	KH2Sora.MpBoost = function(_, k, g) calls = calls + 1; return k, g end
-	KH2Sora.SoundSrv = { hit = function() snd = snd + 1 end }
+	KH2Sora.SoundSrv = { hit = function(_, _, _, _, _, _, nospark) snd, dark = snd + 1, nospark end }
 	KH2Sora.BossCanHit = function() return true end
 	KH2Sora.BossTakeHit = function(_, _, _, _, _, boost) boost(11); return immune end
 	local ok, err = pcall(function()
 		for _, supOn in ipairs({ 1, 0 }) do
 			cv.kh2sora_feature_support = supOn
-			for _, im in ipairs({ false, true }) do
-				immune, calls, snd, conn = im or nil, 0, 0, 0
+			for _, im in ipairs({ false, true, "safe" }) do -- "safe": he is in range 27 of his motion: the attack's sound, no light of it (EXE)
+				immune, calls, snd, conn, dark = im or nil, 0, 0, 0, nil
 				local s = sora("idle", { abil = { comboboost = 1 } })
 				s.SetKS_connected = function() conn = conn + 1 end
 				local l = swing(s, "a304", 3, ent({ kh2sora_boss = true, hp = 1e6, pos = V(60, 0, 0) }))
 				check.eq(calls, 1, "the element Boost once, in the boss's own sum")
 				check.eq(lines("^SUPPORT boost"), 0)
 				check.eq(l:find("kh2=boss gmod=boss", 1, true) ~= nil, true, l)
-				check.eq(snd, im and 0 or 1, "hit sound / spark"); check.eq(conn, 1, "the swing connected")
+				check.eq(snd, im == true and 0 or 1, "hit sound / spark"); check.eq(dark or false, im == "safe", "the light"); check.eq(conn, 1, "the swing connected")
 			end
 		end
 		calls = 0

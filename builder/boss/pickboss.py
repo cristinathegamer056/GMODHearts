@@ -16,16 +16,21 @@ import sys
 
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from boss import roster  # noqa: E402
+from boss import roster, scenes  # noqa: E402
 from hud import picklooks  # noqa: E402
 
 LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kh2_bosses.json")
-# what of a character is no object of his (roster.py obj, set2, hands): his sound bank (= mine_sounds.py SE_BANK), his voices, his mission
+# what of a character is no object of his (roster.py obj, mset, set2, hands, kin): his sound bank (= mine_sounds.py SE_BANK), his voices, his mission
 MORE = {"roxas": ("se393.win32.scd", "n_roxas.win32.scd", "EH21_MS101.bar"), "axel": ("se262.win32.scd", "n_axel_re.win32.scd", "TT20_MS603_RE.bar"),
-        "sephiroth": ("se363.win32.scd", "sephiroth.win32.scd", "HB01_MS601.bar"), "shadow": ("se201.win32.scd",), "dusk": ("se214.win32.scd",),
+        "sephiroth": ("se363.win32.scd", "sephiroth.win32.scd", "HB01_MS601.bar"), "saix": ("se322.win32.scd", "n_berserker.win32.scd", "EH15_MS104.bar"),
+        "xaldin": ("se266.win32.scd", "n_dragoon.win32.scd", "BB15_MS203_RE.bar"), "xigbar": ("se320.win32.scd", "n_sniper.win32.scd", "EH10_MS102.bar"),
+        "larxene": ("se392.win32.scd", "n_larxene.win32.scd", "HB33_FM_LAR.bar"), "shadow": ("se201.win32.scd",), "dusk": ("se214.win32.scd",),
         "soldier": ("se200.win32.scd",), "neoshadow": ("se236.win32.scd",), "largebody": ("se202.win32.scd",), "hookbat": ("se205.win32.scd",),
         "knocker": ("se288.win32.scd",), "thruster": ("se252.win32.scd",), "knight": ("se282.win32.scd",), "creeper": ("se255.win32.scd",), "samurai": ("se268.win32.scd",),
         "dancer": ("se269.win32.scd",)}
+for _n in scenes.ROWS:   # the room, motions and effects of his arrival and his farewell (D-BOSS-604)
+    MORE[_n] += tuple(dict.fromkeys(f.split("/")[-2 if f.endswith(".anb") else -1] for f in scenes.files(_n)))
+SCENES = "/se/se%d.win32.scd" % scenes.BANK   # .. and their sounds, one bank for them all
 SOUND = re.compile(r"/(se|voice)/.*\.win32\.scd$")
 
 
@@ -33,9 +38,10 @@ def whose(rel):
     """the name of him whose file this is, None = of nobody here"""
     for n, more in MORE.items():
         b = roster.BOSSES[n]
-        if any("/obj/%s." % o in rel for o in (b.obj, b.set2, *b.hands.values()) if o) or rel.rsplit("/", 1)[-1] in more:
+        objs = (b.obj, b.mset, b.set2, *b.hands.values(), *b.kin.values(), *(roster.KIN[o].mset for o in b.kin.values()))
+        if any("/obj/%s." % o in rel for o in objs if o) or any(p in more for p in rel.split("/")):   # (a mission's own picture lies in a folder of its name)
             return n
-    return None
+    return next(iter(scenes.ROWS)) if rel.endswith(SCENES) else None
 
 
 def _parts(rows):

@@ -10,9 +10,10 @@ COSTUMES = {"nm": "Halloween Town", "xm": "Christmas Town", "tr": "Space Paranoi
 COSTUME_KB = {"nm": "the Keyblades of Halloween Town and Christmas Town", "tr": "the Keyblades of Space Paranoids",
               "wi": "the Keyblades of Timeless River"}                                   # $CostumeKbName
 COSTUME_VOICE = ("wi",)                                                                  # $CostumeVoice
+OWN_ROOM = ("sephiroth", "saix", "xaldin", "xigbar", "larxene")                          # builder/gmod/arenadata.py OWN: a file of its own for the room
 BOSS_QUERY = ("import sys; sys.path.insert(0, sys.argv[1]); from boss import pickboss, roster; [print('boss' if n in roster.names() else 'mob', n, "
-              "','.join(b.hands) or '-', ','.join(m for m in pickboss.MORE.get(n, ()) if m.endswith('.scd')) or '-', "
-              "*((b.fx, *b.fx_hands.values()) if b.keep else ())) for n, b in roster.BOSSES.items()]")
+              "','.join((*b.hands, *b.kin)) or '-', ','.join(m for m in pickboss.MORE.get(n, ()) if m.endswith('.scd')) or '-', "
+              "*((b.fx, *b.fx_hands.values(), *(roster.KIN[o].fx for o in b.kin.values())) if b.keep else ())) for n, b in roster.BOSSES.items()]")
 TOWN_QUERY = "import sys; sys.path.insert(0, sys.argv[1]); from town import areas; [print('area', a.key, a.name) for a in areas.AREAS.values()]"
 
 
@@ -85,8 +86,7 @@ def find(addon, repo, py, say=lambda m: None):
     arenas = read(os.path.join(gen, "arena.lua")) if has("arena.lua") else ""
     g["arena"] = [(w, n) for k, w, n in (("roxas", "glass platform", "Roxas"), ("axel", "room", "Axel"))
                   if arenas is not None and not re.search(r"[{,]%s=\{" % k, arenas)]
-    if has("boss_sephiroth.lua") and not has("arena_sephiroth.lua"):
-        g["arena"].append(("room", "Sephiroth"))
+    g["arena"] += [("room", cap(n)) for n in OWN_ROOM if has("boss_%s.lua" % n) and not has("arena_%s.lua" % n)]
     if [f for f in glob.glob(os.path.join(glob.escape(gen), "town_*.lua")) if "_pic" not in os.path.basename(f)]:
         rows = ask(py, TOWN_QUERY, repo, r"area \w+ \S")
         if not rows:

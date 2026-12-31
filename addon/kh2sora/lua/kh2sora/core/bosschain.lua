@@ -6,7 +6,7 @@
 --   BossChain.begin(run, id)          fighter id has used `first`
 --   BossChain.owner(run) -> id | nil  whose commands, target, holds they are; nil also in the rest of a chain whose owner is out
 --   BossChain.shields(run) -> bool    he does not break out now: a chain runs and friends are still in, whose hits before it may have filled the shared meter. Alone never
---   BossChain.spares(run, id) -> bool id's hits take HP and do nothing else now: a chain runs and it is not his
+--   BossChain.spares(run, id) -> bool id's hits take HP and do nothing else now: a chain runs and it is not his; or the boss's view is another one's (fight.fixed, Xigbar's scope)
 --   BossChain.tick(run)               once a KH2 frame (core/bossrun.lua): over when its owner is not held and the boss is in none of blows (thrown by the
 --       blade) and acts (on the way up, Clear Light). Its owner is out: over at once, but one of acts is played to its end first, without an owner: no commands, rule 7
 --       picks as ever, nobody's hits break it (so a used Clear Light puts the fire out for those who are left)
@@ -35,8 +35,8 @@ function BossChain.shields(run)
 end
 
 function BossChain.spares(run, id)
-	local c = run.fight.chain
-	return c ~= nil and c.id ~= id
+	local c, f = run.fight.chain, run.fight.fixed
+	return c ~= nil and c.id ~= id or f ~= nil and f ~= id
 end
 
 function BossChain.tick(run)

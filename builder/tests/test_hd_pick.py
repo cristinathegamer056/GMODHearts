@@ -29,7 +29,7 @@ class Who(unittest.TestCase):
     def test_the_users_choice(self):
         """user, 2026-12-26: "the best ones"; not Halloween Town, Timeless River and the world Keyblades"""
         want = set(wardrobe.BODIES) | {"roxas"} | {f"{k}_{b}" for k in ("xm", "tr") for b in wardrobe.BODIES} | {"boss_" + n for n in bosses.names() + bosses.MOBS} \
-            | {f"boss_{n}_{h}" for n in bosses.names() for h in bosses.BOSSES[n].hands} | {"deck_" + d for d in decks.DECKS} | {"kb_" + s for s, _, _ in forms.KEYBLADES}
+            | {f"boss_{n}_{h}" for n in bosses.names() for h in (*bosses.BOSSES[n].hands, *bosses.BOSSES[n].kin)} | {"deck_" + d for d in decks.DECKS} | {"kb_" + s for s, _, _ in forms.KEYBLADES}
         self.assertEqual(set(roster.WHO), want)
 
     def test_the_objects_are_those_the_build_takes(self):
@@ -50,7 +50,7 @@ class Who(unittest.TestCase):
         for who, row in roster.WHO.items():
             if row.face:
                 self.assertIn(row.face.tex, row.pics, who)
-        self.assertEqual({w for w, r in roster.WHO.items() if r.face}, {w for w in roster.WHO if re.match(r"(xm_|tr_)?(sora|valor|wisdom|limit|master|final)$", w)} | {"roxas", "boss_axel", "boss_sephiroth"})
+        self.assertEqual({w for w, r in roster.WHO.items() if r.face}, {w for w in roster.WHO if re.match(r"(xm_|tr_)?(sora|valor|wisdom|limit|master|final)$", w)} | {"roxas", "boss_axel", "boss_sephiroth", "boss_saix", "boss_xaldin", "boss_xigbar", "boss_larxene"})
 
 
 class List(unittest.TestCase):

@@ -38,6 +38,12 @@ for _b, _s in wardrobe.BODIES.items():
 WHO["roxas"] = Row("kh2_first", "P_EX110", {0: Pic(0), 1: Pic(1)}, Face(1, 2, 3))
 WHO["boss_axel"] = Row(bosses.BOSSES["axel"].pkg, bosses.BOSSES["axel"].obj, {0: Pic(0), 1: Pic(1), 2: Pic(4), 3: Pic(5)}, Face(1, 2, 3))   # 3: the chakrams
 WHO["boss_sephiroth"] = Row(bosses.BOSSES["sephiroth"].pkg, bosses.BOSSES["sephiroth"].obj, {0: Pic(0), 1: Pic(3), 2: Pic(4)}, Face(0, 1, 2))   # 0: face, hair, armour; 2: the wing
+# Saix, Xaldin, Xigbar, Larxene: in the model's own order, the two strips behind the picture with the face (DATA: each file held against the small picture). One picture, the
+# same in all four (the coat's chain and clasps), was drawn anew for the PC version: the same things in the same places
+for _n, _p, _f in (("saix", (0, 1, 2, 3, 6, 7, 8, 9), Face(3, 4, 5)), ("xaldin", (0, 1, 4, 5), Face(1, 2, 3)),
+                   ("xigbar", (0, 1, 2, 3, 6, 7), Face(3, 4, 5)), ("larxene", (0, 1, 4, 5), Face(1, 2, 3))):
+    WHO["boss_" + _n] = Row(bosses.BOSSES[_n].pkg, bosses.BOSSES[_n].obj, {i: Pic(n) for i, n in enumerate(_p)}, _f)
+WHO["boss_saix_claymore"] = Row(bosses.BOSSES["saix"].pkg, bosses.BOSSES["saix"].kin["claymore"], {0: Pic(0), 1: Pic(1)})
 WHO["boss_roxas"] = Row(bosses.BOSSES["roxas"].pkg, bosses.BOSSES["roxas"].obj, {i: Pic(i) for i in range(5)})   # 3, 4: his Keyblades
 for _h, _o in bosses.BOSSES["roxas"].hands.items():
     WHO["boss_roxas_" + _h] = Row(bosses.HANDS_PKG, _o, {0: Pic(0)})

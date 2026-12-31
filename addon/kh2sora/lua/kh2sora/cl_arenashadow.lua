@@ -28,6 +28,7 @@ assert(Arena and Shadow, "kh2sora: a core file of cl_arenashadow.lua did not loa
 local A = {}
 local cv = CreateClientConVar("kh2sora_boss_shadows", "1", true, false, "Boss fights in the boss's arena: 1 = the fighters have shadows, 0 = none, which is faster (this client only)", 0, 1)
 function A.wanted() return cv:GetBool() end
+A.floors = Shadow.floors
 local page, page2, white, dark, soft, soft2 -- the page and one to soften it; the material of a silhouette, the one that lays it, the two pages' for softening
 local shades, n = {}, 0
 local onPage, inView, masked, blended, noDepth = false, false, false, false, false
@@ -65,6 +66,7 @@ local function wipe(list) -- (in a 2D view of the page)
 end
 
 -- one page onto the other (as much of it as has tiles in use; with a list its tiles alone), five times side by side (dx, dy pixels apart), each with its share of the light
+local PIX = Vector(0, 0, 0) -- used again: the engine copies it
 local function soften(to, mat, dx, dy, list)
 	clear()
 	render.PushRenderTarget(to)
@@ -86,7 +88,8 @@ local function soften(to, mat, dx, dy, list)
 			local x, y = (i - 3) * dx, (i - 3) * dy
 			for k = 0, 3 do
 				local a, b = (k == 1 or k == 2) and 1 or 0, k >= 2 and 1 or 0
-				mesh.Position(Vector(x + x_ + a * w_, y + y_ + b * h_, 0))
+				PIX.x, PIX.y = x + x_ + a * w_, y + y_ + b * h_
+				mesh.Position(PIX)
 				mesh.TexCoord(0, (x_ + a * w_) / Shadow.PAGE, (y_ + b * h_) / Shadow.PAGE)
 				mesh.Color(w, w, w, 255)
 				mesh.AdvanceVertex()
@@ -180,7 +183,7 @@ local function shoot(p, f, at, mid, x, y, c, s, tx, ty, px)
 	return x, y, H
 end
 
-function A.take(o, list)
+function A.take(o, list, floors) -- floors(x, y in the arena's own directions) -> on how many floors a shadow lies there | nil: one
 	local t0 = SysTime()
 	n = 0
 	if #list == 0 then return 0 end
@@ -216,6 +219,7 @@ function A.take(o, list)
 				local q = shades[n] or {}
 				shades[n] = q
 				if bare(e) then strong = 0 end -- (his form's first picture: only the draw told; the tile is spent, nobody else gets it, lay leaves it out)
+				q.times = floors and floors(x, y) or 1
 				q.x, q.y, q.half, q.strong, q.u, q.v, q.w = x, y, H, strong, tx / Shadow.PAGE, ty / Shadow.PAGE, px / Shadow.PAGE
 			end
 		end
@@ -360,7 +364,7 @@ function A.lay(o, push, pop)
 		q = shades[i]
 		g = math.floor(q.strong * 255 + 0.5)
 		local size = g > 0 and Arena.patchSize(o.surf, q.x, q.y, q.half) or 0
-		if size > 0 then
+		for _ = 1, size > 0 and q.times or 0 do
 			mesh.Begin(MATERIAL_TRIANGLES, size)
 			Arena.patch(o.surf, q.x, q.y, q.half, put)
 			mesh.End()

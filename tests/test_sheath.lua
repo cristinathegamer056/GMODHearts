@@ -17,5 +17,5 @@ check.run("test_sheath_modes_exist", function()
 	local P = require("kh2sora.core.loco_pack")
 	local n = 0
 	for _, m in ipairs(P.MODES) do if S.uses(m) then n = n + 1 end end
-	check.eq(n, 9, "every name is a real mode")
+	check.eq(n, 10, "every name is a real mode")
 end)

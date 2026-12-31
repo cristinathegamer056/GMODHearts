@@ -23,12 +23,13 @@
 #   <Out>\out\forms\final_{model,pose,motion,hits_r,hits_l}.bin, params\body_final.json (step form_final: Final Form, final task 1; the same rule:
 #                                                                              a failure = one WARNING, the rest of the build stands)
 #   <Out>\out\forms\anti_{model,pose,motion}.bin, anti_bodyvol.json, params\body_anti.json (step form_anti: Anti Form, anti task 1b; the same rule)
-#   <Out>\out\boss\<b>\{<b>.json,ai.bdx,model.bin,skel.txt,motion.bin,pose.bin[,motion_2.bin,pose_2.bin][,capture_pose.bin][,ally_*]} (step boss_<b>: a boss of
+#   <Out>\out\boss\<b>\{<b>.json,ai.bdx,model.bin,skel.txt,motion.bin,pose.bin[,motion_2.bin,pose_2.bin][,capture_pose.bin][,ally_*][,kin_*]} (step boss_<b>: a boss of
 #                                                                              builder\boss\roster.py; built after the forms: a failure = one
 #                                                                              `WARNING boss <b>: ...` line, costs only him). Heartless and Nobodies
 #                                                                              too (step mob_<b>, `WARNING enemy <b>: ...`)
 #   <Out>\out\floating_pose.bin                                                (step floating: KH2's Game Over motion, D-BOSS-89; a failure = one WARNING)
 #   <Out>\out\board\*                                                           (step board: KH2's skateboard, builder\deck; a failure = one WARNING)
+#   <Out>\out\gestures\*                                                        (step gestures: KH2's cutscene motions, builder\gesture; a failure = one WARNING)
 #   <Out>\out\leap_pose.bin                                                    (step leap: Sora's two motions onto the tram; only with Tram Common open; a failure = one WARNING)
 #   <Out>\sounds\se\..\*.wav, <Out>\sounds\voice\..\*.wav                    (the sound recipe's SE + battle voice wavs)
 #   <Out>\params\*.json                                                       (builder\kh2params: KH2 tables + body_<form>; magi.json: builder\magibake.py)
@@ -77,7 +78,7 @@ function Get-OptFile($f, $k) { if ($k -like '*.*') { "${f}_$k" } else { "${f}_$k
 # each one's failure costs only that boss: one WARNING line, none of its files in <Out>. The names = builder\boss\roster.py names(); it also says
 # which files each of them has: --files = he needs them all, Axel also his capture motions on Sora's skeleton (without them nobody could beat him);
 # --extras = Roxas' capture motions (plan 4 Task 7), his weapons as models of their own (D-BOSS-55): none = a WARNING, the boss is kept
-$Bosses    = @('roxas', 'axel', 'sephiroth')
+$Bosses    = @('roxas', 'axel', 'sephiroth', 'saix', 'xaldin', 'xigbar', 'larxene')
 # Heartless and Nobodies (builder\boss\mobs.py = roster.py MOBS), made the same way (step mob_<b>): no bosses, no fight of theirs is offered. One that fails costs only itself
 $Mobs      = @('shadow', 'dusk', 'soldier', 'neoshadow', 'largebody', 'hookbat', 'knocker', 'thruster', 'knight', 'creeper', 'samurai', 'dancer')
 # D-BOSS-89: small extras, a step each (its file: out\<step>_pose.bin): a failure is one WARNING line and costs only itself
@@ -408,6 +409,15 @@ try {
         Copy-Item -LiteralPath (Join-Path $sbOut 'board') -Destination (Join-Path $Tmp 'out\board') -Recurse
         Write-Output ("Build-KH2: out\board {0} files, {1} decks" -f @(Get-ChildItem -LiteralPath (Join-Path $Tmp 'out\board') -File).Count, @(Get-ChildItem -LiteralPath (Join-Path $Tmp 'out\board') -File -Filter '*_model.bin').Count)
     } else { Write-Output "Build-KH2: WARNING board: its bake failed (exit $rc): no skateboard in this build, see $log" }
+
+    # the gestures (builder\gesture): first their cutscene motions (own lists, never a failure), then step gestures -> <Out>\out\gestures. Optional
+    $null = Invoke-Logged $log (@('-I', '-B', (Join-Path $Repo 'builder\gesture\pickgestures.py'), '--work', $Work) + $(if ($IsPs2) { @('--iso', $PS2Iso) } else { @('--kit', $Kit, '--image', $img) }))
+    $rc = Invoke-Logged $log @('-I', '-B', $sbpy, '--config', $cfgPath, 'gestures')
+    if ($rc -eq 0 -and (Test-Path -LiteralPath (Join-Path $sbOut 'gestures\pose.bin'))) {
+        New-Item -ItemType Directory -Force (Join-Path $Tmp 'out') | Out-Null
+        Copy-Item -LiteralPath (Join-Path $sbOut 'gestures') -Destination (Join-Path $Tmp 'out\gestures') -Recurse
+        Write-Output ("Build-KH2: out\gestures\pose.bin {0} bytes" -f (Get-Item -LiteralPath (Join-Path $Tmp 'out\gestures\pose.bin')).Length)
+    } else { Write-Output "Build-KH2: WARNING gestures: their bake failed (exit $rc): none in this build, see $log" }
 
     # Twilight Town (builder\town): the map's areas -> <Out>\town. Its own file lists; each area optional, one line for each that cannot be made. Baked in <Work>
     # and moved here when it is whole: a file of it that another program holds for long would keep the whole build from its place (4. swap in)

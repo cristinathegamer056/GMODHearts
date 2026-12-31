@@ -22,7 +22,8 @@ local HudClip = include("kh2sora/core/hudclip.lua")
 local KH2Text = include("kh2sora/core/kh2text.lua")
 local MenuStyle = include("kh2sora/core/menustyle.lua")
 local Board = include("kh2sora/core/board.lua")
-assert(Board and M and Gate and Btn and Glyph and Page and HudClip and KH2Text and MenuStyle, "kh2sora: a settings screen core file did not load")
+local GestureMenu = include("kh2sora/core/gesturemenu.lua")
+assert(GestureMenu and Board and M and Gate and Btn and Glyph and Page and HudClip and KH2Text and MenuStyle, "kh2sora: a settings screen core file did not load")
 
 local SEND_AFTER = 0.35 -- s (longer than a held direction waits for its first repeat)
 local PEND_MAX = 1.5 -- s a new value is shown while the server has not answered
@@ -109,6 +110,11 @@ local function refresh()
 		env.board_on = there and KH2Sora.BoardMode ~= nil and KH2Sora.BoardMode(me) ~= nil
 		local why = there and KH2Sora.BoardRefuse and KH2Sora.BoardRefuse(me)
 		env.board_no = why and (Board.WHY[why] or Board.WHY.busy) or nil
+	end
+	env.gestures, env.gesture_no, env.gesture_last = nil, nil, nil
+	if env.str("kh2sora_feature_gestures") == "1" and KH2Sora.GestureList then
+		local why = KH2Sora.GestureWhy()
+		env.gestures, env.gesture_no, env.gesture_last = KH2Sora.GestureList(), why and GestureMenu.line(why) or nil, KH2Sora.GestureLast()
 	end
 	env.kb_on = KH2Sora.KbOn ~= nil and KH2Sora.KbOn()
 	env.held = env.kb_on and env.sora and KH2Sora.HeldKeyblade and KH2Sora.HeldKeyblade(me) or nil

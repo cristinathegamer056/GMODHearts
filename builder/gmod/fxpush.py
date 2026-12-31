@@ -6,6 +6,7 @@ The recorder writes x, y and w, so a PC recording has none of it; the effect fil
 corners come in the recording's order (tools/ppp_compare.py), and returns the push of each corner of each frame, in runs. The same for a
 PS2-disc build.
 """
+import collections
 import multiprocessing
 import os
 
@@ -15,9 +16,11 @@ from . import ppp
 
 LIMIT = 100   # cm, rounded and cut to it: a batch has a signed byte for it (fxpack); a shift along the owner's axes has 3 x 16 bits
 
+Mask = collections.namedtuple("Mask", "push")   # .. and of a part KH2 writes into the depth only (ppp.MASK; the recorder does not see that either)
+
 
 def pushes_of(player, frame):
-    """one frame's [[n corners, push] ..]"""
+    """one frame's [[n corners, push or Mask(push)] ..]"""
     row = []
     for state, rows in frame:
         if state[2] & ppp.LEFT_OUT or not len(rows):
@@ -27,6 +30,7 @@ def pushes_of(player, frame):
         cut = [0, *(np.flatnonzero(np.diff(p)) + 1).tolist(), len(p)]
         for a, b in zip(cut, cut[1:]):
             v = int(p[a]) if p[a] < ppp.ALONG else tuple(round(x) for x in player.shifts[p[a] - ppp.ALONG])
+            v = Mask(v) if state[2] & ppp.MASK else v
             if row and row[-1][1] == v:
                 row[-1][0] += b - a
             else:

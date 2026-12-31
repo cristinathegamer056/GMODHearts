@@ -125,6 +125,10 @@ for _n, _b in roster.BOSSES.items():
         if _p not in HAND_TAILS:
             GAPS.append("boss %s: the loops of his %s weapon (%s) are recorded without an end: no HAND_TAILS[%r] in steps/fxrec.py" % (_n, _h, _m, _p))
         BOSS_TAILS.update({"%s.%d" % (_p, _i): [_at] for _i, _at in HAND_TAILS.get(_p, {}).items()})
+    for _o in _b.kin.values():   # what his script makes (Saix's claymore)
+        _k = roster.KIN[_o]
+        BOSS_FILES[_o + ".a.us"] = ("%s/original/obj/%s.a.us" % (_b.pkg, _o), _k.fx, list(_k.keep))
+        BOSS_TAILS.update({"%s.%d" % (_k.fx, _i): [BOSS_TAIL_AT] for _i in _k.loops})
 # kbhit: Sora's Keyblades (= gmod/forms.py KEYBLADES, as the files write them). Each file has the same five elements: 0 appears, 1 hit, 2 finisher,
 # 3 wall, 10 trail (DATA their PAX tables)
 KB_SETS = ("30", "10", "20", "40", "50", "60", "70", "80", "90", "A0", "B0", "C0", "D0", "E0", "F0", "G0", "H0", "J0", "K0", "M0", "N0", "P0", "R0")

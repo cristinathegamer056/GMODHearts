@@ -29,7 +29,7 @@ _G.KH2Sora = { Say = function(p, l) p:ChatPrint(l) end, Log = function(fmt, ...)
 _G.SetGlobal2String = function(k, v) g2[k] = v end
 _G.concommand = { Add = function(n, fn) cmds[n] = fn end }
 may = true -- what GMod's own rules say to "may he be hurt?" (sbox_godmode, another addon): PlayerShouldTakeDamage
-_G.hook = { Add = function(ev, id, fn) hooks[ev .. "/" .. id] = fn end, Run = function(ev) if ev == "PlayerShouldTakeDamage" then if may == "error" then error("a broken addon") end return may end end }
+_G.hook = { Add = function(ev, id, fn) hooks[ev .. "/" .. id] = fn end, Remove = function(ev, id) hooks[ev .. "/" .. id] = nil end, Run = function(ev) if ev == "PlayerShouldTakeDamage" then if may == "error" then error("a broken addon") end return may end end }
 _G.cvars = { AddChangeCallback = function(n, fn) cbs[n] = fn end }
 _G.game = { SinglePlayer = function() return false end }
 _G.FrameTime = function() return 1 / 60 end
@@ -37,6 +37,7 @@ now = 0
 _G.CurTime = function() return now end
 _G.AddCSLuaFile = function() end
 _G.EF_NOINTERP = 8
+_G.EFL_FORCE_CHECK_TRANSMIT, _G.TRANSMIT_ALWAYS = 128, 0
 _G.MASK_PLAYERSOLID, _G.MASK_SOLID_BRUSHONLY, _G.MOVETYPE_NONE, _G.SOLID_BBOX, _G.COLLISION_GROUP_NPC, _G.SIMPLE_USE, _G.DMG_SLASH = 1, 2, 0, 2, 9, 3, 4
 _G.include = function(p) return assert(loadfile("addon/kh2sora/lua/" .. p))() end
 
@@ -97,6 +98,7 @@ function mkply(id, x, y, o)
 	function p:SetNW2Entity(k, v) self.nw2[k] = v end -- plan 3 Task 5
 	function p:SetNW2Int(k, v) self.nw2[k] = v end -- plan 4 Task 7: the hold
 	function p:SetNW2Float(k, v) self.nw2[k] = f32(v) end
+	function p:SetNW2Bool(k, v) self.nw2[k] = v end
 	function p:SetNW2String(k, v) self.nw2[k] = v end
 	function p:SetNW2Vector(k, v) self.nw2[k] = v end
 	function p:Ping() return self.ping or 0 end
@@ -162,7 +164,9 @@ _G.ents = { Create = function(class)
 	function e:GetPos() return self.pos end
 	function e:SetModel(m) self.model = m end
 	function e:SetAngles(a) self.ang = a end
-	function e:Spawn() self.spawned = true; self:Initialize() end
+	-- who is sent it: Source asks UpdateTransmitState when it spawns and when that flag is added, and keeps the answer. e.transmit
+	function e:AddEFlags(n) if n == _G.EFL_FORCE_CHECK_TRANSMIT then self.transmit = self.UpdateTransmitState and self:UpdateTransmitState() end end
+	function e:Spawn() self.spawned = true; self:AddEFlags(_G.EFL_FORCE_CHECK_TRANSMIT); self:Initialize() end
 	function e:Remove() self.removed = true; for k, fn in pairs(hooks) do if k:find("^EntityRemoved/") then fn(self) end end end
 	function e:NextThink() end
 	for _, n in ipairs({ "SetMoveType", "SetSolid", "SetCollisionBounds", "SetCollisionGroup", "SetUseType" }) do e[n] = function() end end
@@ -170,7 +174,8 @@ _G.ents = { Create = function(class)
 	e.fx = {} -- plan 3 Task 7: effects on / off per tick
 	function e:AddEffects(f) self.fx[#self.fx + 1] = "+" .. f end
 	function e:RemoveEffects(f) self.fx[#self.fx + 1] = "-" .. f end
-	function e:EntIndex() return 100 + #made end
+	local index = 101 + #made -- (each its own)
+	function e:EntIndex() return index end
 	-- plan 3 Task 3: the NetworkVars (a Set<name> call counts in e.sets[name])
 	e.nw, e.sets = {}, {}
 	function e:NetworkVar(_, _, n)

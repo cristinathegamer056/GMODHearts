@@ -63,6 +63,11 @@ function ENT:SetupDataTables()
 	-- the pull of his pillars (core/pull.lua, sh_move.lua): since when (server time, told before it begins; 0 = none), and its middle
 	self:NetworkVar("Float", 12, "PullT0")
 	self:NetworkVar("Vector", KEEP, "PullPos")
+	-- a boss of several bodies (sv_bosskin.lua): 0 = the one who leads, "the boss" for bar, room and song; 1, 2, .. = another of them
+	self:NetworkVar("Int", 10 + KEEP, "BodyNo")
+	-- the mission's gauge (core/bdxcall/org.lua; Saix), in hundredths; GaugeMax 0 = the fight has none
+	self:NetworkVar("Int", 11 + KEEP, "Gauge")
+	self:NetworkVar("Int", 12 + KEEP, "GaugeMax")
 	for i = 0, KEEP - 1 do
 		self:NetworkVar("Vector", i, "PP" .. i)
 		self:NetworkVar("Int", 7 + i, "PA" .. i)
@@ -116,6 +121,7 @@ if CLIENT then
 		local function take(late) return function()
 			if not (KH2Sora and KH2Sora.BossFxEvents) then return end
 			local idx, recs = BossFxNet.read(reader)
+			if KH2Sora.BossFxEarly and KH2Sora.BossFxEarly(idx, recs, late) then return end
 			local ent = Entity(idx)
 			if IsValid(ent) and (ent:GetClass() == "kh2sora_boss" or ent:GetClass() == "kh2sora_bossally" or ent.kh2sora_mob) then KH2Sora.BossFxEvents(ent, recs, late) end
 		end end

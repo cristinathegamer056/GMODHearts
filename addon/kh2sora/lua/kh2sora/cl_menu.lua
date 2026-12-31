@@ -414,6 +414,8 @@ local function bossList(page, mine)
 		if light then f:Help(light) end
 		buttons[i] = f:Button(b.label)
 		buttons[i].DoClick = function() menuBossSpawn(b.name, b.mode) end
+		local tip = BossPage.tip(b.name)
+		if tip then f:Help(tip) end
 	end
 	if #buttons > 0 then
 		watch(f, buttons, function()

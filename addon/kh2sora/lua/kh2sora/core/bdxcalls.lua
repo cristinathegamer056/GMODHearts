@@ -1,5 +1,6 @@
 -- KH2 AI engine calls ("traps"): set, id, name, inputs, outputs.
 -- PUBLIC: OpenKh.Command.Bdxio/Models/BdxTraps.cs (OpenKH, MIT licence); in = Flags & 0xFFFF, out = 1 when Flags bit 30.
+-- 4,0 and 4,1 are not in that list: names and inputs are ours, from the script that has them; the exe's table (EXE) has no function there.
 -- Names kept as OpenKH spells them (typos included) so the disassembly matches Bdxio's.
 -- Pure: no GMod globals. Under GMod: include("kh2sora/core/bdxcalls.lua"); under LuaJIT: require("kh2sora.core.bdxcalls").
 local LIST = [[
@@ -564,6 +565,8 @@ local LIST = [[
 2,95,trap_btlobj_dup_sheet,2,0
 2,96,trap_attack_is_valid,1,1
 2,97,trap_enemy_set_attacker,2,0
+4,0,trap_event_control_off_X,1,0
+4,1,trap_event_control_on_X,0,0
 4,2,trap_event_is_exec,0,1
 4,3,trap_mission_complete,1,0
 4,4,trap_mission_information,1,0

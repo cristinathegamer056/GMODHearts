@@ -11,6 +11,7 @@
 --           town_here = on the Twilight Town map, town_days = the days its server has (sv_town.lua: "0 1"), others_fight = anybody duels or is in a boss's scene,
 --           costumes, roxas_outfits = { [key] = bool } (this build's for Sora, for Roxas; nil = none), form_clothes (this build has Roxas's), anti_form (it has Anti Form), spike_tags (another addon's names are up), other_mode (not Sandbox nor made from it),
 --           boards = { [deck] = bool } (this build's; nil = no skateboard), board_on = he rides, board_no = why he cannot get on (core/board.lua WHY),
+--           gestures = { { id, name, group } .. } (this build's; nil = none), gesture_no = why he cannot now, gesture_last = the id used last (cl_gesture.lua),
 --           bosses, boss_who, boss_fight, boss_in (I am in it), boss_others (somebody else is), down, duel (the page "Boss battles": core/bosspage.lua) }
 --           songs() -> { { file, why } .. } the player's own songs (cl_ownsong.lua), song_test() -> the boss whose song is tried now,
 --           enemies, enemy_who: Heartless and Nobodies stand on that page too, under the bosses (core/mobpage.lua)
@@ -72,9 +73,9 @@ SetMenu.GROUPS = {
 	{ "Drive Forms", "drive", "master", "wisdom", "limit", "final", "anti", "antipick", "formroot" },
 	{ "Moving and guarding", "aerialdodge", "ledge", "guardface", "easyguard", "board" },
 	{ "Keyblades and abilities", "keyblades", "abilities_a", "abilities_b", "abilities_c", "support" },
-	{ "Magic and items", "magic", "curefriends", "magic2", "reflectrepel", "mpabil", "formmagic", "items" },
-	{ "Players and weapons", "duel", "pvp", "costumes", "formclothes", "nametags", "weapons" },
-	{ "Bosses", "bosses", "axel", "sephiroth", "bossvisit" }, -- plan 2 Task 7
+	{ "Magic and items", "magic", "curefriends", "magic2", "reflectrepel", "mpabil", "formmagic", "trinity", "items" },
+	{ "Players and weapons", "duel", "pvp", "gestures", "costumes", "formclothes", "nametags", "weapons" },
+	{ "Bosses", "bosses", "axel", "sephiroth", "bossvisit", "saix", "xaldin", "xigbar", "larxene" }, -- plan 2 Task 7
 	{ "Heartless and Nobodies", "enemies", "town_enemies" }, -- plan 2026-12-26 heartless-nobodies, T7
 	{ "Speed", "fastcode" },
 }
@@ -82,6 +83,12 @@ SetMenu.GROUPS = {
 local function num(env, cvar) return tonumber(env.str(cvar)) or 0 end
 local function isOn(env) return function(cvar) return num(env, cvar) ~= 0 end end
 local function isRoxas(env) return Character.clean(env.str("kh2sora_character")) == "roxas" end
+local ORG4 = { "saix", "xaldin", "xigbar", "larxene" } -- the shared rows name them only while they are on (HostSet.ROWS `new`)
+local function org4(env) -- -> "Data Saix, Data Xaldin and Data Xigbar" | nil
+	local o = {}
+	for _, k in ipairs(ORG4) do local h = HostSet.get(k); if num(env, h.switch) ~= 0 then o[#o + 1] = h.label end end
+	return #o > 1 and table.concat(o, ", ", 1, #o - 1) .. " and " .. o[#o] or o[1]
+end
 local function text(n) return string.format("%.10g", n) end -- 0.8, not 0.80000001
 
 local function blades(env)
@@ -211,6 +218,17 @@ function SetMenu.rows()
 		end,
 		args = function(_, v) return { "kh2sora_board_deck", v } end,
 		why = function(env) return not env.boards and NO_BOARD or nil end })
+	head = "Gestures" -- cl_gesture.lua
+	add("list", "gesture", "Gestures", { on = "kh2sora_feature_gestures", leaves = true, words = "emote taunt act wave hi cheer victory relax cross arms think shrug look breath crouch sit",
+		help = "Choose one: the menu closes and your character does it. A step, a jump or a hit ends it. On a controller, D-pad Left turns the command menu to its second page, where the same list is under Gestures. Everyone sees it.",
+		get = function(env) return env.gesture_last or "Choose one" end, -- (not an entry: SetMenu.entry shows it as it is)
+		options = function(env)
+			local o = {}
+			for i, e in ipairs(env.gestures or {}) do o[i] = { e.id, e.name, hint = e.group } end
+			return o
+		end,
+		args = function(_, v) return { "kh2sora_gesture", v } end,
+		why = function(env) return not env.gestures and NO_BOARD or env.gesture_no end })
 
 	page("abil")
 	add("button", "abilities", "Abilities", { need = "hud", button = "Open the ability screen", leaves = true,
@@ -296,7 +314,10 @@ function SetMenu.rows()
 	own("check", "smooth", "Smoother KH2 effects", "kh2sora_fx_smooth",
 		{ help = "Draws Kingdom Hearts II's effects between their own 30 steps a second. Off is how the game looks." })
 	own("slider", "fxbright", "Brightness of the light effects", "kh2sora_fx_bright", { lo = 40, hi = 100, step = 5,
-		help = "100 is as in Kingdom Hearts II. Lower it if bright maps, Data Axel's fire or Sephiroth's pillars and meteors blind you: they get softer, but they still flicker. Only on your own screen." })
+		help = function(env)
+			return ("100 is as in Kingdom Hearts II. Lower it if bright maps%s blind you: they get softer, but they still flicker. Only on your own screen.")
+				:format(org4(env) and " or the fire, lightning and flashes of a boss" or ", Data Axel's fire or Sephiroth's pillars and meteors")
+		end })
 	own("slider", "enemy_effects", "Enemies with effects at once", "kh2sora_enemy_effects", { on = "kh2sora_feature_enemies", lo = 0, hi = 60, words = "heartless nobodies slow lag performance speed fps", -- cl_mob.lua
 		help = "Of how many Heartless and Nobodies you see the effects, the nearest first. Lower it if many of them make your PC slow. Only on your own screen." })
 	own("check", "fastcode", "More room for fast code", "kh2sora_fast_code",
@@ -315,8 +336,11 @@ function SetMenu.rows()
 		{ help = "The camera turns behind Sora by itself while you run. Off: only you turn it." })
 	head = "Boss fights" -- each player's own (the host's are on the page Gameplay)
 	-- cl_arena.lua makes and reads the setting
-	add("list", "bossarena", "Boss arena", { cvar = "kh2sora_boss_arena", words = "bosses floor stage",
-		help = "Where you see a boss fight: in the boss's own arena (Roxas: stained glass, Axel: a room of fire, Sephiroth: The Dark Depths), or on your map. In the hidden arena you always see the boss's own arena. Works at once, on your screen only.",
+	add("list", "bossarena", "Boss arena", { cvar = "kh2sora_boss_arena", words = "bosses floor stage roxas stained glass axel fire sephiroth dark depths",
+		help = function(env)
+			return ("Where you see a boss fight: in the boss's own arena (%s), or on your map. In the hidden arena you always see the boss's own arena. Works at once, on your screen only.")
+				:format(org4(env) and "each has one from Kingdom Hearts II" or "Roxas: stained glass, Axel: a room of fire, Sephiroth: The Dark Depths")
+		end,
 		why = function(env) return env.def("kh2sora_boss_arena") == nil and "This version has no boss arenas." or nil end,
 		get = function(env) return tonumber(env.str("kh2sora_boss_arena")) == 0 and "0" or "1" end,
 		options = function() return { { "1", "Boss's own arena" }, { "0", "Normal map" } } end,
@@ -334,7 +358,7 @@ function SetMenu.rows()
 		help = "Only on the Twilight Town map: the shadows of players, characters, bosses and things on its streets. Off: the map runs faster on a slow PC, most with many players. It works at once. Only on your own screen." })
 	-- cl_townglow.lua makes and reads the setting
 	own("check", "townglow", "Soft glow in Twilight Town", "kh2sora_town_glow", { words = "bloom blur sky lamps slow lag performance speed fps",
-		help = "Only on the Twilight Town map: the sky and the lamps shine softly over the roofs, as in Kingdom Hearts II. Off: the sky is only made brighter, which is faster on a slow PC. It works at once. Only on your own screen." })
+		help = "On the Twilight Town map and in some boss arenas what is bright shines softly, as in Kingdom Hearts II. Off: the town's sky is only made brighter, which is faster on a slow PC. It works at once. Only on your own screen." })
 	-- cl_townfx.lua makes and reads the setting
 	own("check", "townfx", "Sun and smoke in Twilight Town", "kh2sora_town_effects", { words = "effects water chimney splash light slow lag performance speed fps",
 		help = "Only on the Twilight Town map: the bright sun over the hills, the smoke from the chimneys and the splashing water, as in Kingdom Hearts II. It works at once. Only on your own screen." })
@@ -360,6 +384,8 @@ function SetMenu.rows()
 		get = function(env) local n = num(env, "kh2sora_boss_mood") return n >= 1 and n <= 3 and tostring(math.floor(n)) or "0" end,
 		options = function() return { { "0", "Off" }, { "1", "Song and room" }, { "2", "Only the song" }, { "3", "Only the room" } } end,
 		args = function(_, v) return { "kh2sora_boss_mood", v } end })
+	own("check", "bossscope", "View through Xigbar's scope", "kh2sora_boss_scope", { on = "kh2sora_feature_xigbar", words = "camera sniper rifle gun aim zoom motion sick",
+		help = "When he aims at you from far away you see yourself through his scope, as in Kingdom Hearts II, only with the KH2 camera. Off: your own camera stays, and Break is offered to you as well. Only on your own screen." })
 	own("check", "bosshints", "Hints in a boss fight", "kh2sora_boss_hints", { words = "tips help axel fire floor beat",
 		help = "When a boss is down to his last health and your hits no longer beat him, a message tells you once in the fight what to do. Only for you." })
 
@@ -441,7 +467,11 @@ function SetMenu.rows()
 	own("slider", "power_boosts", "Power Boosts", "kh2sora_power_boosts", { host = true, need = "bosses", cmd = "kh2sora_menu_power_boosts", lo = 0, hi = 100,
 		help = "Kingdom Hearts II's item: +1 Strength each, for every Sora, only in boss fights. 0 is a Sora who used none. Against a Data boss at level 99 the first few (5 with the Kingdom Key) and all over about 25 change nothing." })
 	own("slider", "boss_ring", "Size of the boss ring", "kh2sora_boss_ring", { host = true, need = "bosses", cmd = "kh2sora_menu_boss_ring", lo = 200, hi = 3000, drag = 50,
-		help = "The ring's radius. Fighters cannot leave it, and other players cannot come in. Data Axel's and Sephiroth's rings always have KH2's size." })
+		help = function(env)
+			local four = org4(env)
+			return "The ring's radius. Fighters cannot leave it, and other players cannot come in. Data Axel's and Sephiroth's rings always have KH2's size."
+				.. (four and " So have those of " .. four .. ", where the map has room." or "")
+		end })
 	own("slider", "boss_max", "Most fighters in one ring", "kh2sora_boss_max", { host = true, need = "bosses", cmd = "kh2sora_menu_boss_max", lo = 1, hi = 8,
 		help = "The player who calls the boss, and the Sora and Roxas players nearest the boss when the ring forms. The others watch from outside." })
 	head = "Heartless and Nobodies" -- plan 2026-12-26 heartless-nobodies, T7 and T21 (sv_mobcall.lua sets them). Not there while they are switched off
@@ -510,7 +540,7 @@ function SetMenu.rows()
 		page("features", g[1])
 		for i = 2, #g do
 			local h = HostSet.get(g[i])
-			add("check", "feature_" .. h.key, h.label, { host = "switch", cvar = h.switch,
+			add("check", "feature_" .. h.key, h.label, { host = "switch", cvar = h.switch, on = h.new and h.switch or nil,
 				help = function(env) return HostSet.help(h, isOn(env)) end,
 				get = function(env) return num(env, h.switch) ~= 0 and 1 or 0 end, args = function(_, v) return { "kh2sora_menu_feature", h.key, text(v) } end })
 		end
@@ -785,7 +815,8 @@ local function routeDrop(st, d, r, env, ev)
 			out.sound = "error"
 		else
 			st.drop, out.sound = nil, "decide"
-			out.set, out.run = { r, o[1] }, { r.args(env, o[1]) }
+			out.run, out.close = { r.args(env, o[1]) }, r.leaves
+			if not r.leaves then out.set = { r, o[1] } end -- (a gesture is no setting: nothing to wait for)
 		end
 	end
 	return out

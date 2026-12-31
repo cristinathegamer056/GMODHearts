@@ -31,7 +31,8 @@
 --       adds bit 0 (the record itself is freed). So is_active turns 0 in both
 --   BossFx.set_pos(r, x, y, z) effect_set_pos: replaces the place, offset included (EXE)
 --   BossFx.pos(o, r) -> x, y, z   effect_pos: an element on the object itself (bone 0x4000) placed only at the start (flags
---       bit 1) = his place + its offset in his matrix; else the start place (no skeleton here, D-BOSS-12). His matrix (EXE
+--       bit 1) = his place + its offset in his matrix; else the start place (no skeleton here, D-BOSS-12;
+--       but one on a bone whose track the gen has, motions[slot].bones: there, moved along that bone's x axis). His matrix (EXE
 --       EXE, copied for 0x4000 by EXE, times the row's offset in EXE): x = his left (-cos, 0, sin),
 --       y down, z = his BACK (-sin, 0, -cos): Roxas' 71 (0, 0, 918) is 9.18 m behind him.
 --       When (fresh = not placed yet): KH2 moves the objects and builds their matrices (task 20000: EXE),
@@ -139,7 +140,12 @@ end
 
 function BossFx.age(o, gfr)
 	for h, r in pairs(o.fx or {}) do
-		if r.fresh == "his" then r.pos, r.yaw = { o.pos.x, o.pos.y, o.pos.z }, o.dir end
+		if r.fresh == "his" then
+			local x, y, z = nil, nil, nil
+			local m = o.motions and o.motion and o.motions[o.motion.slot]
+			if o.bone_point and m and m.bones and m.bones[r.row.bone] then x, y, z = o.bone_point(o, r.row.bone, r.row.off and r.row.off[1] or 0, 1) end -- (BossObj.key_point: a bone whose way is known)
+			r.pos, r.yaw = { x or o.pos.x, y or o.pos.y, z or o.pos.z }, o.dir
+		end
 		if r.fresh ~= "never" then r.fresh = nil end
 		r.age = r.age + gfr
 		if r.until_ then r.until_ = r.until_ - gfr end

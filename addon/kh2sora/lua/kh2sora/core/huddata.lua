@@ -125,7 +125,7 @@ local function checkMenu(t)
 	return true, nil
 end
 
--- 03system's ability rows by item id, once per bake
+-- 03system's ability rows by item id, once per bake (category 1, the Limits, has no name in the bake: core/abil.lua trinitylimit)
 local abilMemo = setmetatable({}, { __mode = "k" })
 function HudData.abil_rows(t)
 	if type(t) ~= "table" then return {} end
@@ -134,7 +134,7 @@ function HudData.abil_rows(t)
 		by = {}
 		for i, a in ipairs(type(t.abilities) == "table" and t.abilities or {}) do
 			if type(a) == "table" and a.item and tonumber(a.ap) and not by[a.item] then
-				by[a.item] = { ap = tonumber(a.ap), order = i, cat = a.cat_name, name = a.name, desc = a.desc }
+				by[a.item] = { ap = tonumber(a.ap), order = i, cat = a.cat_name or a.cat == 1 and "action" or nil, name = a.name, desc = a.desc }
 			end
 		end
 		abilMemo[t] = by

@@ -77,7 +77,7 @@ RT_SIZE_NO_CHANGE
 MATERIAL_RT_DEPTH_NONE
 IMAGE_FORMAT_BGRA8888
 TEXFILTER
-TRANSMIT_ALWAYS
+TRANSMIT_ALWAYS EFL_FORCE_CHECK_TRANSMIT
 # ---- GMod's screen effects (cl_screenfx.lua; DOF_*: garrysmod/lua/postprocess/dof.lua)
 SCREENFADE DOF_Ents DOF_Kill DOF_Start
 # plan 2 Task 7 (sv_boss.lua, entities/kh2sora_boss.lua)

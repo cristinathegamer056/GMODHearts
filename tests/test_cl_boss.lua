@@ -53,6 +53,7 @@ local function model(path, seqs, bones)
 	function m:SetupBones() self.setup = (self.setup or 0) + 1; self.bonesAt = { self.seq, self.cycle, self.pos and self.pos.x } end
 	function m:InvalidateBoneCache() self.setup = 0 end
 	function m:SetNoDraw() end
+	function m:GetMaterials() return {} end
 	function m:SetParent(p) self.parent = p end
 	function m:AddEffects(e) self.effects = e end
 	function m:SetPos(p) self.pos = p end
@@ -168,6 +169,20 @@ check.run("D-BOSS-56: Sora has his Keyblades: his hands stay empty in every moti
 	e.nw.MSet, e.nw.MSlot, e.nw.MStart, e.nw.MHide = 1, 0, 211, 0
 	now = 210.9 + LERP; KH2Sora.BossDraw(e); check.eq(e.bg[1], 1, "not before the drawn time")
 	now = 211.2 + LERP; KH2Sora.BossDraw(e); check.eq(e.bg[1], 0, "he took them back")
+end)
+
+check.run("parts that a boss's script switches one by one (Xigbar's arms): each its own bodygroup, at the drawn time; all back again", function()
+	GEN.scaleparts.parts = { [0] = { { model = "boss/roxas", part = 0, bodygroup = 7 } }, [3] = { { model = "boss/roxas", part = 5, bodygroup = 8 }, { model = "boss/roxas", part = 6, bodygroup = 9 } } }
+	local e = boss({ BossName = "roxas", MSlot = 0, MSet = 1, MStart = 220, MF0 = 0, MSpeed = 1, MHide = 0 })
+	e.GetMHide = function(s) return s.nw.MHide end
+	now = 220.5 + LERP; KH2Sora.BossDraw(e)
+	check.eq(e.bg[7], 0); check.eq(e.bg[8], 0); check.eq(e.bg[9], 0)
+	e.nw.MStart, e.nw.MHide = 221, 2 ^ 4
+	now = 220.9 + LERP; KH2Sora.BossDraw(e); check.eq(e.bg[8], 0, "not before the drawn time")
+	now = 221.2 + LERP; KH2Sora.BossDraw(e); check.eq(e.bg[7], 0); check.eq(e.bg[8], 1); check.eq(e.bg[9], 1)
+	e.nw.MStart, e.nw.MHide = 222, 0
+	now = 222.2 + LERP; KH2Sora.BossDraw(e); check.eq(e.bg[8], 0); check.eq(e.bg[9], 0)
+	GEN.scaleparts.parts = nil
 end)
 
 check.run("D-BOSS-55: a weapon of his: from his table, where its player is drawn, or in flight at its own place; hidden: nothing", function()
@@ -453,6 +468,20 @@ check.run("his HP is that of the frame drawn: the bar falls with his flinch, not
 	now = 500.01 + LERP; check.eq(KH2Sora.BossHpDrawn(e), 1000, "the hit's frame is not drawn yet")
 	now = 500 + 1 / 60 + LERP + 1e-6; check.eq(KH2Sora.BossHpDrawn(e), 900)
 	check.eq(KH2Sora.BossHpDrawn({ GetBossHp = function() return 7 end }), 7, "nothing known of him yet")
+end)
+
+-- FOUND Lar1: only the body that leads has the HP (sv_boss.lua hpVars), the others' is 0
+check.run("another of his bodies leads now: the bar has the HP at once, not the 0 of the frames before; the old one keeps its last while it is still asked", function()
+	local a = boss({ BossName = "larxene", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1, BodyNo = 0 })
+	local e = boss({ BossName = "larxene", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1, BodyNo = 1 })
+	for _, x in ipairs({ a, e }) do function x:GetBossHp() return self.hp end function x:GetBodyNo() return self.no end end
+	a.no, a.hp, e.no, e.hp = 0, 800, 1, 0
+	for i = 0, 3 do now = 700 + i / 60 + LERP; a:frame(700 + i / 60, 0); e:frame(700 + i / 60, 0); KH2Sora.BossHpDrawn(a); KH2Sora.BossHpDrawn(e) end
+	a.no, e.no, e.hp = 1, 0, 790
+	for i = 4, 8 do
+		a:frame(700 + i / 60, 0); e:frame(700 + i / 60, 0)
+		now = 700 + (i - 1) / 60 + LERP; check.eq(KH2Sora.BossHpDrawn(e), 790, "frame " .. i); check.eq(KH2Sora.BossHpDrawn(a), 800)
+	end
 end)
 
 -- The fighter he holds: the server puts him beside the boss at once, the clients draw both, the white and the camera on one clock
@@ -1021,4 +1050,97 @@ check.run("an enemy whose places come every 4th frame is drawn 3 frames later, o
 		last = x
 	end
 	KH2Sora.BossAll, _G.FrameNumber = list, FN
+end)
+
+-- org4 lane W: a boss of several bodies (sv_bosskin.lua)
+local function kinWorld()
+	GEN.kin = { claymore = { id = 2556, motions = { [3] = { len = 60, loop_top = 60 } }, el = { [5] = { loop = true } }, captures = { [252] = { len = 80, loop_top = 80, root = { from = 0 } } } } }
+	KH2Sora.Bosses, KH2Sora.BossFxEvents = {}, nil
+	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_boss.lua"))()
+	present["models/kh2sora/boss/roxas.mdl"], present["models/kh2sora/boss/roxas_claymore.mdl"] = true, true
+	local function body(i, name, no, x)
+		local e = boss({ BossName = name, MSlot = name == "roxas" and 0 or 3, MSet = 1, MStart = 1, MF0 = 0, MSpeed = 1 })
+		e.path, e.kh2sora_boss, e.pos = "models/kh2sora/boss/" .. name .. ".mdl", true, Vector(x or 0, 0, 0)
+		e.EntIndex, e.GetBodyNo, e.IsDormant = function() return i end, function() return no end, function() return false end
+		e.GetRingX, e.GetRingY, e.GetRingR = function() return 5 end, function() return 6 end, function() return 900 end
+		return e
+	end
+	return body
+end
+
+check.run("what his script makes is drawn from its row in his table, in its own motions; the kill feed keeps his name", function()
+	local body = kinWorld()
+	SEQS.p003 = 7
+	local fed = {}
+	_G.language, _G.GetGlobal2String = { Add = function(_, l) fed[#fed + 1] = l end }, function() return "roxas=Roxas" end
+	local a, b = body(200, "roxas", 0), body(201, "roxas_claymore", 1)
+	now = 2; KH2Sora.BossDraw(a); KH2Sora.BossDraw(b); KH2Sora.BossDraw(a)
+	check.eq(b.drawn, 1); check.eq(b.seq, 7); check.eq(KH2Sora.BossFxTable("roxas_claymore").el[5].loop, true)
+	check.eq(table.concat(fed, " "), "Roxas"); check.eq(KH2Sora.BossFxTable("roxas_hammer"), nil)
+	_G.language, _G.GetGlobal2String = nil, nil
+end)
+
+check.run("a hold of another body's: the root of that one's motion", function()
+	local body = kinWorld()
+	local a = body(200, "roxas", 0)
+	local p = { Alive = function() return true end }
+	now = 50
+	p.nw2 = { kh2sora_cap = 252, kh2sora_capseq = "roxas_claymore_cap252", kh2sora_caplen = 80, kh2sora_capt = 49, kh2sora_capon = 49, kh2sora_capat = Vector(1, 2, 3), kh2sora_boss = a }
+	for _, n in ipairs({ "Int", "Float", "String", "Vector", "Entity" }) do p["GetNW2" .. n] = function(s, k, d) local v = s.nw2[k]; if v == nil then return d end return v end end
+	local h = KH2Sora.BossHold(p)
+	check.eq(h.root, GEN.kin.claymore.captures[252].root); check.eq(h.boss, a)
+end)
+
+check.run("the first events of a new body wait for it and for its name, in their order, 1 s at most; a boss alone: as before", function()
+	local body = kinWorld()
+	local real, got, here = _G.Entity, {}, {}
+	_G.Entity = function(i) return here[i] end
+	KH2Sora.BossFxEvents = function(e, recs, late) got[#got + 1] = e:GetBossName() .. recs[1] .. tostring(late) end
+	local think = hooks["Think/kh2sora_boss_early"]
+	now = 10; check.eq(KH2Sora.BossFxEarly(200, { "x" }), false, "nobody here")
+	local a = body(200, "roxas", 0); here[200] = a; KH2Sora.BossAdd(a)
+	check.eq(KH2Sora.BossFxEarly(200, { "x" }), false, "known")
+	a.nw.BossName = ""; check.eq(KH2Sora.BossFxEarly(200, { "x" }), false, "alone, no name yet: as before"); a.nw.BossName = "roxas"
+	check.eq(KH2Sora.BossFxEarly(201, { "a" }), true); think()
+	local b = body(201, "", 1); here[201] = b; KH2Sora.BossAdd(b)
+	check.eq(KH2Sora.BossFxEarly(201, { "b" }, true), true); think(); check.eq(#got, 0)
+	b.nw.BossName = "roxas"
+	check.eq(KH2Sora.BossFxEarly(201, { "c" }), true, "behind those that wait"); think()
+	check.eq(table.concat(got, " "), "roxasanil roxasbtrue roxascnil"); check.eq(KH2Sora.BossFxEarly(201, { "d" }), false)
+	check.eq(KH2Sora.BossFxEarly(202, { "e" }), true); now = 11.1; think()
+	here[202] = body(202, "roxas", 2); think(); check.eq(#got, 3, "too old")
+	_G.Entity, KH2Sora.BossFxEvents = real, nil
+end)
+
+check.run("a blow's spark: on the body it met, not on the one who leads", function()
+	local body = kinWorld()
+	local a, b = body(200, "roxas", 0, 0), body(201, "roxas", 1, 100)
+	KH2Sora.BossAdd(a); check.eq(KH2Sora.BossStruck(a, Vector(0, 0, 0), Vector(100, 0, 0)), a, "alone")
+	KH2Sora.BossAdd(b)
+	check.eq(KH2Sora.BossStruck(a, Vector(-20, 0, 40), Vector(85, 0, 40)), b); check.eq(KH2Sora.BossStruck(a, Vector(20, 0, 40), Vector(10, 0, 40)), a)
+	KH2Sora.Bosses, GEN.kin = {}, nil
+end)
+
+-- D-BOSS-508: the parts KH2's glow takes (their material ends in _lit)
+check.run("what glows of him is drawn alone for the glow, with every material as it was after it; twice as light only where no glow is made", function()
+	local frame_, vals, had = 7, {}, { _G.FrameNumber, _G.Material }
+	_G.FrameNumber = function() return frame_ end
+	_G.Material = function(n) return { IsError = function() return false end, GetVector = function() return vals[n] or Vector(2, 2, 2) end, SetVector = function(_, k, v) check.eq(k, "$color2") vals[n] = v end } end
+	local e = boss({ BossName = "roxas", MSlot = 0, MSet = 1, MStart = 99, MF0 = 0, MSpeed = 1, FadeT = 0, Fade = 0 })
+	local sub, seen = { [0] = "!face" }, nil
+	function e:GetMaterials() return { "m/skin", "m/blade_lit", "m/coat" } end
+	function e:GetSubMaterial(i) return sub[i] or "" end
+	function e:SetSubMaterial(i, n) sub[i] = n end
+	now = 101 check.eq(KH2Sora.BossMarks(), false, "not drawn yet") KH2Sora.BossDraw(e)
+	local draw = e.DrawModel
+	function e:DrawModel() seen = tostring(sub[0]) .. " " .. tostring(sub[1]) .. " " .. tostring(sub[2]) draw(self) end
+	check.eq(KH2Sora.BossMarks(), true) check.eq(seen, "!kh2sora_nobody nil !kh2sora_nobody")
+	check.eq(sub[0], "!face") check.eq(sub[1], nil) check.eq(sub[2], nil)
+	check.eq(vals["m/blade_lit"], nil) KH2Sora.BossGlow(true) check.eq(vals["m/blade_lit"].x, 1) KH2Sora.BossGlow(false) check.eq(vals["m/blade_lit"].x, 2)
+	frame_ = 8 check.eq(KH2Sora.BossMarks(), false, "not in this picture") KH2Sora.BossDraw(e) check.eq(KH2Sora.BossMarks(), true)
+	local alpha = KH2Sora.BossAlpha KH2Sora.BossAlpha = function() return 0.9 end check.eq(KH2Sora.BossMarks(), false, "fading: 130 x 0.9 is under 128") KH2Sora.BossAlpha = alpha
+	local keep = _G.render _G.render = setmetatable({}, { __index = function(_, k) error("the marks leave the exposure to the glow (D-BOSS-504): " .. k) end })
+	KH2Sora.BossGlow(true) check.eq(KH2Sora.BossMarks(), true) KH2Sora.BossGlow(false) _G.render = keep
+	e.GetMaterials = function() return { "m/skin" } end e.path = "other.mdl" check.eq(KH2Sora.BossMarks(), false, "none of his glows")
+	_G.FrameNumber, _G.Material = had[1], had[2]
 end)

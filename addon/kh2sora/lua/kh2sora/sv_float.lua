@@ -27,7 +27,15 @@ local function whole(rag) return IsValid(rag) and not (rag.IsMarkedForDeletion a
 function KH2Sora.FloatStays(ent)
 	local p = ent:GetPly()
 	if not IsValid(p) or bodies[p] ~= ent then return false end
-	if not p:Alive() and KH2Sora.IsSora(p) and (ent.kh2sora_again or whole(ent.kh2sora_rag)) then return true end
+	if not p:Alive() and KH2Sora.IsSora(p) and (ent.kh2sora_again or whole(ent.kh2sora_rag)) then
+		-- D-BOSS-688: over the arena's floor he floats, over the map's bare ground he hung about hip-high: down, once that boss is gone and the arena with him
+		local k = keep[p]
+		if k and k.rest > 0 and not k.restAt and not (KH2Sora.BossFallen and KH2Sora.BossFallen(p)) then
+			k.restAt = CurTime()
+			ent:SetRest(k.restAt)
+		end
+		return true
+	end
 	keep[p] = nil
 	return false
 end
@@ -36,6 +44,7 @@ end
 hook.Add("DoPlayerDeath", "kh2sora_float", function(ply)
 	if not KH2Sora.IsSora(ply) then return end
 	died[ply] = { pos = ply:GetPos(), yaw = ply.GetYaw and ply:GetYaw() or ply:EyeAngles().y, cut = ply.kh2sora_dying == true }
+	died[ply].low = ply.kh2sora_dying and KH2Sora.BossLies and KH2Sora.BossLies(ply) or nil
 end)
 
 local said = false
@@ -62,18 +71,23 @@ local function put(ply, k, rag) -- rag nil: again, after a map cleanup (his ragd
 	ent:SetFromYaw(k.fromYaw)
 	ent:SetT0(k.t0)
 	ent:SetCut(k.cut or rag == nil)
+	ent:SetFall(rag and k.fall or 0)
+	ent:SetRestBy(k.rest)
+	ent:SetRest(k.restAt or 0)
 	ent:DrawShadow(false) -- (its own would be one of the undrawn entity, on a PC without a build of an error model; cl_float.lua draws his)
 	bodies[ply] = ent
 	ent:Spawn()
 end
+local UNEVEN = 64 -- u, ours: so far under the ring's own height the ground of its floor may lie
 local function make(ply, d)
 	local rag = ply:GetRagdollEntity()
 	local solid = KH2Sora.NotTown(ply, function(e) return e ~= rag and not Actor.is(e) end)
-	local at, yaw = Floating.place({ pos = d.pos, yaw = d.yaw, line = function(a, b)
+	local at, yaw, floor = Floating.place({ pos = d.pos, yaw = d.yaw, reach = d.low and math.max(0, d.pos.z - d.low) + UNEVEN or nil, line = function(a, b)
 		local tr = util.TraceLine({ start = vec(a), endpos = vec(b), mask = MASK_SOLID, filter = solid })
 		return tr.StartSolid and 0 or tr.Fraction, tr.StartSolid == true
 	end })
-	keep[ply] = { at = vec(at), yaw = yaw, from = d.pos, fromYaw = d.yaw, t0 = CurTime(), cut = d.cut }
+	keep[ply] = { at = vec(at), yaw = yaw, from = d.pos, fromYaw = d.yaw, t0 = CurTime(), cut = d.cut, fall = d.low and Floating.fall(d.pos.z, at.z) or 0,
+		rest = d.low and floor and math.max(0, at.z - floor) or 0 } -- (the motion itself keeps his lowest point 6 cm over its origin)
 	put(ply, keep[ply], rag)
 	KH2Sora.Log("FLOAT ply=%d at=%.0f,%.0f,%.0f cut=%d", ply:EntIndex(), at.x, at.y, at.z, d.cut and 1 or 0)
 end

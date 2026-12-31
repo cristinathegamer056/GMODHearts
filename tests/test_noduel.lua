@@ -170,10 +170,16 @@ end
 check.run("the client on foot: boss, Limit, an invite, the tram, Hop On, a door, dark ones, the offer of a duel; a dark one hides none that works", function()
 	local RS, top = client(nil)
 	check.eq(top(), "duel_prompt")
+	RS.set("boss_rc", {}) RS.set("trin_break", {}) check.eq(top(), "boss_rc") RS.set("boss_rc", { dim = true }) check.eq(top(), "trin_break", "D-BOSS-471: a boss's dark command hides no Break that works")
+	RS.clear("trin_break") RS.set("duel_invite", {}) check.eq(top(), "boss_rc") RS.clear("duel_invite") RS.clear("boss_rc")
 	RS.set("board_rc", { dim = true }) check.eq(top(), "board_rc", "alone it is shown, dark") RS.set("tram_rc", { dim = true }) check.eq(top(), "tram_rc")
 	RS.set("town_door", { action = "town" }) check.eq(top(), "town_door") RS.set("board_rc", { action = "board" }) check.eq(top(), "town_door", "a board left there does not lock the door") RS.set("board_rc", { action = "tram" }) check.eq(top(), "board_rc", "Grind") RS.set("tram_rc", { action = "tram" }) check.eq(top(), "tram_rc")
 	a.nw = INVITED() check.eq(top(), "duel_invite") check.eq(RS.top().action, "accept") check.eq(RS.top().keys.use, true) check.eq(RS.top().dim, nil)
 	RS.set("limit_react", {}) check.eq(top(), "limit_react") RS.set("boss_rc", {}) check.eq(top(), "boss_rc")
+end)
+check.run("in Trinity Limit nobody is offered a duel: Triangle is Break's ; after it again", function()
+	local _, top = client(nil) local on = true KH2Sora.TrinityRuns = function() return on end
+	check.eq(top(), nil) on = false check.eq(top(), "duel_prompt") KH2Sora.TrinityRuns = nil
 end)
 check.run("the client in a Drive Form beside a parked board: Hop On is dark as long as the form lasts, so it does not hide the offer of a duel; dark for a moment (a swing) it keeps the slot", function()
 	local RS, top = client(nil)

@@ -30,19 +30,22 @@
 --   LockCam.v3(x, y, z), LockCam.FLAG = { TOP, BOTTOM, LEFT, RIGHT, BEHIND }
 --   LockCam.params([fieldPreset[, watch]]) -> p   (plain numbers; fieldPreset = core/fieldcam.lua FieldCam.preset(0) by default)
 --     watch = true: a boss's camera_watch, KH2's camera mode 3 (EXE): the same framing, stick, orbit and follow with the fraction 1, so it
---     looks at the target itself. Ours: its wall test is this camera's too (KH2's is the field camera's: look point -> eye, EXE case 3)
+--     looks at the target itself. Its wall test is the field camera's: look point -> eye (EXE case 3): over a wall with Sora high in
+--     the air (Xaldin's Jump) the line from his chest met nothing
 --   LockCam.screen_flags(pt, eye, look, fovyDeg, aspect, p) -> flags
 --   LockCam.new() -> cam; LockCam.start(cam, eye, look, feet, p[, yaw, dist, yawT])  (KH2 keeps the field camera's yaw and distance)
---   LockCam.frame(cam, in, p[, collide]) -> out          one KH2 frame
+--   LockCam.frame(cam, in, p[, collide[, first]]) -> out          one KH2 frame
 --     in  = { feet, target (KH cm), stickX (+ = yaw up = view right), stickY (+ = farther), stickOk = true, reset,
 --             run = 8, fovyDeg, aspect, flagsT, flagsS (given: the caller's own screen test replaces the core's),
 --             squeezed (default: the last frame's collide() hit) }
 --     collide(from, to) -> hit, newTo     (the chest -> followed-eye line, EXE)
+--     first(from, to) -> hit, newTo       (the line before it: chest -> where the eye wants to be, at the end of the mode's own part: EXE, for the
+--       watch camera EXE, both by EXE. KH2 always does it; here only where the caller asks: D-BOSS-505)
 --     out = { flagsT, flagsS, framing, yawSet, eyeHit }
 --   LockCam.step(cam, feet, target, stick, flags, opts) -> cam    the glue's call: one frame; cam.out = the frame's out,
 --     cam.view = { pos = eye, look, ang = { pitch (+ = down), yaw (view, atan2(x, z)) } }
 --     stick = { x, y, ok, reset, mouse_dx (rad of turn, GUESS: as the field camera) } or nil; flags = { t, s } or nil;
---     opts = { p, run, fovyDeg, aspect, collide }
+--     opts = { p, run, fovyDeg, aspect, collide, first }
 --   LockCam.wrap, approach, yaw_of, spring, pitch_deg
 local Params, FieldCam
 if include then
@@ -92,6 +95,7 @@ function LockCam.params(fp, watch)
 	fp = fp or FieldCam.preset(0)
 	local P = function(k) return Params[k].value end
 	return {
+		fromLook = watch or nil,
 		chestUp = P("lockcamChest"), bodyUp = P("lockcamBody"), frac = P(watch and "watchcamFraction" or "lockcamFraction"),
 		distDef = fp.distLock, distMin = fp.distMin, distMax = fp.distMax, heightK = fp.heightK, eyeDrop = fp.eyeDrop,
 		zoomInStep = P("lockcamDistStep"), distStep = P("lockcamRelaxStep"), zoomRate = fp.zoomRate,
@@ -154,7 +158,7 @@ function LockCam.pitch_deg(c) -- + = looking down
 	return math.atan2(-d.y, sqrt(d.x * d.x + d.z * d.z)) / DEG
 end
 
-function LockCam.frame(c, inp, p, collide)
+function LockCam.frame(c, inp, p, collide, first)
 	local o = { flagsT = 0, flagsS = 0, framing = false, yawSet = false, eyeHit = false }
 	c.frames = c.frames + 1
 	c.prevLookT, c.prevEyeT = c.lookT, c.eyeT -- EXE
@@ -222,6 +226,11 @@ function LockCam.frame(c, inp, p, collide)
 	c.yaw = approach(c.yaw, c.yawT, p.yawRate)
 	local dd = c.dist - p.distMin
 	c.eyeT = V(chest.x + sin(c.yaw) * c.dist, chest.y - p.eyeDrop + dd * dd * p.heightK, chest.z + cos(c.yaw) * c.dist)
+	if first then
+		local hit, to = first(chest, c.eyeT)
+		if hit and to then c.eyeT = to end
+	end
+	if inp.warp then c.eye, c.prevEyeT, c.look, c.prevLookT = copy(c.eyeT), copy(c.eyeT), copy(c.lookT), copy(c.lookT) end -- camera_warp: whatever the mode (EXE)
 	-- follow (EXE)
 	local k = (p.k0 + ((inp.run or p.runRef) - p.runRef) * p.kRun) * p.kHalf
 	c.look = spring(c.look, c.lookT, c.prevLookT, k + p.lookExtra, p)
@@ -229,7 +238,7 @@ function LockCam.frame(c, inp, p, collide)
 	-- collision (EXE): the chest -> eye line; the collided eye is fed back into the follow
 	c.squeezed = false
 	if collide then
-		local hit, to = collide(chest, c.eye)
+		local hit, to = collide(p.fromLook and c.look or chest, c.eye)
 		if hit and to then
 			c.eye = to
 			c.squeezed, o.eyeHit = true, true
@@ -252,10 +261,10 @@ function LockCam.step(c, feet, target, stick, flags, opts)
 	end
 	local inp = {
 		feet = feet, target = target, stickX = stick.x, stickY = stick.y, stickOk = ok, reset = stick.reset,
-		run = opts.run, fovyDeg = opts.fovyDeg, aspect = opts.aspect,
+		warp = opts.warp, run = opts.run, fovyDeg = opts.fovyDeg, aspect = opts.aspect,
 		flagsT = flags and flags.t or nil, flagsS = flags and flags.s or nil,
 	}
-	c.out = LockCam.frame(c, inp, p, opts.collide)
+	c.out = LockCam.frame(c, inp, p, opts.collide, opts.first)
 	local d = sub(c.look, c.eye)
 	c.view = {
 		pos = copy(c.eye), look = copy(c.look),

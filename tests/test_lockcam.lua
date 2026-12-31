@@ -208,6 +208,18 @@ check.run("test_lockcam_handdist", function()
 	check.near(d.handDist, p.distDef, 1e-6, "reset handDist")
 end)
 
+check.run("test_lockcam_warp: there at once (EXE whatever the mode)", function()
+	local p = LockCam.params()
+	local c, i = LockCam.new(), { feet = V(0, 0, 0), target = V(0, 100, 600) }
+	LockCam.start(c, V(0, 300, -420), V(0, 170, 0), i.feet, p)
+	for _ = 1, 120 do LockCam.frame(c, i, p) end
+	i.feet, i.target = V(3000, 0, 0), V(3000, 100, 600)
+	local far = LockCam.frame(c, i, p) and math.abs(c.eye.x - c.eyeT.x)
+	check.eq(far > 500, true, "without: it follows")
+	i.warp = true; LockCam.frame(c, i, p)
+	check.near(c.eye.x, c.eyeT.x, 1e-6) check.near(c.look.x, c.lookT.x, 1e-6)
+end)
+
 check.run("test_lockcam_collide", function()
 	-- the chest -> eye line (EXE): a hit moves the shown eye and marks the next frame squeezed
 	local c, inp = locked(V(0, 80, 600), 100)
@@ -267,10 +279,42 @@ end)
 check.run("the watch camera: params(preset, true) differs in the look point alone, which is the target", function()
 	local w, n = LockCam.params(nil, true), 0
 	for k, v in pairs(p) do if w[k] ~= v then n = n + 1; check.eq(k, "frac") end end
-	check.eq(n, 1); check.eq(w.frac, 1, "EXE")
+	check.eq(n, 1); check.eq(w.fromLook, true); check.eq(w.frac, 1, "EXE")
 	local c = LockCam.new()
 	LockCam.start(c, eye0, look0, V(0, 0, 0), w)
 	for _ = 1, 300 do LockCam.frame(c, { feet = V(0, 0, 0), target = V(0, 250, 500) }, w) end
 	check.near(c.look.x, 0, 1); check.near(c.look.y, 250, 1); check.near(c.look.z, 500, 1)
 	check.eq(c.eye.z < 0, true, "from behind Sora")
+end)
+
+-- EXE case 3 (Xaldin's Jump: Sora high over a wall, the camera behind it)
+check.run("the watch camera's wall test starts at its look point, the lock-on camera's at Sora's chest", function()
+	local from
+	local function wall(a) from = a end
+	for _, watch in ipairs({ true, false }) do
+		local w, c = LockCam.params(nil, watch), LockCam.new()
+		LockCam.start(c, eye0, look0, V(0, 0, 0), w)
+		for _ = 1, 300 do LockCam.frame(c, { feet = V(0, 300, 0), target = V(0, 100, 500) }, w, wall) end
+		check.near(from.y, watch and 100 or 470, 1); check.near(from.z, watch and 500 or 0, 1)
+	end
+end)
+
+-- D-BOSS-505. EXE (lock-on) and EXE (the watch camera) end with EXE: the line from Sora's chest to where the eye WANTS to be, before it follows
+check.run("the first wall test: the eye's goal ends at the wall too, so it follows to there and not past it", function()
+	for _, watch in ipairs({ false, true }) do
+		local w, c, from = LockCam.params(nil, watch), LockCam.new(), nil
+		local function first(a, b)
+			from = a
+			if b.z < -200 then return true, V(b.x, 163, -200) end
+			return false
+		end
+		LockCam.start(c, eye0, look0, V(0, 0, 0), w)
+		for _ = 1, 300 do LockCam.frame(c, { feet = V(0, 0, 0), target = V(0, 100, 500) }, w, nil, first) end
+		check.near(from.y, 170, 1e-6, "from his chest, in both"); check.near(from.z, 0, 1e-6)
+		check.near(c.eyeT.z, -200, 1e-6); check.near(c.eye.z, -200, 1); check.near(c.eye.y, 163, 1)
+		local before = LockCam.new()
+		LockCam.start(before, eye0, look0, V(0, 0, 0), w)
+		for _ = 1, 300 do LockCam.frame(before, { feet = V(0, 0, 0), target = V(0, 100, 500) }, w) end
+		check.eq(before.eye.z < -250, true, "without it: as before")
+	end
 end)

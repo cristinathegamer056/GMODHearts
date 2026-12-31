@@ -1250,6 +1250,22 @@ check.run("a hit on one a boss holds (sv_hurt.lua): the hold ends before the blo
 	state, asked = "refused", {}
 	local ba = blow(4)
 	check.eq(a.hseq, 2); check.eq(a.health, 84); check.eq(ba.refused, true, "a hit for his attack, as invulnerable frames")
+	state = nil
+	-- one who carries the boss's weapon keeps it (KH2Sora.BossHeldHit, org4 S2): the harm alone, nothing queued, the hold not touched
+	local held = KH2Sora.BossHeldHit
+	local got; KH2Sora.BossHeldHit = function(p, hit, dx, dy) got = { p, hit.react, math.sqrt(dx * dx + dy * dy) }; return true end
+	asked = {}; blow(4)
+	check.eq(got[1], a); check.eq(got[2], 4); check.near(got[3], 1, 1e-3); check.eq(table.concat(asked, ","), "stays2"); check.eq(a.hseq, 2); check.eq(a.health, 76)
+	KH2Sora.BossHeldHit = function() return false end
+	asked = {}; blow(4); check.eq(table.concat(asked, ","), "stays2,goes2"); check.eq(a.hseq, 3)
+	KH2Sora.BossHeldHit = held
+	-- D-BOSS-494: one who runs into him brings both places of the frame: away from there, wherever he is drawn
+	local way; local queue = KH2Sora.QueueHit
+	KH2Sora.QueueHit = function(p, hit, dx, dy) way = { dx, dy } return queue(p, hit, dx, dy) end
+	local d = DamageInfo(); d:SetAttacker(att); d:SetInflictor(att); d:SetDamageType(4); d:SetDamage(0.5)
+	KH2Sora.BossAtk = { ent = att, react = 3, ks1 = 50, ks2 = 10, dtype = 0, from = Vector(1000, 0, 0), to = Vector(1000, 30, 0) }
+	a:TakeDamageInfo(d); KH2Sora.BossAtk, KH2Sora.QueueHit = nil, queue
+	check.near(way[1], 0, 1e-6); check.eq(way[2] > 0, true)
 	KH2Sora.BossHitHeld = real
 end)
 

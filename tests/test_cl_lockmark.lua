@@ -22,6 +22,14 @@ check.run("no mark in a boss's grip; back after it", function()
 	check.eq(paint() > 0, true); grip = true; check.eq(paint(), 0); grip = false; check.eq(paint() > 0, true)
 end)
 
+-- FOUND Xig9: FOOTAGE ps_3900 45.5 to 49 s: in Xigbar's scope and the shots round it no mark, as no bar
+check.run("no mark in Xigbar's scope", function()
+	local on, b = true, {}
+	KH2Sora.BossOf, KH2Sora.XigbarNoBar = function() return b end, function(e) check.eq(e, b) return on end
+	check.eq(paint(), 0); on = false; check.eq(paint() > 0, true); on, b = true, nil; check.eq(paint() > 0, true, "no boss")
+	KH2Sora.BossOf, KH2Sora.XigbarNoBar = nil, nil
+end)
+
 -- FOOTAGE (Story and Data Roxas, PS4, 1080p): the lock's mark is 66 x 58 px whatever the distance, the art at HUD size 134 x 116; the yellow one 46 of 86
 check.run("KH2's own marks: half the HUD's size, round", function()
 	local HudSeq = require("kh2sora.core.hudseq")

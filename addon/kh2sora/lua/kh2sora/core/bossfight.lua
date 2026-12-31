@@ -14,6 +14,8 @@
 --           "the player" when it begins, and in The End the boss may be 7.4 m from him by then
 --           An act that his blow on somebody begins (fight.face = { id, th = its thread }, core/bossrun.lua report_hit; Sephiroth's air combo, his bounce off a Block) is about that one, without dice.
 --           So are his choice and his visit to one who hides (core/bossrun.lua visit_start)
+--           An act that one of several bodies has called the others to is about the caller's one for all of them, without dice (fight.team = { id }, one table for all; core/bosskin.lua). He is
+--           gone: whoever asks first picks for all
 --           While a chain of reaction commands runs (fight.chain, core/bosschain.lua) it is that chain's owner, without dice
 --   group   every fighter's hits fill ONE karma meter
 --   rule 8  reaction commands only to the fighter he is attacking; The End = his clash's override, only to the
@@ -55,6 +57,7 @@ BossFight.HP_STEP = 0.65 -- rule 6 (decided): +65 % HP per extra fighter
 BossFight.P_LAST = 0.25 -- rule 7: chance to pick the last hitter (GUESS, D-BOSS-10)
 BossFight.KARMA_LIMIT = 100.0 -- obj+0xD4C default (EXE)
 BossFight.FIGHTER0 = 0x7E000000 -- fighter handles (stand-ins for KH2 object pointers; outside VM memory)
+BossFight.STEP = 64 -- from one to the next: a script may write into the object itself (DATA B_EX140_LV99.bdx L7890: 16 bytes at +32; Saix's claymore reads the stick at +16, core/bossrun.lua stick), and that must not be the next one's record
 BossFight.SHEET = BdxVM.SCRATCH + 0x300000 -- the boss's sheet (KH2: obj+0x5C0 points to a 0x278-byte block)
 BossFight.SHEET_SIZE = 0x278
 BossFight.REVENGE = "revenge" -- the act KH2 starts at a break-out (EXE)
@@ -80,7 +83,7 @@ function BossFight.new(opts)
 	}
 	for i, id in ipairs(opts.fighters or {}) do
 		if not fight.f[id] then
-			local h = BossFight.FIGHTER0 + 16 * i
+			local h = BossFight.FIGHTER0 + BossFight.STEP * i
 			fight.slots = i
 			fight.f[id] = { id = id, handle = h, in_fight = true }
 			fight.ids[#fight.ids + 1] = id
@@ -98,7 +101,7 @@ function BossFight.join(fight, id)
 		local f = fight.f[id]
 		if f then f.in_fight, f.why = true, nil; return true, false end
 		fight.slots = fight.slots + 1
-		f = { id = id, handle = BossFight.FIGHTER0 + 16 * fight.slots, in_fight = true }
+		f = { id = id, handle = BossFight.FIGHTER0 + BossFight.STEP * fight.slots, in_fight = true }
 		fight.f[id], fight.by_handle[f.handle] = f, id
 		fight.ids[#fight.ids + 1] = id
 		return true, true
@@ -174,16 +177,21 @@ function BossFight.pick_target(fight, now)
 	fight.pick_now = now or fight.now
 	local c, fc = fight.chain, fight.face
 	if fc and fc.th ~= act_mark(fight) then fight.face, fc = nil, nil end
-	local one = c and c.id or fight.used or fc and fc.id
+	-- fight.fixed: one whose screen is the boss's now (core/xigbar_snipe.lua): his to its end, whatever is shot meanwhile
+	local one = c and c.id or fight.fixed or fight.used or fc and fc.id
 	if one and where(fight, one) then
 		fight.pick, fight.pick_th, fight.need_pick, fight.pick_breakout = one, act_mark(fight), false, false
 		return one
 	end
 	local b = breakout(fight)
 	if b then fight.pick, fight.pick_breakout = b, true; return b end
-	local mark = act_mark(fight)
+	local mark, g = act_mark(fight), fight.team
+	if g and g.id and where(fight, g.id) then
+		fight.pick, fight.pick_th, fight.need_pick, fight.pick_breakout = g.id, mark, false, false
+		return g.id
+	end
 	local held = fight.pick
-	if held and where(fight, held) and not fight.need_pick and not fight.pick_breakout and mark == fight.pick_th then
+	if not g and held and where(fight, held) and not fight.need_pick and not fight.pick_breakout and mark == fight.pick_th then
 		return held
 	end
 	fight.need_pick, fight.pick_breakout, fight.pick_th = false, false, mark
@@ -205,6 +213,7 @@ function BossFight.pick_target(fight, now)
 		if roll(fight) < BossFight.P_LAST then best = last end
 	end
 	fight.pick = best
+	if g then g.id = best end
 	return best
 end
 
@@ -214,6 +223,10 @@ end
 function BossFight.player(fight, ctx, th)
 	if th and th.fighter then return BossFight.alive(fight, th.fighter) and fight.f[th.fighter].handle or 0 end
 	if fight.ally_player and (ctx and ctx.ally or th and th.ally) then return fight.ally_player() end
+	-- a thing that somebody has taken (Saix's claymore): its script means him, not whom the boss aims at. Seen in the game with four: it looked at another one's motion in the
+	-- frame of the press (B_EX220_LV99.bdx L4169), found no hold there and left at once; and it gives his flag 8 back at the end (L4189)
+	local taker = ctx and ctx.taker and BossFight.id_of(fight, ctx.taker)
+	if taker and BossFight.alive(fight, taker) then return ctx.taker end
 	local id = BossFight.pick_target(fight, fight.now)
 	return id and fight.f[id].handle or 0
 end
@@ -231,10 +244,14 @@ end
 -- a fighter's hit on the boss: dmg off the sheet's HP (row 0), karma_add (the hitting atkp row's byte 0x2A) onto
 -- the one shared meter; kills: BossFight.spares. false = not counted (not a fighter, out, or the fight is over); else true, spared
 -- (he was left 1 HP: everything else of the hit is as ever)
-function BossFight.hit_boss(fight, who, dmg, karma_add, kills)
+function BossFight.add_karma(fight, who, n) -- (EXE; also for a blow that range 27 refuses)
 	if not BossFight.is_in(fight, who) or BossFight.state(fight) ~= "on" then return false end
+	fight.karma = fight.karma + (n or 0)
+	return true
+end
+function BossFight.hit_boss(fight, who, dmg, karma_add, kills)
+	if not BossFight.add_karma(fight, who, karma_add) then return false end
 	fight.last_hitter = who
-	fight.karma = fight.karma + (karma_add or 0)
 	local vm, a = fight.vm, fight.sheet_addr
 	local spared = false
 	if vm and a and dmg and dmg > 0 then
@@ -267,6 +284,9 @@ end
 function BossFight.tick(fight, gfr)
 	gfr = gfr or 1
 	fight.now = fight.now + gfr
+	BossFight.drain(fight, gfr)
+end
+function BossFight.drain(fight, gfr)
 	local o = fight.boss
 	if o and o.act and fight.karma > 0 and not ((o.act_prio or 0) < BossObj.INTERRUPT_PRIO and BossObj.interrupts(o)) then
 		fight.karma = fight.karma - math.min(gfr, BdxMath.MAX_FT) -- frametime cap 6 (EXE)
@@ -323,7 +343,7 @@ function BossFight.set_sheet(fight, vm, row)
 	local lvn = fight.level or e.level -- rule 2: the host's level (Data: 99, set by the glue)
 	local lv = fight.tables.lv and fight.tables.lv[lvn]
 	if not lv then fight.log("kh2sora: boss sheet: no level row " .. tostring(lvn)); return 0 end
-	local a = BossFight.SHEET
+	local a = fight.sheet_at or BossFight.SHEET -- (sheet_at: one of several bodies, core/bosskin.lua)
 	for i = 0, BossFight.SHEET_SIZE - 4, 4 do poke(vm, a + i, 0) end
 	local scale = fight.tables.solo and 1 or BossFight.hp_scale(fight.n0)
 	for i = 0, 31 do

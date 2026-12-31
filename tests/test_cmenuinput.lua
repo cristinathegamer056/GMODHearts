@@ -152,3 +152,10 @@ check.run("test_cmenuinput_shortcut", function() -- magic review M-1: KH2's shor
 	In.route(m, s, { down = true }); check.eq(m.sub, 1); In.route(m, s, { left = true }); check.eq(m.page, "magic", "nor close under it")
 	s.shortcut = false; In.route(m, s, { down = true }); check.eq(m.sub, 2, "L1 up: as before")
 end)
+
+check.run("test_cmenuinput_attack_row_taken", function() -- org4 B3: Jump in Attack's place: the press is the command, no swing
+	for _, sc in ipairs({ false, true }) do
+		local o = In.route(CMenu.new(), st({ boss_attack = { 647, 3, "Jump" }, shortcut = sc }), { attack_key = true })
+		check.eq(o.attack, false); check.eq(o.action.kind .. o.action.cmd .. ":" .. o.action.slot, "bosscmd647:5")
+	end
+end)

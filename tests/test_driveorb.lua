@@ -297,6 +297,9 @@ check.run("client: KH2's look, all in one go, the farthest first", function()
 	for _, e in ipairs({ a, b, behind, away }) do e._Ends = now + 10; e:Think() end
 	local l = draw()
 	check.eq(#l, 2)
+	local real, pic = _G.FrameNumber, 5 _G.FrameNumber = function() return pic end
+	check.eq(#KH2Sora.FxGives.orbs(), 2, "in a new boss's list (D-BOSS-570)") check.eq(KH2Sora.FxGives.orbs(), nil) check.eq(draw(), nil, "not again in that picture")
+	pic = 6 l = draw() check.eq(#l, 2) _G.FrameNumber = real
 	check.eq(l[1].pos.x, 50); check.eq(l[1].scale, 1.7); check.eq(l[2].scale, 0.9)
 	check.eq(math.abs(l[1].pos.z - 27.2 / 2.54) < 0.01, true, "its middle is over the floor"); check.eq(l[1].inst.e, LOOK)
 	check.eq(l[1].frame_data, frames[l[1].frame + 1]); check.eq(l[1].alpha, 1)

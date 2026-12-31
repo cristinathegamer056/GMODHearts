@@ -33,6 +33,7 @@ try {
     Put "$pl\builder\x.py" 'pass'
     # the builder's list of bosses, with one more whose effects are not recorded yet (an empty keep)
     Put "$pl\builder\boss\pickboss.py" ([IO.File]::ReadAllText("$repo\builder\boss\pickboss.py")); Put "$pl\builder\hud\__init__.py" ''; Put "$pl\builder\hud\picklooks.py" '_run = None'   # (whose sound files; all it takes of picklooks)
+    Put "$pl\builder\boss\scenes.py" 'ROWS, BANK = {}, 3315'   # (the arrival and farewell scenes: here nobody has one)
     Put "$pl\builder\boss\__init__.py" ''; Put "$pl\builder\boss\mobs.py" ([IO.File]::ReadAllText("$repo\builder\boss\mobs.py")); Put "$pl\builder\boss\roster.py" ([IO.File]::ReadAllText("$repo\builder\boss\roster.py").Replace("FILES = [`"ai.bdx`"", "MOBS, BOSSES = ('shadow', 'soldier', 'dusk'), {'roxas': BOSSES['roxas'], 'axel': BOSSES['roxas']._replace(fx='bmade', keep=[], hands={}, fx_hands={})}`nFILES = [`"ai.bdx`""))
     foreach ($f in 'kit.json', 'python\python.exe', 'dotnet\dotnet.exe', 'vgmstream\vgmstream-cli.exe') { Put "$pl\kit\$f" '{}' }
     $setup = "$pl\tools\Setup.ps1"
@@ -227,7 +228,14 @@ foreach ($case in @(@('crash', 3, $true), @('held', 0, $true), @('fine', 0, $fal
     Check 'end: Sephiroth without his room: named, the others not' ($r.Out -match "KH2's room for the fight against Sephiroth could not be made; that fight takes place on the normal map" -and $r.Out -notmatch 'fight against (Axel|Roxas) could not')
     Put "$pl\tools\gen\arena_sephiroth.lua" 'return {v=1,sephiroth={r=1522}}'; $r = Run-Ps $setup @()
     Check 'end: Sephiroth with his room: no word' ($r.Out -notmatch 'fight against \w+ could not')
-    Remove-Item "$pl\tools\gen\boss_sephiroth.lua", "$pl\tools\gen\arena_sephiroth.lua"; Remove-Item "$dst\lua\kh2sora\gen\boss_sephiroth.lua", "$dst\lua\kh2sora\gen\arena_sephiroth.lua" -ErrorAction SilentlyContinue
+    # .. and each of the four's: only the one that is missing
+    foreach ($n in 'saix', 'xaldin', 'xigbar', 'larxene') { Put "$pl\tools\gen\boss_$n.lua"; if ($n -ne 'xigbar') { Put "$pl\tools\gen\arena_$n.lua" "return {v=1,$n={r=900}}" } }
+    $r = Run-Ps $setup @()
+    Check 'end: one of the four without his room: he is named, the others not' ($r.Out -match "KH2's room for the fight against Xigbar could not be made; that fight takes place on the normal map" -and [regex]::Matches($r.Out, 'for the fight against \w+ could not').Count -eq 1)
+    Put "$pl\tools\gen\arena_xigbar.lua" 'return {v=1,xigbar={r=1788}}'; foreach ($n in 'saix', 'xaldin', 'larxene') { Remove-Item "$pl\tools\gen\arena_$n.lua"; Remove-Item "$dst\lua\kh2sora\gen\arena_$n.lua" -ErrorAction SilentlyContinue }
+    $r = Run-Ps $setup @()
+    Check 'end: .. and the other three the same' ((@([regex]::Matches($r.Out, "KH2's room for the fight against (\w+) could not be made") | ForEach-Object { $_.Groups[1].Value }) -join ' ') -eq 'Saix Xaldin Larxene')
+    foreach ($n in 'sephiroth', 'saix', 'xaldin', 'xigbar', 'larxene') { Remove-Item "$pl\tools\gen\boss_$n.lua", "$pl\tools\gen\arena_$n.lua", "$dst\lua\kh2sora\gen\boss_$n.lua", "$dst\lua\kh2sora\gen\arena_$n.lua" -ErrorAction SilentlyContinue }
     Put "$pl\tools\bossmdl\axel.mdl"; Put "$pl\tools\bossmdl\roxas_dark.mdl"; Remove-Item "$pl\tools\gen\fx.lua"
     Put "$pl\tools\glass.txt" 'return {v=1,roxas={r=1250}}'; $r = Run-Ps $setup @()
     Check-Bosses 'end: without any light effects Setup does not say that everything else works' ($r.Out -notmatch 'everything else' -and $r.Out -match 'The Keyblade light effects could not be made' -and $r.Out -match '(?m)^\(Light effects of the boss Roxas are missing; the fight works without them\. To try again' -and $r.Out -notmatch 'look of')

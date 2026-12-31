@@ -4,10 +4,12 @@
 -- head to his right; the motion lifts and sinks him by itself (hips 46 to 58 cm over its origin).
 --   Floating.SEQ, .FADED (the same with the longest fade the models have), .LEN (GFR)
 --   Floating.wanted(info) -> bool        a player's own kh2sora_float ("0" = the ragdoll; a bot has no setting: on)
---   Floating.place(o) -> { x, y, z }, yaw        where he floats (GMod units, the motion's origin). o = { pos = his feet, yaw = his facing (deg),
+--   Floating.place(o) -> { x, y, z }, yaw, floor | nil        where he floats (GMod units, the motion's origin). o = { pos = his feet, yaw = his facing (deg),
 --       line(from, to) -> fraction, in_solid }. From where he died: HEIGHT over the highest floor under head, hips and feet (within REACH under
---       his feet; none: where he is), under the ceiling, turned to where head and feet have room. In something (a car): up, out of it
---   Floating.ease(t) -> 0..1             the way from his last pose, t = seconds since his death
+--       his feet; none: where he is), under the ceiling, turned to where head and feet have room. In something (a car): up, out of it.
+--       o.reach (u, beaten by a boss while others fight on, D-BOSS-657): the floor that far under his feet is his too, and he comes down to it
+--   Floating.fall(from, to) -> s         how long that way down takes (heights, u) | 0: there is none
+--   Floating.ease(t[, len]) -> 0..1      the way from his last pose, t = seconds since his death; len = how long it is (nil: RISE)
 --   Floating.frame(t) -> GFR             the motion's, a loop
 --   Floating.view(st, i) -> pos, pitch, yaw      his own quiet view: round him at DIST, st = {} per death. i = { dt (s), centre, yaw (deg: the start's
 --       without `from`), turn, tilt (deg, this frame), line = as above, from = { pos, pitch, yaw } the picture before (a short glide) | nil = a cut }
@@ -20,6 +22,7 @@ local Floating = {}
 
 Floating.SEQ, Floating.FADED, Floating.LEN = "floating", "floating_b16", 300
 Floating.ROXAS_FACE = "floating_rx" -- the row of his face there (builder/gmod/floating.py)
+Floating.FALL, Floating.FALL_MOST = 150, 2 -- u/s, s, ours: KH2 has no such way
 Floating.RISE = 0.5     -- s, ours: KH2 cuts to its black screen
 local CM = 1 / 2.54
 Floating.HEIGHT = 45 * CM -- the motion's origin over the floor: his body then hangs 50 to 120 cm over it (ours: KH2 has no floor there)
@@ -63,14 +66,14 @@ function Floating.place(o)
 		if best >= 1 then break end
 	end
 	local floor
-	local down = Floating.CENTRE + Floating.REACH
+	local down = Floating.CENTRE + max(Floating.REACH, o.reach or 0)
 	for _, s in ipairs({ 0, Floating.HEAD * fh * 0.95, Floating.FEET * ff * 0.95 }) do
 		local p = add(c, lx * s, ly * s, 0)
 		local f, solid = line(p, add(p, 0, 0, -down))
 		if f < 1 and not solid then floor = max(floor or -math.huge, p.z - f * down) end
 	end
 	local z = c.z - Floating.CENTRE
-	if floor then z = max(z, floor + Floating.HEIGHT) end
+	if floor then z = o.reach and floor + Floating.HEIGHT or max(z, floor + Floating.HEIGHT) end
 	if z + Floating.TOP > c.z then
 		local way = z + Floating.TOP - c.z
 		local f, solid = line(c, add(c, 0, 0, way))
@@ -79,11 +82,16 @@ function Floating.place(o)
 			if floor then z = max(z, floor - Floating.BOTTOM) end
 		end
 	end
-	return { x = c.x, y = c.y, z = z }, yaw % 360
+	return { x = c.x, y = c.y, z = z }, yaw % 360, floor
 end
 
-function Floating.ease(t)
-	local k = max(0, min(1, t / Floating.RISE))
+function Floating.fall(from, to)
+	local h = from - to
+	return h > 1 and max(Floating.RISE, min(Floating.FALL_MOST, h / Floating.FALL)) or 0
+end
+
+function Floating.ease(t, len)
+	local k = max(0, min(1, t / (len or Floating.RISE)))
 	return k * k * (3 - 2 * k)
 end
 

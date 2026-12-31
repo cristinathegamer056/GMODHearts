@@ -132,6 +132,7 @@ end
 local pending = 0
 function KH2Sora.MagicCast(id, src)
 	if KH2Sora.BossIntroPress then KH2Sora.BossIntroPress() end -- D-BOSS-32: also the keyboard's shortcuts
+	if KH2Sora.HudPress then KH2Sora.HudPress() end
 	local ply = LocalPlayer()
 	if id >= 1 and id <= 4 and limitShort(ply) then
 		if not able(ply) then return false, "off" end
@@ -660,36 +661,54 @@ local function plainDraw(ply, sp, now)
 	end
 end
 
+local function ready(now) -- the recordings of the spells, each at its place in this picture
+	local keep = {}
+	for _, inst in ipairs(fxp.live) do
+		local k = inst.sp.o.kind
+		local ok = not (inst.sp.over and (inst.d.at == "shot" or k == "magnet" or k == "reflect" or k == "fire" and inst.sp.o.form)) and IsValid(inst.ply)
+		if inst.d.scale and (now - inst.sp.o.t) * 60 >= SpellDraw.life(k, inst.sp.o.row) then ok = false end -- (the recording is as long as Master's)
+		if inst.d.scale then inst.scale = SpellDraw.scale(inst.sp.o, inst.sp.o.row, (now - inst.sp.o.t) * 60) end
+		-- s9 (decided): KH2 ties some to him at their start only (Reflect's bursts): from then on they stay
+		if ok and (inst.d.follow and not (inst.bind == "start" and now > inst.t0) or inst.d.at == "shot") then
+			local pos = place(inst.ply, inst.d, inst.sp.o, now)
+			ok = pos ~= nil
+			inst.pos = pos or inst.pos
+			if inst.d.follow then inst.yaw = inst.bind == "pos" and inst.yaw or yawOf(inst.ply) elseif inst.d.part then inst.yaw = turned(inst.sp.o, inst.d) end
+		end
+		if ok then keep[#keep + 1] = inst end
+	end
+	fxp.live = keep
+	local rows = FX.frames(fxp, now)
+	if KH2Sora.BossAlone then -- (cl_boss.lua: a scene that shows one Sora)
+		for i = #rows, 1, -1 do if rows[i].inst and KH2Sora.BossAlone(rows[i].inst.ply) then table.remove(rows, i) end end
+	end
+	return rows
+end
+KH2Sora.FxAnew = KH2Sora.FxAnew or {}
+function KH2Sora.FxAnew.magic(who) FX.drop(fxp, function(i) return who(i.ply) end) end -- (D-BOSS-651: cl_boss.lua)
+local given = nil -- the picture whose spells are drawn in a boss's list (cl_fx.lua FxGives)
+KH2Sora.FxGives = KH2Sora.FxGives or {}
+function KH2Sora.FxGives.magic()
+	if not was or #fxp.live == 0 or not fxOn() or given == FrameNumber() then return nil end
+	given = FrameNumber()
+	local rows = ready(UnPredictedCurTime())
+	KH2Sora.FX.sight(rows)
+	return rows
+end
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_magic", function(depth, sky, sky3d)
 	if KH2Sora.TownOrder then KH2Sora.TownOrder.first(depth, sky, sky3d) end -- what Twilight Town still owes (cl_townorder.lua)
 	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
 	if depth or sky or sky3d or not was then return end
 	local now = UnPredictedCurTime()
+	if KH2Sora.BossFxFirst then KH2Sora.BossFxFirst() end -- (one list with a boss's: cl_bossfx.lua)
 	if KH2Sora.BossDry and KH2Sora.BossDry("magic", fxp.live) then return end -- (the water's pictures in a boss fight: cl_bossfx.lua)
-	if #fxp.live > 0 and fxOn() then
-		local keep = {}
-		for _, inst in ipairs(fxp.live) do
-			local k = inst.sp.o.kind
-			local ok = not (inst.sp.over and (inst.d.at == "shot" or k == "magnet" or k == "reflect" or k == "fire" and inst.sp.o.form)) and IsValid(inst.ply)
-			if inst.d.scale and (now - inst.sp.o.t) * 60 >= SpellDraw.life(k, inst.sp.o.row) then ok = false end -- (the recording is as long as Master's)
-			if inst.d.scale then inst.scale = SpellDraw.scale(inst.sp.o, inst.sp.o.row, (now - inst.sp.o.t) * 60) end
-			-- s9 (decided): KH2 ties some to him at their start only (Reflect's bursts): from then on they stay
-			if ok and (inst.d.follow and not (inst.bind == "start" and now > inst.t0) or inst.d.at == "shot") then
-				local pos = place(inst.ply, inst.d, inst.sp.o, now)
-				ok = pos ~= nil
-				inst.pos = pos or inst.pos
-				if inst.d.follow then inst.yaw = inst.bind == "pos" and inst.yaw or yawOf(inst.ply) elseif inst.d.part then inst.yaw = turned(inst.sp.o, inst.d) end
-			end
-			if ok then keep[#keep + 1] = inst end
-		end
-		fxp.live = keep
-		KH2Sora.FX.draw(FX.frames(fxp, now), true)
-	end
+	if given == FrameNumber() then given = nil -- (drawn already)
+	elseif #fxp.live > 0 and fxOn() then KH2Sora.FX.draw(ready(now), true) end
 	for _, sp in ipairs(healed.live) do
-		if sp.plain and IsValid(sp.ent) and not sp.ent:IsDormant() then plainDraw(sp.ent, sp, now) end
+		if sp.plain and IsValid(sp.ent) and not sp.ent:IsDormant() and not (KH2Sora.BossAlone and KH2Sora.BossAlone(sp.ent)) then plainDraw(sp.ent, sp, now) end
 	end
 	for ply, st in pairs(per) do
-		if IsValid(ply) and not ply:IsDormant() then
+		if IsValid(ply) and not ply:IsDormant() and not (KH2Sora.BossAlone and KH2Sora.BossAlone(ply)) then
 			for _, sp in ipairs(st.live) do
 				if (sp.plain or sp.blind) and not sp.over then plainDraw(ply, sp, now) end
 			end

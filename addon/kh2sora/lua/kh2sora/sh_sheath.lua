@@ -2,7 +2,7 @@
 -- only, so every player sees it. Normal Sora only: in a Drive Form the button does nothing. The moves stay as they are: attack, guard, magic, a Limit or a Drive has the Keyblade out at once.
 --   KH2Sora.EmptyHands(ply) -> bool   normal Sora with nothing in his hands: put away, or another weapon is out and not drawn
 --     (sh_anim.lua: KH2's walk / run without the Keyblade)
---   KH2Sora.KbAway(ply) -> bool   not drawn now (cl_parts.lua: no blade, no trail)
+--   KH2Sora.KbAway(ply) -> bool   not drawn now (cl_parts.lua: no blade, no trail), also in a gesture (sh_gesture.lua)
 -- Log: "kh2sora: SHEATH ply=%d away=0|1 why=button|use|form|fight|spawn"
 KH2Sora = KH2Sora or {}
 local Sheath = include("kh2sora/core/sheath.lua")
@@ -12,7 +12,7 @@ local NW = "kh2sora_kb_away"
 local function mode(ply) return ply.GetMode and Pack.mode_name(ply:GetMode()) or nil end
 local function form(ply) return ply.GetKS_form and ply:GetKS_form() or 0 end
 
-function KH2Sora.KbAway(ply) return Sheath.hidden(ply:GetNW2Bool(NW, false), mode(ply), form(ply)) end
+function KH2Sora.KbAway(ply) return KH2Sora.GestureOf ~= nil and KH2Sora.GestureOf(ply) ~= nil or Sheath.hidden(ply:GetNW2Bool(NW, false), mode(ply), form(ply)) end
 
 local WepDraw = include("kh2sora/core/wepdraw.lua")
 local cvCombat

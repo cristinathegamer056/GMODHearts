@@ -14,6 +14,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import devpaths  # noqa: E402
@@ -1024,6 +1025,30 @@ class Gen(unittest.TestCase):
             self.assertEqual((len(a), list(a[3 * n:])), (3 * (n + 1), [5 * n - 12, 100, 2]))
         self.assertEqual(t["motion_sets"][161][4]["aim"], t["motions"][4]["aim"], "set 2's same slot: set 1's pose")
 
+    def test_gen_reaction_rows_on_a_bone(self):
+        """a reaction row on a bone -> motions[slot].rc[the row's number]: its middle GFR by GFR as aim's, where the motion's range 4 or his collision table has its group on;
+        a row on his body needs none (core/bossrun.lua prompt_at), and without a row on a bone nothing is written (Roxas', Axel's, Sephiroth's files)"""
+        lens = self._hurt_bake([])
+        jp = os.path.join(bossdata.bake_dir(self.bake, "roxas"), "roxas.json")
+        with open(jp, encoding="utf-8") as f:
+            src = json.load(f)
+        body = [11, 649, 0, 0x4000, 0, 0, -239, 300, 500, 300]
+        for rows, groups0, want in (([body], 1, {}), ([body, [13, 649, 0, 2, -12, 0, 0, 0, 700, 300]], 1, {4: 2}), ([[13, 649, 0, 2, -12, 0, 0, 0, 700, 300]], 1 | 1 << 13, dict.fromkeys(lens, 1))):
+            src["reactions"], src["groups0"] = rows, groups0
+            src["motions"]["4"]["rg"] = [[4, 0, 2, [13]]]
+            with open(jp, "w", encoding="utf-8") as f:
+                json.dump(src, f)
+            t = bossdata.table(self.bake, "roxas")
+            self.assertEqual({s for s, r in t["motions"].items() if "rc" in r}, set(want), (rows, groups0))
+            for s, i in want.items():
+                n, tr = lens[s], t["motions"][s]["rc"]
+                self.assertEqual(list(tr), [i])
+                self.assertIsInstance(tr[i], bossdata.Zero)
+                self.assertEqual((len(tr[i]), list(tr[i][3 * n:])), (3 * (n + 1), [5 * n - 12, 100, 2]))
+        self.assertIn("rc", t["motion_sets"][161][4])
+        with mock.patch.object(bossdata.roster, "is_mob", lambda name: True):
+            self.assertFalse([s for s, r in bossdata.table(self.bake, "roxas")["motions"].items() if "rc" in r], "an enemy's file is as it was")
+
     def test_gen_hurt_bad_rows(self):
         """a row that is no ball, not in group 0 (a range would switch it) or on a bone he has not: the boss is refused, not guessed"""
         for row, why in (([0, 2, 1, 1, 0, 0, 0, 0, 25, 60, 0], "shape 1"), ([3, 2, 3, 1, 0, 0, 0, 0, 25, 0, 0], "group 3"),
@@ -1088,7 +1113,7 @@ class Gen(unittest.TestCase):
             r = gcompile.write_bosses(type("A", (), {"bake": self.bake, "out": self.out})())
         finally:
             gcompile.log = old
-        self.assertEqual(r, {"roxas": "failed", "axel": "none", "sephiroth": "none", **dict.fromkeys(roster.MOBS, "none")})   # (no Axel in this made-up bake)
+        self.assertEqual(r, {"roxas": "failed", **dict.fromkeys(("axel", "sephiroth", "saix", "xaldin", "xigbar", "larxene", *roster.MOBS), "none")})   # (no Axel in this made-up bake)
         lines = [ln for ln in lines if not re.search("BOSS (?!roxas)\\w+ none", ln)]
         self.assertEqual([ln for ln in lines if "WARNING" in ln], lines)
         self.assertEqual(len(lines), 1)
@@ -1269,7 +1294,7 @@ class Step(unittest.TestCase):
         with open(os.path.join(REPO, "tools", "Build-KH2.ps1"), encoding="utf-8") as f:
             src = f.read()
         lst = lambda n: re.findall(r"'([^']+)'", re.search(r"^\$" + n + r"\s*=\s*@\(([^)]*)\)", src, re.M).group(1))   # noqa: E731
-        self.assertEqual(lst("Bosses"), ["roxas", "axel", "sephiroth"])
+        self.assertEqual(lst("Bosses"), ["roxas", "axel", "sephiroth", "saix", "xaldin", "xigbar", "larxene"])
         self.assertNotIn("boss_roxas", lst("Steps"))
         self.assertIn("WARNING boss ${b}:", src)
         # every file of the step is checked and copied; his extra files are copied when there, a WARNING of their own when not (the boss is kept):

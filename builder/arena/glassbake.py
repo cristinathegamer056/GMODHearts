@@ -13,9 +13,9 @@ copy, a mod) are used if they read as KH2's floor: PIECES pieces laid on a flat 
 missing or unreadable file means no platform. Either way one line that starts with TELL, in plain words: tools/Setup.ps1 shows those to the player.
 
 Data Axel's room (map/tt20.map, no glass: a floor and a ceiling in layers) is read by roombake.py, Sephiroth's (map/hb01.map: rock, sky, the line of its cliffs) by
-depthsbake.py, both written beside it; each room is optional alone.
+depthsbake.py, both written beside it; each room is optional alone. So are those of Saix, Xaldin, Xigbar and Larxene (LANDS: <boss>room.py; what they share: landbake.py).
 
-arena.json = {"v": 1, "axel": roombake.py's entry, "sephiroth": depthsbake.py's, "roxas": {glass: "<png>", side: px, r: cm, source: "pc" | "ps2",
+arena.json = {"v": 1, "axel": roombake.py's entry, "sephiroth": depthsbake.py's, "saix", "xaldin", "xigbar", "larxene": their modules', "roxas": {glass: "<png>", side: px, r: cm, source: "pc" | "ps2",
     glow: {pic, r, strength},                                a blurred copy, for added light over the glass: strength x its colour
     clouds: {pics: ["<png>"..], layers: [{pic (0-based), solid, add, u, v (pictures per GFR), tris: [x, up, z, u, v, light, alpha, ..]}]},
     wall: the same, all solid and still: the tower the glass is the top of, r 1213 to 1250 cm, 124 m down into the dark (its light goes to 0)}}
@@ -38,11 +38,12 @@ from PIL import Image, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(HERE))
-from arena import depthsbake, kh2map, roombake  # noqa: E402
+from arena import depthsbake, kh2map, larxeneroom, roombake, saixroom, shine, xaldinroom, xigbarroom  # noqa: E402
 
 MAP = "kh2_fifth/original/map/eh21.map"
 HD = "kh2_fifth/remastered/map/eh21.map/-%d.dds"
-AREA = {"roxas": "/map/eh21.map", "axel": "/map/tt20.map", "sephiroth": "/map/hb01.map"}   # whose files are whose in the lists
+LANDS = {"sephiroth": depthsbake, "saix": saixroom, "xaldin": xaldinroom, "xigbar": xigbarroom, "larxene": larxeneroom}   # rooms with a sky: MAP and bake(kh2, out, ps2, log)
+AREA = {"roxas": "/map/eh21.map", "axel": "/map/tt20.map", **{n: m.MAP[m.MAP.index("/map/"):] for n, m in LANDS.items()}}   # whose files are whose in the lists
 TELL = "glass platform: "
 PIECES, RADIUS = 16, 1250.0          # DATA map/eh21.map
 SIDE = {"pc": 4096, "ps2": 1024}     # the glass put together: its 4 x 4 pictures of 1024 / 256 px in about their own sharpness
@@ -198,7 +199,7 @@ def _layers(chunks, move):
     return out
 
 
-def _roxas(kh2, out, ps2):
+def _roxas(kh2, out, ps2, log=print):
     with open(os.path.join(kh2, *MAP.split("/")), "rb") as f:
         data = f.read()
     source = "ps2" if ps2 else "pc"
@@ -220,7 +221,8 @@ def _roxas(kh2, out, ps2):
     save = lambda im, name: im.save(os.path.join(out, name), compress_level=1) or name   # noqa: E731
     glass = assemble(fl, ready.__getitem__, SIDE[source])
     lit, big = glow(glass, fl.r)
-    return {"glass": save(glass, "roxas_glass.png"), "side": SIDE[source], "r": round(fl.r, 3), "source": source,
+    glows = {"shine": True} if shine.room(kh2, MAP, data, log) else {}   # (DATA: the glass and the tower below it, each piece)
+    return {**glows, "glass": save(glass, "roxas_glass.png"), "side": SIDE[source], "r": round(fl.r, 3), "source": source,
             "glow": {"pic": save(lit, "roxas_glow.png"), "r": round(big, 3), "strength": GLOW},
             "clouds": {"pics": [save(Image.fromarray(ready[k]), "roxas_cloud%d.png" % i) for i, k in enumerate(pics)], "layers": sky},
             "wall": {"pics": [save(Image.fromarray(ready[k]), "roxas_wall%d.png" % i) for i, k in enumerate(sides)],
@@ -232,15 +234,15 @@ def _axel(kh2, out, ps2, log):
     return roombake.bake(kh2, out, ps2, log)
 
 
-def _sephiroth(kh2, out, ps2, log):
+def _land(name, kh2, out, ps2, log):
     os.makedirs(out)
-    return depthsbake.bake(kh2, out, ps2, log)
+    return LANDS[name].bake(kh2, out, ps2, log)
 
 
 def _room(name, kh2, out, ps2, log):
     """one boss's room, made in a folder of its own, then its pictures moved to out -> its entry | "none" | "failed", and the player's line when it is not there"""
-    where, make, start = {"roxas": (MAP, lambda *a: _roxas(*a[:3]), "its file was"), "axel": (roombake.MAP, _axel, "the file of Axel's room was"),
-                          "sephiroth": (depthsbake.MAP, _sephiroth, "the file of Sephiroth's room was")}[name]
+    where, make, start = {"roxas": (MAP, _roxas, "its file was"), "axel": (roombake.MAP, _axel, "the file of Axel's room was"),
+                          **{n: (m.MAP, lambda *a: _land(name, *a), "the file of %s's room was" % n.capitalize()) for n, m in LANDS.items()}}[name]
     boss, it = name.capitalize(), "it" if name == "roxas" else name.capitalize() + "'s room"
     if not os.path.isfile(os.path.join(kh2, *where.split("/"))):
         log(TELL + "%s not found in your game, so the fight against %s takes place on the normal map" % (start, boss))
@@ -268,9 +270,12 @@ def _room(name, kh2, out, ps2, log):
     source = "PS2 disc" if ps2 else "PC's files"
     if name == "roxas":
         log("arena: glass platform from the %s, %d px, r %.0f cm, %d cloud layers" % (source, row["side"], row["r"], len(row["clouds"]["layers"])))
-    elif name == "sephiroth":
-        log("arena: Sephiroth's room from the %s, edge %.0f to %.0f cm, %d layers, %d triangles, %d cogs" % (
-            source, min(row["edge"]), max(row["edge"]), len(row["layers"]), sum(len(l["tris"]) // 27 for l in row["layers"]), len(row.get("cogs", {}).get("at", ()))))
+    elif name in LANDS:
+        shapes = list(row.get("shapes", {}).values())
+        edge, layers = [v for x in [row] + shapes for v in x.get("edge", ())], row["layers"] + [l for s in shapes for l in s["layers"]]
+        log("arena: %s's room from the %s, edge %.0f to %.0f cm, %d layers, %d triangles, %s" % (
+            boss, source, min(edge), max(edge), len(layers), sum(len(l["tris"]) // 27 for l in layers),
+            "%d shapes" % len(shapes) if shapes else "%d cogs" % len(row.get("cogs", {}).get("at", ())) if name == "sephiroth" else "%d faces of rock" % len(row["rock"])))
     else:
         log("arena: Axel's room from the %s, r %.0f cm, %d layers, %d triangles, %d fans" % (
             source, row["r"], len(row["layers"]), sum(len(l["tris"]) // 27 for l in row["layers"]), len(row.get("fans", {}).get("at", ()))))
@@ -281,9 +286,7 @@ def bake(kh2, out, ps2=False, log=print):
     """"pc" | "ps2" = at least one room is made | "none" | "failed"; the last two leave no folder. A room that cannot be made costs only itself"""
     shutil.rmtree(out, ignore_errors=True)
     rows, bad = {}, []
-    for name in ("roxas", "axel", "sephiroth"):
-        if name == "sephiroth" and not os.path.isfile(os.path.join(kh2, *depthsbake.MAP.split("/"))):   # (files fetched before he was in the lists: no word to the player)
-            continue
+    for name in ("roxas", "axel", *LANDS):
         row = _room(name, kh2, out, ps2, log)
         if isinstance(row, dict):
             rows[name] = row

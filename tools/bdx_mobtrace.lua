@@ -9,7 +9,7 @@
 package.path = "addon/kh2sora/lua/?.lua;addon/kh2sora/lua/?/init.lua;" .. package.path
 local function core(n) return require("kh2sora.core." .. n) end
 local BdxCall, BdxVM = core("bdxcall"), core("bdxvm")
-for _, g in ipairs({ "math", "obj", "battle", "world", "seph", "mob" }) do core("bdxcall." .. g) end
+for _, g in ipairs({ "math", "obj", "battle", "world", "seph", "org", "xigbar", "mob" }) do core("bdxcall." .. g) end
 local BossRun, BossFight, BossCmd, MobRun, MobGen, MobWorld = core("bossrun"), core("bossfight"), core("bosscmd"), core("mobrun"), core("mobgen"), core("mobworld")
 local name, file, seed, nf, frames, out, level = arg[1], arg[2], tonumber(arg[3]), tonumber(arg[4]), tonumber(arg[5]), arg[6], tonumber(arg[7] or 20)
 if not (out and seed and nf and frames) then io.stderr:write("bdx_mobtrace: <name> <gen | kit> <seed> <fighters> <frames> <out | -> [level]\n"); os.exit(2) end

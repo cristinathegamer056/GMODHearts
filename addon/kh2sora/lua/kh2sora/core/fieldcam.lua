@@ -33,7 +33,7 @@
 --   FieldCam.new() -> cam (inactive); FieldCam.start(cam, eye, look, fovH, dist, p)
 --   FieldCam.frame(cam, in, p[, collide]) -> out          one KH2 frame
 --     in  = { feet, faceYaw, moved, lx, ly (KH2 axes, ly + = down), rTurn (+ = yaw up), rZoom (+ = farther), rMag,
---             stickOk = true, reset, autoOn = true, zoomOn = true, run = 8 }   (all optional)
+--             stickOk = true, reset (true = R3, "cut" = a script's camera_reset), autoOn = true, zoomOn = true, run = 8 }   (all optional)
 --     collide(from, to, pass) -> hit, newTo   (newTo = the pushed-off point; pass 1 = EXE on the targets,
 --                                              pass 2 = EXE case 0 on the followed look -> eye)
 --     out = { reset, snapped, autoTurn, autoStep, eyeTHit, eyeHit }
@@ -207,7 +207,9 @@ function FieldCam.frame(c, inp, p, collide)
 	local behind = wrap((inp.faceYaw or 0) + PI) -- EXE
 	local lmag = min(1, sqrt(lx * lx + ly * ly))
 	local snap, autoOk = false, false
-	if opt(inp.stickOk, true) then
+	if inp.reset == "cut" then -- a script's camera_reset (EXE): always with the snap, with or without control (R3: only with the left stick held)
+		c.yawT, c.dist, snap, o.reset = behind, p.distDef, true, true
+	elseif opt(inp.stickOk, true) then
 		if inp.reset then
 			c.yawT = behind
 			c.dist = p.distDef
@@ -246,6 +248,11 @@ function FieldCam.frame(c, inp, p, collide)
 		c.look, c.prevLookT = copy(c.lookT), copy(c.lookT)
 		c.fov, c.prevFovT = c.fovT, c.fovT
 		o.snapped = true
+	end
+	if inp.warp then -- camera_warp (EXE sets it, EXE does it after the mode's own step): there at once, its side as it is
+		c.eye, c.prevEyeT = copy(c.eyeT), copy(c.eyeT)
+		c.look, c.prevLookT = copy(c.lookT), copy(c.lookT)
+		c.fov, c.prevFovT = c.fovT, c.fovT
 	end
 	c.eyeFree = copy(c.eyeT)
 	if collide then -- EXE on the targets
@@ -289,7 +296,7 @@ function FieldCam.step(c, s)
 	local inp = {
 		feet = feet, faceYaw = face, moved = s.moved, lx = s.lx, ly = s.ly,
 		rTurn = sign(ax) * rMag, rZoom = -sign(ay) * rMag, rMag = rMag,
-		stickOk = s.stick_ok, reset = s.reset, autoOn = s.auto_on, run = s.run,
+		stickOk = s.stick_ok, reset = s.reset, warp = s.warp, autoOn = s.auto_on, run = s.run,
 	}
 	-- mouse (GUESS, KH2 PC's mouse camera not traced): turn as the stick turn (sticks), zoom stick-equivalent; it
 	-- counts as the right stick in use, so no auto turn on that frame

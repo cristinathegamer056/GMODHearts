@@ -66,6 +66,20 @@ check.run("D-BOSS-32: the intro camera's start time goes to the fighters only, t
 	end
 end)
 
+check.run("D-BOSS-494: where a fighter is for one who runs into him: sh_move.lua PushedAt is asked with his place of the frame; his script and his blows take what it says", function()
+	local real, asked, hit = p1.GetPos, 0, 0
+	local x, y = p1.pos.x, p1.pos.y
+	KH2Sora.PushedAt = function(p, e, at)
+		check.eq(e, boss); check.eq(math.abs(at.x - boss.pos.x) < 20 and math.abs(at.y - boss.pos.y) < 20, true)
+		asked = asked + 1
+		return p == p1 and Vector(x, y, 0) or nil
+	end
+	local take = p1.TakeDamageInfo
+	p1.TakeDamageInfo = function(s, d) hit = hit + 1; check.eq(KH2Sora.BossAtk.to.x, x); check.eq(KH2Sora.BossAtk.from ~= nil, true); return take(s, d) end
+	think(boss, 5); check.eq(asked > 0, true)
+	p1.TakeDamageInfo, KH2Sora.PushedAt = take, nil
+end)
+
 check.run("the entity's Think runs the fight: the boss walks to a fighter, his swing hurts him through the atkp bracket", function()
 	local real, reads = p1.GetPos, 0
 	p1.GetPos = function(s) reads = reads + 1 return real(s) end
@@ -714,6 +728,39 @@ check.run("the end of a hold with a root: at its end place, not beside the boss;
 		check.near(p1.pos.x - at.x, wall > 0 and wall or u(280), 0.6); check.near(p1.pos.y, at.y, 0.6); check.near(p1.pos.z - at.z, u(up), 0.6)
 		check.near(math.abs(p1.yaw), 180, 1e-6)
 		cmds.kh2sora_dbg_boss_end(p1)
+	end
+end)
+
+check.run("D-BOSS-686: let go at the wall with somebody beside him: out of that one, never nearer to the wall than his body may be; a published boss as before", function()
+	local A, BossTest = require("lib.bdxasm"), require("kh2sora.core.bosstest")
+	local function switch(name, v) if name ~= "pl" then cbs["kh2sora_feature_" .. name](nil, nil, v) end end
+	for _, name in ipairs({ "saix", "xaldin", "larxene", "pl" }) do -- (Xigbar needs his own room to stand in; the rule is asked by the same list)
+		switch(name, "1")
+		local def = t7b_def(A, BossTest)
+		local r = { x = {}, y = {}, z = {}, yaw = {} }
+		for g = 0, 30 do r.x[g], r.y[g], r.z[g], r.yaw[g] = 0, 0, -3000 * g / 30, 0 end -- (as far as the ring lets him)
+		def.captures[253].root = r
+		KH2Sora.BossRegister(name, def)
+		p1.pos, p2.pos = Vector(100, 0, 0), Vector(-100, 0, 0)
+		for _, p in ipairs({ p1, p2 }) do p.alive, p.sora, p.yaw = true, true, 10; p.nw2.kh2sora_cap = 0 end
+		logs = {}; now = now + 2
+		cmds.kh2sora_boss_spawn(p1, nil, { name, "data" })
+		local b = made[#made]
+		now = now + 1 / 60; b:Think()
+		check.eq((p1.nw2.kh2sora_cap or 0) > 0, true, name .. ": held; " .. table.concat(logs, " | "))
+		local cx, cy, _, R = require("kh2sora.core.ring").of(b)
+		local stop = require("kh2sora.core.bossgen").stop(name, R * 2.54)
+		check.eq(stop ~= nil, name ~= "pl")
+		R = math.min(R, stop and stop / 2.54 or R) -- (90 cm before the wall of his room)
+		p2.pos = Vector(cx + R - 10, cy + 2, p1.pos.z)
+		for _ = 1, 40 do now = now + 1 / 60; b:Think() end
+		check.eq(p1.nw2.kh2sora_cap, 0, "let go")
+		local lx, ly = has("^BOSS release 1 "):match("at=(%-?%d+),(%-?%d+)") -- (whole u; the ring brings in who is out of it, a tick later)
+		local d, off = math.sqrt((lx - cx) ^ 2 + (ly - cy) ^ 2), math.sqrt((lx - p2.pos.x) ^ 2 + (ly - p2.pos.y) ^ 2)
+		check.eq(d <= R + 1, name ~= "pl", name .. ": " .. d .. " of " .. R)
+		check.eq(off >= 32 - 1, true, name .. ": not inside the other one: " .. off)
+		cmds.kh2sora_dbg_boss_end(p1)
+		switch(name, "0")
 	end
 end)
 
@@ -1754,6 +1801,15 @@ check.run("he is heard when struck: cue 0 and 1 of his own bank in turn, 2 and 3
 	def.seb = nil; by(p1, 3)
 	now = now + 1 / 60; think(fxBoss, 1)
 	check.eq(heard(n), "", "immune; no fighter of his; a build that does not name his bank")
+	def.seb, n = 777, #sent
+	local on, sheet, karma = run.boss.motion.on, run.fight.sheet_addr, run.fight.karma
+	local hp = require("kh2sora.core.bdxvm").peek(run.vm, sheet)
+	run.boss.motion.on = setmetatable({ [27] = true }, { __index = on })
+	check.eq(KH2Sora.BossTakeHit(fxBoss, p1, { power = 50, react = 3, revenge = 4 }, nil, 0), "safe", "nothing hits him in range 27: heard all the same, his karma grows")
+	run.boss.motion.on = on
+	check.eq(require("kh2sora.core.bdxvm").peek(run.vm, sheet), hp); check.eq(run.fight.karma, karma + 4)
+	now = now + 1 / 60; think(fxBoss, 1); check.eq(heard(n):find("^77700[01]$") ~= nil, true, heard(n))
+	def.seb = nil
 end)
 
 check.run("plan 5 Task 4: the finish's events carry fin.t0 + g / 60, on his body; a new fight's do not mix with them", function()
@@ -2587,4 +2643,49 @@ check.run("a hit on the one he holds: not while his motion cannot be hit (range 
 	for _ = 1, 10 do now = now + 1 / 60; b:Think() end
 	check.eq(held.nw2.kh2sora_cap, 0, "and he stays free"); check.eq(has("^BOSS ERROR"), nil, table.concat(logs, " | "))
 	cmds.kh2sora_dbg_boss_end(p1)
+end)
+
+check.run("the sign of a command on another body of his: the fighter it is for hears its place each tick, nobody else; one line more when it begins", function()
+	local F, Fight = require("lib.bosskin_fix"), require("kh2sora.core.bossfight")
+	local S = KH2Sora.BossShare
+	S.load()
+	local t = F.fight({ at = { { 2000, 0 }, { 100, 0 } } })
+	local main, a = t.run.boss.handle, t.add(20)
+	t.step(1); local o = t.view(a).boss; o.pos.x = 2100
+	for _, h in ipairs({ a, main }) do Fight.repick(t.view(h).fight); Fight.pick_target(t.view(h).fight) end
+	t.step(2)
+	local f = { run = t.run, ply = { [1] = p1, [2] = p2 }, ring = { x = 0, y = 0, z = 0, r = 3000, yaw = 0 }, stamp = 50 }
+	sent = {}
+	local function heard(p, name) local l = {}; for _, m in ipairs(sent) do if m.name == name and m.to == p then l[#l + 1] = m end end return l end
+	S.offers(f); o.pos.x = 2150; f.stamp = 50.1; S.offers(f)
+	check.eq(#heard(p1, "kh2sora_boss_offer"), 1); check.eq(heard(p1, "kh2sora_boss_offer")[1].u[1], 682); check.eq(#heard(p2, "kh2sora_boss_offer"), 1)
+	check.eq(heard(p1, "kh2sora_boss_offer")[1].w[8], true, "elsewhere"); check.eq(heard(p2, "kh2sora_boss_offer")[1].w[8], false, "on him who leads")
+	local l = heard(p1, "kh2sora_boss_mark")
+	check.eq(#l, 2); check.eq(#heard(p2, "kh2sora_boss_mark"), 0); check.eq(l[2].w[2], 50.1); check.eq(l[1].w[1], l[2].w[1])
+	local d = math.sqrt((l[2].w[3] - l[1].w[3]) ^ 2 + (l[2].w[4] - l[1].w[4]) ^ 2)
+	check.near(d, require("kh2sora.core.units").khcm_to_u(50), 1e-3, "as far as it has gone")
+end)
+
+check.run("D-BOSS-657: beaten while a friend fights on: the boss is known to his screen until his next life, and his body's floor to his death; alone, both beaten, or an older boss: neither", function()
+	local G -- (the server's own copy: include runs a file anew)
+	for i = 1, 60 do local n, v = debug.getupvalue(KH2Sora.BossDown, i); if n == "BossGen" then G = v end end
+	local target = KH2Sora.BossFallen
+	KH2Sora.BossFallen = function(p) local e = p.nw2.kh2sora_fallen; return IsValid(e) and e or nil end
+	G.LOOKS_ON.lk = true
+	local spawn = hooks["PlayerSpawn/kh2sora_boss_fallen"]
+	local b = winner("lk"); run(b, 30)
+	KH2Sora.BossDown(p1); check.eq(p1.nw2.kh2sora_fallen, b); check.near(KH2Sora.BossLies(p1), b.nw.RingZ or 0, 1e-6); check.eq(KH2Sora.BossLies(p2), nil)
+	spawn(p1); check.eq(KH2Sora.BossFallen(p1), nil, "his next life")
+	KH2Sora.BossDown(p2); p2.nw2.kh2sora_down = now; check.eq(KH2Sora.BossFallen(p2), nil, "the last one: as alone"); p2.nw2.kh2sora_down = nil; b.removed = true; hooks["EntityRemoved/kh2sora_boss"](b)
+	b = winner("lk"); run(b, 30); KH2Sora.BossDown(p1); KH2Sora.BossDown(p2); check.eq(KH2Sora.BossLies(p1), nil, "both, before his death came"); check.eq(KH2Sora.BossFallen(p1), b, "D-BOSS-689: he sees the arena until the boss is gone"); check.eq(KH2Sora.BossFallen(p2), nil); b.removed = true; hooks["EntityRemoved/kh2sora_boss"](b)
+	b = winner("old"); run(b, 30); KH2Sora.BossDown(p1); check.eq(KH2Sora.BossFallen(p1), nil, "a boss of before"); b.removed = true; hooks["EntityRemoved/kh2sora_boss"](b)
+	-- D-BOSS-689: what is near his friends reaches the client of one who looks on; nobody else's
+	b = winner("lk"); run(b, 30); KH2Sora.BossDown(p1)
+	local seen, was = {}, _G.AddOriginToPVS
+	_G.AddOriginToPVS = function(v) seen[#seen + 1] = v end
+	local sees = hooks["SetupPlayerVisibility/kh2sora_boss_fallen"]
+	sees(p1); check.eq(#seen, 0, "he lives still"); p1.alive = false; sees(p1); check.eq(#seen, 1); check.eq(seen[1].x, p2.pos.x); check.eq(seen[1].y, p2.pos.y); sees(p2); check.eq(#seen, 1); p1.alive = true
+	_G.AddOriginToPVS = was; b.removed = true; hooks["EntityRemoved/kh2sora_boss"](b)
+	G.LOOKS_ON.lk, KH2Sora.BossFallen = nil, target
+	for _, n in ipairs({ "roxas", "axel", "sephiroth" }) do check.eq(G.LOOKS_ON[n], nil) end
 end)

@@ -49,6 +49,111 @@ check.run("test_mesh_same_picture", function()
 	end
 end)
 
+check.run("test_mirrored_faces_front", function() -- a sprite mirrored by its part or by its animation is drawn clockwise as all others, with the picture still mirrored
+	for _, o in ipairs({ {}, { nomesh = true } }) do
+		o.edit = function(T)
+			Stub.add_ag(T, 8, { rect = { 0, 0, 10, 4 }, c0 = 0x80808080, f1 = 9 })
+			Stub.add_ag(T, 9, { rect = { 10, 0, 0, 4 }, c0 = 0x80808080, f1 = 9 })
+			Stub.add_ag(T, 10, { rect = { 0, 4, 10, 0 }, c0 = 0x80808080, f1 = 9 })
+		end
+		local S = rig(o)
+		local function one(ag)
+			S.shape(function(D) D.part("gauge", ag, 0, 100, 50, 2) end)
+			local p, area, at = S.polys[1], 0, {}
+			for i = 1, #p do local a, b = p[i], p[i % #p + 1]; area = area + a[1] * b[2] - b[1] * a[2]; at[("%d %d"):format(a[1], a[2])] = { a[3], a[4] } end
+			return area, at
+		end
+		local plain, a = one(8)
+		local across, b = one(9)
+		local down, c = one(10)
+		check.eq(plain > 0, true); check.near(across, plain, 1e-6); check.near(down, plain, 1e-6)
+		check.eq(b["100 50"][1], a["120 50"][1], "its left has the picture's right"); check.eq(c["100 50"][2], a["100 58"][2], "its top the picture's bottom")
+	end
+end)
+
+check.run("test_light_counts_twice", function() -- HudDraw.light, a sprite that scrolls: white corners, alpha x alpha, also on the way from one side to the other
+	local S = rig({ edit = function(T)
+		Stub.add_ag(T, 8, { rect = { 0, 0, 10, 4 }, col4 = { 0x00808080, 0x80808080, 0x00808080, 0x80808080 }, f1 = 9 })
+		Stub.add_ag(T, 9, { rect = { 0, 0, 10, 4 }, c0 = 0x40808080, f1 = 9 })
+		local q = T.seqs.gauge.sprites
+		q[#q][5], q[#q - 1][5] = 0.001, 0.001
+	end })
+	_G.CreateMaterial = function(n) return { SetTexture = function() end, GetName = function() return n end } end
+	S.shape(function(D) D.light("gauge", 9, 0, 100, 50, 2) end)
+	check.eq(#S.polys, 2, "cut where it comes round") check.eq(S.polys[1].blend, 1)
+	for _, p in ipairs(S.polys) do check.eq(math.floor(p.a), 63, "a half: a quarter") end
+	local _, n = S.shape(function(D) D.light("gauge", 8, 0, 100, 50, 2) end)
+	check.eq(n, 17)
+	local x0, _, x1 = S.box() check.near(x0, 100, 1e-6) check.near(x1, 120, 1e-6)
+	for _, p in ipairs(S.polys) do check.eq(p.r, 255) end
+end)
+
+check.run("light: the strength counts once, of what scrolls twice; a layer of the sheet for each colour; what scrolls comes round (D-BOSS-503)", function()
+	local sheet
+	local S = rig({ edit = function(T)
+		Stub.add_ag(T, 8, { rect = { 0, 0, 16, 4 }, col4 = { 0x40F050B4, 0x40F050B4, 0x40F050B4, 0x40F050B4 }, c0 = 0x40808080, f1 = 99 })
+		Stub.add_ag(T, 9, { rect = { 0, 0, 16, 4 }, c0 = 0x40808080, f1 = 99 })
+		local g = T.seqs.gauge
+		sheet = T.sheets[g.sheet] -- (the one it draws with: a real build's has another size)
+		local s = g.sprites[g.parts[g.sgroups[g.anims[g.agroups[9][1]][2]][1]][5]]
+		s[1], s[3], s[5] = 0, 7, 0.001
+	end })
+	_G.CreateMaterial = function(n) return { SetTexture = function() end, GetName = function() return n end } end
+	local sh = sheet
+	local rows = { n = 3, at = { [0x808080] = { [0xF050B4] = 2, [0x808080] = 0 } } }
+	S.shape(function(D) D.light("gauge", 8, 0, 100, 50, 2, rows) end)
+	check.eq(#S.polys, 1) check.eq(math.floor(S.polys[1].a), 63, "0.5 x 0.5")
+	local v2 = S.polys[1][1][4]
+	S.shape(function(D) D.light("gauge", 9, 90, 100, 50, 2, { n = 2, once = true, at = { [0x808080] = { [0x808080] = 1 } } }) end) -- (the PS2's rule, D-BOSS-568)
+	local ran = #S.polys
+	check.eq(ran, 2, "it runs"); check.eq(math.floor(S.polys[1].a), 127, "its strength counts once")
+	S.shape(function(D) D.light("gauge", 8, 0, 100, 50, 2, { n = 3, at = { [0x808080] = { [0xF050B4] = 0 } } }) end)
+	check.near(v2 - S.polys[1][1][4], 2 * sh.ps2h * (sh.scale or 1) / sh.th, 1e-6)
+	-- 0.001 of the sheet a step (EXE): at step 90 2.88 of its 8 columns on; past the last one the first again
+	S.shape(function(D) D.light("gauge", 9, 90, 100, 50, 2, { n = 1, at = { [0x808080] = { [0x808080] = 0 } } }) end)
+	local lo, hi, wide = 9, -9, 0
+	for _, p in ipairs(S.polys) do
+		local a, b = p[1], p[2]
+		lo, hi = math.min(lo, a[3], b[3]), math.max(hi, a[3], b[3])
+		check.eq(b[3] > a[3], true, "each piece runs on")
+		wide = wide + (b[1] - a[1])
+	end
+	check.eq(#S.polys, 2) check.near(wide, 32, 1e-6)
+	local px, half = (sh.scale or 1) / sh.tw, 0.5 / (sh.scale or 1) + 0.01 -- (half a texel of that sheet)
+	check.eq(lo >= (half - 0.02) * px and hi <= (8 + half) * px, true, ("inside its strip: %.3f to %.3f"):format(lo / px, hi / px))
+end)
+
+check.run("Saix's glow is added on the screen's own numbers, as KH2 adds it: strength once, over white as one pass more; the published HUD's is as before (D-BOSS-630)", function()
+	for _, none in ipairs({ false, true }) do
+		local S = rig({ made = true, nomesh = none, edit = function(T)
+			Stub.add_ag(T, 8, { rect = { 0, 0, 10, 4 }, c0 = 0x404080ff, f1 = 9 }) -- (DATA EH15_MS104 group 10: FF 80 40, strength 0x18 to 0x80)
+			local g = T.seqs.gauge
+			g.anims[g.agroups[8][1]][35] = 1
+			Stub.add_ag(T, 9, { rect = { 0, 0, 10, 4 }, c0 = 0x804080ff, f1 = 9 }) -- (not added: the sign itself)
+			T.seqs.berserk = setmetatable({}, { __index = g }) -- (a table of its own: the meshes are kept by it)
+		end })
+		local keys
+		_G.CreateMaterial = function(n, _, kv) keys = kv return { n = n, SetTexture = function() end, GetName = function() return n end } end
+		local function sum(seq, ag)
+			S.shape(function(D) D.part(seq, ag, 0, 100, 50, 2) end)
+			local r, own = { 0, 0, 0 }, 0
+			for _, p in ipairs(S.polys) do
+				if tostring(p.mat):find("kh2sora_light_berserk", 1, true) then own = own + 1 end
+				r[1], r[2], r[3] = r[1] + p.r * p.a / 255, r[2] + p.g * p.a / 255, r[3] + p.b * p.a / 255
+			end
+			return r, own, #S.polys
+		end
+		local published = sum("gauge", 8)
+		local r, own, n = sum("berserk", 8)
+		check.eq(own, n, "all of it the picture's own numbers"); check.eq(n, 2)
+		check.eq(keys["$gammacolorread"] == 1 and keys["$linearwrite"] == 1, true)
+		check.near(r[1], 255 * 255 / 128 / 2, 2); check.near(r[2], 127.5, 2); check.near(r[3], 63.75, 2) -- of a texel of 128 half is seen
+		local again, own2 = sum("gauge", 8)
+		check.eq(own2, 0, "a published piece keeps its material"); check.eq(again[1], published[1]); check.eq(published[1] > r[1] + 50, true)
+		local _, o3 = sum("berserk", 9); check.eq(o3, 0, "what is not added light is drawn as before")
+	end
+end)
+
 check.run("test_mesh_kept", function()
 	local S = rig({ made = true }) -- (its own group 5)
 	local function at(x, f, sx) return function(D) local an = D.part("gauge", 5, f, x, 50, 2, sx, 0, 1); check.eq(an.x, 4); check.eq(an.y, 7) end end
@@ -324,9 +429,11 @@ local function formHud(o)
 		{ 49, { rect = { -1, -22, 48, 1 }, col4 = { 0x80c8f0f0, 0x80507878, 0x80c8f0f0, 0x80507878 }, f1 = 59, c0 = 0x80a0a0a0, c1 = 0x80808080 } },
 		{ 130, { noloop = 1, f1 = 40, rect = { -50, -50, 50, 50 }, c0 = 0x80ffffff, c1 = 0x00808080 } }, { 53, { noloop = 1, f1 = 40, rect = { -9, -9, 9, 9 } } } }
 	for i = 0, 9 do g[#g + 1] = { 54 + i, { rect = { 0, 0, 3, 3 } } } end
+	if o and o.come then g[#g + 1] = { 136, { flags = 0x6033, tx = 200, tx1 = 0, noloop = 1, f1 = 50, rect = { -37, -37, 37, 37 } } } end
 	local S = Stub.new({ cv = { kh2sora_debug_hud = 0, kh2sora_feature_drive = 1, kh2sora_test_hudpoly = o and o.poly or 0 }, groups = g, edit = function(T)
 		local d = T.pieces.drive
 		d.mask_dx, d.mask_dy, d.mask_w, d.mask_h, d.rad_per_point = 50, 100, 50, 120, 0.004014257 -- DATA / EXE: the bake's
+		if o and o.edit then o.edit(T) end
 	end })
 	S.me.hp, S.me.max, S.me.pts, S.me.form, S.me.left, S.me.total = 100, 100, 350, 0, 0, 0
 	S.think()
@@ -525,24 +632,53 @@ check.run("test_scissor_never_stays", function() -- an error while the strip is 
 	S.K.HudDraw.abort(); check.eq(S.scissor, nil); check.eq(S.calls(1) >= 0, true)
 end)
 
--- after KH2's start scene (cl_boss.lua): FOOTAGE P3, pictures 16 to 18 of 30 a second: 3 and 5 GFR in the gauge's tip looks in from the right, at 7 it stands; the Drive digits fly in anew
-check.run("test_hud_anew", function()
-	local S = formHud()
+-- after KH2's start scene (cl_boss.lua): the gauge by its own group (DATA gaug 136: 200 units out, 51 GFR), the MP bar and the Drive plate by theirs, on it; one press ends all in one picture
+-- (EXE). FOOTAGE Data Saix sx_ap 159.36 to 159.58: 13 pictures of 60 a second, 200 to 84 units, then menu, gauge, MP and Drive stand in the same one
+local function anewHud(edit)
+	local S = formHud({ come = true, edit = edit })
+	S.me.nw = { kh2sora_mp = 100, kh2sora_mpmax = 100 }
 	S.calls(200)
+	-- the HP gauge: with KH2's own rows by its face, for the Drive plate stands farther left
+	function S.left() return (S.box(S.real and function(p) return p.mat:find("face", 1, true) ~= nil end or nil)) end
+	S.ux = require("kh2sora.core.hudlayout").frame(ScrW(), ScrH()).ux
+	S.still, S.all = S.left(), S.box()
+	S.menu = 0; S.K.CMenuAnew = function() S.menu = S.menu + 1 end
+	S.ags, S.off, S.intro, S.idle = {}, 0, S.bake.pieces.drive.ag_intro, S.bake.pieces.drive.ag_idle
+	local part0 = S.K.HudDraw.part
+	S.K.HudDraw.part = function(seq, ag, ...) S.ags[ag] = true return part0(seq, ag, ...) end
+	function S.step() S.ags = {} S.paint() S.off = (S.left() - S.still) / S.ux return S.off end
+	return S
+end
+check.run("test_hud_anew", function()
+	local S = anewHud()
 	local M = S.K.HudDraw.mesh
-	-- the HP gauge: with KH2's own rows by its face, for the Drive plate stands farther left and begins its own coming in unseen
-	local all = S.box()
-	local function left() return (S.box(S.real and function(p) return p.mat:find("face", 1, true) ~= nil end or nil)) end
-	local still, out = left(), 218 * require("kh2sora.core.hudlayout").frame(ScrW(), ScrH()).ux
-	local menu = 0; S.K.CMenuAnew = function() menu = menu + 1 end
 	S.logs = {}; S.cv.kh2sora_debug_hud = 1
 	local made = M.made
-	S.K.HudAnew(); check.eq(menu, 1, "the command menu too")
+	S.K.HudAnew(); check.eq(S.menu, 1, "the command menu too"); check.eq(S.K.HudComes(), false, "not in its first picture")
+	S.K.HudPress()
 	local at = {}
-	for g = 1, 9 do S.paint(); at[g] = left() - still end
-	check.near(at[3], out, out * 0.01, "still outside, all but its tip"); check.near(at[5], 196 / 218 * out, out * 0.01)
-	for g = 2, 9 do check.eq(at[g] <= at[g - 1], true, "never back") end
-	check.eq(at[7], 0); check.eq(at[9], 0)
-	check.eq(S.seen("ev=intro"), 1, "the Drive gauge's own coming in"); check.eq(M.made - made < 12, true, "nothing else is built again: " .. M.made - made)
-	S.calls(200); check.eq(S.box(), all, "as before")
+	for g = 0, 51 do at[g] = S.step() if g < (S.real and 50 or 9) then check.eq(S.ags[S.intro] == true and not S.ags[S.idle], true, "the Drive plate's own coming in, GFR " .. g) end end
+	check.near(at[0], 200, 0.5); check.eq(at[51], 0, "there"); check.eq(S.K.HudComes(), true, "the menu may still come")
+	if S.real then
+		check.near(at[5], 149, 1); check.near(at[12], 84, 1, "FOOTAGE"); check.near(at[20], 25, 1); check.near(at[35], -21, 1, "too far, and back"); check.near(at[45], -11, 1)
+	end
+	check.eq(S.seen("ev=intro"), 1); check.eq(M.made - made < 12, true, "nothing else is built again: " .. M.made - made)
+	S.calls(200); check.eq(S.box(), S.all, "as before")
+end)
+check.run("the HUD that comes in stands with one press, all of it; not by what is held, without control or in the first picture", function()
+	local S = anewHud()
+	local K = S.K
+	local function there(why) S.step() check.eq(S.off, 0, why) check.eq(S.ags[S.idle] == true and not S.ags[S.intro], true, why .. ": Drive") check.eq(K.HudCut(), true, why .. ": the menu") check.eq(K.HudComes(), false) end
+	local function comes(why) S.step() check.eq(S.off > 50, true, why .. ": " .. S.off) check.eq(S.ags[S.intro], true, why) check.eq(K.HudCut(), false, why) end
+	local free, holds, slot, short = true, false, nil, false
+	K.BossNoControl, K.BossIntroHolds, K.ShortcutHeld, K.ReactionSlot = function() return not free end, function() return holds end, function() return short end, { top = function() return slot end }
+	K.HudAnew(); K.HudPress(); slot = {}; check.eq(K.HudCut(true), false, "before its first picture"); slot = nil; comes("first"); comes("second"); K.HudPress(); there("a press"); K.HudPress(); there("another")
+	K.HudAnew(); comes("again"); free = false; K.HudPress(); comes("no control"); free, holds = true, true; K.HudPress(); comes("the scene"); holds = false; K.HudPress(); there("control is back")
+	K.HudAnew(); comes("again"); slot = {}; there("a command is offered"); slot = nil
+	K.HudAnew(); comes("again"); short = true; there("the shortcuts"); short = false
+	K.HudAnew(); comes("again"); check.eq(K.HudCut(true), true, "a page is open"); there("a page")
+end)
+check.run("a build without the gauge's coming: it stands at once", function()
+	local S = anewHud(function(T) T.seqs.gauge.agroups[136] = nil end)
+	S.K.HudAnew(); check.eq(S.step(), 0)
 end)

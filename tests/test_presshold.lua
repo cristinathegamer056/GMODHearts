@@ -106,7 +106,8 @@ check.run("impulses: a spell twice, an item, the flashlight in between", functio
 			check.eq(v, n); check.eq(q, p)
 		end
 	end
-	for _, i in ipairs({ 100, 101, 203, 251 }) do check.eq(PH.from_impulse(i), nil) end
+	for _, i in ipairs({ 100, 101, 203 }) do check.eq(PH.from_impulse(i), nil) end
+	check.eq((PH.from_impulse(251)), PH.TRINITY, "the menu's Limit row (sh_trinity.lua)")
 	local want, light = { [3] = 241, [8] = 241, [10] = 233 }, { [3] = 100, [9] = 100, [14] = 100 }
 	for lost = 0, 20 do
 		local h, mem, out = PH.new(), 0, {}

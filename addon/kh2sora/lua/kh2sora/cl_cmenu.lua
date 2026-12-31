@@ -23,6 +23,11 @@
 --   Magic (magic task 9, kh2sora_feature_magic 1): the Magic row opens its page (cl_magic.lua KH2Sora.MagicRows), a pick = the spell
 --     itself, whatever the shortcuts are (KH2Sora.MagicPick; it is cast, or lost, by the shared mover). While L1 (or +kh2sora_shortcut) is
 --     held KH2's shortcut page shows instead of the top page, with the buttons of the pad in use; in Limit Form it has the form's four commands.
+--   The second page (KH2's; core/cmenu.lua m.second): D-pad Left turns to it and back. While it turns the title runs once (Params.cmenuTurn), nothing slides (EXE, FOOTAGE)
+--   Limit (cl_trinmenu.lua, kh2sora_feature_trinity 1): its list, one row, Trinity; or KH2Sora.CMenuLimits(src) -> bool (kh2sora_limit). A pick = KH2Sora.TrinityChoose
+--   Gestures (cl_gesture.lua, kh2sora_feature_gestures 1; ours): in Party's place on the second page, or KH2Sora.CMenuGestures(src) -> bool (kh2sora_gestures;
+--     false = the menu is off). Its rows are KH2's own of the Items page under the menu's own title (GUESS, the look is ours). A pick = KH2Sora.GestureChoose; a grey row
+--     says why in our box (KH2Sora.GestureTell)
 --   Limit Form (limit task 11): the Magic row is "Limit", its page the four commands (KH2Sora.DriveMenuPick as the picker's rows);
 --     Revert is the Drive row as in every form.
 --   The skateboard (st.board, cl_board.lua): KH2's three commands of the ground, the air or a rail, each with its button (by what it does on foot, so the chosen layout counts);
@@ -110,6 +115,7 @@ local st = { form = 0, drive_on = false, drive_rows = NO_ROWS, slot_owns_down = 
 -- when the Drive rows were read, and for which gauge, form and end of the fight: a change of these shows at once. The rest they hang on (the forms'
 -- settings and models, Anti's battle, a Limit's MP, ground and shots) by ROWS_AGE, on the top page too: "Drive" / "Limit" / Revert are dim by them
 local rowsAt, rowsPts, rowsForm, rowsOver = -1, nil, nil, nil
+local function gestPage() return m.page == "gestures" or m.page == "gestgroup" end
 local function state(ply, fresh)
 	st.form = formOf(ply)
 	st.drive_on = cvDrive ~= nil and cvDrive:GetBool() and ply.GetDrivePts ~= nil
@@ -126,6 +132,11 @@ local function state(ply, fresh)
 	st.magic_rows, st.magic_charge, st.magic_form = nil, nil, nil
 	if KH2Sora.MagicRows then st.magic_rows, st.magic_charge, st.magic_form = KH2Sora.MagicRows() end
 	st.board = riding(ply)
+	local two = fresh or m.second -- (the first page needs neither: not read on every picture)
+	st.gest_rows = two and KH2Sora.GestureRows and KH2Sora.GestureRows(fresh) or nil
+	st.trin_rows, st.trin_why = nil, nil
+	if two and KH2Sora.TrinityRows then st.trin_rows, st.trin_why = KH2Sora.TrinityRows(fresh) end
+	st.trin_stop = KH2Sora.TrinityStops ~= nil and KH2Sora.TrinityStops() -- cl_trinity.lua
 	st.shortcut = KH2Sora.ShortcutHeld ~= nil and KH2Sora.ShortcutHeld()
 	st.items_rows, st.items_why, st.items_dim = nil, nil, nil
 	if KH2Sora.ItemRows then st.items_rows, st.items_why, st.items_dim = KH2Sora.ItemRows() end
@@ -133,6 +144,7 @@ local function state(ply, fresh)
 	st.slot_owns_down = e ~= nil and e.id == "duel_invite"
 	st.boss_top, st.boss_names = nil, nil -- plan 3 Task 5: a boss's override of the four rows (cl_bosshud.lua)
 	if KH2Sora.BossTop then st.boss_top, st.boss_names = KH2Sora.BossTop() end
+	st.boss_attack = KH2Sora.BossAttack and KH2Sora.BossAttack() or nil -- or one of his commands in Attack's row
 	return st
 end
 
@@ -145,19 +157,25 @@ end
 
 function KH2Sora.CMenuPress(ev, src)
 	if KH2Sora.BossIntroPress then KH2Sora.BossIntroPress() end -- D-BOSS-32: also the wheel and the bound keys
+	if KH2Sora.HudPress then KH2Sora.HudPress() end
 	local out = CMenuIn.route(m, state(LocalPlayer(), true), ev)
 	local a = out.action
 	if a and a.kind == "bosscmd" then -- plan 3 Task 5: the server checks it (cl_bosshud.lua -> sv_boss.lua)
 		if KH2Sora.BossCmdPress then KH2Sora.BossCmdPress(a.cmd, a.slot, src) end
-	elseif a and (a.kind == "drive" or a.kind == "revert" or a.kind == "item" or a.kind == "magic" or a.kind == "limit") then
+	elseif a and (a.kind == "drive" or a.kind == "revert" or a.kind == "item" or a.kind == "magic" or a.kind == "limit" or a.kind == "gesture" or a.kind == "trinity" or a.kind == "trinstop") then
 		local ok, why
 		if a.kind == "item" then ok, why = KH2Sora.ItemPick(a.slot, src)
 		elseif a.kind == "magic" then ok, why = KH2Sora.MagicPick(a.spell, src)
+		elseif a.kind == "gesture" then ok, why = KH2Sora.GestureChoose(a.gesture, src)
+		elseif a.kind == "trinity" then ok, why = KH2Sora.TrinityChoose(src)
+		elseif a.kind == "trinstop" then ok = KH2Sora.TrinityStop()
 		else ok, why = KH2Sora.DriveMenuPick(a.cmd or a.form or "revert") end
 		if ok then CMenu.picked(m) else out.sound = "error" end
 		KH2Sora.Log("CMENU pick %s ok=%d why=%s src=%s", a.id, ok and 1 or 0, ok and "-" or tostring(why), src)
 	elseif out.log then
 		if out.pick then KH2Sora.Log("%s src=%s", out.log, src) else dbg("%s src=%s", out.log, src) end
+		if a and a.kind == "error" and (gestPage() or a.id == "gestures") and KH2Sora.GestureTell then KH2Sora.GestureTell(a.why) end
+		if a and a.kind == "error" and (m.page == "limits" or a.id == "limits") and KH2Sora.TrinityTell then KH2Sora.TrinityTell(a.why) end
 	end
 	ui(out.sound)
 	return out
@@ -185,6 +203,32 @@ function KH2Sora.CMenuDrive(src)
 		KH2Sora.CMenuPress(DRIVE_EV, src)
 	else
 		KH2Sora.Log("CMENU drive menu refused src=%s why=%s", src, engineWhy(LocalPlayer()))
+	end
+	return true
+end
+
+local GEST_EV = { key_gest = true }
+function KH2Sora.CMenuGestures(src)
+	if not KH2Sora.CMenuActive() then return false end
+	if KH2Sora.CMenuTakes() then
+		KH2Sora.CMenuPress(GEST_EV, src)
+	else
+		local why = KH2Sora.GestureWhy and KH2Sora.GestureWhy() or engineWhy(LocalPlayer())
+		KH2Sora.Log("CMENU gestures refused src=%s why=%s", src, why)
+		if KH2Sora.GestureTell then KH2Sora.GestureTell(why) end
+	end
+	return true
+end
+
+local LIMIT_EV = { key_limit = true }
+function KH2Sora.CMenuLimits(src)
+	if not KH2Sora.CMenuActive() then return false end
+	if KH2Sora.CMenuTakes() then
+		KH2Sora.CMenuPress(LIMIT_EV, src)
+	else
+		local why = KH2Sora.TrinityWhy and KH2Sora.TrinityWhy() or engineWhy(LocalPlayer())
+		KH2Sora.Log("CMENU limits refused src=%s why=%s", src, why)
+		if KH2Sora.TrinityTell then KH2Sora.TrinityTell(why) end
 	end
 	return true
 end
@@ -239,13 +283,14 @@ end
 local tried, lookWhy = MenuStyle.DEFAULT, nil
 local cost = nil -- kh2sora_debug_hud 1: { key, ms of the read, when, longest frame since }
 local restart = false -- the running groups start again in the new look (HUDPaint); page and cursor stay
-function KH2Sora.CMenuAnew() restart = true end -- cl_hud.lua HudAnew
+local opens = nil -- how many pictures KH2's opening of the menu has had (opening, below) | nil: it is open
+function KH2Sora.CMenuAnew() restart, opens = true, 0 end -- cl_hud.lua HudAnew
 local function followLook()
 	local key = string.lower(cvStyle:GetString())
 	if key == "" then key = MenuStyle.DEFAULT end
 	local lost = key ~= MenuStyle.DEFAULT and not lookWhy and not KH2Sora.Hud.look -- cl_hud.lua was refreshed alone
 	if key == tried and not lost then return end
-	tried, restart = key, true
+	tried, restart, opens = key, true, nil
 	local t0 = SysTime()
 	local ok, why = KH2Sora.HudLook(key)
 	lookWhy = why
@@ -280,11 +325,14 @@ hook.Add("Think", "kh2sora_cmenu", function()
 		fallbackSaid = true
 		KH2Sora.Log("CMENU fallback: %s", tostring(Hud.why2))
 	end
-	if m.page ~= "top" then
+	if m.page ~= "top" or m.second then
 		local why = closeWhy(ply)
 		if why then
-			CMenu.reset(m)
-			dbg("CMENU reset why=%s", why)
+			if CMenu.reset(m) then dbg("CMENU reset why=%s", why) end
+			if why == "off" or why == "dead" then CMenu.first(m) end -- GUESS: KH2 starts again after a defeat
+		elseif m.page ~= "top" and m.second and CMenu.tidy(m, state(ply, false)) then -- the host switched them off
+			ui("cancel") -- EXE: sound 4
+			dbg("CMENU reset why=empty")
 		end
 	end
 	if IsValid(ply) then
@@ -449,6 +497,9 @@ local STYLES = {
 		magic = Params.cmenuMagic.value[1], limit = Params.cmenuLimit.value[1], short = Params.cmenuShort.value }, -- tt0command 'comw'
 }
 local style = STYLES.kh2
+-- the gestures' pages (ours): the Items page's rows; title = the menu's own (paint), KH2 has none for them. GUESS: the look
+local LIMITS = Params.cmenuLimits.value[1]
+local GEST = { sel = Params.cmenuItems.value[1].sel, mid = Params.cmenuItems.value[1].mid, last = Params.cmenuItems.value[1].last }
 local function limitName(id)
 	local i = Limit.id_of(id)
 	return i and Limit.CMDS[i].label or id
@@ -471,14 +522,14 @@ local function group(name, x, y, dt)
 	local s = q[name]
 	HudSeq.advance(s, dt)
 	local f = HudSeq.frame(KH2Sora.HudBake(style.seq), style.seq, s)
-	return KH2Sora.HudDraw.seq(style.seq, s.ag, f, ox + x * ux, oy + y * unit, unit, 1)
+	return KH2Sora.HudDraw.run(style.seq, s.ag, f, s.t, ox + x * ux, oy + y * unit, unit, 1)
 end
 -- the plain rows (ag 11 / 16 / 75 / 76) on one clock: two equal frames, only lm0's are a 50-frame loop (DATA comw)
 local rowClock = HudSeq.new(0)
 local function plain(ag, x, y)
 	rowClock.ag = ag
 	local f = HudSeq.frame(KH2Sora.HudBake(style.seq), style.seq, rowClock)
-	return KH2Sora.HudDraw.seq(style.seq, ag, f, ox + x * ux, oy + y * unit, unit, 1)
+	return KH2Sora.HudDraw.run(style.seq, ag, f, rowClock.t, ox + x * ux, oy + y * unit, unit, 1)
 end
 
 -- a text dx units right of its piece's anchor an (HudDraw.seq's; read only)
@@ -486,14 +537,20 @@ local function anchored(t, an, x, y, dx, c)
 	drawText(t, ox + (x + (an and an.x or 0) + dx) * ux, oy + (y + (an and an.y or 0)) * unit, unit, c)
 end
 
-local shownCur, shownSub, shownPage, shownIcon = nil, nil, nil, nil
+local shownCur, shownSub, shownPage, shownIcon, shownSecond, shownWide = nil, nil, nil, nil, false, nil
+local TURN = { Params.cmenuTurn.value }
 
+local COUNT_DX = 75 -- how many of a command are left ("x3", gold): KH2's units from the row's text to it. FOOTAGE (Xaldin, 720 lines: 130 px at 38 px a row of 22); GUESS: the colour not under the cursor
 -- covered = how many bottom rows lie under the open page's: their words are left out (a few looks' rows are see-through)
 local function topPage(P, rows, dt, covered)
 	local n = #rows
-	if m.cur ~= shownCur or rows[m.cur].icon ~= shownIcon then
-		shownCur, shownIcon = m.cur, rows[m.cur].icon
-		start("sel", P.ag_row_sel); start("cursor", P.ag_cursor)
+	if m.second ~= shownSecond then -- the page turned: the title runs once, the selected row starts anew
+		shownSecond, shownCur = m.second, nil
+		if HudData.has(KH2Sora.HudBake(style.seq), style.seq, TURN) then start("title", TURN[1], true) end
+	elseif q.title.once and q.title.done then start("title", P.ag_title) end
+	if m.cur ~= shownCur or rows[m.cur].icon ~= shownIcon or rows[m.cur].wide ~= shownWide then
+		shownCur, shownIcon, shownWide = m.cur, rows[m.cur].icon, rows[m.cur].wide
+		start("sel", shownWide and LIMITS.sel or P.ag_row_sel); start("cursor", P.ag_cursor)
 		if shownIcon then start("frame", P.ag_icon_frame); start("icon", shownIcon) end
 	end
 	group("back", P.x, P.y, dt)
@@ -506,12 +563,16 @@ local function topPage(P, rows, dt, covered)
 			local an = group("sel", x, y, dt)
 			if r.icon then -- (a boss's commands: neither icon nor cursor)
 				group("frame", x, y, dt); group("icon", x, y, dt)
-				if m.page == "top" then group("cursor", x, y, dt) end
 			end
+			if (r.icon or r.cursor or r.id == "empty" or r.wide) and m.page == "top" then group("cursor", x, y, dt) end -- (an empty row: the cursor alone, EXE)
 			if i <= n - covered then anchored(r.label and textOf(r.label) or label(r.id), an, x, y, P.label_dx, SEL[r.state]) end
 		else
-			local an = plain(i == n and P.ag_row_last or P.ag_row, P.x, y)
+			local an = plain(r.wide and LIMITS.last or i == n and P.ag_row_last or P.ag_row, P.x, y) -- wide ("Stop"): as long as a row of its list (FOOTAGE; GUESS: which of KH2's long ones)
 			if i <= n - covered then anchored(r.label and textOf(r.label) or label(r.id), an, P.x, y, P.label_dx, COL[r.state]) end
+		end
+		if r.count and i <= n - covered then
+			local sel = i == m.cur
+			anchored(textOf("x" .. r.count), nil, sel and P.x + P.sel_dx or P.x, y, P.label_dx + COUNT_DX, (sel and SEL or COL)[2])
 		end
 	end
 end
@@ -716,7 +777,7 @@ local pvSt = HudSeq.new(0)
 local function pv(ag, x, y)
 	pvSt.ag = ag
 	local f = HudSeq.frame(KH2Sora.HudBake(style.seq), style.seq, pvSt)
-	return KH2Sora.HudDraw.seq(style.seq, ag, f, ox + x * ux, oy + y * unit, unit, 1)
+	return KH2Sora.HudDraw.run(style.seq, ag, f, pvSt.t, ox + x * ux, oy + y * unit, unit, 1)
 end
 
 -- what the menu may cover (any look, the Reaction slot too): its top, left and right edge, px; nil = this build has no menu (cl_ownlines.lua). A page of more
@@ -762,11 +823,30 @@ end
 -- ---------------------------------------------------------------- hooks
 local layoutW, layoutH, layout = nil, nil, nil
 local was = false
+-- D-BOSS-526, EXE (groups: table EXE; DATA comw, in every look): a menu made anew builds its frame up first (ag 7, 35 to 202 GFR by the look), alone, the rows and
+-- the title are hidden. That ends when it is over (+0x390) or with all else that comes (cl_hud.lua HudCut), but never in its first picture. Then all is there and the title flashes in
+-- (ag 17), once
+local OPEN_BACK, OPEN_TITLE = 7, 17
+local function opening(P, dt)
+	local bake = KH2Sora.HudBake(style.seq)
+	if opens == 0 then
+		if not HudData.has(bake, style.seq, { OPEN_BACK, OPEN_TITLE }) then opens = nil return false end
+		start("open", OPEN_BACK, true)
+	elseif q.open.done or KH2Sora.HudCut(m.page ~= "top") then
+		opens = nil
+		start("back", P.ag_back); start("title", OPEN_TITLE, true)
+		return false
+	end
+	opens = opens + 1
+	group("open", P.x, P.y, dt)
+	return true
+end
 local function paint()
 	local P = KH2Sora.Hud.data.pieces[style.menu]
 	if not was or restart then
 		was, restart = true, false
 		shownCur, shownSub, shownPage, shownIcon, rcKey = nil, nil, nil, nil, nil
+		shownSecond = m.second
 		start("back", P.ag_back); start("title", P.ag_title)
 		if q.flash then q.flash.done = true end
 	end
@@ -780,6 +860,7 @@ local function paint()
 	local dt = FrameTime()
 	pageRows = 0
 	HudSeq.advance(rowClock, dt)
+	if opens and opening(P, dt) then return end
 	local s = state(LocalPlayer(), false)
 	local rows = CMenu.rows(m, s)
 	if s.board then
@@ -796,8 +877,9 @@ local function paint()
 	pageRows = page and #page or 0
 	topPage(P, rows, dt, pageRows)
 	if page then
-		subPage(P, style[m.page == "drive" and "forms" or m.page], page, dt, m.page == "magic" and KH2Sora.SpellName or m.page == "limit" and limitName or nil)
-	elseif shownPage == "drive" or shownPage == "items" or shownPage == "magic" or shownPage == "limit" then
+		GEST.title = P.ag_title
+		subPage(P, gestPage() and GEST or m.page == "limits" and LIMITS or style[m.page == "drive" and "forms" or m.page], page, dt, m.page == "magic" and KH2Sora.SpellName or m.page == "limit" and limitName or nil)
+	elseif shownPage == "drive" or shownPage == "items" or shownPage == "magic" or shownPage == "limit" or shownPage == "gestures" or shownPage == "gestgroup" or shownPage == "limits" then
 		start("cursor", P.ag_cursor)
 	end
 	shownPage = m.page

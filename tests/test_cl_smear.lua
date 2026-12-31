@@ -18,13 +18,21 @@ _G.ScrW, _G.ScrH = function() return 1000 end, function() return 500 end
 _G.EyePos = function() return Vector(-200, 0, 0) end
 _G.EyeAngles = function() return { Right = function() return Vector(0, -1, 0) end, Up = function() return Vector(0, 0, 1) end, Forward = function() return Vector(1, 0, 0) end } end
 local used, kept
-_G.CreateMaterial = function(n) return { name = n, SetTexture = function(s, _, t) s.tex = t end } end
+local tint = {}
+_G.CreateMaterial = function(n) return { name = n, SetTexture = function(s, _, t) s.tex = t end, SetVector = function(_, _, v) tint[#tint + 1] = v.x end } end
 _G.GetRenderTarget = function(n) return n end
 local target
 local uv, loose = { 0, 0 }, false
 _G.render = { UpdateScreenEffectTexture = function() copies = copies + 1 end, SetMaterial = function(m) used = m end, CopyRenderTargetToTexture = function(t) kept[#kept + 1] = t end, GetRenderTarget = function() return target end }
 _G.mesh = { Begin = function(_, n) drawn[#drawn + 1] = n end, Position = function() end, TexCoord = function(_, u, v) uv[1], uv[2] = math.min(uv[1], u), math.max(uv[2], u); assert(loose or u >= 0 and u <= 1 and v >= 0 and v <= 1) end,
 	Color = function() end, AdvanceVertex = function() end, End = function() end }
+local whole = 0 -- how often the screen's own alpha was made whole (its colours stay)
+local alpha, mix = false, nil
+_G.BLEND_ZERO, _G.BLEND_ONE, _G.BLENDFUNC_ADD = "0", "1", "+"
+_G.render.OverrideAlphaWriteEnable = function(on, v) alpha = on and v end
+_G.render.OverrideBlend = function(on, ...) mix = on and table.concat({ ... }) or nil end
+_G.surface = { SetDrawColor = function() end, DrawRect = function(x, y, w, h) if alpha and mix == "01+10+" and w == 1000 and h == 500 then whole = whole + 1 end end }
+_G.cam = { Start2D = function() end, End2D = function() end, IgnoreZ = function() end }
 _G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
 _G.math.Clamp = function(v, a, b) return v < a and a or v > b and b or v end
 local GL = { read = function(self, rel) assert(self.read and rel == "kh2sora/gen/fxsmear.lua") return gen end }
@@ -34,7 +42,9 @@ dofile("addon/kh2sora/lua/kh2sora/cl_smear.lua")
 local mode, gfr = "idle", 0
 me = { Alive = function() return true end, GetMode = function() return mode end, GetModeGFR = function() return gfr end }
 local function frame(n) for _ = 1, n do now = now + 1 / 60; if mode == "drive" then gfr = gfr + 1 end; hooks.Think() end end
-local function draw() drawn, copies = {}, 0; hooks.PostDrawTranslucentRenderables(false, false, false); hooks.PreDrawEffects() end
+local fnum = 0 -- (a picture)
+_G.FrameNumber = function() return fnum end
+local function draw() fnum = fnum + 1; drawn, copies = {}, 0; hooks.PostDrawTranslucentRenderables(false, false, false); hooks.PreDrawEffects() end
 local at = function() return Vector(0, 0, 0), nil, 0 end
 
 check.run("the Drive: dark at once, the trail from its 30th frame, both gone after it", function()
@@ -67,6 +77,172 @@ check.run("the Drive's lens shows the last KH2 step's picture, with the ball in 
 	frame(2); draw(); check.eq(used.tex, kept[2])
 	frame(12); hooks.RenderScreenspaceEffects(); check.eq(#kept, 2, "over")
 	KH2Sora.Smear("sora.1", now, at); draw(); check.eq(used.name, "kh2sora_smear", "the next Drive does not show the last one's"); frame(12)
+end)
+
+-- D-BOSS-433: Xaldin's Jump
+check.run("pieces of glass show the step before, each lighter than it is", function()
+	loose = true; gen.el["made.12"] = { n = 3, m = {}, f = { [7] = { i = { 1, 2, 3 }, a = { 1, 1, 1 } } } }
+	for i = 1, 3 do gen.el["made.12"].m[i] = { { 7, 0, 0, 100, 1.25, 1, 120, 0, { 0, 0, 0, 10, 0, 0, 0, 10, 0 } }, { 7, 0, 0, 100, 1, 1, 120, 0, { 0, 0, 0, 10, 0, 0, 0, 10, 0 } } } end
+	kept, tint = {}, {}; KH2Sora.Smear("made.12", now, at)
+	draw(); check.eq(#drawn, 2); check.eq(used.name, "kh2sora_smear", "the first step: the picture as it is"); check.eq(tint[1], 1.25); check.eq(tint[#tint], 1, "put back")
+	hooks.RenderScreenspaceEffects(); frame(2); draw(); check.eq(used.name, "kh2sora_smear_last"); check.eq(used.tex, kept[1]); check.eq(#drawn, 2)
+	frame(8); draw(); check.eq(#drawn, 0); check.eq(#logs, 0, tostring(logs[1])); loose = false
+end)
+
+-- D-BOSS-502: Xigbar's room change: a ball round him and one round each fighter, and the white picture in front of them (EXE: all show the one frame before)
+check.run("several pieces of glass at once all show the one picture of the step before; the newest one out of sight does not take it away", function()
+	loose = true; for i = 4, 9 do gen.el["made.12"].m[i] = gen.el["made.12"].m[1] end; gen.el["made.12"].n = 9
+	local mats, sm = {}, render.SetMaterial
+	render.SetMaterial = function(m) mats[#mats + 1] = m.name; sm(m) end
+	kept = {}; KH2Sora.Smear("made.12", now, at); KH2Sora.Smear("made.12", now, at); KH2Sora.Smear("made.12", now, function() return Vector(-900, 0, 0), nil, 0 end)
+	draw(); hooks.RenderScreenspaceEffects(); check.eq(#kept, 1, "one is kept for all"); frame(2); mats = {}; draw()
+	check.eq(table.concat(mats, " "), ("kh2sora_smear_last "):rep(4):sub(1, -2)); check.eq(copies, 0)
+	render.SetMaterial = sm; check.eq(#logs, 0, tostring(logs[1]))
+	hooks.RenderScreenspaceEffects(); check.eq(#kept, 2, "and one for the next step")
+	frame(20); gen.el["made.12"].n = 3; for i = 4, 9 do gen.el["made.12"].m[i] = nil end; loose = false
+end)
+
+-- D-BOSS-509: the picture behind Xigbar's shots, moved; the strips of his Break; Xaldin's rings on the floor
+check.run("moved pieces: each point is asked for once; who shows the picture as it is keeps none; over everything; a shot never takes the place of the large glass", function()
+	local S = require("kh2sora.core.smear") loose = true
+	local f = { [1] = { i = { 1, 2, 3, 3, 2, 1 }, a = { 1, 1, 1 }, v = { 0, 0, 0, 10, 0, 0, 0, 10, 0 } } }
+	local function el(s, bits) return { n = 4, s = s, f = f, m = { [1] = { { 1, 0, 0, 100, 1, 1, 60, 0, { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, false, bits } } } } end
+	gen.el["made.20"], gen.el["made.21"], gen.el["made.22"] = el(1, S.ACROSS), el(2, S.LIES + S.NOW), el(1, S.LIES + S.OVER)
+	for _, n in ipairs({ "made.20", "made.22" }) do gen.el[n].m[2] = gen.el[n].m[1] end
+	local asked, was, z, noz = 0, VM.ToScreen, {}, nil
+	VM.ToScreen = function(s) asked = asked + 1 return was(s) end
+	local camz = cam.IgnoreZ cam.IgnoreZ = function(v) z[#z + 1] = tostring(v) end
+	kept = {} KH2Sora.Smear("made.21", now, at) hooks.RenderScreenspaceEffects() check.eq(#kept, 0) draw() check.eq(#drawn, 1) check.eq(drawn[1], 2) check.eq(asked, 3) check.eq(copies, 1) check.eq(#z, 0)
+	frame(10) KH2Sora.Smear("made.22", now, at) hooks.PreDrawEffects() check.eq(#kept, 1) frame(2) draw() check.eq(used.name, "kh2sora_smear_last") check.eq(table.concat(z, " "), "true false")
+	frame(10) gen.el["made.12"].n = 60 KH2Sora.Smear("made.12", now, at) for _ = 1, 12 do KH2Sora.Smear("made.20", now, at) end
+	draw() check.eq(#drawn, 2 + 7, "the oldest shots go, the glass stays") check.eq(#logs, 0, tostring(logs[1]))
+	asked = 0 f[1].v = {} for i = 1, 3 * 300 do f[1].v[i], f[1].a[math.ceil(i / 3)] = 1, 1 end draw() check.eq(asked, 2 * 3 + 3 * 300, "never more than so many points a picture")
+	VM.ToScreen, cam.IgnoreZ = was, camz frame(200) loose = false gen.el["made.12"].n = 3
+end)
+
+-- draw1 of the review: every piece asked all of them for their place, twice: with eight at once 150 asks and 500 Vectors a picture
+check.run("each place is asked for once a picture, however many pieces of glass there are, and again in the next one", function()
+	loose = true local g, n, all, made, V = gen.el["made.12"], 0, {}, 0, _G.Vector g.n = 9 for i = 1, 9 do g.m[i] = g.m[1] end
+	for i = 1, 8 do all[i] = KH2Sora.Smear("made.12", now, function() n = n + 1 return at() end) all[i].hosted, all[i].born = true, i end
+	local function glass() local rows = {} KH2Sora.GlassRows(rows) check.eq(#rows, 8) for _, r in ipairs(rows) do for _, to in ipairs({ 3, 90, math.huge }) do KH2Sora.GlassAt(r.inst.glass, to) end end end
+	kept = {}
+	for _ = 1, 4 do n = 0 hooks.PostDrawTranslucentRenderables(false, false, false) glass() hooks.PreDrawEffects() hooks.RenderScreenspaceEffects() check.eq(n, 8) fnum = fnum + 1 now = now + 1 / 60 end
+	_G.Vector = function(...) made = made + 1 return V(...) end glass() _G.Vector = V
+	check.eq(made <= 8 + 5, true, "its own place, and the view: " .. made)
+	frame(20) g.n = 3 for i = 4, 9 do g.m[i] = nil end loose = false check.eq(#logs, 0, tostring(logs[1]))
+end)
+
+-- D-BOSS-565: the engine lays its own glow over the picture between PreDrawEffects and RenderScreenspaceEffects; in the kept picture it came back at each step and the ball
+-- filled up to a solid white one. The gain by brightness is the one measured in the game (HDR, bloom on; of 255)
+local GAIN = { { 0, 0.5 }, { 32, 0.8 }, { 64, 1.7 }, { 96, 3.3 }, { 128, 7 }, { 160, 13 }, { 192, 18 }, { 224, 19 }, { 255, 0 } }
+local function glowed(v)
+	for i = 2, #GAIN do
+		local a, b = GAIN[i - 1], GAIN[i]
+		if v <= b[1] then return math.min(255, v + a[2] + (b[2] - a[2]) * (v - a[1]) / (b[1] - a[1])) end
+	end
+	return 255
+end
+check.run("the engine's glow never comes into what glass shows: a ball stays as bright as it is, at every frame rate, with that glow or without", function()
+	loose = true local g = gen.el["made.12"] g.n = 60 for i = 1, 60 do g.m[i] = { { 7, 0, 0, 100, 1, 1, 120, 0, { 0, 0, 0, 10, 0, 0, 0, 10, 0 } } } end
+	local copy, begin, scr, texs = render.CopyRenderTargetToTexture, mesh.Begin, 0, {}
+	render.CopyRenderTargetToTexture = function(t) texs[t] = scr copy(t) end
+	mesh.Begin = function(...) if used.name == "kh2sora_smear_last" then scr = texs[used.tex] end begin(...) end -- (the ball is all that is there: what it shows is what is seen)
+	for _, fps in ipairs({ 30, 60, 144 }) do
+		for _, glow in ipairs({ true, false }) do
+			kept = {} KH2Sora.Smear("made.12", now, at)
+			local top = 0
+			for i = 1, fps do
+				if i - 1 < fps / 30 - 1e-6 then scr = 150 end -- the light in it in its first step
+				draw() local seen = scr
+				if glow then scr = glowed(scr) end
+				hooks.RenderScreenspaceEffects() top = math.max(top, seen) now = now + 1 / fps
+			end
+			check.eq(top, 150, fps .. " " .. tostring(glow)) check.eq(#kept >= 28 and #kept <= 31, true, "one a step: " .. #kept)
+			frame(150)
+		end
+	end
+	render.CopyRenderTargetToTexture, mesh.Begin = copy, begin
+	g.n = 3 for i = 4, 60 do g.m[i] = nil end loose = false check.eq(#logs, 0, tostring(logs[1]))
+end)
+check.run("the script's picture is laid into what glass shows by itself, not the screen with the engine's glow; who draws later in PreDrawEffects comes in too", function()
+	loose = true local g = gen.el["made.12"] kept, whole = {}, 0
+	local to, painted = {}, {}
+	render.PushRenderTarget = function(t) to[#to + 1] = t end render.PopRenderTarget = function() to[#to] = nil end
+	local function paint() painted[#painted + 1] = to[#to] or "screen" end
+	KH2Sora.Smear("made.12", now, at) draw() check.eq(#kept, 1) KH2Sora.SmearMore() check.eq(#kept, 2, "with what came after it") check.eq(kept[2], kept[1])
+	hooks.RenderScreenspaceEffects() KH2Sora.SmearAgain(paint) check.eq(#kept, 2, "no copy of the screen") check.eq(#painted, 1) check.eq(painted[1], kept[1]) check.eq(#to, 0)
+	KH2Sora.SmearAgain(paint) check.eq(#painted, 1, "once") KH2Sora.SmearMore() check.eq(#kept, 2, "that late no more")
+	now = now + 1 / 120 draw() KH2Sora.SmearMore() KH2Sora.SmearAgain(paint) check.eq(#kept .. #painted, "21", "the same step: nothing")
+	frame(2) draw() check.eq(#kept, 3) fnum = fnum + 1 KH2Sora.SmearMore() KH2Sora.SmearAgain(paint) check.eq(#kept .. #painted, "31", "nor in the next picture")
+	frame(2) draw() local ok = pcall(KH2Sora.SmearAgain, function() error("x", 0) end) check.eq(ok, false) check.eq(#to, 0, "put back all the same")
+	frame(20) loose = false check.eq(#logs, 0, tostring(logs[1]))
+end)
+
+-- D-BOSS-665: after Xigbar's storm the ball was a small glow, in KH2 it is solid white: the white that goes lay over our screen alone
+check.run("the white of a hold is laid into what glass shows, beside the script's picture; not into the older lenses'", function()
+	loose = true kept, whole = {}, 0
+	local to, painted = {}, {}
+	render.PushRenderTarget = function(t) to[#to + 1] = t end render.PopRenderTarget = function() to[#to] = nil end
+	local function paint() painted[#painted + 1] = to[#to] or "screen" end
+	KH2Sora.Smear("made.12", now, at) draw() KH2Sora.SmearWhite(paint) check.eq(#painted, 1) check.eq(painted[1], kept[1], "alone")
+	frame(2) draw() KH2Sora.SmearAgain(paint) KH2Sora.SmearWhite(paint) check.eq(#painted, 3, "both") check.eq(painted[3], painted[2]) check.eq(painted[3] ~= painted[1], true, "this step's")
+	fnum = fnum + 1 KH2Sora.SmearWhite(paint) check.eq(#painted, 3, "not in the next picture")
+	frame(20) painted = {} KH2Sora.Smear("sora.110", now, at) KH2Sora.Smear("sora.1", now, at) draw() hooks.RenderScreenspaceEffects() KH2Sora.SmearWhite(paint) check.eq(#painted, 0) frame(20)
+	loose = false check.eq(#logs, 0, tostring(logs[1]))
+end)
+
+-- D-BOSS-523: a copy brings the screen's alpha along and it counted in the blending: while the white was thin the ball was not seen (PC)
+check.run("what a piece of glass shows is whole, whatever alpha the screen has; the older lenses' copies stay as they were", function()
+	loose = true local g = gen.el["made.12"] kept, whole = {}, 0
+	KH2Sora.Smear("made.12", now, at) draw() check.eq(copies, 1) check.eq(#kept, 1) check.eq(whole, 2, "the picture as it is now, and the kept one") check.eq(alpha, false) check.eq(mix, nil, "all put back")
+	render.PushRenderTarget, render.PopRenderTarget = function() end, function() end KH2Sora.SmearAgain(function() end) check.eq(#kept, 1) check.eq(whole, 3, "and the one with the white")
+	frame(2) draw() check.eq(whole, 4, "only the next step's") frame(20)
+	kept, whole = {}, 0 KH2Sora.Smear("sora.110", now, at) KH2Sora.Smear("sora.1", now, at) draw() hooks.RenderScreenspaceEffects() check.eq(#kept, 1) KH2Sora.SmearAgain() check.eq(whole, 0) frame(20)
+	KH2Sora.Smear("sora.110", now, at) KH2Sora.Smear("made.12", now, at) draw() check.eq(copies, 2, "the disc's, then a whole one") check.eq(whole, 2) frame(20)
+	g.n = 3 loose = false check.eq(#logs, 0, tostring(logs[1]))
+end)
+
+-- D-BOSS-528: with all glass before the pictures the flash of a warp was added once more each step: a white ball
+check.run("the glass of a boss's effect is drawn in KH2's order: over what lies under it in the file, under the rest", function()
+	loose = true
+	local p = { 7, 0, 0, 100, 1, 1, 120, 0, { 0, 0, 0, 10, 0, 0, 0, 10, 0 } }
+	gen.el["made.30"] = { n = 3, m = { [1] = { p, p, p } }, u = { [1] = { 0, 6, 30 } }, f = { [7] = { i = { 1, 2, 3 }, a = { 1, 1, 1 } } } }
+	local l = KH2Sora.Smear("made.30", now, at) check.eq(l.hosted, nil) draw() check.eq(#drawn, 3, "nobody's: as before") frame(10)
+	l = KH2Sora.Smear("made.30", now, at) l.hosted = true
+	local own = { inst = { glass = l, key = 200, born = 5 } }
+	draw() check.eq(#drawn, 0, "not in this file's own hook, whose place among the others nobody knows")
+	local rows = { own } KH2Sora.GlassRows(rows) check.eq(#rows, 1) check.eq(#drawn, 0)
+	KH2Sora.GlassAt(l, 3) check.eq(#drawn, 1, "what has nothing under it") KH2Sora.GlassAt(l, 18) check.eq(#drawn, 2)
+	KH2Sora.GlassAt(l, 18) check.eq(#drawn, 2, "once") KH2Sora.GlassAt(l, math.huge) check.eq(#drawn, 3)
+	-- its element has no picture (Xaldin's 11) or it is over: a row of its own, by KH2's order: 200 u ahead, begun at 5
+	l.born = 5 local function other(key, born) return { inst = { key = key, born = born } } end
+	rows = { other(300, 9), other(200, 4), other(200, 6), other(100, 1) } KH2Sora.GlassRows(rows)
+	check.eq(#rows, 5) check.eq(rows[3].inst.glass, l) check.eq(#rows[3].frame_data.batches, 0) drawn = {} KH2Sora.GlassAt(l, math.huge) check.eq(#drawn, 3)
+	drawn, target, rows = {}, {}, {} KH2Sora.GlassRows(rows) target = nil KH2Sora.GlassAt(l, math.huge) check.eq(#drawn + #rows, 0, "not in the water's picture")
+	conv = 0 KH2Sora.GlassRows(rows) KH2Sora.GlassAt(l, math.huge) conv = 1 check.eq(#drawn + #rows, 0)
+	frame(10) loose = false check.eq(#logs, 0, tostring(logs[1]))
+end)
+
+-- D-BOSS-524: the lines of his Break lie over its grain (FOOTAGE ps 3951.30), which is an effect of the same hook as ours
+check.run("what nothing hides is drawn after every effect of the picture", function()
+	local S = require("kh2sora.core.smear") loose = true
+	local m = { 1, 0, 0, 100, 1, 1, 60, 0, { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, false, S.LIES + S.OVER }
+	local n = { 1, 0, 0, 100, 1, 1, 60, 0, { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, false, S.LIES }
+	gen.el["made.23"] = { n = 2, s = 1, f = { [1] = { i = { 1, 2, 3 }, a = { 1, 1, 1 }, v = { 0, 0, 0, 10, 0, 0, 0, 10, 0 } } }, m = { [1] = { m, n } } }
+	KH2Sora.Smear("made.23", now, at) drawn = {}
+	hooks.PostDrawTranslucentRenderables(false, false, false) check.eq(#drawn, 1) hooks.PreDrawEffects() check.eq(#drawn, 2)
+	hooks.PreDrawEffects() check.eq(#drawn, 2, "once a picture") frame(20) draw() check.eq(#drawn, 0) check.eq(#logs, 0, tostring(logs[1])) loose = false
+end)
+
+-- They stand at the eye itself, not in front of it (cl_bossfx.lua eyeIn): that counted as out of sight, no picture was kept and they showed the grain they lie on (measured: 324 of 324)
+check.run("what stands at the eye shows the picture of the step before as well", function()
+	local S = require("kh2sora.core.smear") loose = true
+	local m = { 1, 0, 0, 100, 1, 1, 60, 0, { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, false, S.LIES + S.OVER }
+	gen.el["made.24"] = { n = 3, s = 1, f = { [1] = { i = { 1, 2, 3 }, a = { 1, 1, 1 }, v = { 0, 0, 0, 10, 0, 0, 0, 10, 0 } } }, m = { { m }, { m }, { m } } }
+	kept = {} KH2Sora.Smear("made.24", now, function() local _, axes, yaw = at() return EyePos(), axes, yaw end)
+	draw() hooks.RenderScreenspaceEffects() check.eq(#kept, 1, "one is kept for it") frame(2) drawn = {}
+	hooks.PostDrawTranslucentRenderables(false, false, false) hooks.PreDrawEffects() check.eq(#drawn, 1) check.eq(used.name, "kh2sora_smear_last") check.eq(used.tex, kept[1])
+	frame(20) check.eq(#logs, 0, tostring(logs[1])) loose = false
 end)
 
 -- D-BOSS-270: PPP 145, the dash of Sephiroth's Flash: a soft disc that shows the picture of the step before where it is (EXE, setPrevFrameTex)
@@ -149,6 +325,29 @@ check.run("the map's exposure does not touch the picture that is drawn again (it
 	KH2Sora.Smear("sora.110", now, at); draw(); check.eq(#drawn, 1); check.eq(during.x == 1 and during.y == 1 and during.z == 1, true); check.eq(scale, "map", "put back")
 	render.SetMaterial = function() error("made up") end; draw(); check.eq(scale, "map", "after an error too"); check.eq(#logs, 1); logs = {}
 	render.SetMaterial, render.GetToneMappingScaleLinear = sm, nil; frame(10)
+end)
+
+-- D-BOSS-504, 509: in the middle of the 3D picture what the engine names is what it draws with, and the weapon in the hand still comes: there it goes back, never a 1 left.
+-- At the end of the picture (the glow, the HUD), where the name is wrong, none of these passes runs
+check.run("moved pieces and glass: under no exposure, the engine's own after them; nothing of theirs at the picture's end", function()
+	frame(100); local scale, during = "map", {}
+	render.GetToneMappingScaleLinear, render.SetToneMappingScaleLinear = function() return scale end, function(v) scale = v end
+	local sm = render.SetMaterial; render.SetMaterial = function(m) during[#during + 1] = type(scale) == "table" and scale.x or scale; sm(m) end
+	local f = { [1] = { i = { 1, 2, 3 }, a = { 1, 1, 1 }, v = { 0, 0, 0, 10, 0, 0, 0, 10, 0 } } }
+	loose = true
+	for _, m in ipairs({ false, 1, 3, 5, 8 }) do -- the glass's older form; lying; as it is now; over everything; across
+		local piece = { 1, 0, 0, 100, 1, 1, 60, 0, { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, false, m or nil }
+		gen.el["made.tone"] = { n = 4, s = m and 1 or nil, f = f, m = { { piece }, { piece } } }
+		KH2Sora.Smear("made.tone", now, at); hooks.RenderScreenspaceEffects(); frame(2); during = {}
+		drawn = {}; hooks.PostDrawTranslucentRenderables(false, false, false)
+		if m == 5 then -- over everything: at the picture's end, and there the exposure stays 1 for what comes next
+			check.eq(#drawn, 0); check.eq(scale, "map"); hooks.PreDrawEffects(); check.eq(type(scale), "table"); check.eq(scale.x, 1); scale = "map"
+		end
+		check.eq(#drawn > 0 and #during > 0, true, "drawn " .. tostring(m)); for _, v in ipairs(during) do check.eq(v, 1, m) end
+		check.eq(scale, "map", "given back " .. tostring(m)); drawn = {}; hooks.PreDrawEffects(); check.eq(#drawn, 0); check.eq(scale, "map"); frame(30)
+	end
+	check.eq(hooks.PostDrawEffects, nil); KH2Sora.Smear("made.tone", now, at); hooks.RenderScreenspaceEffects(); check.eq(scale, "map", "only copies there"); check.eq(#logs, 0, tostring(logs[1]))
+	render.SetMaterial, render.GetToneMappingScaleLinear = sm, nil; loose = false; frame(30)
 end)
 
 check.run("one that goes on is never pushed out by others, and only hidden while the switch is off", function()

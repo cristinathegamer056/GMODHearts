@@ -66,7 +66,7 @@ _G.player = { GetAll = function()
 end }
 
 local function matrix(x, y, z, bone)
-	return { GetTranslation = function() return Vector(x, y, z) end, bone = bone }
+	return { GetField = function(_, r, c) assert(c == 4) return r == 1 and x or r == 2 and y or z end, GetTranslation = function() return Vector(x, y, z) end, bone = bone }
 end
 local function model(path, bones)
 	local m = { path = path, bones = bones, pos = Vector(0, 0, 0), yaw = 0 }
@@ -218,7 +218,7 @@ local function load(o)
 			draw = function(l)
 				drawn = {}
 				for i, f in ipairs(l) do
-					drawn[i] = { elem = f.elem, frame = f.frame, pos = f.pos, alpha = f.alpha, owner = f.inst.owner, scale = f.scale, basis = f.inst.basis,
+					drawn[i] = { elem = f.elem, frame = f.frame, pos = f.pos, alpha = f.alpha, color = f.inst.color, owner = f.inst.owner, scale = f.scale, basis = f.inst.basis,
 						tail = f.inst.e == elems["bex390.1~60"], over = f.inst.over == true, ord = f.inst.ord }
 				end
 				inOrder = {}
@@ -271,6 +271,15 @@ check.run("a record starts on the drawn frame its time is reached, on his bone; 
 	frame(11 + 6 / 60); check.eq(drawn[1].frame, 6); check.eq(drawn[1].pos.z, 300, "it follows")
 end)
 
+check.run("set_color: what is drawn carries it from its KH2 frame on", function()
+	load()
+	local e = boss(1, "roxas")
+	frame(10)
+	KH2Sora.BossFxEvents(e, { rec("bind", 5, 11, { id = 1 }), rec("set_color", 5, 11.5, { x = 1, y = 0, z = 0.5, w = 1 }) })
+	frame(11.4); check.eq(drawn[1].color, nil)
+	frame(11.6); check.eq(table.concat(drawn[1].color, " "), "1 0 0.5 1")
+end)
+
 check.run("loop_end plays the recorded tail, then it is gone; kill is at once; fade lowers the alpha", function()
 	load()
 	local e = boss(1, "roxas")
@@ -299,6 +308,35 @@ check.run("his Keyblade ribbons 19 / 20 draw as recorded elements on bones 96 / 
 		check.eq(d.x.x, b, "turned by its bone"); check.eq(d.y.y, -b); check.eq(d.z.z, -b)
 	end
 	check.eq(drawn[1].pos.z, 96); check.eq(drawn[2].pos.z, 107); check.eq(drawn[1].scale, 1); check.eq(drawn[2].scale, 1)
+end)
+
+check.run("a loop ended in the frame it starts in is drawn from the recording of that (D-BOSS-507)", function()
+	load({ before = function()
+		element("bex390.1~0", 27)
+		IDX.boss.roxas.born = { [1] = { "bex390.1~0", 27 } }
+	end })
+	local e = boss(1, "roxas")
+	frame(10)
+	KH2Sora.BossFxEvents(e, { rec("bind", 1, 11, { id = 1 }), rec("loop_end", 1, 11) })
+	frame(11 + 5 / 60); check.eq(names(), "bex390.1~0"); check.near(drawn[1].frame, 5, 1e-3)
+	frame(11 + 28 / 60); check.eq(#drawn, 0)
+	KH2Sora.BossFxEvents(e, { rec("bind", 2, 12, { id = 1 }), rec("loop_end", 2, 13) })
+	frame(13.05); check.eq(names(), "bex390.1~60")
+end)
+
+check.run("a loop goes round where the build says its picture comes again (D-BOSS-520)", function()
+	for _, turn in ipairs({ false, 25 }) do
+		load({ before = function() IDX.boss.roxas.turn = turn and { [1] = turn } or nil end })
+		local e = boss(1, "roxas")
+		frame(10)
+		KH2Sora.BossFxEvents(e, { rec("bind", 1, 11, { id = 1 }) })
+		local seen = {}
+		for i = 0, 200 do frame(11 + i / 60) seen[i] = math.floor(drawn[1] and drawn[1].frame + 0.5 or -1) end
+		local top = 0 for i = 0, 200 do top = math.max(top, seen[i]) end
+		local back for i = 1, 200 do if seen[i] < seen[i - 1] then back = seen[i - 1] - seen[i] + 1 break end end
+		check.eq(top > 25, true) check.eq(back, turn or 40, "back by one round")
+	end
+	IDX.boss.roxas.turn = nil
 end)
 
 check.run("his second part made again: its bones are found on the new one", function()
@@ -591,6 +629,20 @@ check.run("ribbons: 19 on b096 in the light colours, 20 on b107 (the second part
 	second.b107[1] = 0
 end)
 
+check.run("ribbons: in a new boss's fight they lie in the one list by how far the blade is, at a published one's after all of his (D-BOSS-570)", function()
+	local ONE = require("kh2sora.core.bossgen").ONE_LIST
+	for _, one in ipairs({ true, false }) do
+		load({ before = ribbons }) ONE.roxas = one or nil
+		local e = boss(1, "roxas") frame(10) eye = { -200, 0, 100, 0 }
+		KH2Sora.FxGives = { fx = function() return { { elem = "sora.901", pos = Vector(500, 0, 0), inst = { ord = 90 } }, { elem = "sora.902", pos = Vector(-150, 0, 0), inst = { ord = 91 } } } end }
+		KH2Sora.BossFxEvents(e, { rec("bind", 1, 11, { id = 19 }), rec("bind", 2, 11, { id = 20 }) })
+		local got local draw = KH2Sora.FX.draw KH2Sora.FX.draw = function(l) got = {} for i, f in ipairs(l) do got[i] = f.band and #f.band.v > 0 and "ribbon" or f.elem end end
+		for i = 0, 20 do got = nil frame(11 + i / 60) end
+		check.eq(got and table.concat(got, " ") or "", one and "sora.901 ribbon ribbon sora.902" or "") check.eq(#bands, one and 0 or 2)
+		KH2Sora.FX.draw = draw
+	end
+	ONE.roxas = nil
+end)
 check.run("ribbons: an effect of more than its ribbon (the Dancer's 4, 5, 6) shows both", function()
 	load({ before = function() local el = IDX.boss.roxas.el[19] ribbons() IDX.boss.roxas.el[19] = el end })
 	local e = boss(1, "roxas")
@@ -1341,7 +1393,7 @@ check.run("a weapon of his draws its own effects on its own bones, its ribbon, a
 	table.remove(KH2Sora.Bosses); e.kh2sora_boss, e.kh2sora_ally = nil, true; KH2Sora.BossAdd(e)
 	e.GetMHide = function() return 0 end
 	e.LookupBone = function(_, n) return n == "b002" and 7 or nil end
-	e.GetBoneMatrix = function(s) return { bone = 7, GetTranslation = function() return Vector(s.gx, 0, 60) end } end
+	e.GetBoneMatrix = function(s) return { bone = 7, GetField = function(_, r) return r == 1 and s.gx or r == 2 and 0 or 60 end, GetTranslation = function() return Vector(s.gx, 0, 60) end } end
 	e.gx = 0
 	frame(10)
 	KH2Sora.BossFxEvents(e, { rec("bind", 1, 11, { id = 5 }), rec("bind", 2, 11, { id = 10 }), rec("hit", 0, 11, { id = 1, ent = 1, x = 0, y = 0, z = 40, yaw = 0 }) })
@@ -1417,6 +1469,22 @@ check.run("his hits show on the struck fighter, on every client, where that one 
 	load(); e = boss(1, "roxas"); a = fighter(11, e); frame(10)
 	KH2Sora.BossFxEvents(e, { rec("hit", 0, 11, { id = 3, ent = 11, x = 0, y = 0, z = 0, yaw = 0 }) })
 	frame(11.1); check.eq(#drawn, 0)
+end)
+
+check.run("D-BOSS-567: a shot that met the map: the floor's or the wall's element at that place of his ring, turned to it; a build without it: nothing", function()
+	load(); local e = boss(1, "roxas"); IDX.boss.roxas.hit_floor, IDX.boss.roxas.hit_wall = { [2] = 71 }, { [2] = 9 }; frame(10)
+	local function met(t, id, rx, ry, floor) return rec("hit_bg", 0, t, { id = id, x = 100, y = -50, z = 200, rx = rx, ry = ry, floor = floor }) end
+	KH2Sora.BossFxEvents(e, { met(11, 2, 64, 0, true), met(11, 3, 64, 0, true) })
+	frame(11.05); check.eq(names(), "bex390.71")
+	local R = require("kh2sora.core.ring")
+	local at = Vector(R.to_gmod({ x = e:GetRingX(), y = e:GetRingY(), z = e:GetRingZ() }, 100, -50, 200))
+	check.near(drawn[1].pos.x, at.x, 1e-3); check.near(drawn[1].pos.y, at.y, 1e-3); check.near(drawn[1].pos.z, at.z, 1e-3)
+	local flat = drawn[1].basis
+	load(); e = boss(1, "roxas"); IDX.boss.roxas.hit_wall = { [2] = 71 }; frame(10)
+	KH2Sora.BossFxEvents(e, { met(11, 2, 0, 0, false), met(11, 2, 64, 0, true) })
+	frame(11.05); check.eq(names(), "bex390.71", "only the wall's")
+	if flat and drawn[1].basis then check.near(flat.z.x * drawn[1].basis.z.x + flat.z.y * drawn[1].basis.z.y + flat.z.z * drawn[1].basis.z.z, 0, 1e-3, "a quarter turn") end
+	load(); e = boss(1, "roxas"); frame(10); KH2Sora.BossFxEvents(e, { met(11, 2, 0, 0, false) }); frame(11.05); check.eq(#drawn, 0)
 end)
 
 check.run("the blow that ends the fight: he goes at once, what it shows plays out; nothing else of his does", function()
@@ -1756,6 +1824,16 @@ check.run("a fighter his fire hits burns: on his middle, he takes it along, one 
 	e = axel({ more = MORE }); fighter(11, e); frame(10); KH2Sora.BossFxEvents(e, { hit(2, 11, 11) }); frame(11.1); check.eq(#drawn, 0, "a build from before")
 end)
 
+-- D-BOSS-560: Larxene's shock (element 18) names 0x4009, which was not known here: it hung on his feet
+check.run("what a struck fighter's body shows hangs on the middle its bone word names: 0x4001 85 cm up, 0x4009 105, 0x4000 his place", function()
+	for word, up in pairs({ [0x4001] = 85, [0x4009] = 105, [0x4000] = 0 }) do
+		local r = {} for k, v in pairs(MORE[6]) do r[k] = v end r.bone = word
+		local e = axel({ more = { [6] = r } }); IDX.boss.axel.hit_body = { [2] = 6 }
+		fighter(11, e); frame(10); KH2Sora.BossFxEvents(e, { rec("hit", 0, 11, { id = 2, ent = 11, x = 3, y = 0, z = 40, yaw = 0 }) })
+		frame(11.1); check.eq(#drawn, 1); check.near(drawn[1].pos.z, up / K, 1e-6, "0x" .. string.format("%x", word))
+	end
+end)
+
 check.run("the heat over the burning floor (element 12, no picture of its own) is before this player's camera, while he is in the ring and it burns", function()
 	local e = axel({ more = { [12] = row(true, 40, 30, false, 0, 0x20000) } }); e.nw.FloorT0 = 80; me = fighter(11, e)
 	local asked = {}
@@ -1768,6 +1846,69 @@ check.run("the heat over the burning floor (element 12, no picture of its own) i
 	check.near(axes.z.y, 1, 1e-6); check.near(axes.y.z, 1, 1e-6); check.near(axes.x.x, -1, 1e-6); check.eq(s.on(), true)
 	eye[1] = 1000 + 700; check.eq((s.where()), nil, "from outside of the ring: not"); eye[1] = 1100
 	frame(100.5); e.nw.FloorT0 = 0; frame(101); frame(101 + 40 / 60); check.eq(s.on(), false, "the fire is out")
+end)
+
+check.run("D-BOSS-528: the glass of his effects is asked for before his pictures, also when none is drawn, and each picture knows its own", function()
+	load()
+	local e, order, l = boss(1, "roxas"), {}, nil
+	KH2Sora.Smear = function() l = {} return l end
+	KH2Sora.GlassRows = function(rows) order[#order + 1] = "glass" .. #rows end
+	local draw = KH2Sora.FX.draw; KH2Sora.FX.draw = function(r) order[#order + 1] = "his"; check.eq(r[1].inst.glass, l); draw(r) end
+	frame(10); check.eq(table.concat(order, " "), "glass0"); order = {}
+	KH2Sora.BossFxEvents(e, { rec("bind", 1, 11, { id = 1 }) })
+	frame(12); check.eq(table.concat(order, " "), "glass1 his"); check.eq(l.hosted, true)
+	KH2Sora.Smear, KH2Sora.GlassRows, KH2Sora.FX.draw = nil, nil, draw
+end)
+
+-- D-BOSS-570: KH2 has one list for all (EXE); two lists laid the light of a blow behind the glass over it
+check.run("Sora's effects and spells lie among a new boss's by how far they are, whichever hook comes first, once a picture; a published boss's fight keeps two lists", function()
+	local ONE = require("kh2sora.core.bossgen").ONE_LIST
+	for _, n in ipairs({ "saix", "xaldin", "xigbar", "larxene" }) do check.eq(ONE[n], true, n) end
+	for _, n in ipairs({ "roxas", "axel", "sephiroth" }) do check.eq(ONE[n], nil, n) end
+	for _, one in ipairs({ true, false }) do
+		load() ONE.roxas = one or nil eye = { -200, 0, 100, 0 }
+		local e, times, gave = boss(1, "roxas"), {}, {}
+		local draw = KH2Sora.FX.draw KH2Sora.FX.draw = function(l) times[#times + 1] = #l draw(l) end
+		local function give(who, xs) return function()
+			if gave[who] == frameNo then return nil end
+			gave[who] = frameNo
+			local t = {} for i, x in ipairs(xs) do t[i] = { elem = who .. ".90" .. i, pos = Vector(x, 0, 0), inst = { ord = 50 + i, view = x == 7 or nil } } end
+			return t
+		end end
+		KH2Sora.FxGives = { fx = give("sora", { 50, -100, 7 }), magic = give("spell", { 10 }) }
+		frame(10) check.eq(#times, 0, "nothing of his: the others draw their own") check.eq(gave.sora, nil)
+		KH2Sora.BossFxEvents(e, { rec("bind", 1, 11, { id = 1 }) }) frame(12)
+		check.eq(table.concat(inOrder, " "), one and "901 901 1 902 903" or "1", "the camera's own last") check.eq(gave.sora == frameNo, one)
+		for _, fps in ipairs({ 30, 60, 144 }) do for i = 1, 6 do -- every picture, whoever is first
+			now, frameNo, times = now + 1 / fps, frameNo + 1, {} if i % 2 == 0 then KH2Sora.BossFxFirst() end hooks["PostDrawTranslucentRenderables/kh2sora_bossfx"](false, false, false)
+			check.eq(#times, 1) check.eq(table.concat(inOrder, " "), one and "901 901 1 902 903" or "1", fps)
+		end end
+		-- Sora's hook before ours
+		local hook_ = hooks["PostDrawTranslucentRenderables/kh2sora_bossfx"]
+		frameNo, times = frameNo + 1, {} KH2Sora.BossFxFirst() check.eq(#times, one and 1 or 0) KH2Sora.BossFxFirst() hook_(false, false, false) check.eq(#times, 1, "once")
+		check.eq(#inOrder, one and 5 or 1) KH2Sora.BossFxFirst() check.eq(#times, 1, "ours is through")
+		frameNo, times = frameNo + 1, {} hook_(false, false, false) check.eq(#times, 1)
+		-- a second pass of the same picture, and the water's: as before, without the others'
+		hook_(false, false, false) check.eq(#times, 2)
+		target = { "_rt_WaterRefraction", 512, 512 } frameNo, times = frameNo + 1, {} KH2Sora.BossFxFirst() check.eq(#times, 0) target = nil
+		KH2Sora.FxGives = nil frameNo = frameNo + 1 hook_(false, false, false) check.eq(#inOrder, 1, "nobody gives") KH2Sora.FX.draw = draw
+	end
+	ONE.roxas = nil
+end)
+
+-- D-BOSS-566: Xigbar's 48 / 49, Xaldin's 105: the light stays where the bone was (flag 2, delay 1), the glass of the same element went on with the bone and left out its offset
+check.run("the glass of an element stands where its light stands: his bone goes on, his warp takes neither along; the element's own offset is in both", function()
+	local r = row(false, 40, nil, true, 120, 7); r.off = { -19, 0, 0 }
+	local e, l, where = axel({ more = { [6] = r } }), nil, nil
+	KH2Sora.Smear = function(_, _, w) where, l = w, { e = { m = {} } } return l end
+	frame(10); KH2Sora.BossFxEvents(e, { rec("bind", 1, 11, { id = 6 }) })
+	e:jump(11 + 10 / 60, 0, 0, 300, 90)
+	for _, g in ipairs({ 1, 5, 20 }) do
+		frame(11 + g / 60); check.eq(#drawn, 1); local d, p, axes = drawn[1], where()
+		for _, k in ipairs({ "x", "y", "z" }) do check.near(p[k], d.pos[k], 1e-6, g .. k); check.near(axes.x[k], d.basis.x[k], 1e-6, g .. " axis " .. k) end
+	end
+	l.e.m = nil; local p = where(); check.eq(math.abs(p.x - drawn[1].pos.x) > 100, true, "an afterimage (Sephiroth's) goes with him as before")
+	KH2Sora.Smear = nil
 end)
 
 check.run("Task 15, fix round 1: the wall's near side is asked for after all his effects, once a picture, also when he has none; not in the sky and depth passes", function()
@@ -1836,4 +1977,99 @@ check.run("feathers: his own element, begun when it is asked for, once, as old a
 	-- his end scene, from 13 on: 20 GFR old already, and it stands
 	KH2Sora.BossFxEvents(e, { rec("death", 3, 13, { id = 0 }) }); give = 13 - 20 / 60; frame(13.01); check.eq(asked[#asked][2], 13)
 	frame(13 + 50 / 60); local d; for _, x in ipairs(drawn) do if x.elem == "bex390.72" then d = x end end; check.eq(d.frame, 20); EL[72].bone = 44
+end)
+
+-- org4 lane W: what his script makes (Saix's claymore) has effects of its own file in his pack, and holds of its own
+check.run("another body of his: its own effect by the same number, and its hold's effects on the held player", function()
+	load({ before = function()
+		element("bex390c.1", 60)
+		IDX.boss.roxas.kin = { claymore = { el = { [1] = "bex390c.1" }, cap = { [252] = { { 0, 1 } } } } }
+		GENS.roxas.kin = { claymore = { motions = { [0] = { len = 100, loop_top = 0 } }, el = { [1] = EL[1] }, captures = {} } }
+		present["models/kh2sora/boss/roxas_claymore.mdl"] = true
+	end })
+	local a, b = boss(1, "roxas"), boss(2, "roxas_claymore")
+	b.GetBodyNo = function() return 1 end
+	local p = fighter(11, a)
+	real(20)
+	KH2Sora.BossFxEvents(b, { rec("bind", 1, 20, { id = 1 }) }); real(20.1)
+	check.eq(#drawn, 1); check.eq(drawn[1].elem, "bex390c.1")
+	KH2Sora.BossFxEvents(b, { rec("kill", 1, 20.1) })
+	hold(p, 252, 40, 20.5); p.nw2.kh2sora_capseq = "roxas_claymore_cap252"
+	real(20.5); real(20.6)
+	local n = 0
+	for _, d in ipairs(drawn) do if d.owner == p then n = n + 1; check.eq(d.elem, "bex390c.1") end end
+	check.eq(n, 1)
+end)
+
+check.run("the rays at the end of Larxene's Merge hang on the camera and are tied to her (flags 0x20061): on the screen of whom she holds, whichever of her bodies has them; an untied one is not (Axel's 12)", function()
+	for _, from in ipairs({ 1, 2 }) do
+		local e = axel({ more = { [55] = row(false, 60, nil, true, 0, 0x20061), [52] = row(false, 60, nil, false, 0, 0x20000) } })
+		local other, far = boss(2, "axel"), boss(3, "axel") other.space = e.space -- (all bodies of a fight have one ring)
+		local held, free_ = fighter(11, e), fighter(12, e)
+		local by = from == 1 and e or other
+		hold(held, 252, 210, 9)
+		for _, who in ipairs({ held, free_ }) do me = who
+			eye = { 1200, 300, 50, 90 }
+			frame(10); KH2Sora.BossFxEvents(by, { rec("bind", 5, 11, { id = 55 }), rec("bind", 6, 11, { id = 52 }) }); KH2Sora.BossFxEvents(far, { rec("bind", 7, 11, { id = 55 }) }); frame(11.2)
+			check.eq(names(), who == held and "bex110.55" or "", from)
+			if who == held then check.near(drawn[1].pos.x, 1200, 1e-6) check.near(drawn[1].pos.y, 300, 1e-6) eye[1] = 1500 frame(11.3) check.near(drawn[1].pos.x, 1500, 1e-6, "with the camera") end
+		end
+	end
+end)
+
+check.run("the grain in Xigbar's scope hangs on the camera (flag 0x20000, not tied to him: DATA): only on the screen that looks through it (1, 4, 8 fighters)", function()
+	for _, n in ipairs({ 1, 4, 8 }) do for id = 1, n do
+		local e = axel({ more = { [52] = row(false, 60, nil, false, 0, 0x20000) } })
+		for i = 1, n do local p = fighter(10 + i, e); if i == id then me = p end end
+		local through = id == n
+		KH2Sora.XigbarOnView = function(b) return through and b == e end
+		eye = { 1200, 300, 50, 90 }
+		frame(10); KH2Sora.BossFxEvents(e, { rec("bind", 5, 11, { id = 52 }) }); frame(11.2)
+		check.eq(names(), id == n and "bex110.52" or "")
+		if id == n then
+			local d = drawn[1]; check.near(d.pos.x, 1200, 1e-6); check.near(d.pos.y, 300, 1e-6); check.near(d.basis.x.x, -1, 1e-6); check.near(d.basis.z.y, 1, 1e-6, "its recording has z ahead (54 cm), as it is not tied")
+			eye[1] = 1500; frame(11.3); check.near(drawn[1].pos.x, 1500, 1e-6, "with the camera")
+			through = false; frame(11.4); check.eq(names(), "", "his own view again")
+		end
+		KH2Sora.XigbarOnView = nil
+	end end
+end)
+
+check.run("D-BOSS-604: the cubes of his arrival lie in a pack of their own; after his finish scene they run at full speed", function()
+	load({ before = function()
+		local el = { [1] = row(false, 60, nil, false, 0, 0), [250] = row(false, 180, nil, false, 0, 0) }
+		element("bex110.1", 60); element("bossscene.0", 180)
+		IDX.packs.bex110, IDX.packs.bossscene = { file = "bex110.dat" }, { file = "bossscene.dat" }
+		IDX.boss.axel, IDX.pack_of = { pack = "bex110", el = { [1] = "bex110.1", [250] = "bossscene.0" } }, { ["bossscene.0"] = "bossscene", ["bex110.1"] = "bex110" }
+		GENS.axel = { motions = { [0] = { len = 100, loop_top = 0 } }, fx = { el = el }, scaleparts = { models = { "boss/axel" }, groups = {}, events = {}, soft = {} } }
+		present["bex110.dat"], present["bossscene.dat"], present["models/kh2sora/boss/axel.mdl"] = true, true, true
+	end })
+	local e = boss(1, "axel")
+	frame(10); frame(10.5)
+	KH2Sora.BossFxEvents(e, { rec("start_pos", 65535, 11, { id = 250, x = 0, y = 0, z = 0 }) })
+	frame(11.5); check.eq(names(), "bossscene.0"); check.eq(drawn[1].frame, 30)
+	e.GetFinish = function() return 12 end; frame(12)
+	KH2Sora.BossFxEvents(e, { rec("start_pos", 65534, 25, { id = 250, x = 0, y = 0, z = 0 }) })
+	frame(25); frame(26); check.eq(names(), "bossscene.0"); check.eq(drawn[1].frame, 60)
+end)
+
+check.run("D-BOSS-651: in his farewell nothing of the fight burns on him, for whoever sees him; a boss without one is as before", function()
+	for _, with in ipairs({ true, false }) do
+		load({ before = function()
+			local el = { [1] = row(true, 60, 20, true, 120, 0x281), [250] = row(false, 180, nil, false, 0, 0) }
+			element("bex110.1", 60); element("bossscene.0", 180)
+			IDX.packs.bex110, IDX.packs.bossscene = { file = "bex110.dat" }, { file = "bossscene.dat" }
+			IDX.boss.axel, IDX.pack_of = { pack = "bex110", el = { [0] = "bex110.1", [1] = "bex110.1", [250] = "bossscene.0" } }, { ["bossscene.0"] = "bossscene", ["bex110.1"] = "bex110" }
+			el[0] = row(true, 240, 180, true, 120, 581)
+			GENS.axel = { motions = { [0] = { len = 100, loop_top = 0 } }, fx = { el = el }, leave = with and require("lib.endcam")("leave") or nil, scaleparts = { models = { "boss/axel" }, groups = {}, events = {}, soft = {} } }
+			present["bex110.dat"], present["bossscene.dat"], present["models/kh2sora/boss/axel.mdl"] = true, true, true
+		end })
+		local e = boss(1, "axel"); local p = fighter(11, e)
+		frame(10); frame(10.5)
+		KH2Sora.BossFxEvents(e, { rec("bind", 1, 11, { id = 1 }), rec("death", 2, 12, { id = 0 }) })
+		frame(12); frame(12 + 570 / 60); check.eq(#drawn, 2, "the finish scene has them")
+		KH2Sora.BossFxEvents(e, { rec("start_pos", 65534, 12 + (577 + 40) / 60, { id = 250, x = 0, y = 0, z = 0 }) })
+		frame(12 + 578 / 60); check.eq(#drawn, with and 0 or 2)
+		frame(12 + 640 / 60); check.eq(#drawn, with and 1 or 3); check.eq(byElem()["bossscene.0"] ~= nil, true, "he goes into the cubes")
+	end
 end)

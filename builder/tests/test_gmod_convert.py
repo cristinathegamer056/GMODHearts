@@ -1034,12 +1034,14 @@ class GroundC(unittest.TestCase):   # abilities_c: Upper Slash .. Magnet Burst (
         from gmod import combatdata
         slots = gcompile.load_slots()
         spin, middle = (20, 33, 975, 2, 100, 1), (23, 30, 963, 2, 50, 1)
-        self.assertEqual(combatdata.more_windows(BAKE, "W_EX010", slots), {"a313": [spin], "a342": [middle]})
+        got = combatdata.more_windows(BAKE, "W_EX010", slots)
+        trinity = {n: got.pop(n) for n in combatdata.TRINITY_MOTIONS if n in got}   # a bake from after 2026-12-29: test_trinity.py
+        self.assertEqual(got, {"a313": [spin], "a342": [middle]})
         self.assertEqual(combatdata.more_windows(BAKE, "W_EX010_KH1F", {"a313": 656}), {"a313": [spin]})
         old, new = combatdata.build_blade(BAKE, slots), combatdata.build_blade(BAKE, slots, mset="W_EX010")
         self.assertEqual(new["a342"]["win"], [(12, 22, 963, 2, 50), middle, (36, 44, 967, 2, 100)])
         self.assertEqual(new["a313"]["win"], [(9, 20, 968, 2, 100), spin])
-        self.assertEqual({n for n in new if new[n] != old[n]}, {"a313", "a342"})
+        self.assertEqual({n for n in new if new[n] != old[n]}, {"a313", "a342"} | (set(trinity) & set(new)))
 
     @unittest.skipUnless(HAVE_BAKE, "no bake (tools/Build-KH2.ps1)")
     def test_atkp_gc(self):   # DATA 00battle atkp
@@ -1638,7 +1640,7 @@ class Air2(unittest.TestCase):   # aircombo2 task 5: the four air ability swings
         DATA P_EX100.mset + 00battle atkp of the bake, read 2026-12-14; any line here is a our notes row"""
         from gmod import combatdata
         slots = gcompile.load_slots()
-        new = combatdata.NEW_MOTIONS + combatdata.DRIVE_MOTIONS + combatdata.ABIL_A_MOTIONS + combatdata.ABIL_B_MOTIONS + combatdata.ABIL_C_MOTIONS
+        new = combatdata.NEW_MOTIONS + combatdata.DRIVE_MOTIONS + combatdata.ABIL_A_MOTIONS + combatdata.ABIL_B_MOTIONS + combatdata.ABIL_C_MOTIONS + combatdata.TRINITY_MOTIONS
         rep = combatdata.generic_report(combatdata.build_combat(BAKE, slots), combatdata.blade(HITS_BIN, slots), new=new)
         # abilities_a task 3: the Guard's own deflect windows (Power 0, atkp Type 2) are listed and expected: they are the
         # rows the Guard already blocks with (sv_hurt), not a change

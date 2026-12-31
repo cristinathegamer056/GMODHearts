@@ -15,7 +15,7 @@ import shutil
 import sys
 import wave
 
-from boss import roster   # (builder/ is on sys.path: this package is found there)
+from boss import roster, scenes   # (builder/ is on sys.path: this package is found there)
 
 from . import combatdata, soundfiles
 
@@ -87,6 +87,9 @@ def boss_section(snd, table, use):
         key = "se/se%d.win32.scd#%d" % (hand, i % 1000)
         if i // 1000 == WEAPON and key in table:
             se[i] = use(key)
+        key = "se/se%d.win32.scd#%d" % divmod(i, 1000)
+        if i // 1000 == scenes.BANK and key in table:   # D-BOSS-607
+            se[i] = use(key)
         key = "se/se000.win32.scd#%d" % i
         if i < 1000 and key in table:   # an effect's sound that all enemies share
             se[i] = use(key)
@@ -128,8 +131,9 @@ def build_sounds(recipe, table, slots, se_present, ps2_stereo=False, sound_dir=N
     voice_rows = {}   # vtbl row -> a trigger carrying it (drive task 3: rows the actor's own vtbl lacks)
     loops = a.get("loops", {})
     eff = recipe.get("effects", {})
+    rows = combatdata.motion_rows(recipe, slots, actor)
     for name, slot in slots.items():
-        sl = a["slots"].get(str(slot))
+        sl = rows.get(str(slot))
         if sl is None:
             continue
         trig = []

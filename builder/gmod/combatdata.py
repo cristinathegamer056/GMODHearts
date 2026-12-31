@@ -263,6 +263,23 @@ def read_shot_rows(path, aid=SHOT_ATKP):
     return out
 
 
+# Trinity Limit alone (plan 2026-12-29-trinity.md T3): the one motion of limit/fm/trinity_zz.bar, its motion set's entry 252, the Keyblade's half "0011"
+# (DATA). It is no motion of P_EX100.mset / W_EX010.mset, so what those tables read of his own files comes from here
+TRINITY, TRINITY_FILE, TRINITY_ENTRY, TRINITY_BLADE = "a870", "limit/fm/trinity_zz.bar", 252, "0011"
+TRINITY_ACTOR, TRINITY_ROW = "40", "trinity_zz.252"   # its sound and trail row (builder/sorabuild/sounds/mine/mine_actors.py LIMIT_BARS)
+TRINITY_MOTIONS = (TRINITY,)
+
+
+def motion_rows(recipe, slots, actor=SORA_ACTOR):
+    """the recipe's rows of one actor {slot number as text: row}; base Sora's with Trinity's, when `slots` names its slot and the recipe has it"""
+    rows = recipe["actors"][actor]["slots"]
+    if actor == SORA_ACTOR and TRINITY in slots:
+        for r in recipe["actors"].get(TRINITY_ACTOR, {}).get("slots", {}).values():
+            if r["name"] == TRINITY_ROW:
+                return dict(rows, **{str(slots[TRINITY]): r})
+    return rows
+
+
 PTYA_FL_AIR = 1   # ptya Flag bit 0 = AIR (core/combo.lua FL_AIR)
 NEW_MOTIONS = ("a340", "a341", "a343", "a345")   # the air combo stage 2 motions (Sweep / Spiral / Finish / Dive)
 MAGIC_MOTIONS = tuple(f"m{i:03d}" for i in range(56, 74))   # magic task 4: the cast motions (played only with kh2sora_feature_magic 1)
@@ -579,7 +596,7 @@ def trails(path, slots, actor=SORA_ACTOR, weapon=0):
         t = json.load(f)
     if actor not in t.get("actors", {}):
         return {}
-    sl = t["actors"][actor]["slots"]
+    sl = motion_rows(t, slots, actor)
     out = {}
     for n, s in slots.items():
         row = sl.get(str(s))
@@ -686,7 +703,12 @@ def more_windows(bake, mset, slots):
         t = json.load(f)
     power = {d["Id"]: d["Power"] for d in (dict(zip(t["cols"], r)) for r in t["rows"]) if d["SubId"] == 0}
     by_slot = {}
-    for slot, _nm, mo, tr in kb.mset(k.read(f"obj/{mset}.mset")):
+    sets = kb.mset(k.read(f"obj/{mset}.mset"))
+    if mset == "W_EX010" and TRINITY in slots and k.exists(TRINITY_FILE):
+        entry = kb.bar(next(e for t, _n, e in kb.bar(k.read(TRINITY_FILE)) if t == 20))[TRINITY_ENTRY][2]
+        blade = kb.bar(next(e for _t, n, e in kb.bar(entry) if n == TRINITY_BLADE and e))
+        sets.append((slots[TRINITY], TRINITY, *(next((b for t, _n, b in blade if t == ty), None) for ty in (kb.T_MOTION, kb.T_TRIGGERS))))
+    for slot, _nm, mo, tr in sets:
         if not mo or not tr:
             continue
         for ty, a, b, p in kb.triggers(tr)[0]:

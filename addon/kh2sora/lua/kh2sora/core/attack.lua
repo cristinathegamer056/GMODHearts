@@ -7,7 +7,7 @@
 --       The magic cast motions (magic task 4; DATA 00battle magc) keep their KH2 number: "m056" = 56 .. "m073" = 73.
 --   Attack.start_ground(s, entry)   mode attack, GFR 0, no facing snap and no lunge (Ref 7.1: base ground entries have
 --                                   speed 0 and no range 24: root motion only; EXE)
---   Attack.start_air(s, entry, tgt) -> h, v   mode airattack: the jump arc restarts (EXE) from s.y.
+--   Attack.start_air(s, entry, tgt[, jh]) -> h, v   mode airattack: the jump arc restarts (EXE) from s.y.
 --       tgt = { dx, dz, dist, dy, radius } or nil. dx / dz = horizontal vector to the target (KH cm), dist = its length
 --       (centre to centre, nil = from dx / dz), dy = the target's height ABOVE Sora's part centre (up = positive), radius =
 --       the target part's radius. No target: h = Jump, v = SpeedMax along the facing. Target: h = clamp(dy, JumpMin,
@@ -136,13 +136,15 @@ local function clamp(v, lo, hi)
 	return v
 end
 
-function Attack.start_air(s, entry, tgt)
+-- entry.leap (ptya flag bit 1): JumpMax grows by his jump height, jh (cm, nil = Params) (EXE). Ours: only at one of the four new bosses
+-- (tgt.leap, sh_target.lua TargetAim); at everybody else JumpMax alone, as it always was here (D-BOSS-548)
+function Attack.start_air(s, entry, tgt, jh)
 	local h, v, dx, dz
 	if not tgt then
 		h, v = entry.jump, entry.smax
 		dx, dz = sin(s.yaw), cos(s.yaw)
 	else
-		h = clamp(tgt.dy or 0, entry.jmin, entry.jmax)
+		h = clamp(tgt.dy or 0, entry.jmin, entry.jmax + (entry.leap and tgt.leap and (jh or P("jumpHeight")) or 0))
 		local d = tgt.dist or sqrt(tgt.dx * tgt.dx + tgt.dz * tgt.dz)
 		local hn = sqrt(tgt.dx * tgt.dx + tgt.dz * tgt.dz)
 		if hn > 0 then

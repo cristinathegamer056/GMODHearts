@@ -37,7 +37,12 @@ def bake(root, ps2=False, known=True, expect=None, **kw):
     gf.extract(os.path.join(root, "kh2"), **kw)
     with mock.patch.multiple(glassbake, **dict(MADE_UP, **(expect or {}))), mock.patch.object(glassbake, "changed", lambda *_: [] if known else ["x"]):
         r = glassbake.bake(os.path.join(root, "kh2"), out, ps2=ps2, log=lines.append)
-    return r, out, [x for x in lines if "Axel" not in x]                # (his room, never there here: test_roombake.py)
+    gone = [glassbake.TELL + "the file of %s's room was not found in your game, so the fight against %s takes place on the normal map" % (n, n) for n in OTHERS]
+    assert [x for x in lines if x in gone] == gone, lines                 # one line for each room that is not there, and nothing else about them
+    return r, out, [x for x in lines if x not in gone]
+
+
+OTHERS = [n.capitalize() for n in glassbake.AREA if n != "roxas"]        # never there here: test_roombake.py, test_depthsbake.py, test_arena_org4.py
 
 
 class Reader(unittest.TestCase):
@@ -165,7 +170,7 @@ class Bake(unittest.TestCase):
         lines, out = [], os.path.join(self.root, "a")
         os.makedirs(out)
         self.assertEqual(glassbake.bake(self.root, out, log=lines.append), "none")
-        self.assertEqual((["Roxas" in x for x in lines], os.path.exists(out)), ([True, False], False))   # (the other is Axel's)
+        self.assertEqual((["Roxas" in x for x in lines], os.path.exists(out)), ([True] + [False] * len(OTHERS), False))   # (the others are the other rooms')
         for bad in (b"BAR\x01", gf.room()[:5000]):
             r, out, lines = bake(self.root, ps2=True, data=bad)
             self.assertEqual((r, len(lines), os.path.exists(out)), ("failed", 1, False))
@@ -214,7 +219,7 @@ class OtherCopies(unittest.TestCase):
     def test_missing(self):
         lines = []
         self.assertEqual(glassbake.bake(self.root, os.path.join(self.root, "a"), log=lines.append), "none")
-        self.assertEqual(["Roxas" in x for x in lines], [True, False])
+        self.assertEqual(["Roxas" in x for x in lines], [True] + [False] * len(OTHERS))
         self.assertTrue(lines[0].startswith(glassbake.TELL) and "normal map" in lines[0])
 
     def test_changed(self):
@@ -332,10 +337,13 @@ class Lists(unittest.TestCase):
             with open(os.path.join(BUILDER, "arena", n), encoding="utf-8") as f:
                 return json.load(f)["files"]
         pc, ps2 = rows("kh2_glass.json"), rows("ps2_glass.json")
-        rx = lambda rows: [r for r in rows if "/tt20.map" not in r[0] and "/hb01.map" not in r[0]]   # noqa: E731   (Data Axel's room: test_boss_axel.py; Sephiroth's: test_boss_sephiroth.py)
+        others = [a for n, a in glassbake.AREA.items() if n != "roxas"]    # (Data Axel's room: test_boss_axel.py; Sephiroth's: test_boss_sephiroth.py; the four's: test_arena_org4.py)
+        self.assertEqual(others, ["/map/%s.map" % m for m in ("tt20", "hb01", "eh15", "bb15", "eh10", "hb33")])
+        rx = lambda rows: [r for r in rows if not any(a in r[0] for a in others)]   # noqa: E731
         self.assertEqual([r[0] for r in rx(pc)], [glassbake.MAP] + [glassbake.HD % k for k in range(22)])
         self.assertEqual([(r[0], r[1]) for r in rx(ps2)], [(glassbake.MAP, "000eh/map/jp/eh21.map")])
         self.assertTrue(all(len(r[-1]) == 64 and r[-2] > 0 for r in pc + ps2))
+        self.assertEqual([len({r[0] for r in x}) for x in (pc, ps2)], [len(pc), len(ps2)])
 
 
     def test_another_rooms_file_is_not_the_platforms(self):

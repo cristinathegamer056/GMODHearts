@@ -73,11 +73,38 @@ def triggers(t):
 def motion_info(m):
     """interpolated motion (BAR type 9): 0x90 reserved bytes, 16-byte header, then the interpolated header at 0xa0:
     i16 bone count, i16 total bones, i32 total frame count, then at +0x80 the frame data
-    f32 start, end, fps, return (loop point).  -> (total frames, start, end, return)"""
+    f32 start, end, fps, return (loop point).  -> (total frames, start, end, return)
+    A raw motion (its type word at 0x90 is 1): the same four of its own header (raw_info). Any other type: ValueError"""
+    if is_raw(m):
+        total, fs, fe, _fps, fr = raw_info(m)
+        return total, fs, fe, fr
     h = 0xa0
     total = struct.unpack_from("<i", m, h + 4)[0]
     fs, fe, _fps, fr = struct.unpack_from("<4f", m, h + 0x80)
     return total, fs, fe, fr
+
+
+def is_raw(m):
+    """the type word at 0x90: 0 = interpolated, 1 = raw (EXE: KH2 makes no motion of any other)"""
+    kind = struct.unpack_from("<i", m, 0x90)[0] if len(m) >= 0xa0 else None
+    if kind not in (0, 1):
+        raise ValueError("motion type %s is not known (0 interpolated, 1 raw)" % kind if kind is not None else "motion of %d bytes: no header" % len(m))
+    return kind == 1
+
+
+def raw_info(m):
+    """a raw motion's (GFR, start, end, fps, return). At 0xa0 (EXE; PUBLIC OpenKH RawMotion): i32 bones, 3 unused,
+    GFR, poses, offset of the matrices (poses x bones x 64 bytes), offset of the root's (poses x 64; 0 = none), bounding box, then f32 start, end,
+    fps, return. Offsets count from 0x90"""
+    if len(m) < 0xf0:
+        raise ValueError("raw motion of %d bytes: no header" % len(m))
+    bones, _a, _b, _c, total, poses, at, root = struct.unpack_from("<8i", m, 0xa0)
+    fs, fe, fps, fr = struct.unpack_from("<4f", m, 0xe0)
+    if not (0 < bones < 4096 and 0 < poses < 65536 and 0 < total < 65536 and fps > 0 and at >= 0x60 and at + bones * poses * 64 <= len(m) - 0x90
+            and (root == 0 or 0x60 <= root <= len(m) - 0x90 - poses * 64)):
+        raise ValueError("raw motion with a broken header: %d bones, %d GFR, %d poses at %d, root at %d, %g a second, %d bytes" % (
+            bones, total, poses, at, root, fps, len(m)))
+    return total, fs, fe, fps, fr
 
 
 def mset(d):

@@ -120,6 +120,8 @@ if OBJ_MODE then
 	require("kh2sora.core.bdxcall.math")
 	require("kh2sora.core.bdxcall.obj")
 	require("kh2sora.core.bdxcall.world")
+	require("kh2sora.core.bdxcall.org")
+	require("kh2sora.core.bdxcall.xigbar")
 	BossObj = require("kh2sora.core.bossobj")
 	local Ring = require("kh2sora.core.ring")
 	boss = BossObj.new({ unit_args = { [2] = ua2 }, default_len = BossObj.DEFAULT_LEN, -- GUESS 60 GFR per slot without --gen

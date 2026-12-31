@@ -31,8 +31,11 @@
 --       the freeze (to GFR 104) is not counted, except for type 3, his death burst (EXE: every effect stands while
 --       the game status bit is set, but fx+8 == 3; EXE sets that type); the tenth of the speed (126 to 386) counts for
 --       all of them (the whole game's frame time, EXE). Lengths, tails and fades run on this age
---   BossFxPlay.picture(inst, t, scene, frames, tail) -> "main" | "tail", frame, alpha | nil   frames = the length of its
---       recording, tail = { at =, frames = } the recorded end of a loop (loop_end sent at frame `at`) | nil
+--   q.born = { [id] = frames }   how long a loop lasts whose loop_end comes in the frame of its start (each program runs once, from its begin: EXE,
+--       EXE), else its row's tail; such an instance has born = frames, and its picture's tail is that recording's, at = 0 (D-BOSS-507)
+--   BossFxPlay.picture(inst, t, scene, frames, tail, turn) -> "main" | "tail", frame, alpha | nil   frames = the length of its
+--       recording, tail = { at =, frames = } the recorded end of a loop (loop_end sent at frame `at`) | nil, turn = the frames a loop goes round in where its
+--       picture comes again after another time than its total (builder/gmod/fxdata.py turn_of, D-BOSS-520) | nil
 --   BossFxPlay.ribbon_look(inst, t, scene, band) -> color, alpha | nil   a ribbon (core/bossribbon.lua) now: band.color, after
 --       loop_end band.tail's colours one after the other, then nothing (as recorded: GFR 1, 3, 5 after it)
 --       a row with look = { {GFR, r, g, b, a}, .. } has colour and strength of its age (EXE; a: 255 = 1, may be more), a tail's {r, g, b, a} its
@@ -40,7 +43,7 @@
 --   BossFxPlay.wants_bone(inst, t, scene) -> bool   it follows its bone now, or has not stood anywhere yet
 --   BossFxPlay.on_view(row) -> bool   flags 0x20000: it hangs on the camera, not on its bone (EXE -> +0x70 bit 1;
 --       EXE every frame: the view matrix of EXE inverted, x the row's offset, turn and scale).
---       stand it at the eye with the camera's axes. DATA: only his 69
+--       stand it at the eye with the camera's axes, every frame, tied to its bone or not (DATA: Roxas' 69 is, the grain in Xigbar's scope, 52 and 53, is not); view_axes(row, R, U, F) -> those axes
 --   BossFxPlay.draw_key(layer, view, depth) -> key   KH2 draws its effects by this key, the largest first (EXE): one that asks for
 --       a layer (gen/fxdrive.lua layer, EXE): odd = behind all others, 1 the farthest; even = in front of them, 2
 --       the nearest; one that hangs on the camera = 0; else how far its place is ahead of the eye
@@ -51,6 +54,7 @@
 --       lost (nobody here knows where that was) and never drawn, unless set_pos gives them a place. Each is told once
 --   BossFxPlay.stand(inst, pos, basis)   this frame's bone: pos GMod units, basis = where the RECORDING's axes point: FxBind.root(yaw)
 --       for bone word 0x4000, FxBind.turned(the bone's own) for a real bone
+--   BossFxPlay.anew(q, t0) -> n   his farewell begins at t0: all effects from before it go, the cubes stay (D-BOSS-651)
 --   BossFxPlay.hits_left(q) -> q2 | nil   he goes: the hits among his effects, taken out of q, and the fires on the struck ones' bodies (a
 --       bind_other record with burn = true, made by the client)
 --   BossFxPlay.hit_at(inst, pos)   a `hit` (D-BOSS-46: what a struck fighter shows; rec.id = the element here, its own handle < 0) stands
@@ -109,6 +113,11 @@ local function tail_of(row) return row.tail or row.total or 0 end
 
 function BossFxPlay.on_view(row) return bit_of(row, BossFxPlay.VIEW) end
 
+function BossFxPlay.view_axes(row, R, U, F)
+	local k = row.bound == true and 1 or -1 -- a tied element's recording has (x, -y, -z) of KH2's (EXE: x = right, y = down, z = ahead), the others' (-x, -y, z)
+	return { x = { x = R.x * k, y = R.y * k, z = R.z * k }, y = U, z = { x = -F.x * k, y = -F.y * k, z = -F.z * k } }
+end
+
 local FAR = 1e9 -- (u, farther than any place)
 function BossFxPlay.draw_key(layer, view, depth)
 	if layer and layer > 0 then return layer % 2 == 1 and FAR - (layer + 1) / 2 or layer / 2 end
@@ -153,6 +162,23 @@ function BossFxPlay.drop_all(q)
 	return n
 end
 
+-- D-BOSS-651: his farewell is a scene of its own, for which KH2 loads the room anew: nothing of the fight is left in it (FOOTAGE, all four). What was there or due
+-- before t0 goes, but for the scene's own cubes -> how many
+function BossFxPlay.anew(q, t0)
+	local n = 0
+	local function old(id, t) return id ~= BossFxPlay.ENDING and t < t0 - EPS end
+	for i = #q.recs, 1, -1 do if old(q.recs[i].id, q.recs[i].t) and START[NAME[q.recs[i].op]] then table.remove(q.recs, i) end end
+	for i = #q.live, 1, -1 do
+		local inst = q.live[i]
+		if old(inst.id, inst.t0) then
+			inst.over = true
+			remove(q, inst)
+			n = n + 1
+		end
+	end
+	return n
+end
+
 -- he goes: what fighters he struck show goes on without him (D-BOSS-46), also what is still to start -> a queue of its own | nil.
 -- KH2 keeps him and all his effects when Sora falls (EXE: no commands, the music out); here he is gone
 -- mob: an enemy. Its script takes the body away 31 frames after the blow; its shards and heart (60 or 90 GFR, DATA) play to their end
@@ -180,10 +206,12 @@ end
 local function in_scene(g, burst)
 	return Finish.game(g) + (burst and min(g, Finish.FREEZE_END) or 0)
 end
+BossFxPlay.ENDING = 250 -- core/bossending.lua FX
 -- D-BOSS-83: he has beaten the last fighter at t0: everything of his goes on at the game over event's speed (core/soradown.lua)
 function BossFxPlay.slow(q, t0) q.scene = q.scene or { t0 = t0 } end
 function BossFxPlay.age(inst, t, scene)
 	local t0 = inst.t0
+	if inst.id == BossFxPlay.ENDING then return max(0, (t - t0) * 60) end -- (D-BOSS-604: the farewell is after the finish scene, at full speed again)
 	if type(scene) == "table" then
 		local s = scene.t0
 		return max(0, (min(t, s) - min(t0, s)) * 60 + Down.game((t - s) * 60) - Down.game((t0 - s) * 60))
@@ -202,7 +230,7 @@ end
 local function over(inst, g)
 	local row = inst.row
 	if inst.fade and g >= inst.fade.g + inst.fade.n - EPS then return true end
-	if row.loop then return inst.ended ~= nil and g >= inst.ended + tail_of(row) - EPS end
+	if row.loop then return inst.ended ~= nil and g >= inst.ended + (inst.born or tail_of(row)) - EPS end
 	return g >= (row.delay or 0) + (row.total or 0) - EPS
 end
 
@@ -286,7 +314,7 @@ local function start(q, rec, kind, row)
 	local inst = { handle = rec.handle, id = rec.id, row = row, t0 = rec.t, kind = kind, type = kind == "death" and 3 or 0,
 		late = rec.late } -- (told to who came later: core/bossfxnet.lua)
 	inst.tied = row.bound == true and OWNED[kind] == true
-	inst.owned = inst.tied -- stays when it is unbound: it stands on the bone once at least
+	inst.owned = inst.tied or BossFxPlay.on_view(row) and OWNED[kind] == true -- stays when it is unbound: it stands on the bone once at least
 	if kind == "bind_other" then
 		inst.other = rec.ent
 		inst.nobody = (rec.ent or 0) == 0 -- the other one is not known: drawn nowhere
@@ -294,8 +322,9 @@ local function start(q, rec, kind, row)
 	end
 	if kind == "hit" then
 		inst.on, inst.way, inst.rot = rec.ent, { rec.x, rec.y, rec.z }, { 0, -math.rad((rec.yaw or 0) * 360 / 256) }
-	elseif not inst.tied then
+	elseif not inst.owned then
 		local o = row.off or NONE
+		if rec.rx then inst.rot = { rec.rx, rec.ry } end -- (a shot that met the map: turned to it)
 		inst.at = kind == "start_pos" and { rec.x, rec.y, rec.z } or { o[1] or 0, o[2] or 0, o[3] or 0 }
 	end
 	if fresh then inst.fresh, q.fresh = true, q.fresh + 1 end
@@ -319,7 +348,9 @@ function BossFxPlay.step(q, rec, el)
 		remove(q, inst)
 		return inst, "kill"
 	elseif kind == "loop_end" or kind == "loop_end_kill" then
-		if inst.row.loop then inst.ended = inst.ended or g end -- (the flag is only read for a loop: EXE)
+		if inst.row.loop and not inst.ended then -- (the flag is only read for a loop: EXE)
+			inst.ended, inst.born = g, g < 1 and q.born and q.born[inst.id] or nil
+		end
 		return inst, "cut"
 	elseif kind == "fade" then
 		if not (rec.n and rec.n > 0) then
@@ -335,6 +366,8 @@ function BossFxPlay.step(q, rec, el)
 	end
 	if kind == "set_scale" then
 		inst.size = { rec.x, rec.y, rec.z }
+	elseif kind == "set_color" then
+		inst.color = { rec.x, rec.y, rec.z, rec.w }
 	elseif follows(inst, g) then
 		return nil
 	elseif kind == "set_pos" then
@@ -370,7 +403,7 @@ function BossFxPlay.motion_start(q, t)
 	return out
 end
 
-function BossFxPlay.picture(inst, t, scene, frames, tail)
+function BossFxPlay.picture(inst, t, scene, frames, tail, turn)
 	local row, g = inst.row, BossFxPlay.age(inst, t, scene)
 	local p = g - (row.delay or 0)
 	if p < -EPS or over(inst, g) then return nil end
@@ -387,7 +420,7 @@ function BossFxPlay.picture(inst, t, scene, frames, tail)
 	if (frames or 0) < 1 then return nil end
 	-- the recorder waited the delay out as well: its empty frames come first (DATA: frame 0 of all 109 bound elements is empty)
 	local d = row.delay or 0
-	if row.loop and frames > d then return "main", d + loop_frame(max(0, p), row.total or 0, frames - d), a end
+	if row.loop and frames > d then return "main", d + loop_frame(max(0, p), turn or row.total or 0, frames - d), a end
 	if g >= frames then return nil end
 	return "main", g, a
 end
@@ -445,7 +478,7 @@ end
 
 function BossFxPlay.wants_bone(inst, t, scene)
 	if inst.lost or inst.nobody or not inst.owned then return false end
-	return not inst.origin or follows(inst, BossFxPlay.age(inst, t, scene))
+	return not inst.origin or BossFxPlay.on_view(inst.row) or follows(inst, BossFxPlay.age(inst, t, scene))
 end
 
 function BossFxPlay.stood(inst, t)
@@ -456,7 +489,7 @@ end
 function BossFxPlay.unseen(q, hidden, ent)
 	local out = NONE
 	for _, inst in ipairs(q.live) do
-		if inst.owned and not (inst.origin or inst.lost or inst.nobody) and (bit_of(inst.row, 2) or not inst.tied)
+		if inst.owned and not (inst.origin or inst.lost or inst.nobody or BossFxPlay.on_view(inst.row)) and (bit_of(inst.row, 2) or not inst.tied)
 			and (not hidden or hidden(ent, inst)) then
 			inst.lost = true
 			if out == NONE then out = {} end
@@ -470,7 +503,8 @@ function BossFxPlay.stand(inst, pos, basis)
 	local row = inst.row
 	local o = not bit_of(row, BossFxPlay.RIBBON) and row.off or NONE
 	-- the effect's own origin: the offset on the bone's axes (x, -y, -z), as a tied element's recording has them
-	inst.origin = along(pos, basis, o[1] or 0, -(o[2] or 0), -(o[3] or 0), 1)
+	local side = BossFxPlay.on_view(row) and not bound_style(row) and -1 or 1 -- (on_view: the axes of its own recording)
+	inst.origin = along(pos, basis, side * (o[1] or 0), -(o[2] or 0), side * -(o[3] or 0), 1)
 	inst.basis = bit_of(row, 4) and WORLD or basis
 end
 

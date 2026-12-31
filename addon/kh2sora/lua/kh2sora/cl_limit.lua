@@ -283,7 +283,7 @@ hook.Add("Think", "kh2sora_limit", function()
 	prompt()
 	local gfr = dimAt and math.max(0, math.min(now - dimAt, 0.25)) * 60 or 0
 	dimAt = now
-	Dim.step(dim, cvDim and cvDim:GetBool() and KH2Sora.LimitRuns() or nil, gfr)
+	Dim.step(dim, cvDim and cvDim:GetBool() and (KH2Sora.LimitRuns() or KH2Sora.TrinityRuns ~= nil and KH2Sora.TrinityRuns() and Dim.TRINITY) or nil, gfr)
 end)
 
 -- ---------------------------------------------------------------- drawing
@@ -339,9 +339,10 @@ local function drawBlade(p, ply)
 	blade:DrawModel()
 end
 
+local function shown(ply) return IsValid(ply) and not (KH2Sora.BossAlone and KH2Sora.BossAlone(ply)) end -- (cl_boss.lua: a scene that shows one Sora)
 local function blades()
 	for ply, st in pairs(per) do
-		for _, p in ipairs(IsValid(ply) and st.list or {}) do
+		for _, p in ipairs(shown(ply) and st.list or {}) do
 			if p.kind == "throw" then drawBlade(p, ply) end
 		end
 	end
@@ -350,7 +351,7 @@ end
 function KH2Sora.LimitThrown()
 	local t = {}
 	for ply, st in pairs(per) do
-		for _, p in ipairs(IsValid(ply) and st.list or {}) do
+		for _, p in ipairs(shown(ply) and st.list or {}) do
 			if p.kind == "throw" then t[#t + 1] = { at = drawnAt(p), draw = function() drawBlade(p, ply) end } end
 		end
 	end
@@ -366,7 +367,7 @@ hook.Add("PostDrawTranslucentRenderables", "kh2sora_limit", function(depth, sky,
 	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
 	if depth or sky or sky3d then return end
 	for ply, st in pairs(per) do
-		for _, p in ipairs(IsValid(ply) and st.list or {}) do
+		for _, p in ipairs(shown(ply) and st.list or {}) do
 			if p.kind == "shot" and not p.fx then
 				glowMat = glowMat or Material("sprites/light_glow02_add")
 				render.SetMaterial(glowMat)

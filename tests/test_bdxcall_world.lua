@@ -64,8 +64,8 @@ local function setv(vm, a, x, y, z, w)
 end
 local function getv(vm, a) return b2f(peek(vm, a)), b2f(peek(vm, a + 4)), b2f(peek(vm, a + 8)), b2f(peek(vm, a + 12)) end
 
-check.run("the groups are registered (34 calls)", function()
-	local want = { bghit = 5, bg = 2, effect = 9, screen = 2, camera = 3, light = 4, status = 2, area = 1, event = 1, tutorial = 1,
+check.run("the groups are registered (34 calls, and 6 for the four members: tests/test_bdxcall_org.lua)", function()
+	local want = { bghit = 5, bg = 4, effect = 11, screen = 2, camera = 5, light = 4, status = 2, area = 1, event = 1, tutorial = 1,
 		command = 1, player = 1, magic = 1, thread = 1 }
 	local got, n = {}, 0
 	for _, d in ipairs(World.DEFS) do
@@ -74,7 +74,7 @@ check.run("the groups are registered (34 calls)", function()
 		n = n + 1
 		check.eq(r.tag == "GUESS" or r.tag:find(check.EXE) ~= nil, true, "tag of " .. d[1] .. "," .. d[2])
 	end
-	check.eq(n, 34)
+	check.eq(n, 40)
 	for g, k in pairs(want) do check.eq(got[g], k, g) end
 end)
 
@@ -202,6 +202,7 @@ check.run("status, area, event, tutorial, form", function()
 	check.eq(call(vm, ctx, "trap_status_is_force_leave", {})[1], 1, "all out: he leaves")
 	check.eq(call(vm, ctx, "trap_area_world", {})[1], World.WORLD)
 	check.eq(call(vm, ctx, "trap_event_is_exec", {})[1], 0)
+	ctx.event = function() return true end; check.eq(call(vm, ctx, "trap_event_is_exec", {})[1], 1); ctx.event = nil
 	check.eq(call(vm, ctx, "trap_tutorial_is_open", {})[1], 0)
 	check.eq(call(vm, ctx, "trap_player_get_form", {})[1], 0, "every fighter out: no player, base form")
 	local vm2, o2, ctx2 = setup({ form = function(h) return 3 end }, { 1 })

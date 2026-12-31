@@ -9,7 +9,7 @@
 --       after each; the length is checked against ent.raw
 --   FxPack.decode(p) -> E | nil, err   one element as core/fxplay.lua plays it:
 --       E = { bound = true|nil, loop = true|nil, bone = n, recorded = n|nil,
---             frames = { { batches = { { tex = "fx3"|nil, blend = 0|1|2|3, flags = n, n = vertices, p = string, c = string, q = Q } } } } }
+--             frames = { { batches = { { tex = "fx3"|nil, blend = 0|1|2|3|4, flags = n, n = vertices, p = string, c = string, q = Q } } } } }
 --       flags = the recording's (1 a billboard) + 16 = drawn over everything, 32 = only what faces the eye (cl_fx.lua); E.over = true when a frame so far has such a batch
 --       PACKED (memory; gen/fx.lua's elements keep their plain `verts` tables): p = 10 bytes per vertex (x,y,z,ox,oy as
 --       little endian u16, two's complement), c = 8 bytes per vertex (u,v u16, r,g,b,a); Q = { positions, offsets, uv } cm (1)

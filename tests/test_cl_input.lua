@@ -185,6 +185,52 @@ check.run("test_cl_input_items", function() -- items plan task 5: the open slot 
 	KH2Sora.ItemsMenuInput, KH2Sora.TakeItem, KH2Sora.ItemPickDrop = nil, nil, nil
 end)
 
+-- the gestures (sh_gesture.lua): the only way of a chosen one into his command
+check.run("test_cl_input_gesture_pick", function()
+	local K, PH, Gesture = KH2Sora, require("kh2sora.core.presshold"), require("kh2sora.core.gesture")
+	local want, item = 0, 0
+	K.TakeGesture = function() local w = want; want = 0; return w end
+	K.TakeItem = function() local i = item; item = 0; return i end
+	local function sent(n) -- the presses the server counts in n commands
+		local o, mem = {}, 0
+		for _ = 1, n do
+			local c, v = cmd(0); move(c); v, mem = PH.press(mem, PH.from_impulse(c.raw))
+			if v ~= 0 then o[#o + 1] = v end
+		end
+		return table.concat(o, " ")
+	end
+	for _, kb in ipairs({ true, false }) do -- (with another weapon in his hand too)
+		for i = 1, #Gesture.LIST + 1 do
+			fresh(); me.kb = kb
+			local v = Gesture.press(Gesture.LIST[i] and i or "stop")
+			want = v; local s = cmd(0, 0); move(s); check.eq(s.raw, 0); check.eq(want, v, "a scratch command takes nothing")
+			check.eq(sent(40), tostring(v), "once")
+		end
+	end
+	fresh(); want, item = Gesture.press(1), 233; check.eq(sent(1), "233", "an item first"); check.eq(want, Gesture.press(1), "it waits"); check.eq(sent(40), tostring(Gesture.press(1)))
+	fresh(); want, me.engine = Gesture.press(1), true; check.eq(sent(1), "", "noclip"); me.engine = false; check.eq(want, 0, "dropped, not kept"); check.eq(sent(20), "")
+	want = Gesture.press(1); K.ItemsMenuInput = function() return true end; check.eq(sent(1), ""); K.ItemsMenuInput = nil; check.eq(sent(20), "", "nor behind a full screen")
+	K.TakeGesture, K.TakeItem = nil, nil
+end)
+check.run("test_cl_input_gesture_attack", function() -- in a gesture WeaponKind is nil (sh_weapons.lua): the pad's attack still has to end it (GestureLatch reads IN_ATTACK / IN_ATTACK2 / IN_BULLRUSH)
+	local K, id, on2, read = KH2Sora, nil, true, KH2Sora.Pad.Read
+	K.GestureOf = function(p) check.eq(p, me) return id end
+	K.WeaponKind = function() if on2 and not id then return "gun" end end
+	K.WeaponsOn = function() return on2 end
+	local l2 = 0
+	K.Pad.Read = function() local p = read(); if p then p.l2 = l2 end return p end
+	local function go(pad) padButtons = pad; local c = cmd(0); move(c); return c end
+	fresh(); me.kb = false
+	check.eq(go(CIRCLE):KeyDown(IN_ATTACK), true, "the gun shoots, as before"); go(0)
+	id = "sit"
+	check.eq(go(0).b, 0, "nothing pressed"); check.eq(go(CIRCLE):KeyDown(IN_ATTACK), true, "as the mouse"); go(0)
+	l2 = 255; check.eq(go(0):KeyDown(IN_ATTACK2), true, "L2 too"); l2 = 0
+	on2 = false -- weapons 0: the pad fires no other weapon; ending the gesture must not either
+	local c = go(CIRCLE); check.eq(c:KeyDown(IN_BULLRUSH), true, "weapons 0: ends it"); check.eq(c:KeyDown(IN_ATTACK), false, "and no shot"); go(0)
+	id = nil; check.eq(go(CIRCLE).b, 0, "weapons 0, no gesture: nothing, as main"); go(0)
+	K.GestureOf, K.WeaponKind, K.WeaponsOn, K.Pad.Read = nil, nil, nil, read
+end)
+
 -- ---------------------------------------------------------------- magic task 9: L1 + a face button
 local L1, SQUARE, TRI = 0x10, 0x4, 0x8
 local casts, taken, l1on, magicOn = {}, 0, nil, false
@@ -372,6 +418,72 @@ check.run("test_cl_input_react_lost_commands", function()
 	end)
 end)
 
+check.run("Trinity Limit: Break is a press as a Limit's follow-up, in base form, pad and keyboard; the number of the target rows goes with every command; the row's press", function()
+	withLimit(function()
+		local on9, shown, up = true, true, nil
+		me.GetKS_form, lmode = function() return 0 end, "trinity"
+		S.TrinityRuns, S.TrinityBreak, S.TrinitySeen = function() return on9 end, function() return shown end, function() return 77 end
+		for _, pad in ipairs({ true, false }) do
+			local function t(down) return ptick(pad and (down and TRI or 0) or nil, not pad and down and IN_USE or 0) end
+			on9 = false; fresh(); t(false); on9 = true; t(false); flashes, seenRc = 0, {}
+			local c = t(true); check.eq(rc(c), true); check.eq(c:KeyDown(IN_USE), false); check.eq(flashes, 1, "the slot lights up"); t(false)
+			shown = false; t(true); check.eq(flashes, 1, "nothing offered: no light"); shown = true; t(false)
+		end
+		on9 = false; for _ = 1, 14 do ptick(0) end; seenRc = {}
+		check.eq(rc(ptick(TRI)), false, "it is over: Triangle is free again"); ptick(0)
+		local c = cmd(0); c.SetUpMove = function(_, v) up = v end; padButtons = nil; move(c); check.eq(up, 77)
+		local want = 312; S.TakeTrinity = function() local w = want; want = 0; return w end
+		c = cmd(0, 0); move(c); check.eq(c.raw, 0); check.eq(want, 312); c = cmd(0); move(c); check.eq(c.raw, 251)
+		fresh(); want, me.engine = 312, true; move(cmd(0)); check.eq(want, 0, "dropped where no command can carry it"); me.engine = false
+		S.TrinityRuns, S.TrinityBreak, S.TrinitySeen, S.TakeTrinity = nil, nil, nil, nil
+	end)
+end)
+
+check.run("a boss's command in the slot while Trinity or a Limit runs (Xigbar's scope begins in it): Triangle and E are the command's that is shown, never both; dark or gone: the Limit's again", function()
+	withLimit(function()
+		local sent, top = {}, nil
+		local boss = { id = "boss_rc", action = "boss", cmd = 490, slot = 0, keys = { use = true } }
+		S.ReactionSlot = { top = function() return top end }
+		S.BossCmdPress = function(c) sent[#sent + 1] = c; return true end
+		for _, kind in ipairs({ "trinity", "limit" }) do
+			lmode = kind
+			S.TrinityRuns, S.TrinityBreak = function() return kind == "trinity" end, function() return kind == "trinity" end
+			me.GetKS_form = function() return kind == "limit" and 3 or 0 end
+			for _, pad in ipairs({ true, false }) do
+				local w = kind .. (pad and " pad" or " key")
+				local function t(down) return ptick(pad and (down and TRI or 0) or nil, not pad and down and IN_USE or 0) end
+				top = nil; fresh(); t(false); seenRc, sent = {}, {}
+				check.eq(rc(t(true)), true, w); check.eq(#sent, 0); top = boss; t(true); check.eq(#sent, 0, w .. ": held as it comes: no press"); t(false)
+				for _ = 1, 14 do t(false) end; seenRc = {}
+				local c = t(true); check.eq(#sent, 1, w); check.eq(sent[1], 490); check.eq(rc(c), false, w .. ": not the Limit's too"); check.eq(c:KeyDown(IN_USE), false)
+				top = nil; check.eq(rc(t(true)), false, w .. ": still held as it goes: no press"); t(false); check.eq(rc(t(true)), true, w .. ": its own again"); t(false)
+				for _ = 1, 14 do t(false) end; seenRc = {}
+				top = { id = "boss_rc", action = "boss", cmd = 490, slot = 0, keys = { use = true }, dim = true }
+				check.eq(rc(t(true)), true, w .. ": a dark one takes no button"); check.eq(#sent, 1); t(false)
+			end
+		end
+		S.ReactionSlot, S.BossCmdPress, S.TrinityRuns, S.TrinityBreak = nil, nil, nil, nil
+	end)
+end)
+
+check.run("his script takes the controls while the second menu page is open: nothing is chosen meanwhile, nor by a button that is still held when they come back", function()
+	local off, top, sent = false, nil, 0
+	S.BossNoControl = function() return off end
+	S.ReactionSlot = { top = function() return top end }
+	S.BossCmdPress = function() sent = sent + 1; return true end
+	local was, seen = S.CMenuPress, 0
+	S.CMenuPress = function(ev) if ev.confirm or ev.attack_key or ev.left then seen = seen + 1 end return was(ev) end
+	local function t(b, pad) padButtons = pad; local c = cmd(b); c.ClearMovement, c.ClearButtons = function() end, function(s) s.b = 0 end; move(c); return c end
+	for _, way in ipairs({ { 0, CIRCLE + TRI }, { IN_ATTACK + IN_USE, nil } }) do
+		fresh(); t(0, 0); sent, seen, off = 0, 0, true
+		for _ = 1, 3 do check.eq(t(way[1], way[2]).b, 0) end
+		check.eq(seen, 0); off, top = false, { id = "boss_rc", action = "boss", cmd = 490, slot = 0, keys = { use = true } }
+		t(way[1], way[2]); check.eq(seen, 0, "held since then"); check.eq(sent, 0, "nor his command")
+		t(0, 0); t(way[1], way[2]); check.eq(seen, 1, "a new press"); check.eq(sent, 1); top = nil; t(0, 0)
+	end
+	S.CMenuPress, S.BossNoControl, S.ReactionSlot, S.BossCmdPress = was, nil, nil, nil
+end)
+
 check.run("test_cl_input_react_held", function()
 	withLimit(function()
 		lmode = "idle"
@@ -519,6 +631,21 @@ check.run("D-BOSS-32: every action button tells the intro camera, and still does
 	tick(0); tick(IN_JUMP) -- without the boss files: no error
 end)
 
+check.run("D-BOSS-581: while the HUD comes in after a start scene every button that goes down tells it, R1, L1 and the D-pad too; what is held or the stick does not", function()
+	fresh()
+	local n, comes = 0, true
+	KH2Sora.HudComes, KH2Sora.HudPress = function() return comes end, function() n = n + 1 end
+	tick(IN_ATTACK, 0x20); check.eq(n, 0, "held since the scene"); tick(IN_ATTACK, 0x20); check.eq(n, 0)
+	for _, b in ipairs({ 0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80, 0x100, 0x1000, 0x8000 }) do
+		tick(0, 0); n = 0; tick(0, b); check.eq(n, 1, "pad " .. b); tick(0, b); check.eq(n, 1, "held")
+	end
+	for _, k in ipairs({ IN_ATTACK, IN_JUMP, IN_ATTACK2, IN_USE, IN_RELOAD, IN_SPEED, IN_WALK, IN_BULLRUSH }) do tick(0, 0); n = 0; tick(k, 0); check.eq(n, 1, "key " .. k) end
+	tick(0, 0); n = 0; tick(IN_FORWARD, 0); check.eq(n, 0, "he only moves")
+	comes = false; tick(0, 0); tick(IN_JUMP, 0x1); check.eq(n, 0, "nothing comes"); comes = true; tick(IN_JUMP, 0x1); check.eq(n, 0, "held since before")
+	KH2Sora.HudComes, KH2Sora.HudPress = nil, nil
+	tick(0, 0)
+end)
+
 check.run("KH2's start scene (Data Axel plan Task 20): the held player's commands are empty; the press that skips it goes through, and everything after it", function()
 	fresh(); on = false
 	local holds, taps = true, 0
@@ -613,4 +740,17 @@ check.run("on the skateboard: his buttons go to the game as the board's, whateve
 	ride, e = "board_roll", { id = "board_rc", action = "tram", keys = { use = true } }
 	seenRc = {}; ptick(0); ptick(0); check.eq(rc((ptick(TRI))), true, "Grind: in the command")
 	S.ReactionSlot, S.BoardMode, S.AnimPick, S.DriveMenuToggle, S.DriveMenuOpen = nil, nil, nil, nil, nil
+end)
+
+check.run("the boss's script has taken the controls (func_obj_control_off): an idle command, nothing is kept for later", function()
+	fresh(); padButtons = nil
+	KH2Sora.BossNoControl = function() return true end
+	local c = cmd(bor(B.IN_ATTACK, B.IN_JUMP, B.IN_FORWARD)); c.fwd = 400
+	function c:ClearMovement() self.fwd = 0 end
+	function c:ClearButtons() self.b = 0 end
+	move(c)
+	check.eq(c.b, 0); check.eq(c.fwd, 0); check.eq(c.raw, 0)
+	KH2Sora.BossNoControl = function() return false end
+	check.eq((tick(B.IN_JUMP)), false); check.eq(select(2, tick(B.IN_JUMP)), true)
+	KH2Sora.BossNoControl = nil
 end)

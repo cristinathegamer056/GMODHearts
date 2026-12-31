@@ -273,3 +273,32 @@ check.run("test_cmenu_boss_rows_look", function() -- PUBLIC DP 294 s: the "?" (c
 	check.eq(r[1].state .. "," .. r[2].state .. "," .. r[3].state .. "," .. r[4].state, "5,0,5,5")
 	for i = 1, 4 do check.eq(r[i].icon, nil) end
 end)
+
+-- org4 B3: a command in Attack's own row (KH2's command_override slot 0): st.boss_attack = { cmd, count, name }; its confirm says slot 5 (core/bosscmd.lua ATTACK)
+check.run("test_cmenu_attack_row_taken", function()
+	local m = CMenu.new()
+	local st = { form = 0, drive_on = true, drive_rows = { { id = "valor" } }, magic_rows = { { id = "fire" } }, boss_attack = { 647, 9, "Jump" } }
+	local r = CMenu.rows(m, st)
+	check.eq(r[1].id .. ":" .. r[1].cmd .. ":" .. r[1].label .. ":" .. r[1].state .. ":" .. r[1].count, "bosscmd:647:Jump:0:9")
+	check.eq(r[1].icon, nil, "DATA 03system cmd: no icon"); check.eq(r[1].cursor, true)
+	check.eq(r[2].id .. r[3].id .. r[4].id, "magicitemsdrive", "the others are his own")
+	local a = CMenu.confirm(m, st); check.eq(a.kind .. ":" .. a.cmd .. ":" .. a.slot, "bosscmd:647:5")
+	st.boss_attack[2] = 1; check.eq(CMenu.rows(m, st)[1].count, nil, "one: no number (FOOTAGE)")
+	CMenu.move(m, 1, st); check.eq(CMenu.confirm(m, st).kind, "open", "Magic opens as ever")
+	check.eq(m.page, "magic"); CMenu.rows(m, st); check.eq(m.page, "magic", "and stays open"); CMenu.back(m)
+	st.boss_top, st.boss_names = { 104, 672, 104, 104 }, { "?", "The End", "?", "?" }; check.eq(CMenu.rows(m, st)[1].cmd, 104, "all four taken: his")
+	st.boss_top, st.boss_attack = nil, nil; r = CMenu.rows(m, st)[1]
+	check.eq(r.id, "attack"); check.eq(r.label, nil); check.eq(r.count, nil); check.eq(r.cursor, nil); check.eq(r.icon ~= nil, true); check.eq(CMenu.confirm(m, st).kind, "attack")
+end)
+
+-- the join of org4 and the second page (GUESS on that page: the override is of Attack's place, which both pages have)
+check.run("test_cmenu_attack_row_taken_on_the_second_page", function()
+	local m = CMenu.new()
+	local st = { form = 0, drive_on = true, drive_rows = { { id = "valor" } }, trin_rows = { { id = "trinity", label = "Trinity", state = 0 } }, boss_attack = { 647, 9, "Jump" } }
+	CMenu.turn(m, st)
+	local r = CMenu.rows(m, st)
+	check.eq(r[1].id .. r[1].label .. r[1].count, "bosscmdJump9"); check.eq(r[1].icon, nil); check.eq(r[1].cursor, true); check.eq(r[4].id, "limits")
+	local a = CMenu.confirm(m, st); check.eq(a.kind .. ":" .. a.cmd .. ":" .. a.slot, "bosscmd:647:5")
+	st.boss_attack = nil; r = CMenu.rows(m, st)[1]
+	check.eq(r.id, "attack"); check.eq(r.label, nil); check.eq(r.count, nil); check.eq(r.cursor, nil); check.eq(r.icon ~= nil, true); check.eq(CMenu.confirm(m, st).kind, "attack")
+end)

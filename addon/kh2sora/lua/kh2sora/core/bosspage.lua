@@ -6,6 +6,7 @@
 --   BossPage.command(name, mode) -> { command, arg .. }          the server decides (core/bossspawn.lua) and answers in the chat
 --   BossPage.help(name) -> text                                  what the settings say about calling him
 --   BossPage.warn(name, label) -> text | nil                     the spawn menu's line over his button: his light flashes
+--   BossPage.tip(name) -> text | nil                             how to beat what is his alone (BossGen.TIP), under his button and in help
 --   BossPage.refused(who, admin) -> nil | text                   who = Global2 "kh2sora_boss_who" ("admins" | "all")
 --   BossPage.why(e) -> nil | text                                e = { who, admin, fight (Global2 "kh2sora_boss_on"), sora, down, duel }; the bosses'
 --       own switch: core/hostset.lua. In the server's order; what a client cannot know (no room for the ring) is the chat line's
@@ -27,8 +28,15 @@ BossPage.HELP = "The boss appears where you are looking. You fight, and so does 
 -- bright, flashing light: said before he is called (Sephiroth plan Task 14; in his fight: cl_bosswarn.lua). Shorter then: both have to fit into the line at the bottom
 local OUT = "f that can harm you, leave this fight out." -- (after an "i" or an "I")
 local HOW = " He appears where you are looking. Every Sora or Roxas inside the ring fights when it forms."
-local LIGHT = { sephiroth = "bright, flashing light", axel = "bright, flickering fire" }
-function BossPage.help(name) return LIGHT[name] and LIGHT[name]:gsub("^b", "B") .. ": i" .. OUT .. HOW or BossPage.HELP end
+local FLASH = "bright, flashing light"
+local LIGHT = { sephiroth = FLASH, axel = "bright, flickering fire", saix = FLASH, xaldin = FLASH, xigbar = FLASH, larxene = FLASH }
+function BossPage.tip(name) return BossGen.TIP and BossGen.TIP[name] or nil end
+function BossPage.help(name)
+	local tip = BossPage.tip(name)
+	local light = LIGHT[name] and LIGHT[name]:gsub("^b", "B") .. ": i" .. OUT
+	if tip then return (light and light .. " " or "") .. tip end -- (the line has room for three lines: the tip stands in HOW's place, which the page's other rows say)
+	return light and light .. HOW or BossPage.HELP
+end
 function BossPage.warn(name, label) return LIGHT[name] and label .. ": " .. LIGHT[name] .. ". I" .. OUT or nil end
 
 local function add(out, name, mode, label)

@@ -68,3 +68,25 @@ check.run("the rock is there when somebody of the fight sees it, not for watcher
 	check.eq(flying(nil, { {} })(100), false, "a build from before"); check.eq(#logs, 1)
 	for _, bad in ipairs({ 5, { 5 }, { { 1, 2, 3 } }, { { 0 / 0, 0, 1500, 500, 0, 1500, 500, 1000, 1500 } }, { { "a", 0, 1500, 500, 0, 1500, 500, 1000, 1500 } } }) do check.eq(flying(bad, { {} })(100), false); check.eq(#logs, 2) end
 end)
+
+-- a room with several shapes (Xigbar's): the walls, the rock and the text for the clients change together. BossGen's row for him is another lane's: made up here
+check.run("a room's shapes: 0 at the start, another one in the fight, one that is not in the build changes nothing", function()
+	local BossGen = require("kh2sora.core.bossgen")
+	local was = BossGen.EDGE.xigbar
+	BossGen.EDGE.xigbar = { fighter = 60, self = 80 }
+	local function box(w, h) return { w, h, w, -h, -w, -h, -w, h } end
+	tbl = { v = 1, xigbar = { rock = ROCK, cam = round(2500), shapes = { { n = 0, line = box(1600, 700), holes = {}, high = 1000, rock = {} },
+		{ n = 1, line = box(700, 750), holes = { { 100, 300, 300, 300, 300, 100, 100, 100 } }, high = 900, rock = { { 0, 0, 500, -9, 0, 500, 0, 9, 500 } } } } } }
+	logs, reads = {}, 0
+	_G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = f:format(...) end, GenLoad = { read = function(_, rel) check.eq(rel, "kh2sora/gen/arena_xigbar.lua"); reads = reads + 1; return tbl end } }
+	assert(loadfile("addon/kh2sora/lua/kh2sora/sv_ring.lua"))()
+	local ring, e = { x = 0, y = 0, z = 5, r = 800, stop = 420 }, boss(0)
+	local room = KH2Sora.RingRoom(ring, e, "xigbar")
+	check.eq(room.edge.n, 4); check.eq(#ring.rock, 1); check.eq(ring.wall, 1000); check.eq(Ring.room(e).shape, 0); check.near(room.inset, U(60), 1e-6)
+	room = KH2Sora.RingRoom(ring, e, "xigbar", 1)
+	check.eq(room.edge.n, 8); check.eq(ring.edge.n, 8); check.eq(#ring.rock, 2); check.eq(ring.wall, 900); check.eq(Ring.room(e).shape, 1); check.near(ring.self, U(80), 1e-6)
+	local text = e.edge
+	check.eq(KH2Sora.RingRoom(ring, e, "xigbar", 3), nil); check.eq(e.edge, text); check.eq(ring.edge.n, 8); check.eq(logs[#logs]:find("shape 3 is not there", 1, true) ~= nil, true)
+	check.eq(KH2Sora.RingRoom(ring, e, "xigbar", 1, true).edge.n, 4, "a normal map: its size alone"); check.eq(Ring.room(e).shape, 1); check.eq(reads, 1)
+	BossGen.EDGE.xigbar = was
+end)

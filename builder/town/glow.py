@@ -8,7 +8,7 @@ import struct
 
 SYSTEM = "kh2_first/original/03system.bin"   # in the work folder, from a disc too (the builder needs it for more than this)
 GLOW = 16
-WORLDS = ("zz", "es", "tt")                  # KH2's numbers of its worlds, as far as this map goes
+WORLDS = tuple("zz es tt di hb bb he al mu po lk lm dc wi nm wm ca tr eh".split())   # in the order of KH2's own numbers for its worlds
 ROW = 64
 MOST = 4096
 

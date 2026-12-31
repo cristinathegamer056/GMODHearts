@@ -80,6 +80,15 @@ local function obj(vm, ctx, a) -- an obj record address -> object
 	return by_handle(ctx, peek(vm, a + 4))
 end
 
+-- the first living object that fits, in the engine's order: the newest first (EXE) -> it | nil, how many fit
+local function search(ctx, fits)
+	local first, n = nil, 0
+	for _, o in ipairs(ctx and (ctx.bodies and ctx.bodies() or { ctx.boss }) or {}) do
+		if not o.left and fits(o) then first, n = first or o, n + 1 end
+	end
+	return first, n
+end
+
 -- act tables live in script memory (rows written as KH2 writes them) with a name -> row map beside them
 local function tables(vm)
 	vm.bdx_acts = vm.bdx_acts or {}
@@ -234,10 +243,16 @@ local DEFS = {
 	{ 1, 29, "GUESS", function(vm, a, ctx)
 		local owner, o = obj(vm, ctx, a[1]), obj(vm, ctx, a[2])
 		local fight = ctx and ctx.fight
-		if not (owner and o and fight and fight.f) or owner == o or owner ~= ctx.boss then return { 0 } end
+		if not (owner and o and fight and fight.f) or owner == o then return { 0 } end
+		local caps, own = nil, nil
+		if ctx.captures_of then caps, own = ctx.captures_of(owner.handle) end -- (one of several bodies, its own motions: core/bosskin.lua)
+		if not caps and owner ~= ctx.boss then return { 0 } end
 		if not BossFight.id_of(fight, o.handle) then return { 0 } end
+		if caps and caps[a[3]] then o.motions, o.held_by, o.carries = caps, owner.handle, own or nil elseif caps then return { 0 } end
 		fight.capture_ids = (fight.capture_ids or 0) + 1
 		local id = BossObj.capture(o, a[3], b2f(a[4]), fight.capture_ids)
+		if id ~= 0 and caps then fight.took = o.handle end -- (.. and this body's own: BossRun.held)
+		if id ~= 0 and own then ctx.taker = o.handle end -- ("the player" of a thing's script is from here on who has taken it: BossFight.player)
 		if id ~= 0 then fight.captured = o.handle end -- the last captured fighter (core/bossrun.lua: rule 8's "attacked")
 		return { id }
 	end },
@@ -289,8 +304,9 @@ local DEFS = {
 		setv(vm, slot("obj"), p.x, p.y, p.z, 1)
 		return one(slot("obj"))
 	end },
-	{ 1, 148, "EXE", function(vm, a, ctx) -- obj_set_pos(obj, v) (EXE)
+	{ 1, 148, "EXE", function(vm, a, ctx, th) -- obj_set_pos(obj, v) (EXE)
 		local x, y, z = clean(vm, a[2])
+		if ctx.placed then x, y, z = ctx.placed(th and th.pc, x, y, z) end -- (a place of KH2's room: core/bossrun.lua placed)
 		local o = obj(vm, ctx, a[1])
 		if o then o.pos.x, o.pos.y, o.pos.z = x, y, z; o.warped, o.warp_now = true, true; pin(o) end -- plan 3 Task 7: a jump (sv_boss: no interpolation)
 	end },
@@ -298,6 +314,17 @@ local DEFS = {
 		local x, y, z = clean(vm, a[2])
 		local o = obj(vm, ctx, a[1])
 		if o then o.pos.x, o.pos.y, o.pos.z = x, y, z; BossObj.set_flag(o, 21); o.warped, o.warp_now = true, true; pin(o) end
+	end },
+	-- obj_set_pos_trans(obj, v) (EXE): as obj_set_pos, and bit 12 of obj+0x9B8 until the next move is done: no body pushes it meanwhile (EXE; ours: not kept,
+	-- one who is held is pushed as after obj_set_pos)
+	{ 1, 217, "EXE", function(vm, a, ctx)
+		local x, y, z = clean(vm, a[2])
+		local o = obj(vm, ctx, a[1])
+		if o then o.pos.x, o.pos.y, o.pos.z = x, y, z; o.warped, o.warp_now = true, true; pin(o) end
+	end },
+	{ 1, 1, "EXE", function(vm, a, ctx) -- obj_set_rot(obj, yaw): at once, and what it wants to turn to (EXE)
+		local o = obj(vm, ctx, a[1])
+		if o then BossObj.set_yaw(o, b2f(a[2])); pin(o) end
 	end },
 	{ 1, 98, "EXE", function(vm, a, ctx) -- obj_step_pos(obj): pos with y = the ground under it (EXE)
 		local o = obj(vm, ctx, a[1])
@@ -383,8 +410,17 @@ local DEFS = {
 		local p = o and o.pos or { x = 0, y = 0, z = 0 }
 		local t = o and o.dir or 0
 		local kx, ky, kz = BossObj.key_point(o, a[2], x, rd(vm, a[3] + 12))
+		if not kx then kx, ky, kz = BossObj.fixed_point(o, a[2]) end
 		if kx then
 			setv(vm, slot("obj"), kx, ky, kz, rd(vm, a[3] + 12))
+			return { slot("obj") }
+		end
+		local up = o and o.bones_up and o.bones_up[a[2]] -- (def.fighter_bones: cm over his feet as he stands, the bone's x axis up; turns and motions of his: not here)
+		if up then
+			local w = o.bones_sway and o.bones_sway[a[2]] -- (def.fighter_sways: { side, up, ahead (cm), GFR of a round })
+			local r = w and 2 * math.pi * ((ctx.fight.now or 0) % w[4]) / w[4] or 0
+			local sx, sy, sz = w and w[1] * math.cos(r) or 0, w and w[2] * math.sin(2 * r) or 0, w and w[3] * math.cos(r) or 0
+			setv(vm, slot("obj"), p.x + math.cos(t) * sx + math.sin(t) * sz, p.y - up - x - sy, p.z + math.cos(t) * sz - math.sin(t) * sx, 1)
 			return { slot("obj") }
 		end
 		local s, c = math.sin(t), math.cos(t)
@@ -401,13 +437,19 @@ local DEFS = {
 		local o = obj(vm, ctx, a[1])
 		return one(o and o.unit_args[a[2]] or 0)
 	end },
+	{ 1, 218, "EXE", function(vm, a, ctx) -- obj_set_unit_arg(obj, n, v): the word the call above reads (EXE: obj+0x9F4 + 4n)
+		local o = obj(vm, ctx, a[1])
+		if o then o.unit_args[a[2]] = a[3] end
+	end },
 	{ 1, 110, "EXE", function(vm, a, ctx) -- obj_get_appear_way(obj): how the spawn record has it, -1 none
 		local o = obj(vm, ctx, a[1])
 		return { o and o.appear_way or -1 }
 	end },
 	{ 1, 84, "EXE", function(vm, a, ctx) -- obj_sheet(obj) -> the address of its stats sheet (Task 5 fills it)
 		local o = obj(vm, ctx, a[1])
-		return { o and (o.sheet_of and o.sheet_of(vm) or o.sheet_addr) or 0 } -- (sheet_of: a fighter's, core/bossrun.lua)
+		local at = o and (o.sheet_of and o.sheet_of(vm) or o.sheet_addr) or 0 -- (sheet_of: a fighter's, core/bossrun.lua)
+		if at ~= 0 and o.sheet_of then vm.bdx_sheets = vm.bdx_sheets or {}; vm.bdx_sheets[at] = o.handle end -- (whose: sheet_set_hitback_addition, core/bdxcall/battle.lua)
+		return { at }
 	end },
 	-- sysobj_player() -> the player's handle. KH2 has one player; in a boss fight ours is the fighter rule 7 picks
 	-- this frame (BossFight.player: the same pick as the target calls; 0 when every fighter is out); without a fight,
@@ -433,13 +475,40 @@ local DEFS = {
 		local o = by_handle(ctx, a[1])
 		return { b(o and not o.left) }
 	end },
-	{ 1, 0, "GUESS", function(vm, a, ctx, th) -- sysobj_appear(id) -> handle: spawns an object (EXE, not read)
-		local w = ctx and ctx.world
-		return { w and w.appear and w.appear(a[1], th) or 0 }
+	{ 1, 319, "EXE", function(vm, a, ctx) -- sysobj_is_sora(h): obj+0x6C8 bit 24. Every fighter is a Sora
+		return { b(ctx.fight and ctx.fight.f and BossFight.id_of(ctx.fight, a[1])) }
 	end },
-	{ 1, 210, "GUESS", function(vm, a, ctx) -- obj_search_by_part(rec, part): writes the found handle into rec+4
-		local w = ctx and ctx.world               -- (EXE; the search EXE not read)
+	-- obj_is_dead(obj): obj+0x9B8 bit 2, set by the class's "beaten" (EXE). The scripts end with it what they do to the player. Ours: a fighter who is out for any reason; the boss
+	-- once his HP are 0; one that is gone
+	{ 1, 272, "EXE", function(vm, a, ctx)
+		local h, fight = a[1] ~= 0 and peek(vm, a[1] + 4) or 0, ctx.fight
+		local id = fight and fight.f and BossFight.id_of(fight, h)
+		if id then return { b(not BossFight.is_in(fight, id) or not BossFight.alive(fight, id)) } end
+		local o = by_handle(ctx, h)
+		return { b(o and (o.left or o == ctx.boss and fight and fight.hp_zero)) }
+	end },
+	{ 1, 0, "EXE", function(vm, a, ctx, th) -- sysobj_appear(id) -> handle: a new object by its objentry type (EXE). Ours: those we have (core/bosskin.lua, bossally, bossorb)
+		local w = ctx and ctx.world
+		return { w and w.appear and w.appear(a[1], th, ctx.body) or 0 }
+	end },
+	{ 1, 210, "EXE", function(vm, a, ctx) -- obj_search_by_part(rec, part): the first object whose objentry +0x4C is part (EXE) into rec+4
+		local w = ctx and ctx.world
 		poke(vm, a[1] + 4, w and w.part_obj and w.part_obj(a[2]) or 0)
+	end },
+	{ 1, 114, "EXE", function(vm, a, ctx, th) -- obj_search_by_entry(rec, id): the first object of that objentry id (EXE; 0x236 = the player)
+		local fight = ctx and ctx.fight
+		if a[2] == 0x236 then poke(vm, a[1] + 4, fight and fight.f and BossFight.player(fight, ctx, th) or 0); return end
+		local o = search(ctx, function(o) return o.entry == a[2] end)
+		poke(vm, a[1] + 4, o and o.handle or 0)
+	end },
+	{ 1, 292, "EXE", function(vm, a, ctx) -- obj_search_by_unit_arg(rec, n, v): the first object whose unit argument n is v
+		local o = search(ctx, function(o) return (o.unit_args[a[2]] or 0) == a[3] end)
+		poke(vm, a[1] + 4, o and o.handle or 0)
+	end },
+	{ 1, 323, "EXE", function(vm, a, ctx) return { select(2, search(ctx, function(o) return o.entry == a[1] end)) } end }, -- obj_count_entry(id) (EXE)
+	{ 1, 222, "EXE", function(vm, a, ctx) -- obj_get_entry_id(obj): its objentry row's first word (EXE); a fighter: P_EX100's (DATA 00objentry.bin: 84)
+		local o = obj(vm, ctx, a[1])
+		return { o and (o.entry or o.proxy and 84) or 0 }
 	end },
 	{ 1, 28, "EXE", function(vm, a, ctx) -- obj_leave(obj): fades out at once and is gone (glue removes it)
 		local o = obj(vm, ctx, a[1])
@@ -465,6 +534,12 @@ local DEFS = {
 		vm.bdx_hooktag = (vm.bdx_hooktag or 0) + 1
 		local th = BdxVM.spawn(vm, a[2], args, "hook" .. a[2] .. "#" .. vm.bdx_hooktag) -- nil over the context cap (it logged)
 		if th and by then th.fighter, th.only = by.fighter, by.only end -- (a fighter's thread started it: core/bossparty.lua)
+		local o = obj(vm, ctx, a[1])
+		if o and th then -- an object has one hook (obj+0xD48): the one before ends (EXE), whichever script it came from
+			local was = o.hook_th
+			if was and was[2].pc then BdxVM.kill(was[1], was[2]) end
+			o.hook_th = { vm, th }
+		end
 		if th then th.hook_on = h end -- the object it runs on (command_override_top's player, world.lua; Task 5 fix 1)
 	end },
 	{ 1, 108, "GUESS", function(vm, a, ctx) -- obj_show_part(obj, n) (EXE not read): an event for the glue
@@ -478,6 +553,7 @@ local DEFS = {
 	-- obj_disable_collision(obj, group) / obj_reset_collision(obj, group): his collision group shut, given back (BossObj.group_on)
 	{ 1, 53, "EXE", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.shut[a[2]] = true end end },
 	{ 1, 54, "EXE", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.shut[a[2]] = nil end end },
+	{ 1, 52, "EXE", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.shut[a[2]] = false end end }, -- obj_enable_collision(obj, group): on, whatever his motion says
 	-- obj_hide(obj) / obj_show(obj): the whole object (the scripts of a boss's weapons: core/bossally.lua); its shadow alone: not drawn here
 	{ 1, 133, "GUESS", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.hidden = true end end },
 	{ 1, 134, "GUESS", function(vm, a, ctx) local o = obj(vm, ctx, a[1]); if o then o.hidden = false end end },
@@ -496,7 +572,7 @@ local DEFS = {
 		local o = obj(vm, ctx, a[1])
 		if o then o.move_req, o.movement = nil, nil; BossObj.idle(o) end -- plan 4 Task 4 fix 1: EXE -> action 0
 	end },
-	{ 1, 56, "GUESS", function(vm, a, ctx) return { 0 } end }, -- obj_is_culling(obj): off screen; a server has no screen
+	{ 1, 56, "GUESS", function(vm, a, ctx) return { ctx.culled and ctx.culled(obj(vm, ctx, a[1])) and 1 or 0 } end }, -- obj_is_culling(obj): off screen; a server has no screen: 0, or what his own file says (ctx.culled)
 	-- obj_is_star(obj): nothing can hurt him now. Only a battle object has the method (+0xB8), Sora's: EXE (Reflect's barrier) -> EXE:
 	-- range 27, the frames after a block or in a roll, a scene. ctx.star(handle) = core/bossrun.lua and its glue. Ours: the boss himself 0
 	{ 1, 225, "EXE", function(vm, a, ctx)
@@ -517,7 +593,7 @@ local DEFS = {
 		local o = obj(vm, ctx, a[1])
 		local fight = ctx and ctx.fight
 		local id = o and fight and fight.f and BossFight.id_of(fight, o.handle)
-		return { b(id ~= nil and BossFight.alive(fight, id)) }
+		return { b(id ~= nil and BossFight.alive(fight, id) and (not ctx.decides or ctx.decides(id, a[2]))) } -- (decides: a fight of several objects asks the command's own gate too, core/bossrun.lua gated)
 	end },
 	-- obj_is_damage_motion(obj): a hurt motion plays = motion slot 10..39 (EXE: obj+0x180, the slot
 	-- sysobj_motion_id reads, minus 10 < 30; the reflect motions are 140..150, core/bdxcall/battle.lua)
@@ -537,7 +613,7 @@ local DEFS = {
 		local o = obj(vm, ctx, a[1])
 		if o then
 			o.attach = { peek(vm, a[2] + 4), a[3], a[4], a[5], a[6] }
-			o.attach_face = nil
+			o.attach_face, o.attach_turn = nil, nil
 			o.attach_local = { 0, 0, 0, 0 } -- flags bit 1 set keeps +0x680: ours 0 too (GUESS-light: none in his script)
 			-- plan 4 Task 4 fix 1: EXE(obj, 3): action 3 replaces the fall / fly / hop (its step:
 			-- GUESS-light, BossObj.tick: he moves with the other and his own root only); arg 4 bit 0 = it ends by itself
@@ -556,6 +632,10 @@ local DEFS = {
 		local o = obj(vm, ctx, a[1])
 		local name = BdxMath.cstr(vm, a[2])
 		local q = a[3] ~= 0 and obj(vm, ctx, a[3]) or nil
+		if q and not q.proxy then -- (it looks at one of his own bodies, Larxene's Merge: for the one it captures with it, core/bossrun.lua player_cams)
+			if o then ev(o, { "camera", name, "held" }) end
+			return
+		end
 		if q then q.cam, q.cam_n, q.cam_room = name, (q.cam_n or 0) + 1, nil end
 		if o then ev(o, { "camera", name }) end
 	end },
@@ -641,6 +721,18 @@ local DEFS = {
 			local x, y, z, w = clean(vm, a[2])
 			BossObj.fly(o, x, y, z, w, b2f(a[3]))
 		end
+	end },
+	-- obj_hover(obj, v, k) (EXE): obj+0x20 = unit(v.xyz) x v.w, obj+0x108 = k, action 6. Its step is the fly's (EXE -> action 5's: steered with a = d = k, no gravity), but its
+	-- flags (0x100) have neither the air bit nor the fly bit: he counts as standing. DATA: Saix's claymore gives it to the player who has taken it, v.w 0 speed, k 0.7.
+	-- Ours: o.hover = { k, vy }, for whoever moves a held fighter; an object that is not held stands as in action 0
+	{ 1, 73, "EXE", function(vm, a, ctx)
+		local x, y, z, w = clean(vm, a[2])
+		local o = obj(vm, ctx, a[1])
+		if not o then return end
+		BossObj.idle(o)
+		local l = math.sqrt(x * x + y * y + z * z)
+		local s = l > 0 and w / l or 0
+		o.vel, o.hover = { x * s, z * s }, { k = b2f(a[3]), vy = y * s }
 	end },
 	{ 1, 102, "EXE", function(vm, a, ctx) -- obj_detach(obj) -> EXE (its inside not read): ours ends
 		local o = obj(vm, ctx, a[1])                   -- o.attach (plan 4 Task 4 fix 1)

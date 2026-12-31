@@ -23,6 +23,8 @@
 --   BossDraw.probe(side, ent, def, rec, t, x, y, z) -> "ACTOR ..." line | nil   the sync probe at mark t (Task 7)
 --   BossDraw.parts(sp, slot, set, frame[, hide[, into]]) -> {[group id] = on}   scaleparts.events (a part KH2 scales to zero); hide = 1: all off
 --     (D-BOSS-56. Roxas' script hides parts 1 and 2 together, his two Keyblades, and they are his only group: DATA)
+--   BossDraw.switched(sp, hide) -> { { model, part, bodygroup, on } .. } | nil   the parts a script switches, where the build made each a bodygroup (scaleparts.parts[n], builder/gmod/actor.py):
+--     hide is then 0, 1 = all of him, or a bit 2^(n + 1) for each part n that is off (n < 30), so what is off goes with the motion record and its time. bodygroup in it: its number; 0 of a bodygroup = shown, 1 = off
 --   (into, keep: the asker's own table, filled anew and given back: many enemies ask in every picture. Nothing given: a new one)
 --   BossDraw.soft(sp, slot, set, frame[, keep]) -> {[b<bone>] = {x, y, z}}   scaleparts.soft[slot][bone].f: per-frame
 --     ManipulateBoneScale factors from GFR `from` (builder/gmod/actor.py; D-T7-1 as Sora's scalekeys.lua), lerped
@@ -64,6 +66,25 @@ function BossDraw.exact(blend)
 	return blend <= BossDraw.BLEND_MIN or blend == 8 or blend == 16
 end
 
+local function hidden(o)
+	local off, sw = o.parts_hidden, o.def and o.def.parts
+	if o.hidden then return 1 end
+	if not sw then return next(off or {}) ~= nil and 1 or 0 end
+	local h = 0
+	for n in pairs(off or {}) do if sw[n] then h = h + 2 ^ (n + 1) end end
+	return h
+end
+function BossDraw.switched(sp, hide)
+	if type(sp) ~= "table" or not sp.parts then return nil end
+	hide = hide or 0
+	local out = {}
+	for n, l in pairs(sp.parts) do
+		local on = hide ~= 1 and math.floor(hide / 2 ^ (n + 1)) % 2 == 0
+		for _, r in ipairs(l) do out[#out + 1] = { model = r.model, part = r.part, bodygroup = r.bodygroup, on = on } end
+	end
+	return out
+end
+
 function BossDraw.now(o)
 	local m = o and o.motion
 	if not m or m.slot < 0 then return nil end
@@ -76,7 +97,7 @@ function BossDraw.now(o)
 	elseif frame == 0 and speed == 1 then frame = 1 end
 	if m.none then speed = 0 end -- stopped (no motion): held where it was
 	return { slot = m.slot, set = set or 1, frame = frame, speed = speed, blend = m.blend0 or 0,
-		hide = (o.hidden or next(o.parts_hidden or {}) ~= nil) and 1 or 0 }
+		hide = hidden(o) }
 end
 
 -- the row the drawn set uses (set 1's for a `same` slot: the same numbers)
@@ -203,11 +224,16 @@ function BossDraw.fades(q, at, code, snap)
 	if #q > 4 then table.remove(q, 1) end
 	return q
 end
+local function gone(f) return f.code > 0 and f.code % 2 == 1 and 0 or 1 end -- how he is once it is over
 function BossDraw.alpha(q, t)
-	while q[2] and q[2].t <= t do table.remove(q, 1) end
+	while q[2] and q[2].t <= t do q.was = gone(table.remove(q, 1)) end
 	local f = q[1]
 	if not f or f.code <= 0 then return 1 end
-	local k = math.max(0, math.min(1, (t - f.t) * 60 / math.floor(f.code / 2)))
+	local n = math.floor(f.code / 2)
+	local g = (t - f.t) * 60
+	-- one frame: his object has taken it before KH2 draws him again, so no picture shows a part of it: as he was, then as he is. A body whose first word it is (Larxene's others, made unseen) was never otherwise
+	if n <= 1 then return g < 1 - 1e-3 and q.was or gone(f) end
+	local k = math.max(0, math.min(1, g / n))
 	return f.code % 2 == 1 and 1 - k or k
 end
 

@@ -79,6 +79,7 @@ end
 hook.Add("PrePlayerDraw", "kh2sora_standin", function(ply)
 	if KH2Sora.PartsOf == ply then return end -- (cl_parts.lua: the engine asks again for each part that hangs on him)
 	if not KH2Sora.StandIn(ply) then return end
+	if KH2Sora.BossAlone and KH2Sora.BossAlone(ply) then return true end -- (cl_boss.lua: a scene that shows one Sora)
 	if KH2Sora.ArenaSkip and KH2Sora.ArenaSkip(ply, ply.DrawModel, ply) then return true end
 	local name, rate = StandIn.seq({
 		mode = ply.GetMode and KH2Sora.AnimPick and KH2Sora.AnimPick.mode_name(ply:GetMode()) or nil,

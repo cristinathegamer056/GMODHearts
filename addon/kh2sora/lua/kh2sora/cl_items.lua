@@ -49,13 +49,25 @@ end
 
 -- ---------------------------------------------------------------- the command menu's page
 local rowCtx, rows = {}, {}
+-- while a boss's script holds him his own motions stand still at "idle" (sh_move.lua heldMove): then the floor under him says it (KH2 asks his object: EXE). Xaldin's Jump:
+-- FOOTAGE ps_4320 61.7 to 63.6 s, ps_4380 13.7 to 26.7 s: Items is dim from his leaving the floor to his landing (D-BOSS-583)
+local FLOOR_UP, FLOOR_DOWN = 8, 12 -- u (ours: a step's unevenness, not yet a leap)
+local ask = { start = Vector(0, 0, 0), endpos = Vector(0, 0, 0) }
+local function held_air(me)
+	if not (me.GetNW2Int and me:GetNW2Int("kh2sora_cap", 0) > 0 and KH2Sora.MapLine) then return false end
+	local h = KH2Sora.BossHold and KH2Sora.BossHold(me)
+	local p = h and h.at or me:GetPos()
+	ask.start:SetUnpacked(p.x, p.y, p.z + FLOOR_UP)
+	ask.endpos:SetUnpacked(p.x, p.y, p.z - FLOOR_DOWN)
+	return not KH2Sora.MapLine(ask).Hit
+end
 function KH2Sora.ItemRows()
 	local me = LocalPlayer()
 	if not KH2Sora.ItemsOn() or not IsValid(me) or not me.GetItemL1 then return nil end
 	local st = KH2Sora.ItemSlots(me)
 	rowCtx.anti = Forms.name(me.GetKS_form and me:GetKS_form() or 0) == "anti"
 	rowCtx.mp_on = KH2Sora.ItemMP(me)
-	rowCtx.grounded = KH2Sora.ItemStateOf(me)
+	rowCtx.grounded = KH2Sora.ItemStateOf(me) and not held_air(me)
 	local list = Items.rows(st, rowCtx, rows)
 	return list, Items.top(st, rowCtx)
 end

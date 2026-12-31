@@ -290,6 +290,60 @@ check.run("an ordinary enemy's sounds come as loud as KH2 has them beside Sora's
 	_G.EyePos = function() return Vector(0, 0, 0) end
 end)
 
+-- KH2 has ONE distance rule for all (EXE, called for effects by EXE and for lines by EXE): the four of the four-boss update use it; Roxas, Axel and
+-- Sephiroth stay as the user approved them
+check.run("Saix, Xaldin, Xigbar and Larxene are as loud as KH2 has them, their lines too; the three old bosses are played as before", function()
+	local B = require("kh2sora.core.bosssnd")
+	local function fight(name, x, o)
+		o = o or {}
+		load({ gen = function(t) t.boss[name] = t.boss.roxas; t.boss.roxas.trig[name .. "_1"] = t.boss.roxas.trig.roxas_1; t.boss.roxas.len[name .. "_1"] = { 76, 0 } end })
+		cv.kh2sora_snd_gain = o.gain or 1
+		me = fighter(7); local e = boss(2, o.of or name); e.pos = Vector(x, 0, 0); e.space = nil; me.nw2.kh2sora_boss = e
+		at(20)
+		send(e, rec("bind", 1, now, { id = 18 }), rec("se", 0, now, { id = 393084, x = 0, y = 0, z = 0 }), rec("voice", 0, now, { cue = 9, prio = 5 })); run(now + 0.6)
+		local sum = {}
+		for _, p in ipairs(played) do
+			local k = p.path:match("kh2sora/(.+)%.wav")
+			sum[k] = (sum[k] or 0) + (p.on == me and p.vol or p.vol * B.source(p.level, x))
+		end
+		return sum, e
+	end
+	for _, name in ipairs({ "saix", "xaldin", "xigbar", "larxene" }) do
+		for _, x in ipairs({ 100, 600, 1000 }) do
+			local s = fight(name, x)
+			local k = B.reach(x * 2.54)
+			check.near(s.se60, 0.5 * k, 1e-6, name .. " an effect on him, " .. x); check.near(s.v9, 0.6 * k, 1e-6, name .. " his line, " .. x)
+		end
+	end
+	check.near(fight("saix", 100, { of = "saix_claymore" }).se60, 0.5, 1e-6, "what his script makes")
+	local s = fight("xaldin", 100, { gain = 0.5 }); check.near(s.se60, 0.25, 1e-6, "the player's own volume"); check.near(s.v9, 0.3, 1e-6)
+	s = fight("xaldin", 100, { gain = 0 }); check.eq(s.se60, 0); check.eq(s.v9, 0)
+	-- a new line ends both halves of the one before
+	local _, e = fight("larxene", 100)
+	local n = #played
+	send(e, rec("voice", 0, now, { cue = 20, prio = 5 })); run(now + 0.2)
+	for i = 1, n do if played[i].path:find("v9", 1, true) then check.eq(played[i].stopped, true, "v9 " .. i) end end
+	check.eq(#played > n, true)
+	n = #played
+	KH2Sora.BossSndDrop(e); for i = 1, n do if played[i].path:find("v20", 1, true) then check.eq(played[i].stopped, true, "gone") end end
+	for _, name in ipairs({ "roxas", "axel", "sephiroth" }) do
+		fight(name, 100); check.eq(#played, 3, name)
+		for _, p in ipairs(played) do check.eq(p.on ~= me, true); check.eq(p.level, 75); check.eq(p.vol, p.path:find("v9", 1, true) and 0.6 or 0.5) end
+	end
+	me = nil
+end)
+
+check.run("what KH2 plays as loud from everywhere (bit 4 of its entry) does so for the four too, for who is in the fight", function()
+	local B = require("kh2sora.core.bosssnd")
+	for _, k in ipairs({ "voice/us/battle/n_sniper.win32.scd#36", "se/se322.win32.scd#24", "se/se266.win32.scd#63", "se/se320.win32.scd#50", "se/se392.win32.scd#52" }) do
+		local l, v, flat = B.foe(k, 0.4, 1200, true, true); check.eq(v, 0, k); check.eq(flat, 0.4)
+		l, v, flat = B.foe(k, 0.4, 1200, true, false); check.near(v * B.source(l, 1200) + flat, 0.4 * B.reach(1200 * 2.54), 1e-6, "who only passes by")
+	end
+	local l, v, flat = B.foe("voice/us/battle/n_sniper.win32.scd#24", 0.4, 1200, true, true)
+	check.near(v * B.source(l, 1200) + flat, 0.4 * B.reach(1200 * 2.54), 1e-6)
+	check.eq(B.fixed("se/se322.win32.scd#24"), false, "mix(), the old bosses' rule, does not know them")
+end)
+
 -- the user on Sephiroth's film: the fire's sound. FOOTAGE (PS2, six of his fire walls at different distances): as loud each time, within 1 dB; ours went down with the distance
 local function loud(o) -- his se84 at a place, se60 on him, his line 9, his se48; what each was played with: { level, vol }
 	local B = require("kh2sora.core.bosssnd")
@@ -685,6 +739,20 @@ check.run("a hold that ends, or a fighter who goes, stops the capture's long cue
 	end
 end)
 
+check.run("D-BOSS-607: the sound of his arrival or farewell has no place: on this player alone, full, and it can go out; a build without it is silent", function()
+	load({ gen = function(t) t.boss.roxas.se[7315041] = "se/se7315.win32.scd#41"; t.files["se/se7315.win32.scd#41"] = { file = "kh2sora/scene.wav", vol = 0.9, dur = 9 } end })
+	local e = boss(1); me = fighter(11); at(10)
+	check.eq(KH2Sora.BossSceneSound(e, 7315041), true); check.eq(names(), "scene"); check.eq(played[1].on, me); check.eq(played[1].at, nil); check.near(played[1].vol, 0.9, 1e-6)
+	run(12); check.eq(played[1].faded, nil); KH2Sora.BossSceneSound(); check.near(played[1].faded, 0.5, 1e-9); KH2Sora.BossSceneSound()
+	check.eq(KH2Sora.BossSceneSound(e, 7315051), true, "none in this build: asked once"); check.eq(#played, 1)
+	cv.kh2sora_feature_sound = 0; check.eq(KH2Sora.BossSceneSound(e, 7315041), true); check.eq(#played, 1); cv.kh2sora_feature_sound = 1
+	-- the last turn was a friend's, held by another one who fights where this player is not (Twilight Town's arena): his own scene is heard all the same
+	local m, p = boss(3), fighter(12); p.nw2.kh2sora_boss = m; KH2Sora.TownArenaHides = function(x) return x == m end; hold(p, 253, 210, now); run(12.5)
+	local n = #played; KH2Sora.BossSceneSound(e, 7315041); check.eq(#played, n + 1); check.eq(played[n + 1].path:find("scene", 1, true) ~= nil, true); KH2Sora.BossSceneSound()
+	KH2Sora.TownArenaHides, m.removed, p.alive = nil, true, false; n = #played
+	local f = boss(2); f.look = "wait"; check.eq(KH2Sora.BossSceneSound(f, 7315041), false, "not known here yet: ask again"); f.look = nil; check.eq(KH2Sora.BossSceneSound(f, 7315041), true); check.eq(#played, n + 1)
+end)
+
 check.run("no boss: no player is asked for anything; the last one gone ends what a held fighter still sounds", function()
 	load()
 	local asked = 0
@@ -828,6 +896,42 @@ check.run("D-BOSS-55: a weapon of his has his cues; its motions' sounds come as 
 	KH2Sora.BossList = function(a) return a and { e } or {} end; at(10)
 	send(e, rec("se", 0, 11, { id = 393081, x = 0, y = 0, z = 0 })); run(11.2)
 	check.eq(names(), "se81")
+end)
+
+check.run("D-BOSS-542: a sound of the four with several pitches: one take for a whole sound, the same for every player, another one at another time; the published bosses' as before", function()
+	local real, calls = math.random, 0
+	local function takes(name, t, o) -- -> the takes of its rounds, one after the other
+		load({ gen = function(g)
+			local f = g.files[SE .. "63"]; f.variants = { "kh2sora/se63_v1.wav", "kh2sora/se63_v2.wav", "kh2sora/se63_v3.wav" }
+			g.boss[name] = g.boss.roxas
+		end })
+		EL[16] = row(393063, { loop = true, total = 240, bound = o and o.bound or false, bone = 0 })
+		local e = boss(1, name); if o and o.far then fighter(3); me = fighter(4) end
+		at(t - 0.5); send(e, rec("start", 1, t, { id = 16 })); run(t + 3.5, o and o.fps)
+		local l = {}
+		for _, p in ipairs(played) do l[#l + 1] = p.path:match("se63_?v?(%d?)") end
+		return l
+	end
+	math.random = function(n) calls = calls + 1; return n and calls % n + 1 or 0.5 end
+	local ok, err = pcall(function()
+		for _, bound in ipairs({ false, true }) do
+			local seen, n = {}, 0
+			for k = 0, 39 do
+				local t = 11 + k * 1.37
+				local a, b = takes("larxene", t, { bound = bound }), takes("larxene", t, { bound = bound, fps = 25, far = true })
+				check.eq(#a >= 3, true, "rounds " .. #a)
+				for i = 1, #a do check.eq(a[i], a[1], "one pitch from its start to its end") end
+				check.eq(b[1], a[1], "the same for another player")
+				seen[a[1]] = (seen[a[1]] or 0) + 1
+			end
+			for _, c in pairs(seen) do n = n + 1; check.eq(c >= 4, true, "each take now and then") end
+			check.eq(n, 4)
+		end
+		check.eq(calls, 0)
+		local l = takes("roxas", 11); check.eq(calls >= 3, true, "his as before: a throw for each round"); check.eq(l[1] ~= l[2], true)
+	end)
+	math.random = real
+	if not ok then error(err, 0) end
 end)
 
 check.run("the files are sent to the clients and loaded after cl_boss and cl_sound", function()

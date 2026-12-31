@@ -338,11 +338,11 @@ class Picture(unittest.TestCase):
             self.assertTrue(all(os.path.isfile(os.path.join(d, "town", "pics", p["file"])) for p in t["pics"]))
 
 
-@unittest.skipUnless(os.path.isdir(os.path.join(os.environ.get("GMODSORA_BAKE", ""), "town")), "GMODSORA_BAKE is not set, or a build older than the town")
+@unittest.skipUnless(os.path.isdir(os.path.join(devpaths.BAKE, "town")), "no finished build here, or one older than the town (devpaths.BAKE)")
 class Real(unittest.TestCase):
     def test_none_is_left_out(self):
         for key, n in (("tt04", 4), ("tt05", 12)):
-            with open(os.path.join(os.environ["GMODSORA_BAKE"], "town", key, "picture.json"), encoding="utf-8") as f:
+            with open(os.path.join(devpaths.BAKE, "town", key, "picture.json"), encoding="utf-8") as f:
                 self.assertEqual(len(json.load(f)["objects"]["things"]), n)
 
 

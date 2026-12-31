@@ -21,6 +21,7 @@ W.boxes = { { V(300, -200, 0), V(500, 200, 16) }, { V(500, -200, 0), V(700, 200,
 	{ V(900, -900, 0), V(1000, 900, 300) } }
 W.ramps = { { n = V(-0.4472136, 0, 0.8944272), c = -0.4472136 * -900, x0 = -900, x1 = -700, y0 = -400, y1 = 400 } }
 W.hole = { 100, 260, 260, 420 }
+K.AntiReady = K.AntiReady or function() return true end -- (sv_anti.lua is not here)
 local names = {}
 do -- a full loadout as sv_abil.lua writes it: from the menu's own encoder
 	local env = W.env

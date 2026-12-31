@@ -64,7 +64,7 @@ check.run("nothing for Roxas, for a watcher, nor while his name is not here yet"
 	S.run(3); check.eq(#S.said, 0); name = "sephiroth"; S.run(1); check.eq(#S.said, 1)
 end)
 
-for _, who in ipairs({ "sephiroth", "axel" }) do check.run(who .. ": the line names the way out and the brightness by the menu's own words, short enough to be read", function()
+for _, who in ipairs({ "sephiroth", "axel", "saix", "xaldin", "xigbar", "larxene" }) do check.run(who .. ": the line names the way out and the brightness by the menu's own words, short enough to be read", function()
 	local S = game(); S.boss = boss(who); S.run(1)
 	local l = S.said[1] or ""
 	local SetMenu, BossPage = require("kh2sora.core.setmenu"), require("kh2sora.core.bosspage")
@@ -81,4 +81,9 @@ check.run("it is sent to players and loaded after the fight's own files", functi
 	check.eq(init:find('AddCSLuaFile("kh2sora/cl_bosswarn.lua")', 1, true) ~= nil, true)
 	local at, after = init:find('\tinclude("kh2sora/cl_bosswarn.lua")', 1, true), init:find('\tinclude("kh2sora/cl_boss.lua")', 1, true)
 	check.eq(at ~= nil and at > after, true)
+end)
+
+check.run("Xigbar's white and his shots: a line of his own, once", function()
+	local S = game(); S.boss = boss("xigbar"); S.run(1); check.eq(#S.said, 1); check.eq(S.said[1]:find("flashing light", 1, true) ~= nil, true, S.said[1]); check.eq(#S.said[1] <= 300, true, #S.said[1])
+	check.eq((require("kh2sora.core.bosspage").warn("xigbar", "Data Xigbar")), "Data Xigbar: bright, flashing light. If that can harm you, leave this fight out.")
 end)

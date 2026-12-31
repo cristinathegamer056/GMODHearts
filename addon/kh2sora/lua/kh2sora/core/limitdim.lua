@@ -2,15 +2,18 @@
 -- DATA P_EX100_KH1F `limi` script (L1354, L1518, L1436, L1278 -> L4909: trap_light_set_color(trap_limit_light(limit), r, g, b, 16)): the map's own
 -- colour is multiplied by this, 0x80 = as it is; the characters' is not (EXE the node, EXE to the colour, EXE the
 -- product of all nodes, EXE back at the Limit's end). FOOTAGE (Sonic Blade): the floor 235 -> 180 of 255.
---   Dim.new() -> d ; Dim.step(d, idx, gfr)   idx = the running Limit (core/limit.lua CMDS) | Dim.DRIVE | nil
+--   Dim.new() -> d ; Dim.step(d, idx, gfr)   idx = the running Limit (core/limit.lua CMDS) | Dim.DRIVE | Dim.TRINITY | nil
 --   Dim.colour(d) -> r, g, b (of 128) | nil = nothing to draw
 local Dim = {}
 Dim.COLOUR = { { 64, 64, 80 }, { 80, 64, 64 }, { 80, 64, 80 }, { 64, 80, 64 } } -- Sonic Blade, Ars Arcanum, Strike Raid, Ragnarok
 -- The Drive into a form dims it too (EXE): 0x30 of 0x80 in 12 GFR, back in 15 after it
 Dim.DRIVE = 5
 Dim.COLOUR[Dim.DRIVE] = { 48, 48, 48 }
+-- Trinity Limit alone (core/trinity.lua): there in 30 GFR, back in 30 as every Limit (DATA limit/fm/trinity_zz.bar script: trap_light_set_color(.., 128, 96, 96, 30))
+Dim.TRINITY = 6
+Dim.COLOUR[Dim.TRINITY] = { 128, 96, 96 }
 Dim.IN, Dim.OUT = 16, 30 -- GFR (DATA; EXE)
-local IN, OUT = { [Dim.DRIVE] = 12 }, { [Dim.DRIVE] = 15 }
+local IN, OUT = { [Dim.DRIVE] = 12, [Dim.TRINITY] = 30 }, { [Dim.DRIVE] = 15 }
 local FULL = 128
 
 function Dim.new() return { w = 0, idx = nil } end

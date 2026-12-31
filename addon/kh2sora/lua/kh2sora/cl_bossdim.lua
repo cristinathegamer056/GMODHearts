@@ -28,17 +28,17 @@ end
 local function mine(ent)
 	local me = LocalPlayer()
 	if not (IsValid(ent) and IsValid(me)) then return false end
-	if KH2Sora.BossOf(me) == ent then return true end
+	if KH2Sora.BossOf(me) == ent or not ent.kh2sora_mob and KH2Sora.BossBody ~= nil and KH2Sora.BossBody(me, ent) then return true end
 	if ent.kh2sora_mob then return duels(me, ent) end
 	return his ~= nil and his.ent == ent and ent.GetBossName ~= nil and BossGen.LIGHT_STAYS[ent:GetBossName()] == true
-		and (KH2Sora.BossScene ~= nil and KH2Sora.BossScene(me) ~= nil or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0)
+		and (KH2Sora.BossScene ~= nil and KH2Sora.BossScene(me) ~= nil or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0 or KH2Sora.BossFallen ~= nil and KH2Sora.BossFallen(me) ~= nil)
 end
 
 function KH2Sora.BossDimEvents(ent, recs)
 	for _, rec in ipairs(recs) do
 		if rec.op == OP.light then
 			if not mine(ent) and not (ent.kh2sora_mob and LocalPlayer():GetNW2Entity("kh2sora_mob") == ent) then return end -- (the light may come before the hold's own values)
-			if not his or his.ent ~= ent then his = { ent = ent, recs = {}, on = {} } end
+			if not his or his.ent ~= ent and not (IsValid(his.ent) and KH2Sora.BossBody and KH2Sora.BossBody(LocalPlayer(), his.ent) and KH2Sora.BossBody(LocalPlayer(), ent)) then his = { ent = ent, recs = {}, on = {} } end
 			his.recs[#his.recs + 1] = rec
 		end
 	end
@@ -53,6 +53,8 @@ function KH2Sora.BossDim()
 	local h = his
 	if not h then return nil end
 	local t = KH2Sora.BossDrawnTime()
+	local b = IsValid(LocalPlayer()) and KH2Sora.BossOf(LocalPlayer()) or nil
+	if b and b ~= h.ent and IsValid(h.ent) and KH2Sora.BossBody and KH2Sora.BossBody(LocalPlayer(), h.ent) then h.ent = b end -- (another of his bodies leads now)
 	local ok = mine(h.ent)
 	if h.gone and t - h.gone >= KEEP then ok = false end
 	if not ok then
@@ -97,7 +99,7 @@ hook.Add("RenderScreenspaceEffects", "kh2sora_bossdim", function()
 		render.ResetToneMappingScale(still)
 	else still = nil end
 	local on = IsValid(me) and (KH2Sora.BossOf(me) ~= nil or KH2Sora.BossScene ~= nil and KH2Sora.BossScene(me) ~= nil
-		or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0) -- (beaten: he is out, the room stays for KH2's game over; cl_arena.lua inFight)
+		or KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(me) > 0 or KH2Sora.BossFallen ~= nil and KH2Sora.BossFallen(me) ~= nil) -- (beaten: he is out, the room stays for KH2's game over; cl_arena.lua inFight)
 	if on then inIt = true return end
 	local now = UnPredictedCurTime()
 	if inIt then

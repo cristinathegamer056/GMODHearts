@@ -7,6 +7,7 @@ disc's) adds the comparison. Their numbers are DATA (B_EX110_LV99, 00battle.bin;
 """
 import importlib
 import json
+import math
 import os
 import shutil
 import struct
@@ -269,11 +270,11 @@ class Chain(unittest.TestCase):
             self.tables(CHAIN._replace(blade={252: 3}))
 
     def test_a_turn_in_the_throw(self):
-        """KH2's 252 does not turn him: a track with a turn would need more than we do"""
+        """his own 252 does not turn him, Xaldin's 253 does: the blade's place goes round with him (+ = to his left)"""
         self.tables()
-        skrm(os.path.join(self.d, "capture_motion.bin"), {s: [(0, 0, 0, g / 9) for g in range(self.N + 1)] for s in (252, 254)})
-        with self.assertRaisesRegex(ValueError, "252.*turns"):
-            bossdata.table(self.bake, "made")
+        skrm(os.path.join(self.d, "capture_motion.bin"), {s: [(0, 0, 0, math.pi / 2 if g == 6 else 0) for g in range(self.N + 1)] for s in (252, 254)})
+        tr = bossdata.table(self.bake, "made")["captures"][252]["blade"][0]["shapes"][0]["track"]
+        self.assertEqual((tr[5], tr[6]), ([51.0, 100.0, 50.0], [60.0, 100.0, -51.0]), "ahead of him is now to his left")
 
 
 class BakeStep(unittest.TestCase):

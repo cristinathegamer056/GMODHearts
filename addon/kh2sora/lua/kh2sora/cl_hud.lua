@@ -85,6 +85,7 @@ local GEN = "kh2sora/gen/hud.lua"
 KH2Sora.Hud = KH2Sora.Hud or {}
 local Hud = KH2Sora.Hud
 Hud.data, Hud.mats, Hud.ok, Hud.why = nil, {}, false, "not loaded"
+Hud.extra = {} -- KH2Sora.HudExtra
 Hud.ok2, Hud.why2 = false, "not loaded"
 Hud.ok4, Hud.why4 = false, "not loaded" -- HUD H4: the ability screen's parts (cl_abilmenu.lua)
 Hud.look = nil
@@ -204,7 +205,19 @@ function KH2Sora.HudCostume(key)
 	return true, readFace() or why
 end
 
+-- KH2Sora.HudExtra(seq, table) -> ok, why     a sequence of somebody else's own table (shaped as a costume's), drawn with HudDraw.part like the HUD's from then on (cl_boss_xigbar.lua: his scope)
+function KH2Sora.HudExtra(seq, t)
+	Hud.extra[seq] = nil
+	local ok, why = HudData.check_face(t, seq)
+	if not ok then return false, why end
+	local m = sheetMat(t.sheets[t.seqs[seq].sheet])
+	if not m then return false, "material " .. seq end
+	Hud.extra[seq] = { data = t, mat = m }
+	return true
+end
 function KH2Sora.HudBake(seq)
+	local X = Hud.extra[seq]
+	if X then return X.data, X.mat end
 	local C = Hud.costume
 	if C and C.mats[seq] then return C.data, C.mats[seq] end
 	local L, d = Hud.look, Hud.data
@@ -253,6 +266,7 @@ local function load()
 	end
 	if Hud.ok2 then HudSeq.look_through(t, "command", menuGroups()) end
 	Hud.mark = t.sheets.mark ~= nil and t.seqs.mark ~= nil and loadMats(t, { "mark" }) == nil -- s9: KH2's target marks (cl_lockmark.lua)
+	Hud.berserk = t.sheets.berserk ~= nil and t.seqs.berserk ~= nil and loadMats(t, { "berserk" }) == nil -- org4: Saix's gauge (cl_boss_saix.lua)
 	local c = t.counts or {}
 	KH2Sora.Log("HUD bake loaded sprites=%d groups=%d labels=%d", tonumber(c.sprites) or 0, tonumber(c.groups) or 0,
 		tonumber(c.labels) or 0)
@@ -369,6 +383,12 @@ function HudDraw.poly(mat, sheet, poly, ox, oy, unit, c, blend, times)
 		v.u, v.v = (p.u * sc + 0.5 * (p.du or 0)) / tw, (p.v * sc + 0.5 * (p.dv or 0)) / th
 	end
 	for i = n + 1, #verts do verts[i] = nil end
+	-- KH2 draws both sides of a polygon; a sheet that is a PNG (a costume's, Xigbar's scope) has a material of GMod's own making, which shows only those that run clockwise: a mirrored
+	-- sprite was not there (the disc's scope: the right half of its dark, three of its four arcs)
+	local p, q, r = verts[1], verts[2], verts[3]
+	if (q.x - p.x) * (r.y - p.y) < (r.x - p.x) * (q.y - p.y) then
+		for i = 1, math.floor(n / 2) do verts[i], verts[n + 1 - i] = verts[n + 1 - i], verts[i] end
+	end
 	if HudMesh.on then
 		return HudMesh.add(mat, blend, verts, byte(c[1]), byte(c[2]), byte(c[3]), math.floor(a * 255), times)
 	end
@@ -482,6 +502,20 @@ local function stale(m, a, b, c)
 	return true
 end
 
+-- The same sheet, but added on the picture's own numbers, as KH2 adds, not in linear light: there a faint light comes out far too strong and wide (cl_white.lua). For
+-- HudDraw.light, and for the added pieces of the sequences named here: only Saix's glow (D-BOSS-630), the published HUD stays as it is
+local Plain = { seqs = { berserk = true }, of = setmetatable({}, { __mode = "k" }), is = setmetatable({}, { __mode = "k" }) } -- material -> that one; that one -> true
+function Plain.get(seq, mat)
+	local own = Plain.of[mat]
+	if not own then
+		own = CreateMaterial("kh2sora_light_" .. seq, "UnlitGeneric", { ["$basetexture"] = "color/white", ["$vertexcolor"] = 1, ["$vertexalpha"] = 1, ["$translucent"] = 1, ["$nocull"] = 1, ["$nofog"] = 1,
+			["$ignorez"] = 1, ["$gammacolorread"] = 1, ["$linearwrite"] = 1 })
+		own:SetTexture("$basetexture", mat:GetTexture("$basetexture"))
+		Plain.of[mat], Plain.is[own] = own, true
+	end
+	return own
+end
+
 -- a polygon in a colour that may be over 1.0: KH2 brightens, GMod clamps and adds in linear light, so the rest goes into added passes
 -- (core/kh2text.lua). THE way to draw such a colour: the ability screen, the gauges (polyTint), the menu texts' passes are the same
 -- only = 1 / 2: just the first pass / just the added ones (polygons that do not overlap: all first passes, then all added ones = the same
@@ -491,6 +525,14 @@ function HudDraw.lit(mat, sheet, poly, ox, oy, unit, c, blend, alpha, only)
 	if blend == 2 or (c[1] <= 1 and c[2] <= 1 and c[3] <= 1) or clamped() then
 		if only ~= 2 then HudDraw.poly(mat, sheet, poly, ox, oy, unit, colA(c, alpha), blend) end
 		return false
+	end
+	if Plain.is[mat] then -- (own numbers: twice as bright = the same once more; at most 0xFF / 0x80, so two passes do)
+		for i = only == 2 and 2 or 1, only == 1 and 1 or 2 do
+			for k = 1, 3 do tmpc[k] = math.min(1, math.max(0, c[k] - (i - 1))) end
+			tmpc[4] = c[4] * (alpha or 1)
+			HudDraw.poly(mat, sheet, poly, ox, oy, unit, tmpc, blend)
+		end
+		return true
 	end
 	local p, a = KH2Text.lit(c[1], c[2], c[3]), c[4] * (alpha or 1)
 	local last = only == 1 and 1 or #p
@@ -646,41 +688,98 @@ local function listTint(L, ox, oy, unit, t)
 	end
 end
 
+local alphaT = { 1, 1, 1, 1 }
+-- What scrolls has come du, dv sheet px on within its own rectangle (HudSeq.shift): band `strip` in pieces, cut where the picture comes round
+local piece, cutU, cutV = { {}, {}, {}, {} }, {}, {}
+local function cutsAt(a, b, p, out) -- from a to b past the borders of p: where, 0 to 1 -> how many
+	local n, lo, hi = 1, math.min(a, b), math.max(a, b)
+	out[1] = 0
+	if hi > lo then
+		for k = math.floor(lo / p) + 1, math.ceil(hi / p) - 1 do
+			local t = (k * p - a) / (b - a)
+			local i = n + 1
+			while i > 2 and out[i - 1] > t do out[i] = out[i - 1]; i = i - 1 end
+			out[i] = t
+			n = n + 1
+		end
+	end
+	out[n + 1] = 1
+	return n
+end
+-- the place on the sheet of x (from the rectangle's start, turned back k times): never past the outer half texel, where the neighbour would shine in
+local function within(x, k, p, on, edge)
+	x = x - k * p
+	return on and math.min(p - edge, math.max(edge, x)) or x
+end
+local function polyRun(mat, sheet, q, s, clock, ox, oy, unit, only)
+	local du, dv, pu, pv = HudSeq.shift(sheet, s, clock)
+	local tl, tr, bl = strip[1], strip[2], strip[4]
+	local fu, fv, edge = math.floor(s[1]), math.floor(s[2]), 0.5 / (sheet.scale or 1)
+	du, dv = du - (q.u0 - s[1]), dv - (q.v0 - s[2]) -- (without the hair quads() moved it)
+	local ua, ub, va, vb = tl.u - fu + du, tr.u - fu + du, tl.v - fv + dv, bl.v - fv + dv
+	local nu, nv, more = cutsAt(ua, ub, pu, cutU), cutsAt(va, vb, pv, cutV), false
+	for i = 1, nv do
+		local t0, t1 = cutV[i], cutV[i + 1]
+		local kv = math.floor((va + (vb - va) * (t0 + t1) / 2) / pv)
+		for j = 1, nu do
+			local s0, s1 = cutU[j], cutU[j + 1]
+			local ku = math.floor((ua + (ub - ua) * (s0 + s1) / 2) / pu)
+			for k = 1, 4 do -- TL TR BR BL
+				local a, b, p = (k == 2 or k == 3) and s1 or s0, k > 2 and t1 or t0, piece[k]
+				p.x, p.y = tl.x + (tr.x - tl.x) * a + (bl.x - tl.x) * b, tl.y + (tr.y - tl.y) * a + (bl.y - tl.y) * b
+				p.u, p.v = fu + within(ua + (ub - ua) * a, ku, pu, du ~= 0, edge), fv + within(va + (vb - va) * b, kv, pv, dv ~= 0, edge)
+			end
+			more = polyTint(mat, sheet, piece, ox, oy, unit, stripCol, alphaT, q.blend, only) or more
+		end
+	end
+	return more
+end
+
 -- an animation group as KH2 draws a gauge strip (the enemy HP bar, the MP bar): its parts scaled by sx across the group's
 -- origin, then moved dx units (EXE), colours over 1.0 in added passes, a top-to-bottom colour
 -- in BANDS strips, a side-to-side one too (surface has one colour per polygon). alpha = the parent's. Returns the group's anchor.
-local alphaT = { 1, 1, 1, 1 }
 local cutPool = nil
-local function partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha, clip)
+local function quadPolys(mat, sheet, q, ox, oy, unit, sx, dx, flat, clip, s, clock) -- s (its sprite), clock: it scrolls
+	local n, to = 1, nil
+	if not flat then n, to = bandsOf(q) end
+	-- a quad's bands do not overlap: all first passes, then all added ones = the same picture with two blend switches
+	for only = 1, 2 do
+		local more = false
+		for j = 1, n do
+			bandOf(q, j, n, to, sx, dx)
+			if s then
+				more = polyRun(mat, sheet, q, s, clock, ox, oy, unit, only) or more
+			elseif not clip then
+				more = polyTint(mat, sheet, strip, ox, oy, unit, stripCol, alphaT, q.blend, only) or more
+			else
+				local cut = clip(strip, cutPool)
+				for k = 1, #cut do more = polyTint(mat, sheet, cut[k], ox, oy, unit, stripCol, alphaT, q.blend, only) or more end
+			end
+		end
+		if not more then break end
+	end
+end
+local function shaded(alpha)
+	alphaT[1], alphaT[2], alphaT[3], alphaT[4] = HudDraw.shade or 1, HudDraw.shade or 1, HudDraw.shade or 1, alpha or 1
+end
+-- clock (HudDraw.run): what scrolls has run on for so many frames. first, last: only these of its quads
+local function partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha, clip, clock, first, last)
 	local d, mat = KH2Sora.HudBake(seq)
 	local sheet = HudData.sheet(d, seq)
 	local quads, anchor = HudSeq.quads(d, seq, ag, f)
 	if not mat then return anchor end
 	sx, dx = sx or 1, dx or 0
-	alphaT[1], alphaT[2], alphaT[3], alphaT[4] = HudDraw.shade or 1, HudDraw.shade or 1, HudDraw.shade or 1, alpha or 1
+	shaded(alpha)
 	if clip then
 		cutPool = cutPool or HudClip.pool()
 		HudClip.reset(cutPool)
 	end
 	local own, flat = HudDraw.batch(true), clamped()
-	for i = 1, #quads do
+	for i = first or 1, last or #quads do
 		local q = quads[i]
-		local n, to = 1, nil
-		if not flat then n, to = bandsOf(q) end
-		-- a quad's bands do not overlap: all first passes, then all added ones = the same picture with two blend switches
-		for only = 1, 2 do
-			local more = false
-			for j = 1, n do
-				bandOf(q, j, n, to, sx, dx)
-				if not clip then
-					more = polyTint(mat, sheet, strip, ox, oy, unit, stripCol, alphaT, q.blend, only) or more
-				else
-					local cut = clip(strip, cutPool)
-					for k = 1, #cut do more = polyTint(mat, sheet, cut[k], ox, oy, unit, stripCol, alphaT, q.blend, only) or more end
-				end
-			end
-			if not more then break end
-		end
+		local s = clock and HudData.sprite(d, seq, q.sprite)
+		if s and s[5] == 0 and s[6] == 0 then s = nil end
+		quadPolys(q.blend == 1 and Plain.seqs[seq] and Plain.get(seq, mat) or mat, sheet, q, ox, oy, unit, sx, dx, flat, clip, s, clock)
 	end
 	if own then HudDraw.batch(false) end
 	return anchor
@@ -791,6 +890,123 @@ function HudDraw.part(seq, ag, f, ox, oy, unit, sx, dx, alpha, clip, o, a, whole
 	if not e then return partPolys(ox, oy, unit, seq, ag, f, sx, dx, alpha) end -- no meshes any more
 	HudMesh.paint(ox + (dx or 0) * ux, oy, ux * (sx or 1), unit, setBlend, e) -- stretched and moved by the matrix
 	return e.anchor
+end
+
+-- HudDraw.run(seq, ag, f, clock, ox, oy, unit, alpha): as HudDraw.seq without a clip, and what scrolls runs on (the command menus' smoke, flames and signs, D-BOSS-521):
+-- clock = KH2 frames since the animation's start (HudSeq's st.t), which goes on where f comes round. What stands still is kept as ever, piece by piece of KH2's
+-- order; the few quads that scroll are sent anew. A group in which nothing scrolls: HudDraw.seq
+local function layersPolys(mat, sheet, d, seq, l, clock, ox, oy, unit)
+	local flat = clamped()
+	shaded(1)
+	for i = 1, #l do quadPolys(mat, sheet, l[i], ox, oy, unit, 1, 0, flat, nil, HudData.sprite(d, seq, l[i].sprite), clock) end
+end
+function HudDraw.run(seq, ag, f, clock, ox, oy, unit, alpha)
+	local d, mat = KH2Sora.HudBake(seq)
+	if not mat or not HudSeq.runs(d, seq, ag) then return HudDraw.seq(seq, ag, f, ox, oy, unit, alpha) end
+	clock = math.floor(clock)
+	if building or HudDraw.shade or not HudMesh.ready() then return partPolys(ox, oy, unit, seq, ag, f, 1, 0, alpha, nil, clock) end
+	local ux0 = HudDraw.ux
+	local ux = ux0 or unit
+	if not keepable(d, seq, ag, f, alpha) then
+		HudDraw.ux = nil
+		HudMesh.begin()
+		local an = partPolys(0, 0, 1, seq, ag, f, 1, 0, alpha, nil, clock)
+		HudDraw.ux = ux0
+		HudMesh.paint(ox, oy, ux, unit, setBlend)
+		return an
+	end
+	local o, kind, sheet = d.seqs[seq], clamped() and 2 or 1, HudData.sheet(d, seq)
+	local L, own, made = HudSeq.layers(d, seq, ag, f), 0, false
+	for i = 1, #L do
+		local l = L[i]
+		if type(l[1]) ~= "number" then
+			if HudMesh.ready() then
+				HudDraw.ux = nil
+				HudMesh.begin()
+				layersPolys(mat, sheet, d, seq, l, clock, 0, 0, 1)
+				HudDraw.ux = ux0
+				HudMesh.paint(ox, oy, ux, unit, setBlend)
+			else
+				layersPolys(mat, sheet, d, seq, l, clock, ox, oy, unit)
+			end
+		else
+			local a, key = 2 * l[1] + kind, ag * STEPS + L.key -- (1 and 2 are the whole steps: stepOf)
+			local e = HudMesh.find(o, a, key)
+			if not e and HudMesh.ready() then
+				e = build(false, o, a, key, partPolys, seq, ag, f, 1, 0, 1, nil, nil, l[1], l[2])
+				made = true
+			end
+			if e then
+				own = own + e.own
+				HudMesh.paint(ox, oy, ux, unit, setBlend, e)
+			else -- no meshes any more
+				partPolys(ox, oy, unit, seq, ag, f, 1, 0, 1, nil, nil, l[1], l[2])
+			end
+		end
+	end
+	if made and own * HudSeq.length(d, seq, ag) > BIG then
+		big[o] = big[o] or {}
+		big[o][ag] = true
+	end
+	return L.an
+end
+
+-- one step of a sequence of added light as KH2's PC version shows it (D-BOSS-475, D-BOSS-503), on the screen's own numbers: the strength counts once, of a sprite that
+-- scrolls (the white of the room change) twice, along a corner's run too; rows.once: the PS2's sum, once for all (D-BOSS-568). rows = the picture's `light` (builder/hud/scopepic.py light): the sheet holds its colours already, a layer for each pair of them; nil: one layer. A sprite that scrolls
+-- comes round within its own rectangle (EXE). For few large pictures: nothing is kept. Without meshes: as part
+local CORNER -- a Vector, used again: the engine copies it
+local RUN = 16 -- pieces of a quad whose corners differ (ours)
+local cuts = {} -- where a quad is cut, 0 to 1
+function HudDraw.light(seq, ag, f, ox, oy, unit, rows)
+	local d, mat = KH2Sora.HudBake(seq)
+	if not mat or not HudMesh.ready() then return HudDraw.part(seq, ag, f, ox, oy, unit) end
+	local sh, ux = d.sheets[d.seqs[seq].sheet], HudDraw.ux or unit
+	local sc = sh.scale or 1
+	local own = Plain.get(seq, mat)
+	setBlend(1)
+	render.SetMaterial(own)
+	for _, q in ipairs((HudSeq.quads(d, seq, ag, f))) do
+		local s = HudData.sprite(d, seq, q.sprite)
+		local own = rows and rows.at[q.tint % 0x1000000]
+		local layer = rows and (own and own[s[7] % 0x1000000]) or 0
+		local x, y, l, r = q.x, q.y, HudSeq.strength(s[7]), HudSeq.strength(s[8]) -- TL TR BL BR
+		local ta, runs = q.ta, (s[5] or 0) ~= 0
+		local twice = runs and not (rows and rows.once)
+		local left = runs and math.floor(s[1]) or s[1] -- (the disc's are read half a pixel inside)
+		local wide, period, first, edge = (runs and math.ceil(s[3]) or s[3]) - left, nil, 0, 0.5 / sc
+		if runs then period = wide + 1; first = s[5] * q.steps * (sh.ps2w or sh.tw / sc) % period end
+		local n = 0
+		local function cut(t) n = n + 1; cuts[n] = t end
+		for i = 0, l == r and 1 or RUN do cut(i / (l == r and 1 or RUN)) end
+		if period then
+			for k = 0, 2 do
+				local t = (k * period + edge - first) / wide
+				if t > 0 and t < 1 then cut(t) end
+			end
+			for i = n + 1, #cuts do cuts[i] = nil end
+			table.sort(cuts)
+		end
+		mesh.Begin(MATERIAL_QUADS, n - 1)
+		local back
+		local function corner(top, t)
+			local i = top and 1 or 3
+			local a = l + (r - l) * t
+			local u = left + first + wide * t - back
+			CORNER = CORNER or Vector(0, 0, 0)
+			CORNER.x, CORNER.y = ox + (x[i] + (x[i + 1] - x[i]) * t) * ux, oy + (y[i] + (y[i + 1] - y[i]) * t) * unit
+			mesh.Position(CORNER)
+			mesh.TexCoord(0, u * sc / sh.tw, ((top and q.v0 or q.v1) + layer * (sh.ps2h or 0)) * sc / sh.th)
+			mesh.Color(255, 255, 255, byte(twice and a * a * ta * ta or a * ta))
+			mesh.AdvanceVertex()
+		end
+		for i = 1, n - 1 do
+			local t0, t1 = cuts[i], cuts[i + 1]
+			back = period and math.floor((first + wide * (t0 + t1) / 2 - edge) / period) * period or 0
+			corner(true, t0) corner(true, t1) corner(false, t1) corner(false, t0)
+		end
+		mesh.End()
+	end
+	setBlend(0)
 end
 
 -- ---------------------------------------------------------------- HP gauge
@@ -1096,7 +1312,7 @@ local function drawOnce(d, s, x, y, unit, dt, alpha)
 	return s
 end
 
-local function drawDrive(me, ox, oy, unit, dt)
+local function drawDrive(me, ox, oy, unit, dt, cut) -- cut: its coming in ends now (HudAnew)
 	if not (cvDrive and cvDrive:GetBool()) or not me.GetDrivePts then
 		driveReset()
 		return
@@ -1142,7 +1358,7 @@ local function drawDrive(me, ox, oy, unit, dt)
 	if barup then HudSeq.advance(barup, dt) end
 	-- the plate: intro once, then idle
 	local pf = HudSeq.frame(d, SEQ, plate)
-	if plate.ag ~= idle and (plate.done or (plate.ag ~= P.ag_intro and plate.ag ~= FORM.intro)) then
+	if plate.ag ~= idle and (cut or plate.done or (plate.ag ~= P.ag_intro and plate.ag ~= FORM.intro)) then
 		HudSeq.restart(plate, idle)
 		pf = HudSeq.frame(d, SEQ, plate)
 	end
@@ -1254,13 +1470,45 @@ end)
 hook.Add("OnScreenSizeChanged", "kh2sora_hud", HudMesh.drop) -- the screen was made anew: so are the meshes
 hook.Add("ShutDown", "kh2sora_hud", HudMesh.drop)
 
--- KH2Sora.HudAnew()   KH2 makes its HUD anew after a fight's start scene (cl_boss.lua): the gauge comes in from the right, the Drive plate and its digits and the command menu
--- (cl_cmenu.lua) begin their groups again. The way: FOOTAGE P3, 3 GFR in 218 units out, 5 GFR 196, 7 GFR there: IN_U x (1 - (g / IN)^7), the power fitted to those three
-local anew, IN, IN_U = nil, 7, 218
+-- KH2Sora.HudAnew()   KH2 makes its HUD anew after a fight's start scene (cl_boss.lua): the HP gauge comes in from the right by its own group (ag 136, EXE; DATA es0field
+-- 'gaug': 51 GFR, 200 units out, a little too far, back), the MP bar and the Drive plate hang on it and follow by theirs (116 from GFR 30, 21 from 70), the command menu builds up
+-- (cl_cmenu.lua). One rule cuts all of that short, in one picture (EXE, asked by the menu EXE, the gauges EXE): not in the first
+-- picture, he has control and a button goes down (its press, not that it is held; the stick is none), or a command is offered, or another page than the top one is open
+--   KH2Sora.HudComes() -> bool   it waits for a press (cl_input.lua looks for one only then)
+--   KH2Sora.HudPress()           a button went down
+--   KH2Sora.HudCut([page]) -> bool   all stands from this picture on; page = the menu's page is not the top one
+local COME = 136
+local coming = nil -- nil: nothing comes | 0: made, not one picture yet | 1: on its way | 2: cut
+local anew = nil -- GFR of the gauge's way | nil: it stands
 function KH2Sora.HudAnew()
-	anew = 0
+	coming = 0
+	anew = HudData.has(Hud.data, SEQ, { COME, AG.frame }) and 0 or nil -- (a build without it: it stands at once)
 	driveReset()
+	if KH2Sora.HudMP then KH2Sora.HudMP.reset() end
 	if KH2Sora.CMenuAnew then KH2Sora.CMenuAnew() end
+end
+function KH2Sora.HudComes() return coming == 1 end
+function KH2Sora.HudPress()
+	if coming ~= 1 or KH2Sora.BossNoControl and KH2Sora.BossNoControl() or KH2Sora.BossIntroHolds and KH2Sora.BossIntroHolds() then return end
+	coming = 2
+end
+function KH2Sora.HudCut(page)
+	if coming == 1 and (page or KH2Sora.ShortcutHeld and KH2Sora.ShortcutHeld() or KH2Sora.ReactionSlot and KH2Sora.ReactionSlot.top()) then coming = 2 end
+	return coming == nil or coming == 2
+end
+local function comeAt(f)
+	local _, a = HudSeq.quads(Hud.data, SEQ, COME, f)
+	return a and a.x or 0
+end
+-- how far right of its place the gauge is, in units; then dt on
+local function comeX(dt)
+	local n = HudSeq.length(Hud.data, SEQ, COME) - 1
+	if anew >= n then anew = nil return 0 end
+	local f = math.floor(anew)
+	local x = comeAt(f)
+	x = x + (comeAt(math.min(f + 1, n)) - x) * (anew - f) - comeAt(n) -- (between two of KH2's pictures: on the line)
+	anew = anew + dt * 60
+	return x
 end
 
 local layoutW, layoutH, layout = nil, nil, nil -- HudLayout.frame per screen size
@@ -1273,15 +1521,17 @@ hook.Add("HUDPaint", "kh2sora_hud", function()
 	local ax, ay = HudData.anchor(Hud.data, "orb")
 	local ox, oy = HudLayout.px(layout, ax, ay, "right")
 	local dt = FrameTime()
-	if anew then
-		anew = anew + dt * 60
-		if anew < IN - 1e-3 then ox = ox + IN_U * layout.ux * (1 - (anew / IN) ^ 7) else anew = nil end
+	local cut = false
+	if coming then
+		cut = KH2Sora.HudCut()
+		if cut then coming, anew = nil, nil elseif coming == 0 then coming = 1 end
+		if anew then ox = ox + comeX(dt) * layout.ux end
 	end
 	local MP = KH2Sora.HudMP -- cl_hudmp.lua: KH2's MP bar
 	HudDraw.ux = layout.ux
 	drawHp(me, ox, oy, layout.unit, dt)
-	if MP then MP.draw(me, ox, oy, layout.unit, dt) end
-	drawDrive(me, ox, oy, layout.unit, dt)
+	if MP then MP.draw(me, ox, oy, layout.unit, dt, cut) end
+	drawDrive(me, ox, oy, layout.unit, dt, cut)
 	if MP then MP.sparks(me, ox, oy, layout.unit, dt) end
 	HudDraw.ux = nil
 end)

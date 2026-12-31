@@ -1285,6 +1285,30 @@ local function startFight(n, o, fn)
 end
 local function told(p) return BossIntro.read(p.nw2.kh2sora_intro, p.nw2.kh2sora_introt) end
 
+-- FOOTAGE (seven starts of KH2's: Saix AP, DM, Xigbar PS, Larxene AP and CR twice): his script begins 5 to 10 GFR BEFORE the scene's first picture (heard and seen against its cuts). Ours began about
+-- 6 after it: the engine asks a new entity to think only some ticks after it was made. All he did came 0.2 to 0.3 s late: Saix's dark and his glow at the moon call
+check.run("start scene: with a lead his script begins so many KH2 frames before the scene, however late his entity first thinks; the scene is over so much later for all", function()
+	for _, late in ipairs({ 1, 7 }) do
+		startFight(2, { lead = 8 }, function(b, l, step)
+			local f0 = now + late / 60
+			now = now + (late - 1) / 60
+			local before = l[1].nw2.kh2sora_introt
+			check.eq(before > now - (late - 1) / 60, true, "black from the first moment: the scene is told, still to come")
+			step(1) -- his first frame
+			for _, p in ipairs(l) do
+				check.near(p.nw2.kh2sora_introt, f0 + 1 / 60 + 8 / 60, 1.01 / 60, late .. " ticks late"); check.near(told(p).len, 5, 1e-6, "as long as KH2's"); check.eq(p.nw2.kh2sora_camreset, p.nw2.kh2sora_introt)
+			end
+			local t0 = l[1].nw2.kh2sora_introt
+			check.eq(l[2].nw2.kh2sora_introt, t0)
+			step(300); check.eq(KH2Sora.BossOpening(l[1]), true, "300 GFR of his script: the picture has 8 more")
+			step(10); check.eq(KH2Sora.BossOpening(l[1]), false); check.eq(l[1].nw2.kh2sora_introt, t0, "set once")
+		end)
+	end
+	startFight(1, nil, function(b, l, step)
+		local t = l[1].nw2.kh2sora_introt; check.near(t, now, 2e-3, "no lead (the three older bosses): from the spawn, as ever"); now = now + 0.1; step(1); check.eq(l[1].nw2.kh2sora_introt, t)
+	end)
+end)
+
 check.run("start scene: every fighter stands 350 cm from him and faces him, 72 cm apart, the caller in the middle, inside his 275.6 u and where his room lets them stand (607 cm); 1, 4 and 8", function()
 	for _, n in ipairs({ 1, 4, 8 }) do
 		startFight(n, nil, function(b, l)

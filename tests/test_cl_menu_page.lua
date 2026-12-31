@@ -250,3 +250,13 @@ check.run("Bosses: who has bright, flashing light is said right over his button,
 	end
 	local _, i = get("Data Roxas"); check.eq(all[i - 1].kind, "group", "nothing over Roxas"); g2.kh2sora_boss_list = nil
 end)
+check.run("Bosses: Data Saix, Xaldin, Xigbar and Larxene: the light over each button, the tip under it; not in the server's list = not a word", function()
+	local BossPage = require("kh2sora.core.bosspage")
+	g2.kh2sora_boss_list = "roxas=Roxas;saix=Saix;xaldin=Xaldin;xigbar=Xigbar;larxene=Larxene"; set({ kh2sora_feature_bosses = "1" }); open()
+	for _, n in ipairs({ { "saix", "Data Saix" }, { "xaldin", "Data Xaldin" }, { "xigbar", "Data Xigbar" }, { "larxene", "Data Larxene" } }) do
+		local w, i = get(n[2]); check.eq(w.kind, "button"); check.eq(all[i - 1].text, BossPage.warn(n[1], n[2]) or "no warning"); check.eq(all[i + 1].text, BossPage.tip(n[1]) or "no tip")
+	end
+	g2.kh2sora_boss_list = "roxas=Roxas"; open()
+	for _, w in ipairs(all) do for _, n in ipairs({ "Saix", "Xaldin", "Xigbar", "Larxene" }) do check.eq(tostring(w.text):find(n, 1, true), nil, n) end end
+	g2.kh2sora_boss_list = nil
+end)

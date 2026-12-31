@@ -41,7 +41,7 @@ import kh2snd  # noqa: E402
 import mine_effects  # noqa: E402
 import mine_misc  # noqa: E402
 sys.path.append(os.path.normpath(os.path.join(HERE, "..", "..", "..")))   # builder/
-from boss import roster  # noqa: E402
+from boss import roster, scenes  # noqa: E402
 from costume import roster as wardrobe  # noqa: E402
 
 TOOLS = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -79,23 +79,31 @@ RUNTIME_EFFECTS = ("system.11", "system.12", "system.13", "system.0", "system.1"
 RUNTIME_HITS = ("15",)
 # Actors whose voice rows no sfx tool asks for in full: Roxas, the skin (DATA 00battle vtbl character 14; gen/sounds.lua roxas_vtbl)
 RUNTIME_VOICES = ("20",)
+# The motion of Trinity Limit alone (actor, the name of its row there: mine_actors.py LIMIT_BARS), for the same reason
+RUNTIME_TRINITY = ("40", "trinity_zz.252")
 # Sound keys the GMod runtime plays itself, selected whether or not a tool asks (fx task 6 M4): the Keyblade wall rebound's clank,
 # se500 #10 "wall_hit" (EXE; PS2 SFX mono, gen/sounds.lua effects.wall).
 # And what the effects of the Heartless and Nobodies play from the bank for everything (DATA the sound of elements 0, 1, 2 of their .a.us, by which
 # builder/boss/bossbake.py names them): 105 / 111 one comes, 106 / 112 one leaves, 109, 110 (Large Body) / 113 one is beaten
-RUNTIME_KEYS = ("se/se500.win32.scd#10",) + tuple("se/se000.win32.scd#%d" % n for n in (105, 106, 109, 110, 111, 112, 113))
+RUNTIME_KEYS = ("se/se500.win32.scd#10",) + tuple("se/se000.win32.scd#%d" % n for n in (105, 106, 109, 110, 111, 112, 113)) + \
+    tuple("se/se%d.win32.scd#%d" % (scenes.BANK, c) for two in scenes.CUES.values() for c in two)   # (D-BOSS-607)
 # The bosses' own banks (builder/boss/roster.py), every playable sound: no sfx tool knows them (plan 5 Task 7; DATA B_EX390.a.us types 31 / 34: Roxas,
 # 67 + 22 on the PC). builder/gmod/sounddata.py boss_section. "loop" is kept on them (se393 #63). SE_BANK: object -> the bank number of its .a.us (type 31)
 # Heartless and Nobodies (builder/boss/mobs.py) the same way; they have no voice bank
 SE_BANK = {"B_EX390": 393, "B_EX110_LV99": 262, "N_HB630": 363, "M_EX020": 201, "M_EX990": 214, "M_EX010": 200, "M_EX420": 236,
-           "M_EX050": 202, "M_EX520": 205, "M_EX780": 288, "M_EX660": 252, "M_EX760": 282, "M_EX880": 255, "M_EX910": 268, "M_EX930": 269}
+           "M_EX050": 202, "M_EX520": 205, "M_EX780": 288, "M_EX660": 252, "M_EX760": 282, "M_EX880": 255, "M_EX910": 268, "M_EX930": 269,
+           "B_EX160_LV99": 322, "B_EX130_LV99": 266, "B_EX140_LV99": 320, "B_EX400": 392}
 # TRACK_BANKS: the PC banks whose sounds are played by their tracks (../scdtracks.py), where that is more than their first clip (its needs): several clips at once, KH2's
 # dice, a random pitch, a late start. Sephiroth's, Roxas', Axel's, se000, the one for all (a boss's defeat, Sora's, spells), and the enemies'
-# (all of boss/mobs.py: nearly every sound of theirs has a random pitch). LONG: {an endless sound with a
+# (all of boss/mobs.py: nearly every sound of theirs has a random pitch); Saix's, Xaldin's, Xigbar's and Larxene's. LONG: {an endless sound with a
 # start of its own: s}, made so long that it outlasts its effect: the client could only begin it again from the start. DATA Sephiroth's script, run offline:
 # Meteor's (his element 36) lives 763 GFR in every run, + 0.5 s to go out. Roxas' (his element 16, a beam): left over in his files, only acts whose motion 212
 # he has not got begin it (DATA B_EX390.bdx, .mset), so its length is ours
-TRACK_BANKS = tuple("se/se%s.win32.scd" % n for n in ("363", "393", "262", "000", "201", "214", "200", "236", "202", "205", "288", "252", "282", "255", "268", "269"))
+TRACK_BANKS = tuple("se/se%s.win32.scd" % n for n in ("363", "393", "262", "000", "201", "214", "200", "236", "202", "205", "288", "252", "282", "255", "268", "269",
+                                                               "322", "266", "320", "392", "3315"))
+# ENDLESS_DICE: the endless ones of the four new bosses with a random pitch (command 9; one for the whole sound: its loop, commands 0xD to 0xE, has no new
+# key on). Takes as long as the clip, still endless: the client starts the same take again (D-BOSS-542). Not in it: the enemies' se236 22 and se282 32
+ENDLESS_DICE = ("se/se320.win32.scd#25", "se/se392.win32.scd#36")
 LONG = {"se/se363.win32.scd#27": 14, "se/se393.win32.scd#63": 6}
 RUNTIME_BANKS = ()
 for _b in roster.BOSSES.values():
@@ -258,6 +266,19 @@ def voice_wavs(actors, full):
                    for c in row["choices"] if c.get("sound") in full})
 
 
+def trinity_wavs(actors, full):
+    """the wav paths of what Sora's Trinity motion plays (RUNTIME_TRINITY), once each, by frame; a clip KH2 has not got gives nothing. The other
+    Keyblades' own swings at the same cues: kbswingse.py asks for them already"""
+    actor, name = RUNTIME_TRINITY
+    out = []
+    for s in (actors.get(actor) or {}).get("slots", {}).values():
+        for t in s["triggers"] if s["name"] == name else ():
+            for k in list(t.get("sounds") or ()) + [c.get("sound") for c in t.get("choices") or ()]:
+                if k in full and full[k]["file"] not in out:
+                    out.append(full[k]["file"])
+    return out
+
+
 def bank_gaps():
     """one line for each boss whose bank number nobody wrote down"""
     return ["WARNING boss %s: his own sound effects are left out: no SE_BANK[%r] in mine_sounds.py" % (n, b.obj) for n, b in roster.BOSSES.items() if b.obj not in SE_BANK]
@@ -337,7 +358,7 @@ def mine(kh2, tables, effects, system, trigdir, sumdata, work, keep=False, cache
             order.append(offered[k]["file"])
     for ln in bank_gaps():
         log(ln)
-    for f in bank_wavs(offered) + blade_wavs(order, offered):
+    for f in bank_wavs(offered) + blade_wavs(order, offered) + trinity_wavs(tables["actors"], offered):
         if f not in order:
             order.append(f)
     unknown = [f for f in order if f not in by_file]
@@ -363,7 +384,7 @@ def mine(kh2, tables, effects, system, trigdir, sumdata, work, keep=False, cache
         bank, _, i = k.partition("#")
         if bank in TRACK_BANKS and e["codec"] == "adpcm":
             import scdtracks
-            if k in LONG or scdtracks.needs(cache.get(bank)[1].d, int(i)):
+            if k in LONG or k in ENDLESS_DICE or scdtracks.needs(cache.get(bank)[1].d, int(i)):
                 e.update(codec="scdtracks", rate=scdtracks.RATE)
         sounds[k] = e
     sha = {}

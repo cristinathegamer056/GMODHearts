@@ -24,7 +24,9 @@
 --   BossFinish.keys(mem, n, keys, on) -> keys   his buttons on command n (mem = his own table, {}): none while on; one still down when the scene
 --       ends does nothing until it was let go. The same n again (a client's prediction runs commands again) = the same answer
 --   BossFinish.cam(gfr) -> 1 | 2, clock | nil   which of the two events shows, and its own time (GFR)
---   BossFinish.on(list, clock) -> whom, since | nil   gen finish[i].on: whom that camera goes with (1 the player, 2 the boss) and from when
+--   BossFinish.on(list, clock[, keys]) -> whom, since | nil   gen finish[i].on: whom that camera goes with (1 the player, 2 the boss) and from when. keys (the four newest
+--       bosses, D-BOSS-658): from when the camera's own key there counts, a whole 1/512 s up to 0.12 GFR earlier. KH2 has whole GFR only, where both come together; a picture
+--       that fell between them had the boss's shot round Sora
 --   BossFinish.start(run, t0, cores) -> fin   run = core/bossrun.lua's (its fight is over), t0 = the server time, cores =
 --     { BossObj =, BossRun = } (sv_boss.lua's; LuaJIT may leave it out). The act "dead" started at the hit; its first
 --     slice runs here, at the kill, on both hit paths (Task 7 pre-live 1b; GUESS that KH2's event freezes him after the
@@ -34,7 +36,7 @@
 --   BossFinish.advance(fin, now, each) -> { new records }, done   (each(g), optional: called after every scene frame, g =
 --     its GFR from the start: sv_boss.lua takes that frame's events, plan 5 Task 4)   one object update per GFR up to `now` at the scene's speed;
 --     a boss without the act "dead": his motion only (BossObj.tick: no script), the same speeds
---   BossFinish.screen(gfr) -> {flash = 0..1 white, white = 0..1, blur = bool, done = bool}   gfr = KH2 frames since the finish
+--   BossFinish.screen(gfr, boss) -> {flash = 0..1 white, white = 0..1, blur = bool, done = bool}   gfr = KH2 frames since the finish
 --   BossFinish.who(fight) -> {id, ...}   the fighters still in the fight (core/bossfight.lua), in their order
 local bit = bit or require("bit")
 local BossDraw
@@ -113,10 +115,10 @@ function BossFinish.cam(g)
 	end
 	return 2, (g - BossFinish.SECOND) * FADE2 / (BossFinish.FADE - BossFinish.SECOND)
 end
-function BossFinish.on(list, clock)
+function BossFinish.on(list, clock, keys)
 	local who, since
 	for _, r in ipairs(list or {}) do
-		if r[1] <= clock then who, since = r[2], r[1] end
+		if (keys and math.floor(r[1] * 512 / GFR) * GFR / 512 or r[1]) <= clock then who, since = r[2], r[1] end
 	end
 	return who, since
 end
@@ -168,9 +170,11 @@ end
 
 BossFinish.BACK = BossFinish.DONE - BossFinish.END
 local WHITE = { from = BossFinish.FADE, full = BossFinish.WHITE, hold = BossFinish.END, done = BossFinish.DONE }
-function BossFinish.screen(gfr)
-	local flash = gfr < BossFinish.FLASH and 1 - gfr / BossFinish.FLASH or 0
-	return { flash = math.max(0, flash), white = WhiteFade.at(WHITE, gfr), blur = gfr >= BossFinish.BLUR_ON and gfr < BossFinish.END,
+-- KH2's flash is longer and fuller for every boss; the ones published before keep the look they were approved with (D-BOSS-561)
+local KH2_FLASH = { saix = true, xaldin = true, xigbar = true, larxene = true }
+function BossFinish.screen(gfr, boss)
+	local flash = KH2_FLASH[boss] and WhiteFade.from(gfr, BossFinish.FLASH) or math.max(0, 1 - gfr / BossFinish.FLASH)
+	return { flash = flash, white = WhiteFade.at(WHITE, gfr), blur = gfr >= BossFinish.BLUR_ON and gfr < BossFinish.END,
 		done = gfr >= BossFinish.DONE }
 end
 function BossFinish.who(fight)

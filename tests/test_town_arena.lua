@@ -556,6 +556,18 @@ check.run("won up there, without the boss's own arena on the screen (kh2sora_bos
 	end)
 	check.eq(both > 20, true) T.frames(60) at(P[1], -300, 300, "home") check.eq(S.dark, 0)
 end)
+check.run("D-BOSS-604: the boss's farewell comes before the way home", function()
+	local T = world()
+	local K, P = T.W.KH2Sora, T.P
+	local real, due, runs = K.BossScene, true, false
+	K.BossScene = function(p) if runs then return END, true end return real(p) end
+	K.BossFarewellDue = function() return due end
+	local function up() return P[1]:GetPos().z > 1000 end
+	T.go({ P[1] }) T.frames(150) check.eq(up(), true) T.won()
+	T.frames(500) runs, due = true, false check.eq(up(), true, "it is still to come") T.frames(400) check.eq(up(), true, "it runs")
+	runs = false T.frames(200) check.eq(up(), false, "then home") at(P[1], -300, 300, "home")
+end)
+
 check.run("called again while his screen is still getting light at home: the old fade tells its end once, the new way up keeps his place, and he comes home from it", function()
 	local T = world()
 	local W, P, done = T.W, T.P, {}

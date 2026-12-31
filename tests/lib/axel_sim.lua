@@ -43,7 +43,7 @@ function Sim.new(def, o)
 	s.run = BossRun.new({ bytes = def.bdx, def = def, mode = o.mode or "data", level = 99, fighters = s.ids, rng = (o.seed or 1) * 48271 % 2147483647, registry = BdxCall,
 		world = Ring.world({ x = 0, y = 0, z = 0, r = def.ring and Units.khcm_to_u(def.ring) or Ring.RADIUS, stop = def.stop_self and Units.khcm_to_u(def.stop) or nil, leap = def.leap and Units.khcm_to_u(def.leap) or nil }),
 		pos = function(id) return w[id].x, 0, w[id].z end, face = function(id) return w[id].yaw end,
-		hurting = function(id) return w[id].hurt > 0 end, star = function(id) return w[id].star > 0 end, air = o.air,
+		hurting = function(id) return w[id].hurt > 0 end, star = function(id) return w[id].star > 0 end, air = o.air, stick = o.stick and function(id) return o.stick(s, id) end or nil, hp = o.hp,
 		log = function(l) if l:find("rror") or l:find("^BDX") and not l:find("^BDX guess") or l:find("^CALL") then s.log[#s.log + 1] = l end end })
 	s.boss, s.fight, s.balls = s.run.boss, s.run.fight, BossBody.new(def.hurt)
 	return s

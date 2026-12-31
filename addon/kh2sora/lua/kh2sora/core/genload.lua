@@ -95,7 +95,7 @@ function GenLoad.content(src)
 	return at == 1 and src or src:sub(at)
 end
 
-local BASE_TABLES = { "blade", "board", "bodyvol", "combat", "forms", "fx", "fxdrive", "hud", "kbreach", "kbsounds", "kbtrail",
+local BASE_TABLES = { "blade", "board", "bodyvol", "combat", "forms", "fx", "fxdrive", "gestures", "hud", "kbreach", "kbsounds", "kbtrail",
 	"keyblades", "magic", "music", "rootmotion", "scalekeys", "sounds" }
 -- the server's alone: no hash is published, no client reads it (it differs between a PC and a PS2 disc build: D-HIT-1)
 -- (plan 2 Task 7: soralevel.lua, the boss fights' "Sora level": one brain on the server, the clients never use it)

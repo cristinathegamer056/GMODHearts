@@ -18,7 +18,7 @@ BUILDER = os.path.normpath(os.path.join(HERE, ".."))
 sys.dont_write_bytecode = True
 sys.path.insert(0, BUILDER)
 import devpaths  # noqa: E402
-from gmod import combatdata, fxdata, fxpack  # noqa: E402
+from gmod import combatdata, fxdata, fxpack, fxpush  # noqa: E402
 sys.path.insert(0, HERE)
 import test_gmod_ppp as made  # noqa: E402
 from test_gmod_fxpush import pushed  # noqa: E402
@@ -931,7 +931,17 @@ class MoreBosses(unittest.TestCase):
             for pk, p in t["packs"].items():
                 with open(os.path.join(d, "addon", *p["file"].split("/")), "rb") as f:
                     packs[pk] = f.read()
+            self.els = {pk: pack_elems(gen, pk) for pk in packs}
         return t, packs, msgs
+
+    def test_new_bosses_pictures_have_no_smaller_copies(self):
+        """D-BOSS-664: files of their own, the picture alone; the others' keep their names and copies"""
+        from test_boss_roster import second
+        with second(), unittest.mock.patch.object(fxdata, "WHOLE", ("made",)):
+            self.build("bex110", "bmade")
+        names = {pk: {b[0] for e in els.values() for fr in e["frames"] for b in fr if b[0]} for pk, els in self.els.items()}
+        self.assertTrue(names["bmade"] and all(n.endswith("w") for n in names["bmade"]), names)
+        self.assertFalse([n for pk in ("bex110", "bex390") for n in names[pk] if n.endswith("w")])
 
     def test_a_third_boss_needs_no_code(self):
         from test_boss_roster import second
@@ -942,6 +952,59 @@ class MoreBosses(unittest.TestCase):
             self.assertEqual(t["boss"][n], {"pack": pre, "el": {"7": pre + ".7", "21": pre + ".21"}, "tail": {"21": pre + ".21~60"}, "kb": [], "cap": {"254": [[40, 7]]}})
             self.assertEqual(len([m for m in msgs if pre + ".12" in m]), 1, "it draws nothing: one line")
         self.assertEqual([m for m in msgs if "WARNING" in m and "no ribbons" not in m], [], "(there is no KH2 extract here)")
+
+    def test_a_loop_that_ends_as_it_starts(self):
+        """a row's `ended` (D-BOSS-507): its loops once more with loop_end at the start, in the pack and in the index with their length; a build that
+        cannot play them has a WARNING and the recording's loop ends"""
+        from unittest import mock
+        import test_boss_roster as r
+        from gmod import ppprec
+        shape = frame_blob([batch(0, 1, 2, [vert(k, 9, 9 * k, 0, 0, 0, 0.0, 0.0) for k in range(3)])])
+        asked = []
+        def one(pax, numbers, ident, tail=None, **kw):   # noqa: E306
+            asked.append((numbers, ident, tail, kw))
+            return struct.pack("<13I", *[k * len(shape) for k in range(13)]) + shape * 12, 12, 0, False
+        with mock.patch.dict(fxdata.BOSSES, made=r.ONE._replace(ended=(21,))), mock.patch.object(ppprec, "own", lambda src, n, pax, i, tail=None, make=None: make("numbers")), \
+                mock.patch.object(ppprec, "one", one), mock.patch.object(fxdata, "in_extract", lambda kh2, rel: b"x" if rel == "obj/B_MADE.a.us" else None), \
+                mock.patch("gmod.ppp.Pax", lambda raw: "pax"), \
+                mock.patch.multiple(fxdata, boss_ribbons=lambda *a: {}, boss_screen=lambda *a: [], boss_layers=lambda *a: {}, boss_hits=lambda *a: {}):
+            t, _packs, msgs = self.build("bmade")
+        self.assertEqual(asked, [("numbers", 21, 0, {"widths": True})])
+        self.assertEqual([m for m in msgs if "WARNING" in m], [])
+        self.assertEqual((t["boss"]["made"]["born"], t["boss"]["made"]["tail"], t["pack_of"]["bmade.21~0"]), ({"21": ["bmade.21~0", 12]}, {"21": "bmade.21~60"}, "bmade"))
+        with second_boss(ended=(21,)):
+            t, _packs, msgs = self.build("bmade")
+        self.assertNotIn("born", t["boss"]["made"])
+        self.assertEqual(len([m for m in msgs if re.match("WARNING fx: made: .*bmade.21 end as", m)]), 1, msgs)
+
+    def test_where_a_loop_goes_round(self):
+        """D-BOSS-520: a loop whose light beats in 50 frames and whose total says 40 goes round in 50, for the packs of TURNS; one that fits keeps its total"""
+        beat = lambda n: frame_blob([batch(0, 1, 2, [vert(k, 9, 9 * k, 0, 0, 0, 0.0, 0.0) for k in range(3 if n % 50 < 25 else 6)])])   # noqa: E731
+        frames = lambda per: [[(batch(0, 1, 2, []), [vert(k, n % per, 9 * k, 0, 0, 0, 0.0, 0.0) for k in range(3)])] for n in range(160)]   # noqa: E731
+        self.assertEqual(fxdata.turn_of(frames(50), 40), 50)
+        self.assertIsNone(fxdata.turn_of(frames(40), 40), "its total fits")
+        self.assertIsNone(fxdata.turn_of(frames(50)[:70], 40), "less than two rounds")
+        self.assertIsNone(fxdata.turn_of([[] for _n in range(160)], 40), "nothing in it")
+        self.assertIsNone(fxdata.turn_of(frames(1000), 40), "it never comes back: no better place")
+        self.assertIsNone(fxdata.turn_of(frames(50), 0))
+        d = {"pack": "b", "el": {1: "b.1", 2: "b.2"}, "tail": {}, "kb": {}, "kbtail": {}, "kin": {"c": {"el": {9: "k.9"}, "tail": {}}}}
+        got = fxdata.boss_index(d, {}, {"b.1": 1, "b.2": 1, "k.9": 1}, {}, {"b.2": 50, "k.9": 70})
+        self.assertEqual((got["turn"], got["kin"]["c"]["turn"]), ({2: 50}, {9: 70}))
+        self.assertNotIn("turn", fxdata.boss_index(d, {}, {"b.1": 1}, {}))
+        self.assertEqual({k for k, ids in fxdata.TURNS.items() if ids is None}, {"bex130", "bex140", "bex160", "bex220", "bex400"})
+        self.assertEqual({k: sorted(ids) for k, ids in fxdata.TURNS.items() if ids}, {
+            "bex390": [2, 3, 16, 17, 39, *range(45, 53), 62, 63], "bex110": [41, 42], "nhb630": [23, 24, 26, 27, 30, 31, 32], "mex420": [8, 10], "mex050": [7, 10], "mex760": [17],
+            "mex930": [13, 14]}, "D-BOSS-522: of the published ones those that come nearer to KH2 so, each measured")
+        self.assertEqual([fxdata.turns_in(n) for n in ("bex130.4", "bex390.62", "bex390.37", "bex110.11", "sora.2")], [True, True, False, False, False])
+        # every second picture other pieces than ever before: half of it does not fit in any round
+        other = [[(batch(1 + n % 50 if n % 2 else 1000 + n, 1, 2, []), [vert(k, 5 * (n // 50), 9 * k, 0, 0, 0, 0.0, 0.0) for k in range(3)])] for n in range(160)]
+        self.assertIsNone(fxdata.turn_of(other, 40))
+        seen = []
+        with unittest.mock.patch.object(fxdata, "TURNS", {"bmade": None}), unittest.mock.patch.object(fxdata, "turn_of", lambda f, t: seen.append((len(f), t)) or 77), second_boss():
+            t, _packs, _msgs = self.build("bmade")
+        self.assertEqual((seen, t["boss"]["made"]["turn"]), ([(240, 120)], {"21": 77}))
+        with second_boss():
+            self.assertNotIn("turn", self.build("bmade")[0]["boss"]["made"])
 
     def test_elements_our_player_makes(self):
         """a row's `played`: those elements' frames come from ppprec.own; when it cannot make them, one WARNING and the recording's stay"""
@@ -1072,6 +1135,12 @@ class Ribbon(unittest.TestCase):
         self.assertEqual(self.build(hit=(1, 8))["hit"], {"4": 19})
         self.assertEqual(self.build(hit=(6, 2))["hit_off"], {"2": 19})
         self.assertNotIn("hit", self.build(hit=(0x100, 2)))
+        b = self.build(hit=(0x102, 2))
+        self.assertFalse({"hit_floor", "hit_wall"} & set(b), "a boss that is out: as he was (D-BOSS-567)")
+        with unittest.mock.patch.object(fxdata, "BG_SPARKS", ("roxas",)):
+            b = self.build(hit=(0x102, 2))
+            self.assertEqual((b["hit_floor"], b["hit_wall"]), ({"2": 19}, {"2": 19}), "0x100: a shot met a floor, 2: a wall (EXE)")
+            self.assertNotIn("hit_wall", self.build(hit=(0x100, 2)))
         b = self.build(hit=(0xC00, 8))
         self.assertEqual((b.get("hit_body"), "hit" in b), ({"4": 19}, False), "0x400: on the struck player's own body (EXE)")
         self.assertNotIn("hit_body", self.build(hit=(0x801, 8)))
@@ -1494,6 +1563,20 @@ class Depth(unittest.TestCase):
         rows = [(1.0, 0, 0, 0, 0, 0, 0, 9, 9, 9, 9)] * 3
         p, _ = fxpack.encode_element([[("t", 0, 1, rows, [-10, 20, -300]), ("t", 0, 1, rows, -80)]] * 2, False, 0, False, 0, None)
         self.assertEqual([[b[4] for b in f] for f in fxpack.decode_element(p)["frames"]], [[[-10, 20, -300], -80]] * 2)
+
+    def test_a_mask(self):
+        """a part KH2 only writes into the depth is one draw of its own kind in the packs, whatever its blend was, a boss's and Sora's"""
+        tri = [vert(1, 2, 3, 0, 0, 0, 0.5, 0.5), vert(2, 2, 3, 0, 0, 0, 0.5, 0.5), vert(2, 3, 3, 0, 0, 0, 0.5, 0.5)]
+        solid = batch(0, 1, 1, tri)
+        for pack in (fxdata.boss_frames, fxdata.pack_frames):
+            fr = fxdata.near(raw(solid, solid), [[[3, 0], [3, fxpush.Mask(-20)]]], False)
+            got = pack(fr, False, lambda *a: "t", "x", print)[0]
+            self.assertEqual([(d[0], d[1], d[4:]) for d in got if d[1] == fxdata.MASK], [(None, 4, (-20,))])
+            self.assertEqual(sum(d[1] == fxdata.MASK for d in got), 1)
+            p, _ = fxpack.encode_element([got] * 2, False, 0, False, 0, None)
+            self.assertEqual([(b[1], len(b[3]), b[4]) for b in fxpack.decode_element(p)["frames"][1] if b[1] == 4], [(4, 3, -20)])
+            got = pack(fxdata.near(raw(solid), [[[3, fxpush.Mask(0)]]], False), False, lambda *a: "t", "x", print)[0]
+            self.assertEqual([(d[1], len(d)) for d in got], [(4, 4)], "no push")
 
     def test_from_the_effect_files(self):
         d = tempfile.mkdtemp()

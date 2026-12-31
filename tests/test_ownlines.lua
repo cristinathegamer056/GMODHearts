@@ -103,12 +103,13 @@ local function client()
 		DrawRect = function(x, y, w, h) rects[#rects + 1] = { x, y, w, h } end, SetTextColor = function() end, SetTextPos = function(x, y) at = { x, y } end,
 		DrawText = function(s) drawn[#drawn + 1] = s; S.low = math.max(S.low or 0, at[2] + S.px) end }
 	_G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = string.format(f, ...) end, HudOn = function() return S.hud end, CMenuTop = function() return S.top, S.left, S.left + 290 end, AbilMenuOpen = function() return S.page end,
-		ItemsMenuOpen = function() return S.items end, BossIntroWants = function() return S.intro end }
+		ItemsMenuOpen = function() return S.items end, BossIntroWants = function() return S.intro end, BossIntroHides = function() return S.scene == true end }
+	_G.cam = { Start2D = function() S.two = (S.two or 0) + 1 end, End2D = function() S.two = S.two - 1 end }
 	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_ownlines.lua"))()
 end
 -- s seconds of pictures; HUDPaintBackground is not called where S.paints is off (a scene, the Camera tool)
 local function paint(s)
-	for _ = 1, math.max(1, math.floor((s or 0) * 20)) do hooks.Think(); drawn, rects, S.low = {}, {}, 0; if S.paints then hooks.HUDPaintBackground() end end
+	for _ = 1, math.max(1, math.floor((s or 0) * 20)) do hooks.Think(); drawn, rects, S.low = {}, {}, 0; if S.paints then hooks.HUDPaintBackground() end; hooks.PostDrawHUD(); check.eq(S.two or 0, 0) end
 	return table.concat(drawn, "|")
 end
 local function inChat() return table.concat(chat_, "|") end
@@ -163,6 +164,41 @@ check.run("client: behind a menu, a scene or the white it waits and comes afterw
 	client(); S.intro = true; KH2Sora.OwnLine("one"); check.eq(paint(1), "one|one", "it is still to come (or never does): the HUD is there")
 	client(); S.me, S.hud = nil, false; KH2Sora.OwnLine("one"); paint(9); S.me, S.hud = true, true; check.eq(paint(1), "one|one", "he is still joining"); check.eq(inChat(), "")
 	client(); S.page = true; KH2Sora.OwnLine("one"); paint(61); check.eq(inChat(), "one", "a minute"); S.page = nil; check.eq(paint(1), "")
+end)
+
+-- the four screens: 4:3, 16:9, 21:9, the Steam Deck; and 5:4
+local SCREENS = { { 1024, 768 }, { 1920, 1080 }, { 3440, 1440 }, { 1280, 800 }, { 1280, 1024 } }
+local function warning(name)
+	local f = assert(io.open("addon/kh2sora/lua/kh2sora/cl_bosswarn.lua", "rb")); local s = f:read("*a"); f:close()
+	return assert(s:match(name .. ' = "([^"]+)" %.%. OUT'), name) .. assert(s:match('local OUT = "([^"]+)"'))
+end
+local function clear_of(what) -- no rectangle of the box on the command menu with its Reaction row, the HP bars or Saix's gauge (KH2's lines, where they are drawn)
+	local L = require("kh2sora.core.hudlayout").frame(S.w, S.h)
+	local function y(u) return (L.top + u) * L.unit end
+	check.eq(#rects > 0, true, what .. ": there is a box")
+	for _, r in ipairs(rects) do
+		check.eq(r[2] + r[4] <= y(212), true, what .. ": over the command menu")
+		check.eq(r[2] >= y(64), true, what .. ": on the HP bars or the gauge")
+		check.eq(r[1] >= 0 and r[1] + r[3] <= S.w, true, what .. ": on the screen")
+	end
+end
+check.run("client: a boss's light warning in his start scene stands in the box, not in the chat, and goes on in the fight; clear of the command menu, the HP bars and Saix's gauge on every screen", function()
+	for _, s in ipairs(SCREENS) do for _, name in ipairs({ "sephiroth", "axel", "saix", "xaldin", "xigbar", "larxene" }) do
+		local what = s[1] .. "x" .. s[2] .. " " .. name
+		client(); S.w, S.h = s[1], s[2]; local L = require("kh2sora.core.hudlayout").frame(S.w, S.h); S.top = (L.top + 212) * L.unit
+		S.intro, S.paints, S.scene = true, false, true; KH2Sora.OwnLine("an ordinary line"); KH2Sora.OwnLine(warning(name), nil, 2)
+		local t = paint(4):gsub("|", " "); check.eq(t:find("If that can harm you", 1, true) ~= nil, true, what .. ": " .. t); check.eq(t:find("ordinary", 1, true), nil, "that one waits"); clear_of(what .. " scene")
+		S.intro, S.paints, S.scene = nil, true, nil; KH2Sora.BossBar = function() return {} end; KH2Sora.OwnLine(("word "):rep(40))
+		t = paint(1):gsub("|", " "); check.eq(t:find("If that can harm you", 1, true) ~= nil, true, what .. ": goes on"); clear_of(what .. " fight")
+		paint(60); check.eq(inChat(), "", what)
+	end end
+	client(); S.intro, S.paints = true, false; KH2Sora.OwnLine("one", nil, 2); paint(3); check.eq(inChat(), "one", "another's camera hides the HUD, no scene: the chat")
+	client(); S.scene, S.paints = true, false; cv = "0"; KH2Sora.OwnLine("one", nil, 2); check.eq(inChat(), "one", "he wants them in the chat"); check.eq(paint(1), "")
+end)
+check.run("core: in a start scene a line that was there before neither shows nor grows older", function()
+	local st = O.new(); O.add(st, "old"); run(st, 1); O.add(st, "now", nil, 2); local age = st[1].age
+	for _ = 1, 20 do O.step(st, 0.05, 1000, ten, true) end
+	check.eq(st[1].age, age); check.eq(#O.stack(st, 1000, ten, true), 1); check.eq(O.stack(st, 1000, ten, true)[1].line.text, "now"); check.eq(shown(st), "now|old")
 end)
 
 check.run("client: where the box cannot be seen the chat has it, once, and the box not again", function()
@@ -225,4 +261,10 @@ check.run("one way for all: no file of ours writes into the chat by itself", fun
 		check.eq(found > 0, true, dir); looked = looked + found
 	end
 	check.eq(looked > 250, true, looked .. " looked at")
+end)
+
+check.run("D-BOSS-659: a tip whose fight is over goes, also while it is read; nothing else does", function()
+	local st = O.new()
+	O.add(st, "do this", "bosshint", 2); O.add(st, "something else", nil, 2)
+	st[1].on = true; O.drop(st, "bosshint"); check.eq(#st, 2, "as ever: it is being read"); O.drop(st, "bosshint", true); check.eq(#st, 1); check.eq(st[1].text, "something else"); O.drop(st, nil, true); check.eq(#st, 1)
 end)

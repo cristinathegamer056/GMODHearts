@@ -55,6 +55,21 @@ for _, server in ipairs({ true, false }) do
 		if mode(p) == "attack" then check.near(t() - b, 4.9, 1.2, "40 GFR of real time = about 5 of his") end
 	end)
 
+	check.run("D-BOSS-604: in the farewell after it no press and no stick reaches him, but his time goes as ever; nobody pushes him off his mark; free when it is taken back, or 3 s after its end" .. side, function()
+		local I = require("kh2sora.core.bossintro")
+		local W = world(server)
+		local p = W.player({ id = 1 })
+		nw2(p); run(W, { [p] = {} }, 10)
+		local x, t0 = p.pos.x, now
+		p.nw2.kh2sora_introt, p.nw2.kh2sora_intro = t0, I.text(t0, 2, { p.pos.x, p.pos.y, p.pos.z }, 0, 2)
+		local g, far = KH2Sora.BossScene(p); check.eq(g, 577); check.eq(far, true)
+		local a = p:GetModeGFR(); run(W, { [p] = { down = { [IN_ATTACK] = true, [IN_JUMP] = true }, y = 1 } }, ticks(60))
+		check.eq(mode(p), "idle"); check.near(p.pos.x, x, 1e-6); check.near(p:GetModeGFR() - a, 60, 2, "not a tenth of it")
+		p.nw2.kh2sora_introt = 0; check.eq(KH2Sora.BossScene(p), nil)
+		p.nw2.kh2sora_introt = t0; now = t0 + 5.1; check.eq(KH2Sora.BossScene(p), nil, "a server that says nothing")
+		p.nw2.kh2sora_intro = I.text(t0, 200, { 0, 0, 0 }, 0, 1); check.eq(KH2Sora.BossScene(p), nil, "the arrival belongs to the fight")
+	end)
+
 	check.run("in the scene no press reaches him; a key held over its end is no press either, the next one is" .. side, function()
 		local W = world(server)
 		local p = W.player({ id = 1 })

@@ -8,6 +8,7 @@
 //   sorabake bind [sora_bind.txt]     Sora's bind (rest) pose per bone: parent, depth, kids, verts, world pos, idle pos
 //   sorabake ragmap [sora_ragmap.h]   Sora skeleton (parents, bind pos) + Sora -> Link joint map for the ragdoll retarget
 //   sorabake atan2 <y> <x> <q>       the emulator's arc tangent alone, as hex (shared/EmuMend.cs; no KH2 needed)
+//   sorabake raw <mset> <slot>        a raw motion's length, root and poses per GFR frame as text (class RawMotion; no KH2 needed)
 //   sorabake view <model.bin> <pose.bin> <slot> <frame|-1=bind> <out.png>   software render + ragmap segments overlay
 // Inputs: KH2 extract P_EX100.mdlx/.mset (kh2_sixth), 00battle.bin + 03system.bin (kh2_first).
 // sora_motion.bin (little-endian), magic 'SKRM' v1:
@@ -26,6 +27,19 @@ using System; using System.Collections.Generic; using System.IO; using System.Li
 if (args.Length == 4 && args[0] == "atan2") {
     float A(int i) => float.Parse(args[i], System.Globalization.CultureInfo.InvariantCulture);
     Console.WriteLine($"{BitConverter.SingleToInt32Bits(EmuMend.Atan2(A(1), A(2), A(3))):x8}");
+    return;
+}
+if (args.Length == 3 && args[0] == "raw") {   // builder/tests/test_raw_motion.py
+    var s = SlotOf(int.Parse(args[2]), Bar.Read(new MemoryStream(File.ReadAllBytes(args[1])))[int.Parse(args[2])]);
+    if (s?.Raw == null) { Console.WriteLine($"slot {args[2]}: no raw motion"); Environment.Exit(1); }
+    string N(params float[] v) => string.Join(" ", v.Select(x => x.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+    var o = new StringBuilder($"frames={s.Frames} loop={s.Loop} loops={(s.Loops ? 1 : 0)} bones={s.Raw.Bones} root={(s.HasRoot ? 1 : 0)} yaw={(s.HasRootYaw ? 1 : 0)}\n");
+    for (int f = 0; f <= s.Frames; f++) {
+        o.Append("root " + N(s.Eval(6, f) - s.Eval(6, 0), s.Eval(7, f) - s.Eval(7, 0), s.Eval(8, f) - s.Eval(8, 0), s.Eval(4, f) - s.Eval(4, 0)) + "\n");
+        var strip = Strip(s, f);
+        foreach (var b in s.Raw.At(f)) { var m = b * strip; o.Append("bone " + N(m.M11, m.M12, m.M13, m.M21, m.M22, m.M23, m.M31, m.M32, m.M33, m.M41, m.M42, m.M43) + "\n"); }
+    }
+    Console.Write(o);
     return;
 }
 string Kh2 = Environment.GetEnvironmentVariable("SORABAKE_KH2");   // KH2 extract root (OpenKH IdxImg layout kh2_first..kh2_sixth/{original,remastered}); required
@@ -193,11 +207,11 @@ case "rxgrip": {   // (s110) rxgrip <jointA,jointB,..> <palmBones csv> <slot>...
     byte[] mdlxB = File.ReadAllBytes(mdlxPath), msetB = File.ReadAllBytes(msetPath), kbMdlxB = File.ReadAllBytes(kbMdlxPath), kbMsetB = File.ReadAllBytes(kbMsetPath);
     foreach (var sl in args.Skip(3).Select(int.Parse)) {
         var s = Load(sl); if (s == null) { Console.WriteLine($"slot {sl}: none"); continue; }
-        var p = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetB)).ToList()).GetAnb(sl).Provider(new MemoryStream(mdlxB));
+        var p = Body(s, msetB, mdlxB);
         var kp = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kbMsetB)).ToList()).GetAnb(sl).Provider(new MemoryStream(kbMdlxB));
         var sum = new double[cands.Length]; var mx = new double[cands.Length]; int n = 0;
         for (int f = 0; f <= s.Frames; f++) {
-            var M = p.ProvideMatrices(f == 0 ? (Seek ? s.Start : 0) : 1.0); var K = kp.ProvideMatrices(f == 0 ? (Seek ? KbStart(sl) : 0) : 1.0);
+            var M = p(f); var K = kp.ProvideMatrices(f == 0 ? (Seek ? KbStart(sl) : 0) : 1.0);
             var hc = System.Numerics.Vector3.Zero; foreach (var h in hand) hc += M[h].Translation; hc /= hand.Length;
             for (int c = 0; c < cands.Length; c++) { var g = (K[0] * M[cands[c]]).Translation; double d = (g - hc).Length(); sum[c] += d; mx[c] = Math.Max(mx[c], d); }
             n++;
@@ -221,7 +235,7 @@ case "skel": {   // (s263 chars) skel <model> <out.txt>: every bone: parent, dep
 case "slots": {   // (s110) slots <msetName>: every non-empty mset entry (slot, name, size, frames of an interpolated motion)
     var ml = Bar.Read(new MemoryStream(File.ReadAllBytes(ObjFile(args[1], "mset")))).ToList();
     for (int i = 0; i < ml.Count; i++) { if (ml[i].Stream.Length == 0) continue; string fr = "";
-        try { var a = Bar.Read(ml[i].Stream); var me = a.FirstOrDefault(x => x.Type == Bar.EntryType.Motion); if (me != null) { me.Stream.Position = 0; if (Motion.isInterpolated(me.Stream)) { me.Stream.Position = 0; var m = new Motion.InterpolatedMotion(me.Stream); var fd = m.InterpolatedMotionHeader.FrameData; fr = $"frames {fd.FrameStart}..{fd.FrameEnd}"; } } } catch { }
+        try { var a = Bar.Read(ml[i].Stream); var me = a.FirstOrDefault(x => x.Type == Bar.EntryType.Motion); if (me != null) { me.Stream.Position = 0; if (IsRaw(me.Stream)) { var rm = new RawMotion(me.Stream); fr = $"raw, frames {rm.FrameStart}..{rm.FrameEnd}"; } else { var m = new Motion.InterpolatedMotion(me.Stream); var fd = m.InterpolatedMotionHeader.FrameData; fr = $"frames {fd.FrameStart}..{fd.FrameEnd}"; } } } catch (Exception x) when (x.Message.StartsWith("motion type") || x.Message.StartsWith("raw motion")) { fr = x.Message; } catch { }
         Console.WriteLine($"{i} {ml[i].Name} {ml[i].Stream.Length} {fr}"); }
     break; }
 case "rxmap": {   // (s110) Sora (P_EX100) -> Roxas (P_EX110) bone map by bind world position + parent consistency
@@ -271,7 +285,7 @@ case "trigjson": {   // (s110 roxsfx) every mset entry's frame + range triggers 
     Console.WriteLine($"{mp}: {ms.Count} entries -> {args[2]}");
     break; }
 case "fps":  // (s91) every slot whose FramesPerSecond is not 30 (= baked wrong before the s91 fix)
-    for (int i = 0; i < mset.Count; i++) { var s = Load(i); if (s == null) continue; var fd = s.M.InterpolatedMotionHeader.FrameData;
+    for (int i = 0; i < mset.Count; i++) { var s = Load(i); if (s?.M == null) continue; var fd = s.M.InterpolatedMotionHeader.FrameData;
         if (fd.FramesPerSecond != 30) Console.WriteLine($"slot {i} {s.Name}: fps {fd.FramesPerSecond} end {fd.FrameEnd} -> GFR {s.Frames} (old x2: {(int)Math.Round((fd.FrameEnd - fd.FrameStart) * 2)})"); }
     break;
 case "info":
@@ -357,25 +371,47 @@ default:
     break;
 }
 
-Slot Load(int slot) {
-    var e = mset[slot];
+Slot Load(int slot) => SlotOf(slot, mset[slot]);
+
+// a motion's kind, the stream back at its begin: 0 interpolated, 1 raw; KH2 makes no motion of any other (EXE), nor do we
+static bool IsRaw(Stream st) {
+    var h = new byte[4]; st.Position = 0x90;
+    int kind = st.Read(h, 0, 4) == 4 ? BitConverter.ToInt32(h, 0) : -1;
+    st.Position = 0;
+    if (kind != 0 && kind != 1) throw new Exception($"motion type {kind} is not known (0 interpolated, 1 raw)");
+    return kind == 1;
+}
+
+static Slot SlotOf(int slot, Bar.Entry e) {
     if (e.Stream.Length == 0) return null;
     var anb = Bar.Read(e.Stream);
     var me = anb.FirstOrDefault(x => x.Type == Bar.EntryType.Motion);
     if (me == null) return null;
-    me.Stream.Position = 0;
-    if (!Motion.isInterpolated(me.Stream)) return null;
-    me.Stream.Position = 0;
-    var m = new Motion.InterpolatedMotion(me.Stream);
+    Motion.InterpolatedMotion m = null; RawMotion raw = null;
+    try {
+        if (IsRaw(me.Stream)) raw = new RawMotion(me.Stream);
+        else m = new Motion.InterpolatedMotion(me.Stream);
+    } catch (Exception x) { throw new Exception($"slot {slot} {e.Name}: {x.Message}", x); }
     var te = anb.FirstOrDefault(x => x.Type == Bar.EntryType.MotionTriggers);
     MotionTrigger trig = null;
     if (te != null && te.Stream.Length > 0) { te.Stream.Position = 0; trig = new MotionTrigger(te.Stream); }
-    return new Slot(slot, e.Name, m, trig);
+    return raw != null ? new Slot(slot, e.Name, raw, trig) : new Slot(slot, e.Name, m, trig);
+}
+
+// the body's matrices of a slot, asked frame by frame from 0 (model space, root move NOT stripped): a raw motion's own, else Kh2AnimEmu's
+Func<int, System.Numerics.Matrix4x4[]> Body(Slot s, byte[] msetB, byte[] mdlxB) {
+    if (s.Raw != null) return s.Raw.At;
+    var p = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetB)).ToList()).GetAnb(s.Index).Provider(new MemoryStream(mdlxB));
+    return f => p.ProvideMatrices(f == 0 ? (Seek ? s.Start : 0) : 1.0);
 }
 
 void Info(int slot) {
     var s = Load(slot);
-    if (s == null) { Console.WriteLine($"slot {slot}: empty / not interpolated"); return; }
+    if (s == null) { Console.WriteLine($"slot {slot}: empty"); return; }
+    if (s.Raw is RawMotion q)
+        Console.WriteLine($"slot {slot} {s.Name}: raw, {q.Bones} bones, {q.Poses} poses, start {q.FrameStart} end {q.FrameEnd} return {q.FrameReturn} fps {q.Fps}" +
+                          $" -> GFR frames {s.Frames} loop {s.Loop}, root end ({s.Eval(6, s.Frames) - s.Eval(6, 0):F1} {s.Eval(7, s.Frames) - s.Eval(7, 0):F1} {s.Eval(8, s.Frames) - s.Eval(8, 0):F1})");
+    else {
     var fd = s.M.InterpolatedMotionHeader.FrameData;
     Console.WriteLine($"slot {slot} {s.Name}: start {fd.FrameStart} end {fd.FrameEnd} return {fd.FrameReturn} fps {fd.FramesPerSecond}" +
                       $" -> GFR start {s.Start} frames {s.Frames} loop {s.Loop}");
@@ -386,6 +422,7 @@ void Info(int slot) {
         if (keys == null) continue;
         Console.WriteLine($"  ch{c}: " + string.Join(" ", keys.Select(k => $"({k.t:0.##} {k.v:0.##} {k.type} l{k.l:0.###} r{k.r:0.###})")));
         Console.WriteLine($"    end value {s.Eval(c, s.Start + s.Frames):F2}");
+    }
     }
     if (s.T != null) {
         foreach (var r in s.T.RangeTriggerList)
@@ -398,6 +435,7 @@ void Info(int slot) {
 // Kh2AnimEmu runs KH2's own PS2 motion code: if its bone 0 carries the root move, it checks our curve evaluation.
 void Emu(int slot, int frames) {
     var s = Load(slot);
+    if (s?.M == null) { Console.WriteLine($"slot {slot}: no interpolated motion"); return; }
     var anb = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(File.ReadAllBytes(msetPath))).ToList()).GetAnb(slot);   // (fresh streams: Load read them)
     var p = anb.Provider(new MemoryStream(File.ReadAllBytes(mdlxPath)));
     if (frames < 0) frames = s.Frames;
@@ -428,7 +466,7 @@ void Bake(string binPath, string hPath) {
     int dataBase = 16 + slots.Count * 24;
     int unmapped = 0;
     foreach (var s in slots) {
-        int flags = (s.Loops ? 1 : 0) | (s.HasRoot || s.HasRootYaw ? 2 : 0) | (s.M.RootPosition.FCurveId[4] >= 0 ? 4 : 0);
+        int flags = (s.Loops ? 1 : 0) | (s.HasRoot || s.HasRootYaw ? 2 : 0) | (s.HasRootYaw ? 4 : 0);
         uint offRoot = 0;
         if (s.HasRoot || s.HasRootYaw) {   // (aircombo1 task 4: a yaw-only root writes its block too)
             offRoot = (uint)(dataBase + data.Position);
@@ -861,18 +899,21 @@ void Model(string outPath) {
 //   pose    poses x bones x 12 f32: rows r0 r1 r2 r3 of the bone's model matrix (v' = x r0 + y r1 + z r2 + w r3), with
 //           the root move of sora_motion.bin (translation + yaw relative to frame 0) taken out: drawn at the entity,
 //           which the runtime moves by that same root delta, it lands where KH2 draws it.
-System.Numerics.Matrix4x4 RootAt(Slot s, int f) =>
+static System.Numerics.Matrix4x4 RootAt(Slot s, int f) =>
     WinTrig.RotY(s.Eval(4, s.Start + f)) *
     System.Numerics.Matrix4x4.CreateTranslation(s.Eval(6, s.Start + f), s.Eval(7, s.Start + f), s.Eval(8, s.Start + f));
+// takes the way of the root since frame 0 out of a matrix of frame f
+static System.Numerics.Matrix4x4 Strip(Slot s, int f) {
+    System.Numerics.Matrix4x4.Invert(RootAt(s, f), out var rinv);
+    return s.HasRoot ? rinv * RootAt(s, 0) : System.Numerics.Matrix4x4.Identity;
+}
 
 int KbStart(int slot) => KbStartOf(kbMsetPath, slot);
 int KbStartOf(string path, int slot) {  // (s59) the Keyblade motion's own FrameStart (GFR)
     var e = Bar.Read(new MemoryStream(File.ReadAllBytes(path))).ToList()[slot];
     var me = Bar.Read(e.Stream).FirstOrDefault(x => x.Type == Bar.EntryType.Motion);
     if (me == null) return 0;
-    me.Stream.Position = 0;
-    if (!Motion.isInterpolated(me.Stream)) return 0;
-    me.Stream.Position = 0;
+    if (IsRaw(me.Stream)) throw new Exception($"{path} slot {slot}: a weapon's raw motion is not supported");   // (no weapon in a build has one)
     return (int)Math.Round(new Motion.InterpolatedMotion(me.Stream).InterpolatedMotionHeader.FrameData.FrameStart * 2);
 }
 void Pose(string outPath, List<int> only) {
@@ -900,8 +941,7 @@ void Pose(string outPath, List<int> only) {
     int head = 16 + 8 * slots.Count;
     var sw = System.Diagnostics.Stopwatch.StartNew();
     foreach (var s in slots) {
-        var anb = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetBytes)).ToList()).GetAnb(s.Index);
-        var p = anb.Provider(new MemoryStream(mdlxBytes));
+        var p = Body(s, msetBytes, mdlxBytes);
         bool hasKb = s.Index < kbEntries.Count && kbEntries[s.Index].Stream.Length > 0;
         var kp = hasKb ? kbAt(s.Index) : null;
         if (!hasKb) noKb.Add($"{s.Index} {s.Name}");
@@ -911,12 +951,11 @@ void Pose(string outPath, List<int> only) {
         if (kb2Entries != null && !hasKb2) noKb2.Add($"{s.Index} {s.Name}");
         dir.Add((s.Index, s.Frames + 1, head + data.Position));
         for (int f = 0; f <= s.Frames; f++) {
-            var M = KhMot(s.Index, f, p.ProvideMatrices(f == 0 ? (Seek ? s.Start : 0) : 1.0));
+            var M = KhMot(s.Index, f, p(f));
             var K = hasKb ? kp.ProvideMatrices(f == 0 ? (Seek ? KbStart(s.Index) : 0) : 1.0) : kbIdle;
             var K2 = kb2Entries == null ? null : hasKb2 ? kp2.ProvideMatrices(f == 0 ? kb2Start : 1.0) : kb2Idle;
             if (M.Length < nbS || K.Length < nbK || (K2 != null && K2.Length < nbK2)) throw new Exception($"slot {s.Index}: {M.Length} + {K.Length} matrices for {nbS} + {nbK} bones");
-            System.Numerics.Matrix4x4.Invert(RootAt(s, f), out var rinv);
-            var strip = s.HasRoot ? rinv * RootAt(s, 0) : System.Numerics.Matrix4x4.Identity;
+            var strip = Strip(s, f);
             for (int b = 0; b < nb; b++) {
                 var m = b < nbS ? M[b] * strip : b < nbS + nbK ? K[b - nbS] * M[KbParent] * strip : K2[b - nbS - nbK] * M[Kb2Parent] * strip;
                 dw.Write(m.M11); dw.Write(m.M12); dw.Write(m.M13); dw.Write(m.M21); dw.Write(m.M22); dw.Write(m.M23);
@@ -1119,13 +1158,12 @@ void HitBake(string outPath) {
             w.Write((byte)(a?.EnemyReaction ?? 0)); w.Write((byte)(a?.EffectOnHit ?? 0)); w.Write(p0); w.Write(p1);
         }
         long os = head + data.Position;
-        var p = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetBytes)).ToList()).GetAnb(s.Index).Provider(new MemoryStream(mdlxBytes));
+        var p = Body(s, msetBytes, mdlxBytes);
         var kp = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(kbMsetBytes)).ToList()).GetAnb(s.Index).Provider(new MemoryStream(kbMdlxBytes));
         var line = new StringBuilder();
         for (int f = 0; f <= s.Frames; f++) {
-            var M = KhMot(s.Index, f, p.ProvideMatrices(f == 0 ? (Seek ? s.Start : 0) : 1.0)); var K = kp.ProvideMatrices(f == 0 ? (Seek ? KbStart(s.Index) : 0) : 1.0);  // (s59: seek like Pose)
-            System.Numerics.Matrix4x4.Invert(RootAt(s, f), out var rinv);
-            var strip = s.HasRoot ? rinv * RootAt(s, 0) : System.Numerics.Matrix4x4.Identity;
+            var M = KhMot(s.Index, f, p(f)); var K = kp.ProvideMatrices(f == 0 ? (Seek ? KbStart(s.Index) : 0) : 1.0);  // (s59: seek like Pose)
+            var strip = Strip(s, f);
             var toEnt = M[KbParent] * strip;
             var b = System.Numerics.Vector3.Transform(K[0].Translation, toEnt);
             var t = System.Numerics.Vector3.Transform(VertAt(K, tip), toEnt);
@@ -1199,13 +1237,12 @@ void BodyHits(string outR, string outL) {
             if (c0 && c1) Console.WriteLine($"  slot {i}: window {r.StartFrame}..{r.EndFrame} group {r.Param2} overlaps both tracks (track 0's shape wins)");
             track[c0 && !c1 ? 1 : 0].Add(r);
         }
-        var p = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(msetBytes)).ToList()).GetAnb(s.Index).Provider(new MemoryStream(mdlxBytes));
+        var p = Body(s, msetBytes, mdlxBytes);
         var segs = new[] { new List<float>(), new List<float>() };
         var line = new StringBuilder();
         for (int f = 0; f <= s.Frames; f++) {
-            var M = KhMot(s.Index, f, p.ProvideMatrices(f == 0 ? (Seek ? s.Start : 0) : 1.0));
-            System.Numerics.Matrix4x4.Invert(RootAt(s, f), out var rinv);
-            var strip = s.HasRoot ? rinv * RootAt(s, 0) : System.Numerics.Matrix4x4.Identity;
+            var M = KhMot(s.Index, f, p(f));
+            var strip = Strip(s, f);
             for (int k = 0; k < 2; k++) {
                 if (track[k].Count == 0) continue;
                 var live = track[k].FirstOrDefault(r => f >= r.StartFrame && f <= End(r)) ??
@@ -1319,6 +1356,7 @@ System.Numerics.Matrix4x4[] BindWorld(List<OpenKh.Kh2.Models.ModelCommon.Bone> b
 
 // Kh2AnimEmu's matrices of a slot at GFR frame f (model space, root move NOT stripped)
 System.Numerics.Matrix4x4[] SlotPose(int slot, int frame) {
+    if (Load(slot)?.Raw is RawMotion raw) return raw.At(frame);
     var anb = new OpenKh.Kh2Anim.Mset.MsetIndir(Bar.Read(new MemoryStream(File.ReadAllBytes(msetPath))).ToList()).GetAnb(slot);
     var p = anb.Provider(new MemoryStream(File.ReadAllBytes(mdlxPath)));
     var M = p.ProvideMatrices(0);
@@ -1851,7 +1889,84 @@ string FormCombo() {
 
 record Key(float t, float v, int type, float l, float r);
 
+// A raw motion (BAR type 9 whose word at 0x90 is 1; Larxene's 201 .. 221): a finished matrix per bone and pose, in model space with the root's way in it.
+// From 0x90 (EXE, class kn::MotionRAW; names PUBLIC OpenKH RawMotion): +0x10 i32 bones, +0x20 length in GFR, +0x24 poses, +0x28 offset of the bones'
+// matrices (pose x bone x 64 bytes), +0x2C of the root's (one a pose; 0 = none), +0x50 f32 FrameStart, FrameEnd, FramesPerSecond, FrameReturn.
+class RawMotion {
+    public readonly int Bones, Gfr, Poses; public readonly float FrameStart, FrameEnd, Fps, FrameReturn;
+    readonly byte[] b; readonly int at, root;
+    public RawMotion(Stream st) {
+        st.Position = 0; b = new byte[st.Length]; st.ReadExactly(b);
+        if (b.Length < 0xF0) throw new Exception($"raw motion of {b.Length} bytes: no header");
+        int I(int o) => BitConverter.ToInt32(b, 0x90 + o); float F(int o) => BitConverter.ToSingle(b, 0x90 + o);
+        Bones = I(0x10); Gfr = I(0x20); Poses = I(0x24); at = I(0x28); root = I(0x2C);
+        FrameStart = F(0x50); FrameEnd = F(0x54); Fps = F(0x58); FrameReturn = F(0x5C);
+        if (!(Bones > 0 && Bones < 4096 && Poses > 0 && Poses < 65536 && Gfr > 0 && Gfr < 65536 && Fps > 0 && at >= 0x60 && at + Bones * (long)Poses * 64 <= b.Length - 0x90 &&
+              (root == 0 || root >= 0x60 && root <= b.Length - 0x90 - Poses * 64)))
+            throw new Exception(FormattableString.Invariant($"raw motion with a broken header: {Bones} bones, {Gfr} GFR, {Poses} poses at {at}, root at {root}, {Fps} a second, {b.Length} bytes"));
+    }
+    public bool HasRoot => root != 0;
+    public System.Numerics.Matrix4x4[] At(int gfr) { var r = new System.Numerics.Matrix4x4[Bones]; for (int i = 0; i < Bones; i++) r[i] = Sample(at, Bones, i, gfr); return r; }
+    public System.Numerics.Matrix4x4 Root(int gfr) => root == 0 ? System.Numerics.Matrix4x4.Identity : Sample(root, 1, 0, gfr);
+
+    // EXE (bones), EXE (root): pose = GFR x fps / 60 (FrameStart is not added), kept inside the poses; past FrameEnd it goes on to FrameReturn
+    System.Numerics.Matrix4x4 Sample(int from, int stride, int i, int gfr) {
+        float t = gfr * Fps / 60f; int a = (int)t;
+        if (a >= Poses) { a = Poses - 1; t = a; }
+        int next = Math.Min((int)(a == FrameEnd ? FrameReturn : a + 1), Poses - 1);
+        return Mix(Read(from + (a * stride + i) * 64), Read(from + (next * stride + i) * 64), t - a);
+    }
+    System.Numerics.Matrix4x4 Read(int o) {
+        float F(int k) => BitConverter.ToSingle(b, 0x90 + o + 4 * k);
+        return new(F(0), F(1), F(2), F(3), F(4), F(5), F(6), F(7), F(8), F(9), F(10), F(11), F(12), F(13), F(14), F(15));
+    }
+    // EXE: between two matrices. Place and the axes' lengths are mixed evenly. Of the directions the two that turn most are mixed; the third is square
+    // to them, and then the second of the two to the first. Same lengths and X, Y as good as unturned: the first matrix's axes stay
+    static System.Numerics.Matrix4x4 Mix(System.Numerics.Matrix4x4 A, System.Numerics.Matrix4x4 B, float t) {
+        if (t == 0) return A;
+        const float Lo = 0.9999998807907104f, Hi = 1.0000001192092896f;   // EXE
+        System.Numerics.Vector3[] Rows(System.Numerics.Matrix4x4 m) => new System.Numerics.Vector3[] { new(m.M11, m.M12, m.M13), new(m.M21, m.M22, m.M23), new(m.M31, m.M32, m.M33) };
+        System.Numerics.Vector3 Unit(System.Numerics.Vector3 v) { float l = v.Length(); return l != 0 ? v * (1 / l) : v; }
+        var a = Rows(A); var c = Rows(B); var la = new float[3]; var lc = new float[3]; var dot = new float[3];
+        for (int k = 0; k < 3; k++) {
+            la[k] = a[k].Length(); if (la[k] >= Lo && la[k] <= Hi) la[k] = 1; else a[k] = Unit(a[k]);
+            lc[k] = c[k].Length(); if (lc[k] >= Lo && lc[k] <= Hi) lc[k] = 1; else c[k] = Unit(c[k]);
+            dot[k] = System.Numerics.Vector3.Dot(a[k], c[k]);
+        }
+        var r = Rows(A);
+        if (!(la[0] == lc[0] && la[1] == lc[1] && la[2] == lc[2] && dot[0] >= Lo && dot[1] >= Lo)) {
+            int p, q;   // the most turned axis, the next one
+            if (dot[0] <= dot[1]) { if (dot[0] <= dot[2]) { p = 0; q = dot[2] <= dot[1] ? 2 : 1; } else { p = 2; q = 0; } }
+            else if (dot[1] <= dot[2]) { p = 1; q = dot[0] < dot[2] ? 0 : 2; }
+            else { p = 2; q = 1; }
+            int o = 3 - p - q;
+            System.Numerics.Vector3 Cross(int k) => Unit(System.Numerics.Vector3.Cross(r[(k + 1) % 3], r[(k + 2) % 3]));
+            r[p] = Unit(a[p] * (1 - t) + c[p] * t); r[q] = a[q] * (1 - t) + c[q] * t;
+            r[o] = Cross(o); r[q] = Cross(q);
+            for (int k = 0; k < 3; k++) r[k] *= la[k] * (1 - t) + lc[k] * t;
+        }
+        var w = A.Translation * (1 - t) + B.Translation * t;
+        return new(r[0].X, r[0].Y, r[0].Z, 0, r[1].X, r[1].Y, r[1].Z, 0, r[2].X, r[2].Y, r[2].Z, 0, w.X, w.Y, w.Z, 1);
+    }
+}
+
 class Slot {
+    public readonly RawMotion Raw;   // a raw motion: M is null, no curves; the root's way and turn per GFR frame:
+    readonly float[][] raw;
+    public Slot(int index, string name, RawMotion m, MotionTrigger t) {
+        Index = index; Name = name; Raw = m; T = t;
+        Frames = m.Gfr; Loops = m.FrameReturn < m.FrameEnd;   // (EXE; Start 0: its first pose is its begin)
+        Loop = Math.Clamp((int)Math.Round((m.FrameReturn - m.FrameStart) * 60 / m.Fps), 0, Frames);
+        if (!m.HasRoot) return;
+        raw = new float[9][]; foreach (int c in new[] { 4, 6, 7, 8 }) raw[c] = new float[Frames + 1];
+        for (int f = 0; f <= Frames; f++) {
+            var r = m.Root(f); float yaw = MathF.Atan2(-r.M13, r.M11);   // (WinTrig.RotY's turn; past half a turn it goes on)
+            if (f > 0) yaw += MathF.Tau * MathF.Round((raw[4][f - 1] - yaw) / MathF.Tau);
+            raw[4][f] = yaw; raw[6][f] = r.M41; raw[7][f] = r.M42; raw[8][f] = r.M43;
+        }
+        HasRoot = true; HasRootYaw = raw[4].Any(y => MathF.Abs(y) > 1e-5f);
+        if (!HasRootYaw) raw[4] = new float[Frames + 1];
+    }
     public readonly int Index; public readonly string Name; public readonly Motion.InterpolatedMotion M; public readonly MotionTrigger T;
     public readonly int Start, Frames, Loop; public readonly bool Loops, HasRoot, HasRootYaw;
     readonly List<Key>[] curves = new List<Key>[9];
@@ -1882,7 +1997,7 @@ class Slot {
     // a bone's own curve (forward F-curves; channel low 4 bits: 0-2 scale, 3-5 rotate, 6-8 translate)
     public List<Key> JointKeys(int joint, int ch) =>
         M.FCurvesForward.Where(fc => fc.JointId == joint && (fc.Channel & 0xF) == ch).Select(KeysOf).FirstOrDefault();
-    public float Eval(int c, float f, bool linear = false) => EvalKeys(curves[c], f, linear);
+    public float Eval(int c, float f, bool linear = false) => Raw != null ? raw?[c]?[Math.Clamp((int)f, 0, Frames)] ?? 0 : EvalKeys(curves[c], f, linear);
     // Maya-style F-curve: tangents are slopes per frame (Hermite with the span length), pre/post clamp
     public static float EvalKeys(List<Key> k, float f, bool linear = false) {
         if (k == null) return 0;

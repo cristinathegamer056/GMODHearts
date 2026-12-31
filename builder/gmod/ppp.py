@@ -363,6 +363,11 @@ OVER = 64               # flag: drawn over everything, KH2's depth test is off f
 # the key byte that says so of a shape / a model (DATA: exactly the 384 recorded elements of Sora, his forms and Roxas that have such a
 # draw, but sora.51, whose command 219 keeps it elsewhere: not read)
 OVER_KEY = {142: 0x10, 139: 0x25, 137: 0xE}
+MASK = 128              # flag: KH2 writes only its depth, nothing of it is seen: what comes after it does not show behind it (Data Xigbar's rain: a bullet in its hole)
+# the key byte that says so of a model that is drawn at once (sort bit 2) and not over everything (EXE -> +0x80 of the draw, EXE: GS TEST 0x72001 =
+# never, on failing depth only; EXE: no colour then). DATA all effect files: B_EX110 11, B_EX140 87 / 106, map eh15, tt29, tt30. The fountain of models (208) has
+# it at 0xC and the blade (200) at 0xC: no file sets it
+MASK_KEY = {137: 0xD}
 # the key byte with which a draw takes the matrix of commands 124 / 125 (pppKeZCrct, pppKeZCrctShp) for its depth (EXE: each draw command's own
 # function, Epic EXE 137, EXE 138, EXE 139, EXE 142, EXE 155, EXE 157, EXE 219)
 ALONG, SMALL = 1000, 5.0     # a row's push from ALONG on = Player.shifts[push - ALONG], along the owner's axes; a shift under SMALL cm is none
@@ -551,6 +556,9 @@ class Player:
                             at = OVER_KEY.get(c.id)
                             if at and len(k) > at and k[at]:
                                 out[n:] = [(s[:2] + (s[2] | OVER,) + s[3:], rows) for s, rows in out[n:]]
+                            at = MASK_KEY.get(c.id)
+                            if at and k[8] & 2 and k[at] and not k[OVER_KEY[c.id]]:
+                                out[n:] = [(s[:2] + (s[2] | MASK,) + s[3:], rows) for s, rows in out[n:]]
                             at = PUSH_KEY.get(c.id)
                             if c.id in OWN_PUSH and k[OWN_PUSH[c.id]]:
                                 push = struct.unpack_from("<f", k, 0x18)[0]
@@ -2016,10 +2024,10 @@ def _draw_ribbon(pl, p, c, k, step, out):
             wide[j] *= f
             f = max(F(f - F(F(1) / F(segs))), F(0))
     # the picture: u along the ribbon (or down it), v the other way; KH2 keeps 0.01 away from its edges
-    part = (F(1), F(0.5), F(0.25))
-    if k[0x9E] or k[0xA0] > 3:
+    part, start = (F(1), F(0.5), F(0.25)), F(k[0x9E] * 0.25)      # start: so far into the picture the strip begins (EXE); past the edge the picture goes on
+    if k[0x9E] > 3 or k[0xA0] > 3:
         raise Unsupported("a ribbon picture laid %d / %d" % (k[0x9E], k[0xA0]))
-    lo, hi, deep = F(0.01), F(part[k[0x9C]] - F(0.01)), F(F(part[k[0x9D]] - F(0.01)) - F(0.01))
+    lo, hi, deep = F(start + F(0.01)), F(F(part[k[0x9C]] + start) - F(0.01)), F(F(part[k[0x9D]] - F(0.01)) - F(0.01))
     full = F(hi - lo)
     u, du = lo, F((F(F(n) / F(len(rb.pts))) * full if k[0xA1] else full) / F(segs))
     if k[0xA0] & 1:                                     # laid from its far end (EXE); 2 / 3: down the picture
@@ -2101,6 +2109,7 @@ UPDATE = {
     65: _rand("f3", "<f4", 3, -1), 75: _rand("f3", "<f4", 3, 0, True),                                     # RandDownFV SRandFV
     76: _rand("f3", "<f4", 3, 1, True), 77: _rand("f3", "<f4", 3, -1, True),                               # SRandUpFV SRandDownFV
     45: _attend, 47: _along, 84: _nothing, 85: _nothing, 87: _matrix(2, 1, 0), 89: _matrix(0, 2, 1), 90: _matrix(2, 0, 1), 91: _matrix(1, 0, 2),  # Matrix XYZ YZX YXZ ZXY
+    92: _matrix(0, 1, 2),                                                                                  # Matrix ZYX (EXE)
     93: _matrix_loc, 94: _matrix_scl, 96: _matrix_norot, 99: _matrix_world, 105: _par_matrix, 106: _par_matrix_r,
     112: _draw_matrix, 113: _draw_matrix_to(FRONT), 114: _draw_matrix_norot, 115: _draw_matrix_to(UPRIGHT), 116: _draw_matrix, 117: _draw_matrix_to(FRONT),
     # the Ryj..World ones count from where the owner stood at the birth: ours stands still

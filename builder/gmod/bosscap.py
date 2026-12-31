@@ -17,6 +17,8 @@ poses as they are; the right Keyblade chain takes the capture's own Keyblade bon
 form chain: kbshared.chain_view); a left chain, and Anti's spare chain, stays rigid on its hand as in the form's reference
 pose (GUESS: KH2 has no capture in a form traced; the motion of B_EX390 is posed on the player's skeleton, which the forms
 share). The Roxas skin's parts are mesh-only and play the body's sequences, so they need none of their own.
+
+What a boss's script makes can hold Sora too (Saix's claymore: his halves lie in ITS motions): kin_<kin>_capture_pose.bin -> "<boss>_<kin>_cap<slot>", behind that boss's own.
 """
 import json
 import os
@@ -35,10 +37,11 @@ def seq_name(boss, slot):
     return f"{boss}_cap{int(slot)}"
 
 
-def captured(js):
-    """the slots of the capture motions in a <name>.json"""
+def halves(js, name):
+    """[(whose, {slot: row}, the pose file)] of a <name>.json: the boss's own captures, then those of what his script makes"""
     with open(js, encoding="utf-8") as f:
-        return sorted(int(s) for s in json.load(f).get("captures", {}))
+        t = json.load(f)
+    return [(name, t.get("captures", {}), POSE)] + [(f"{name}_{k}", r.get("captures", {}), f"kin_{k}_{POSE}") for k, r in sorted(t.get("kin", {}).items())]
 
 
 def sequences(bake, n_bones, log=print, bosses=BOSSES):
@@ -46,31 +49,36 @@ def sequences(bake, n_bones, log=print, bosses=BOSSES):
     out = {}
     for name in bosses:
         d = os.path.join(bake, "out", "boss", name)
-        js, pp = os.path.join(d, f"{name}.json"), os.path.join(d, POSE)
-        why = None
-        if not os.path.isfile(js):
-            why = f"no {js}"
-        elif not captured(js):
-            if roster.is_mob(name):
-                continue   # (the Shadow has no reaction command)
-            why = "no capture motion in his table"
-        elif not os.path.isfile(pp):
-            why = f"no {pp} (a bake from before plan 4 Task 7: run Build-KH2 again)"
-        if why is None:
-            slots = captured(js)
-            pose = skrp.Pose(pp)
-            lack = [s for s in slots if s not in pose.dir]
-            if pose.n_bones != n_bones:
-                why = f"{pp} has {pose.n_bones} bones, Sora's pose {n_bones}"
-            elif lack:
-                why = f"{pp} lacks slot(s) {lack}"
-        if why:
-            log(f"WARNING boss {name}: {why}: Sora's models get no capture sequence (a held fighter keeps his own pose)")
-            continue
-        for s in slots:
-            out[seq_name(name, s)] = pose.slot(s)
-        log(f"boss {name}: capture sequences " + ", ".join(f"{seq_name(name, s)} ({pose.dir[s][0]} poses)" for s in slots))
+        js = os.path.join(d, f"{name}.json")
+        for who, caps, pose in halves(js, name) if os.path.isfile(js) else [(name, None, POSE)]:
+            _one(out, who, caps, os.path.join(d, pose), js, n_bones, who == name and (roster.is_mob(name) or not roster.BOSSES[name].holds), log)
     return out
+
+
+def _one(out, name, caps, pp, js, n_bones, none, log):
+    """one row of halves() into out; none = that he has no captures is no fault (the Shadow has no reaction command, Saix's are his claymore's)"""
+    why, slots = None, sorted(int(s) for s in caps or ())
+    if caps is None:
+        why = f"no {js}"
+    elif not slots:
+        if none:
+            return
+        why = "no capture motion in his table"
+    elif not os.path.isfile(pp):
+        why = f"no {pp} (a bake from before plan 4 Task 7: run Build-KH2 again)"
+    if why is None:
+        pose = skrp.Pose(pp)
+        lack = [s for s in slots if s not in pose.dir]
+        if pose.n_bones != n_bones:
+            why = f"{pp} has {pose.n_bones} bones, Sora's pose {n_bones}"
+        elif lack:
+            why = f"{pp} lacks slot(s) {lack}"
+    if why:
+        log(f"WARNING boss {name}: {why}: Sora's models get no capture sequence (a held fighter keeps his own pose)")
+        return
+    for s in slots:
+        out[seq_name(name, s)] = pose.slot(s)
+    log(f"boss {name}: capture sequences " + ", ".join(f"{seq_name(name, s)} ({pose.dir[s][0]} poses)" for s in slots))
 
 
 def add(seq_s, caps, to_source):

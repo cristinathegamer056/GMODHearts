@@ -10,7 +10,7 @@ local check = require("lib.check")
 -- ---------------------------------------------------------------- stubs
 _G.IN_ATTACK, _G.IN_JUMP, _G.IN_FORWARD, _G.IN_BACK, _G.IN_USE = 0x1, 0x2, 0x8, 0x10, 0x20
 _G.IN_MOVELEFT, _G.IN_MOVERIGHT, _G.IN_ATTACK2, _G.IN_RELOAD = 0x200, 0x400, 0x800, 0x2000
-_G.IN_ALT1, _G.IN_SPEED, _G.IN_WALK = 0x4000, 0x20000, 0x40000
+_G.IN_ALT1, _G.IN_SPEED, _G.IN_WALK, _G.IN_DUCK = 0x4000, 0x20000, 0x40000, 0x4
 _G.IN_WEAPON1, _G.IN_WEAPON2, _G.IN_BULLRUSH = 0x100000, 0x200000, 0x400000
 _G.MOUSE_MIDDLE, _G.MOUSE_RIGHT = 109, 108
 _G.bit = require("bit")

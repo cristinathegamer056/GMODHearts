@@ -21,8 +21,16 @@ end)
 check.run("screen: the flash from white over one event frame, the blur, the fade to white and back", function()
 	local s = BossFinish.screen(0)
 	check.near(s.flash, 1, EPS); check.eq(s.blur, false); check.eq(s.done, false)
-	check.near(BossFinish.screen(1).flash, 0.5, EPS)
-	check.near(BossFinish.screen(2).flash, 0, EPS)
+	check.near(BossFinish.screen(1).flash, 0.5, EPS); check.near(BossFinish.screen(2).flash, 0, EPS)
+	for _, n in ipairs({ "roxas", "axel", "sephiroth" }) do -- published and approved: as they were
+		check.near(BossFinish.screen(0, n).flash, 1, EPS); check.near(BossFinish.screen(0.6, n).flash, 0.7, EPS); check.near(BossFinish.screen(1.9, n).flash, 0.05, EPS)
+		check.near(BossFinish.screen(2, n).flash, 0, EPS)
+	end
+	-- KH2's fader: two full pictures, then two steps down (D-BOSS-561; FOOTAGE Larxene ap 281.0 at 60 a second: 254, 254, 181, then the picture)
+	for _, n in ipairs({ "saix", "xaldin", "xigbar", "larxene" }) do
+		check.near(BossFinish.screen(1, n).flash, 1, EPS); check.near(BossFinish.screen(1.99, n).flash, 1, EPS)
+		check.near(BossFinish.screen(2, n).flash, 0.5, EPS); check.near(BossFinish.screen(3, n).flash, 0, EPS); check.near(BossFinish.screen(50, n).flash, 0, EPS)
+	end
 	check.eq(BossFinish.screen(143).blur, false); check.eq(BossFinish.screen(144).blur, true)
 	check.eq(BossFinish.screen(576).blur, true); check.eq(BossFinish.screen(577).blur, false)
 	-- PUBLIC, both videos, 60 pictures a second: white begins 7.0 s after the hit and is full 2.12 s later
@@ -261,4 +269,9 @@ check.run("Task 7 1c: start uses the cores it is given; bossfinish.lua includes 
 	check.eq(used.update, true, "its BossObj in advance")
 	local f = io.open("addon/kh2sora/lua/kh2sora/core/bossfinish.lua", "rb"); local src = f:read("*a"); f:close()
 	check.eq(src:find('include%("kh2sora/core/boss[or][bu][jn]') == nil, true, "no include of bossobj / bossrun")
+end)
+
+check.run("D-BOSS-658: whom a camera goes with, by its own key's whole 1/512 s", function()
+	local on = { { 0, 1 }, { 50, 2 } }
+	check.eq(BossFinish.on(on, 49.91, true), 1); check.eq(BossFinish.on(on, 426 * 60 / 512, true), 2); check.eq(select(2, BossFinish.on(on, 49.95, true)), 50); check.eq(BossFinish.on(on, 49.95), 1)
 end)

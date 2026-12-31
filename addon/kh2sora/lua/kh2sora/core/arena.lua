@@ -1,7 +1,7 @@
 -- The glass platform of a boss fight: when it is seen, how it comes, its mesh (D-BOSS-97). Pure: no GMod globals (tests/test_arena.lua).
 -- Drawn by cl_arena.lua, each player for his own screen; the pictures: core/arenadata.lua.
 --   Arena.want(o) -> bool         o = { setting, ring = its place is known, fighter = in a fight now, scene = in his end scene (he won), down = beaten,
---                                 GMod's death not yet }. Everybody else, always: the map
+--                                 GMod's death not yet, or others still fight (D-BOSS-657) }. Everybody else, always: the map
 --   Arena.fade(now, t0) -> black, glass   0..1 each: the map goes black, then the glass lights up; t0 = the fight's start (0 = not known: all there)
 --   Arena.mesh(r, rGlow, height) -> glass, glow, low, flat   triangle lists { x, y, z, u, v } round the ring's middle, GMod's axes before the turn (x = from
 --                                 Sora to Roxas, y = left); height(x, y) = the ground there against the ring's own | nil.
@@ -12,7 +12,8 @@
 --                                 (the ceiling). piece() is called now and then. ring = its radius: past it the ground at its edge counts (outside is anything)
 --                                 height may be a surface, made before
 --   Arena.raise(tris, k, S) -> list               what stands by the floor (rock): the same corners, each as much higher as the ground S under it; past the net as at its edge
---   Arena.surface(height, reach, ring) -> S       that ground as far as reach: S.z(x, y) = its height, S.flat
+--   Arena.surface(height, reach, ring[, edge]) -> S       that ground as far as reach: S.z(x, y) = its height, S.flat. edge = the room's walls as lines (core/ringedge.lua): past them the ground at
+--                                 the nearest place of the wall counts, not at the circle's edge (a long bridge has much of the circle beside it, where the map may be anything)
 --   Arena.patch(S, x, y, half, put)               a square of the floor round (x, y): put(x, y, z, u, v) for each corner of its triangles, u, v = 0 .. 1 as it
 --                                 is seen from above with the arena's forward (x) up and its left (y) left. Uneven: the floor's own triangles that the
 --                                 square touches, uncut (each frame: no tables), so u, v go up to GRID past the square: the picture must be empty round it
@@ -22,10 +23,16 @@
 --   Arena.gain(x) -> $color2      so that the picture comes out x times as bright
 --   Arena.near(ex, ey, ez, cx, cy, cz) -> tx, ty, tz, s   the clouds (round c) drawn at s of their size round the eye e: the same picture, but
 --                                 inside every map's far clipping (KH2's are 9,000 u away)
+--   Arena.split(tris, spots) -> { tris, .. }      a layer of several pillars (arenadata.lua spots) as one list each: every triangle goes to the nearest
+--   Arena.spotUp(z, low, high) -> z               the height at which such a thing is compared with Sora: his own, or its middle when he is higher or lower than it
+--   Arena.spot(x1, y1, x2, y2, w, h) -> x, y, rx, ry | nil      the see-through spot in it, in pixels of a screen of w x h: his feet and the place SPOT_UP over them on that screen
+--   Arena.SPOT = { { part of the radius, how much of what is behind it shines through }, .. }
 local Units
 if include then Units = include("kh2sora/core/units.lua") else Units = require("kh2sora.core.units") end
 local ArenaData
 if include then ArenaData = include("kh2sora/core/arenadata.lua") else ArenaData = require("kh2sora.core.arenadata") end
+local Edge
+if include then Edge = include("kh2sora/core/ringedge.lua") else Edge = require("kh2sora.core.ringedge") end
 
 local Arena = {}
 Arena.BLACK, Arena.FULL = 0.75, 1.5 -- s (ours: KH2 loads the room under a black screen)
@@ -104,7 +111,7 @@ local function cut(p, a, b, c, keep)
 	return out
 end
 
-function Arena.surface(height, reach, ring)
+function Arena.surface(height, reach, ring, edge)
 	local S = Arena.GRID
 	local at, lo, hi, N = {}, math.huge, -math.huge, math.ceil(reach / S)
 	for i = -N, N do
@@ -112,7 +119,9 @@ function Arena.surface(height, reach, ring)
 		for j = -N, N do
 			local x, y = i * S, j * S
 			local d = math.sqrt(x * x + y * y)
-			if ring and d > ring then x, y = x * ring / d, y * ring / d end
+			if edge then
+				if not Edge.within(edge, x, y) then local _, qx, qy = Edge.near(edge, x, y) x, y = qx, qy end
+			elseif ring and d > ring then x, y = x * ring / d, y * ring / d end
 			local h = math.max(-Arena.FOLLOW, math.min(Arena.FOLLOW, height(x, y) or 0))
 			at[i][j], lo, hi = h, math.min(lo, h), math.max(hi, h)
 		end
@@ -234,6 +243,37 @@ function Arena.fan(at, turn, k, yaw, gfr)
 	local x, y, z = ArenaData.gmod(at[1], at[2], at[3])
 	local c, s = math.cos(math.rad(yaw)), math.sin(math.rad(yaw))
 	return (x * c - y * s) * k, (x * s + y * c) * k, z * k, (yaw + math.deg(turn) * gfr) % 360
+end
+
+-- KH2's "SpotBlend" (D-BOSS-388): what stands before Sora and has the bit for it (DATA map/hb33.map part "out": Larxene's pillars) is drawn after the effects, with a round soft spot
+-- EXE: s = 1.6 times what 200 cm over his feet are in lines; its left edge = his x - s / 2, its upper edge = the x (not the y) of the upper place - s / 4: how high it lies comes
+-- from where he is across the screen. FOOTAGE says the same (cr 1.20 to 1.33 fitted, five times better than with his y; ap 239.4: he is hidden, the spot lies under him)
+-- The screen is 512 x 416, x and y from 1792, 1840 (EXE); on a wide one that is the 4:3 of its middle (FOOTAGE, the same fit)
+-- The rim: DATA dk_mask.tm2, 64 x 64, the mean of the pixels so far from its middle, 128 = the pillar alone
+Arena.SPOT_UP = 200
+Arena.SPOT = {}
+for i, p in ipairs({ { 0, 64 }, { 8, 66 }, { 12, 71 }, { 16, 80 }, { 20, 94 }, { 24, 109 }, { 28, 120 }, { 32, 126 }, { 33, 128 } }) do Arena.SPOT[i] = { p[1] / 32, 1 - p[2] / 128 } end
+function Arena.spotUp(z, low, high) return z >= low and z <= high and z or (low + high) / 2 end
+function Arena.spot(x1, y1, x2, y2, w, h)
+	local ux, uy = h * 4 / 3 / 512, h / 416
+	local s = (y1 - y2) / uy * 1.6
+	if not (s >= 1 and s < 1e5 and x1 == x1 and x2 == x2) then return nil end
+	return x1, ((x2 - w / 2) / ux + 256 - s / 4 + 1792 - 1840 + s / 2) * uy, s / 2 * ux, s / 2 * uy
+end
+function Arena.split(tris, spots)
+	local out, w = {}, ArenaData.ROOM_VERT
+	for i = 1, #spots do out[i] = {} end
+	for a = 1, #tris, 3 * w do
+		local l, f = (tris[a] + tris[a + w] + tris[a + 2 * w]) / 3, (tris[a + 2] + tris[a + w + 2] + tris[a + 2 * w + 2]) / 3
+		local best, far = 1, math.huge
+		for i, s in ipairs(spots) do
+			local d = (s[1] - l) ^ 2 + (s[2] - f) ^ 2
+			if d < far then best, far = i, d end
+		end
+		local t = out[best]
+		for k = a, a + 3 * w - 1 do t[#t + 1] = tris[k] end
+	end
+	return out
 end
 
 function Arena.gain(x) return x < 1 and math.max(x, 0) ^ (1 / 2.2) or x end -- (cl_fx.lua shine: the engine makes ^2.2 of a $color2 up to 1, a larger one stays)

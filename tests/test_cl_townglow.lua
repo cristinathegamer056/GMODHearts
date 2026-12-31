@@ -61,14 +61,15 @@ _G.render = {
 		act("sheet " .. using.tex .. ">" .. (st.page[#st.page] or "screen"))
 		if using.tex == "screen0" and #st.page == 0 then st.black = false end
 	end,
-	GetToneMappingScaleLinear = function() return st.tone end, SetToneMappingScaleLinear = function(v) st.tone = v end, GetFogMode = function() return st.fog end, FogMode = function(v) st.fog = v end,
+	GetToneMappingScaleLinear = function() return V(5, 5, 5) end, SetToneMappingScaleLinear = function(v) st.tone = v end, -- (the map's exposure, whatever is set)
+	GetFogMode = function() return st.fog end, FogMode = function(v) st.fog = v end,
 }
 
 local TRI = {} for i = 1, 27 do TRI[i] = i end
 local AT = { 1100, 200, 300 }
 local function load(cv)
 	hooks, logs, did, cvs, view, fail, made, dead, now = {}, {}, {}, { kh2sora_town_glow = cv }, { w = 1280, h = 720 }, nil, 0, 0, 10
-	st = { open = {}, page = {}, tone = V(5, 5, 5), fog = "theirs", on = false, noWrite = false, noAlpha = false }
+	st = { open = {}, page = {}, tone = V(1, 1, 1), fog = "theirs", on = false, noWrite = false, noAlpha = false }
 	_G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = f:format(...) end,
 		TownSkyMark = function(once) assert(st.blend and st.noWrite and st.on and st.stencil == (once and "EQUAL ZERO" or "ALWAYS REPLACE")) st.sky = true act(once and "ground" or "dome") st.sky = false end,
 		TownSkyBack = function() st.sky = false end }
@@ -82,7 +83,7 @@ end
 local function count() local n = 0 for _, l in pairs(hooks) do for _ in pairs(l) do n = n + 1 end end return n end
 local function done() for _, f in pairs(hooks.PostDrawEffects or {}) do check.eq(f(), nil, "never an answer") end end
 local function same(what) -- the engine as it was
-	check.eq(#st.open, 0, what) check.eq(st.tone.x, 5, what) check.eq(st.fog, "theirs", what) check.eq(st.on, false, what) check.eq(st.blend, nil, what)
+	check.eq(#st.open, 0, what) check.eq(st.tone.x, 1, what .. ": the HUD comes next, not under the map's exposure") check.eq(st.fog, "theirs", what) check.eq(st.on, false, what) check.eq(st.blend, nil, what)
 	check.eq(st.noWrite, false, what) check.eq(st.noAlpha, false, what) check.eq(st.black ~= true, true, "the screen has its picture again: " .. what) check.eq(st.stencilClean, true, what) check.eq(st.stencil, "ALWAYS KEEP", what) check.eq(st.ref, 0, what) check.eq(st.sky ~= true, true, what)
 end
 
@@ -211,4 +212,31 @@ check.run("near a passage: the lamps of both areas, each at its place, also from
 	KH2Sora.TownGlowShow(none.glow, b.glow) did = {} check.eq(KH2Sora.TownGlowSky(), "plain") KH2Sora.TownGlowTown() done() check.eq(lamps_(), 2, "a room without one") same("plain")
 	KH2Sora.TownGlowFree(b.glow) did = {} KH2Sora.TownGlowTown() done() check.eq(#did, 0) KH2Sora.TownGlowShow(none.glow, nil) check.eq(count(), 0)
 	KH2Sora.TownGlowShow(none.glow, none.glow) KH2Sora.TownGlowTown() done() check.eq(#did, 0) cam.PushModelMatrix = push KH2Sora.TownGlowOff()
+end)
+
+-- D-BOSS-504: a boss's room (cl_arena.lua) asks for the same glow at the end of its picture; what is marked, the room says
+local function marks() assert(st.stencil == "ALWAYS REPLACE" and st.blend == "BLEND_ZERO BLEND_ONE" and st.noWrite and st.on, "a mark and nothing else") act("heart") return true end
+check.run("a boss's room: the same steps with its own marks, without a town; said once; the switch and a mirror: nothing", function()
+	load() check.eq(KH2Sora.GlowRoom(marks), true)
+	check.eq(table.concat(did, " | "), "copy screen0 whole | heart | black | copy screen1 marked | sheet screen0>screen | sheet screen1>a" .. (" | step a>b | step b>a"):rep(6) .. " | sheet a>screen")
+	same("a room") check.eq(count(), 0) check.eq(logs[1], "ARENA glow size=320x180") KH2Sora.GlowRoom(marks) check.eq(#logs, 1)
+	did = {} cvs.kh2sora_town_glow = "0" KH2Sora.GlowRoom(marks) check.eq(#did, 0) cvs.kh2sora_town_glow = "1" view.target = "mirror" KH2Sora.GlowRoom(marks) check.eq(#did, 0) view.target = nil
+	view.w, view.h = 800, 600 KH2Sora.GlowRoom(marks) check.eq(#did > 5, true, "another screen size") check.eq(logs[2], "ARENA glow size=200x150")
+end)
+check.run("a boss's room in which nothing is marked: the picture stays as it is, no small ones", function()
+	-- the figures' marks are other files' drawing: whatever one of them puts back, the steps after it and the HUD are under no exposure
+	local seen load() local copy = render.CopyRenderTargetToTexture render.CopyRenderTargetToTexture = function(...) seen = st.tone.x copy(...) end
+	KH2Sora.GlowRoom(function() render.SetToneMappingScaleLinear(render.GetToneMappingScaleLinear()) return true end)
+	render.CopyRenderTargetToTexture = copy check.eq(seen, 1, "the steps after the marks") same("a figure that puts the map's exposure back")
+	load() KH2Sora.GlowRoom(function() return false end) check.eq(table.concat(did, " "):find("step"), nil) check.eq(table.concat(did, " "):find("black"), nil) same("none")
+end)
+check.run("a boss's room and an error at any place: the picture and the engine as they were, one line, no more of it; another screen size tries anew", function()
+	for _, at in ipairs({ "copy screen0", "heart", "black", "copy screen1", "sheet screen1", "step a", "sheet a" }) do
+		load() fail = at check.eq(KH2Sora.GlowRoom(marks), false, at) same(at) check.eq(#logs, 1, at) check.eq(logs[1]:find("ARENA glow off: ", 1, true), 1, at) did = {} KH2Sora.GlowRoom(marks) check.eq(#did, 0, at) check.eq(#logs, 1, at)
+	end
+	load() view.noTarget = "nil" KH2Sora.GlowRoom(marks) check.eq(#logs, 1) view.noTarget = nil KH2Sora.GlowRoom(marks) check.eq(#did, 0) view.w = 1024 KH2Sora.GlowRoom(marks) check.eq(#did > 5, true)
+end)
+check.run("the town before and after a boss's room of another size: its own small pictures", function()
+	go() KH2Sora.TownGlowSky() done() KH2Sora.ArenaDraw = function() end view.w, view.h = 800, 600 KH2Sora.GlowRoom(marks) KH2Sora.ArenaDraw = nil view.w, view.h = 1280, 720
+	did = {} check.eq(KH2Sora.TownGlowSky(), "glow") done() check.eq(#did > 5, true) same("town again") check.eq(logs[#logs], "ARENA glow size=200x150")
 end)

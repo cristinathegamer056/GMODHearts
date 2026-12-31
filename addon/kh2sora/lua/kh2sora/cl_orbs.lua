@@ -132,7 +132,7 @@ end)
 
 local rows = {} -- one table an orb, used again every frame
 local function far(a, b) return a.far > b.far end
-function KH2Sora.DrawOrbs()
+local function seen() -- the rows of this picture, farthest first | nil
 	if #all == 0 then return end
 	local live = 0
 	for _, e in ipairs(all) do
@@ -165,5 +165,17 @@ function KH2Sora.DrawOrbs()
 	end
 	if #list == 0 then return end
 	table.sort(list, far)
-	KH2Sora.FX.draw(list)
+	return list
+end
+local given = nil -- the picture whose orbs lie in a new boss's list (cl_fx.lua FxGives)
+KH2Sora.FxGives = KH2Sora.FxGives or {}
+function KH2Sora.FxGives.orbs()
+	if #all == 0 or given == FrameNumber() then return nil end
+	given = FrameNumber()
+	return seen()
+end
+function KH2Sora.DrawOrbs()
+	if given and given == FrameNumber() then given = nil return end
+	local list = seen()
+	if list then KH2Sora.FX.draw(list) end
 end

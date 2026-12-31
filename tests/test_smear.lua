@@ -43,6 +43,43 @@ check.run("the lens: a ball that shows the picture from beside it", function()
 	end
 end)
 
+-- D-BOSS-509: its points once for all steps, a step has a turn of its own: each point, and what it shows, is worked out once
+check.run("a moved piece: turned from its model's own points, by the camera's axes or by its owner's; across the picture only", function()
+	local buf, R, U, F = {}, { x = 0, y = -1, z = 0 }, { x = 0, y = 0, z = 1 }, { x = 1, y = 0, z = 0 }
+	local f = { i = { 1, 2, 1 }, a = { 1, 0.5 }, v = { 3, 0, 4, 0, -5, 0 } }
+	local function row(i, ...) for k, want in ipairs({ ... }) do check.near(buf[i * 7 + k], want, 1e-9, i .. "/" .. k) end end
+	local m = { 6, 0, 0, 0, 1, 0.5, 120, 0, { 2, 0, 0, 0, 1, 0, 0, 0, 2 }, false, S.ACROSS }
+	check.eq(S.piece(buf, { x = 10, y = 0, z = 0 }, m, f, 0.5, R, U, F), 2, "two points for three corners")
+	row(0, 14, -3, 0, 14, -3 - 60 * 0.6, 0, 0.5) -- right 6, ahead 8: 0.6 across; what goes into the picture does not count
+	row(1, 10, 0, 2.5, 10, 0, 62.5, 0.25)
+	local X, Y, Z = { x = 0, y = 0.5, z = 0 }, { x = 0, y = 0, z = 0.5 }, { x = 0.5, y = 0, z = 0 } -- (his axes, a cm each)
+	m = { 1, 0, 0, 0, 1, 1, -20, 1, { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, false, S.LIES } f.w = { 0, 0, -1, 0.6, 0, 0.8 }
+	S.piece(buf, { x = 10, y = 0, z = 0 }, m, f, 0.5, R, U, F, X, Y, Z)
+	row(0, 12, 1.5, 0, 12 + 10, 1.5, 0, 1) -- its normal looks at the eye
+	row(1, 10, 0, -2.5, 10 - 8, -10 * 0.6 * 0.8, -2.5, 0.5)
+end)
+
+-- EXE with key byte 0x16: the way is from the piece's middle, 1 long
+check.run("a piece of glass shows the picture from further out, or further in", function()
+	local buf, R, U, F = {}, { x = 0, y = -1, z = 0 }, { x = 0, y = 0, z = 1 }, { x = 1, y = 0, z = 0 }
+	local f = { i = { 1, 2, 3, 3, 2, 1 }, a = { 1, 0, 0.5, 0.5, 0, 1 } }
+	local m = { 57, 0, 0, 0, 1.1, 0.5, 120, 1, { 3, 0, 4, 0, -5, 0, 0, 0, 0 } }
+	check.eq(S.piece(buf, { x = 10, y = 0, z = 0 }, m, f, 0.5, R, U, F), 6)
+	local function row(i, ...) for k, want in ipairs({ ... }) do check.near(buf[i * 7 + k], want, 1e-9, i .. "/" .. k) end end
+	row(0, 12, -1.5, 0, 12 + 48, -1.5 - 60 * 0.6 * 0.8, 0, 0.5) -- right 3, ahead 4: the part across counts x the part into the picture
+	row(1, 10, 0, 2.5, 10, 0, 2.5, 0)                           -- straight up: nothing of it leans
+	row(2, 10, 0, 0, 10, 0, 0, 0.25)                            -- the middle itself has no way
+	row(5, 12, -1.5, 0)
+	m[7], m[8] = -10, 0
+	S.piece(buf, { x = 10, y = 0, z = 0 }, m, f, 0.5, R, U, F)
+	row(1, 10, 0, 2.5, 10, 0, -2.5, 0)
+	f.n, m[10] = { 1, 1, 1, 2, 2, 2 }, { 0, 1, 0, 0, 0, -1 } -- with normals: down the picture; to the eye
+	S.piece(buf, { x = 10, y = 0, z = 0 }, m, f, 0.5, R, U, F)
+	row(0, 12, -1.5, 0, 12, -1.5, 5, 0.5); row(5, 12, -1.5, 0, 17, -1.5, 0, 0.5)
+	local e = { m = { [1] = { m } }, n = 1 }
+	check.eq(#select(4, S.at(e, 1)), 1); check.eq(select(4, S.at(e, 2)), nil)
+end)
+
 check.run("the picture of the step before, in its own place: a disc of its own kind", function()
 	local e = { p = { [1] = { 1, 2, 3, 0, 0, 149, 1 } }, n = 1 }
 	local D, B, P = S.at(e, 0); check.eq(D, nil); check.eq(B, nil); check.eq(#P, 7); check.eq(select(3, S.at(e, 2)), nil)

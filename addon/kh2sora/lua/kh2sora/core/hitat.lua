@@ -18,7 +18,7 @@ end
 
 function HitAt.due(q, mode, swing, gfr)
 	if not gfr or gfr < q.gfr or gfr > q.gfr + 2 then return false end
-	if mode == "attack" or mode == "airattack" or mode == "limit" or mode == "airlimit" then return swing == q.what end
+	if mode == "attack" or mode == "airattack" or mode == "limit" or mode == "airlimit" or mode == "trinity" then return swing == q.what end
 	return mode == q.what
 end
 

@@ -128,6 +128,14 @@ class Picture(unittest.TestCase):
             self.assertEqual((len(ls), at), (size, 104 + (32 if w == 8 else 8)))
             self.assertTrue(all((a == 7).all() for a in ls))
 
+    def test_whole_has_no_smaller_copies(self):
+        px = noise(16, 8)
+        b = plainvtf.vtf(textures.tga(16, 8, px.tobytes()), textures.vtex_txt(True, False, True).encode())
+        self.assertEqual((b[56], struct.unpack_from("<I", b, 20)[0]), (1, 0x2304))
+        ls, at = levels(b)
+        self.assertTrue(np.array_equal(ls[0], px))
+        self.assertEqual(at, 104 + (b[61] * b[62] + 1) // 2)
+
     def test_what_it_does_not_know_stops(self):
         px, txt = noise(8, 8).tobytes(), textures.vtex_txt().encode()
         good = textures.tga(8, 8, px)

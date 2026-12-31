@@ -61,7 +61,7 @@ for _, n in ipairs({ 1, 3, 4 }) do
 			K.BossCanHit = server and function(p, e) return e == b and p ~= watcher and not p.out end or nil
 			for _, p in ipairs(fs) do
 				local c, by = K.TargetCands(p, p.pos)
-				check.eq(ids(c), "200"); check.eq(by[200], b); check.eq(c[1].kind, "boss"); check.eq(c[1].alive, true)
+				check.eq(ids(c), "200"); check.eq(by[200], b); check.eq(c[1].kind, "boss"); check.eq(c[1].alive, true); check.near(c[1].y - c[1].up, 0, 1e-6, "his place, on the floor (core/trinity.lua's warp)")
 				local s = K.TargetSora(p.pos)
 				check.eq(Target.auto(c, s, math.atan2(c[1].x - s.x, c[1].z - s.z)), 200)
 				local st = { id = nil }
@@ -144,4 +144,64 @@ check.run("a boss is never dead to GMod's health (his HP is his script's)", func
 	check.eq(K.IsDead(Boss.new(V, { pos = V(), GetMaxHealth = function() return 100 end })), false)
 	check.eq(K.IsDead(Boss.new(V, { pos = V(), kh2sora_done = true })), true, "beaten: sv_boss.lua's word")
 	check.eq(require("kh2sora.core.bstance").is_enemy("boss", nil), true)
+end)
+
+-- org4 lane W: a boss of several bodies
+check.run("each body of his fight is a target: candidate, lock, switch between them; not for a watcher, nor one of another ring", function()
+	for _, n in ipairs({ 1, 4, 8 }) do
+		for _, server in ipairs({ true, false }) do
+			local K = load(server)
+			local ring = V(0, 0, 0)
+			local a, b = Boss.new(V, { pos = V(80, 0, 0), ring = ring, ringr = 900 }), Boss.new(V, { pos = V(120, 60, 0), index = 201, no = 1, ring = ring, ringr = 900 })
+			local far = Boss.new(V, { pos = V(90, 0, 0), index = 202, no = 1, ring = V(5000, 0, 0), ringr = 900 })
+			local fs = {}
+			for i = 1, n do fs[i] = player(i, 0, (i - 2) * 10) end
+			Boss.fight(a, fs)
+			local watcher = player(99, 0, 0)
+			_G.ents.list = { a, b, far, watcher }
+			K.BossCanHit = server and function(p, e) return (e == a or e == b) and p ~= watcher end or nil
+			for _, p in ipairs(fs) do
+				local c = K.TargetCands(p, p.pos); check.eq(ids(c), "200,201")
+				local s = K.TargetSora(p.pos)
+				check.eq(Target.switch(c, 200, 1, s) or Target.switch(c, 200, -1, s), 201)
+				check.eq(K.BossBody(p, b), true); check.eq(K.BossBody(p, far), false)
+			end
+			check.eq(#K.TargetCands(watcher, watcher.pos), 0); check.eq(K.BossBody(watcher, b), false)
+		end
+	end
+end)
+
+check.run("the locked body is gone: the nearest other; none there, or it is only too far away: no lock; one boss alone: as before", function()
+	local K = load(false)
+	local ring = V(0, 0, 0)
+	local function body(no, x) return Boss.new(V, { pos = V(x, 0, 0), index = 200 + no, no = no, ring = ring, ringr = 900 }) end
+	local a, b, c, p = body(0, 80), body(1, 60), body(2, 200), player(1, 0, 0)
+	Boss.fight(a, { p }); _G.ents.list = { a, b, c }
+	local s = K.TargetSora(p.pos)
+	local function nxt(was) return K.LockNext(p, was, (K.TargetCands(p, p.pos)), s) end
+	check.eq(nxt(b), nil, "still there: only his distance")
+	b.bits = Actor.NOLOCK + Actor.NOAUTO + Actor.NOBODY; check.eq(nxt(b), 200)
+	a.bits = Actor.NOLOCK; check.eq(nxt(a), 202); c.bits = Actor.NOLOCK; check.eq(nxt(a), nil)
+	_G.ents.list = { a }; check.eq(nxt(a), nil); check.eq(nxt(NULL), nil); check.eq(nxt(player(2, 0, 0)), nil)
+end)
+
+-- EXE: the lock-on's 1200 and its 1500 cm are not asked for an object whose +0x6C8 has bit 10, and only the class of 00objentry type 3 has it
+-- (made by EXE case 3 -> EXE). DATA 00objentry: 2402, 2501, 2502, 2507 are of type 3. FOOTAGE: Xaldin's dragon, the mark stays on him high over the wall
+check.run("D-BOSS-672: the four new bosses are locked on to from any distance and a lock does not end by distance; the bosses that are out keep 1200 / 1500", function()
+	for _, server in ipairs({ true, false }) do
+		for _, n in ipairs({ "saix", "xaldin", "xigbar", "larxene", "roxas", "axel", "sephiroth" }) do
+			local new = n == "saix" or n == "xaldin" or n == "xigbar" or n == "larxene"
+			local K = load(server)
+			local b, p = Boss.new(V, { pos = V(1000, 0, 0) }), player(1, 0, 0)
+			b.name = n; Boss.fight(b, { p }); _G.ents.list = {} -- (outside the sphere that is asked for: 2540 cm off)
+			local s = K.TargetSora(p.pos)
+			check.eq(Target.lock_toggle({}, (K.TargetCands(p, p.pos)), nil, s), new and 200 or nil, n)
+			check.eq(Target.keep({ id = 200 }, (K.TargetCands(p, p.pos, b)), s), new, n)
+			check.eq(Target.auto(K.TargetCands(p, p.pos), s, 0), nil, n .. ": the auto target has its own reach")
+			b.bits = Actor.NOLOCK; check.eq(Target.keep({ id = 200 }, (K.TargetCands(p, p.pos, b)), s), false, n .. ": gone is gone")
+			check.eq(#K.TargetCands(player(9, 0, 0), p.pos), 0, "a watcher")
+		end
+	end
+	local a, c = { id = 1, x = 0, y = 70, z = 500, r = 10 }, { id = 2, x = 3000, y = 70, z = 500, r = 10, afar = true }
+	check.eq(Target.switch({ a, c }, 1, 1, { x = 0, y = 0, z = 0 }), 2); c.afar = nil; check.eq(Target.switch({ a, c }, 1, 1, { x = 0, y = 0, z = 0 }), nil)
 end)

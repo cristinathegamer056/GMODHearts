@@ -30,7 +30,8 @@ ORDER = [("ident", "disc", 1), ("musicbake --check", "both", 1), ("worksrc", "bo
          ("sorabuild $Steps", "both", 1), ("kh2params $Params", "both", 1), ("magibake", "both", 0), ("sorabuild form_$f", "both", 0), ("kh2params body_$f", "both", 0),
          ("sorabuild boss_$b", "both", 0), ("pickhd", "pc", 0), ("pickcostumes", "both", 0), ("sorabuild costume_$c", "both", 0), ("sorabuild costume_kb_$c", "both", 0),
          ("sorabuild costume_voice_$c", "both", 0), ("sorabuild $s", "both", 0), ("picklooks", "both", 0), ("picklooks --faces", "disc", 0), ("hudbake", "both", 0),
-         ("glassbake --pick", "both", 0), ("glassbake", "both", 0), ("wallfx", "both", 0), ("pickdecks", "both", 0), ("sorabuild board", "both", 0), ("picktown", "both", 0),
+         ("glassbake --pick", "both", 0), ("glassbake", "both", 0), ("wallfx", "both", 0), ("pickdecks", "both", 0), ("sorabuild board", "both", 0), ("pickgestures", "both", 0), ("sorabuild gestures", "both", 0),
+         ("picktown", "both", 0),
          ("bake", "both", 0), ("sorabuild leap", "both", 0), ("conposes", "disc", 0), ("musicbake", "both", 0)]
 CONVERT = [("kh2mot", "pc", 1), ("fxrec", "both", 0), ("compile", "both", 1)]
 OWN = ["wine", "studiomdl"]                           # build.py's own first steps (its docstring)
@@ -192,6 +193,31 @@ class AgainstPowerShell(unittest.TestCase):
         said = len(re.findall(r"Say-Note", setup[setup.index("$noFx = -not"):setup.index("if ($townNew -and")]))
         self.assertEqual(said, 17)      # a new note there: lacks.py needs it too
 
+    def test_a_bosss_own_room(self):
+        """each boss whose room has a file of its own is named when he is in the build and it is not; Setup.ps1 has the same names"""
+        sys.path.insert(0, J(REPO, "builder"))
+        from gmod import arenadata
+        self.assertEqual(lacks.OWN_ROOM, arenadata.OWN)
+        said = re.search(r"foreach \(\$n in ('.*?')\) \{ if \(\(Test-Path -LiteralPath \"\$gen\\boss_\$n", text_of(J(REPO, "tools", "Setup.ps1")))
+        self.assertEqual(tuple(re.findall(r"'(\w+)'", said.group(1) if said else "")), arenadata.OWN)
+        with tempfile.TemporaryDirectory() as t:
+            gen = J(t, "lua", "kh2sora", "gen")
+            os.makedirs(gen)
+
+            def put(n, s=""):
+                with open(J(gen, n + ".lua"), "w") as f:
+                    f.write(s)
+            put("arena", "return {v=1,axel={r=830},roxas={r=1250}}")
+            rooms = lambda: lacks.find(t, REPO, sys.executable)["arena"]   # noqa: E731
+            self.assertEqual(rooms(), [])
+            for n in arenadata.OWN:
+                put("boss_" + n)
+            self.assertEqual(rooms(), [("room", n.capitalize()) for n in arenadata.OWN])
+            for n in arenadata.OWN:
+                if n != "xigbar":
+                    put("arena_" + n)
+            self.assertEqual(rooms(), [("room", "Xigbar")])
+
 
 class Parts(unittest.TestCase):
     def test_no_music(self):
@@ -214,7 +240,7 @@ class Parts(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             st = build.list_states(r.stdout)
             self.assertEqual(len(st), len([ln for ln in r.stdout.splitlines() if " deps=" in ln]))
-            for n in (*build.STEPS, *("form_" + f for f in build.OPT_FORMS), "board", "leap"):
+            for n in (*build.STEPS, *("form_" + f for f in build.OPT_FORMS), "board", "gestures", "leap"):
                 self.assertFalse(st[n][0], n)
             self.assertIn("cs_build", {d for n in st for d in st[n][1]})
 

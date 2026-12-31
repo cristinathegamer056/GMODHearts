@@ -56,10 +56,12 @@ local ALL = {
 	{ op = OP.hit, handle = 0, t = 124.5, id = 5, ent = 7, x = -12.5, y = 3, z = 40, yaw = 255, off = true },
 	{ op = OP.light, handle = 3, t = 125, r = 80, g = 0, b = 255, n = 60, out = false },
 	{ op = OP.face, handle = 0, t = 125.25, id = 65535, on = true },
+	{ op = OP.set_color, handle = 2, t = 123.75, x = 1, y = 0.5, z = 0, w = 0.25 },
+	{ op = OP.hit_bg, handle = 0, t = 125.5, id = 3, x = 300, y = -20.5, z = 40, rx = 64, ry = 255, floor = true },
 }
 
 check.run("every op makes the round trip with its exact values", function()
-	check.eq(#ALL, 20)
+	check.eq(#ALL, #N.NAME + 1) check.eq(#ALL <= 32, true, "5 bits")
 	for i, r in ipairs(ALL) do check.eq(r.op, i - 1, "op number of row " .. i) end
 	local s = stream()
 	local nxt, bits = N.write(s.w, 1234, ALL)
@@ -158,6 +160,7 @@ check.run("every event of the script's calls becomes its op (core/bdxcall obj / 
 	is({ "fx_set_pos", h, 1, 2, 3 }, { op = OP.set_pos, x = 1, y = 2, z = 3 })
 	is({ "fx_set_rot", h, 1, 2, 0 }, { op = OP.set_rot, x = 1, y = 2, z = 0 })
 	is({ "fx_set_scale", h, 1, 2, 3 }, { op = OP.set_scale, x = 1, y = 2, z = 3 })
+	is({ "fx_set_color", h, 1, 0.5, 0, 0.25 }, { op = OP.set_color, x = 1, y = 0.5, z = 0, w = 0.25 })
 	is({ "fx_loop_end", h }, { op = OP.loop_end })
 	is({ "fx_loop_end_kill", h }, { op = OP.loop_end_kill })
 	is({ "fx_kill", h }, { op = OP.kill })

@@ -312,3 +312,25 @@ check.run("gc_move_of", function()
 	for name, w in pairs(GC) do check.eq(Abil.move_of(w[4]), name) end
 	check.eq(Abil.move_of("a300"), nil)
 end)
+
+-- Trinity Limit alone (plan 2026-12-29-trinity.md T2)
+check.run("trinity_defs", function()
+	for name, w in pairs({ trinitylimit = { 198, 5, "action" }, combinationboost = { 400, 4, "support" } }) do
+		local d = Abil.DEFS[name]
+		check.eq(d.item, w[1], name); check.eq(d.ap, w[2], name); check.eq(d.cat, w[3], name); check.eq(d.feature, "trinity", name .. ": only with the switch"); check.eq(d.max or 1, 1, name)
+		check.eq(Abil.by_item(w[1]), name)
+	end
+	check.eq(Abil.by_item(390), "comboboost", "Combo Boost is another one")
+	local a, b = Abil.limits({}), Abil.limits({ trinitylimit = 1, combinationboost = 1 })
+	for k, v in pairs(a) do if type(v) ~= "table" then check.eq(b[k], v, "no combo changes: " .. k) end end
+	check.eq(next(b.stats), nil)
+end)
+check.run("trinity_rows_only_with_the_switch", function()
+	local AbilMenu = require("kh2sora.core.abilmenu")
+	local on
+	local ctx = { ap_max = 100, cost = function(n) return Abil.DEFS[n].ap end, level = function(n) return (Abil.DEFS[n].feature ~= "trinity" or on) and 1 or 0 end }
+	local function rows() local out = {}; for _, r in ipairs(AbilMenu.rows(AbilMenu.new_loadout({}), ctx, function() return 0 end)) do out[r.name] = r.cat end return out end
+	local r = rows(); check.eq(r.trinitylimit, nil); check.eq(r.combinationboost, nil); check.eq(r.comboboost, "support")
+	check.eq(select(2, AbilMenu.request(AbilMenu.new_loadout({}), { name = "trinitylimit", on = true }, ctx)), "off")
+	on = true; r = rows(); check.eq(r.trinitylimit, "action"); check.eq(r.combinationboost, "support")
+end)

@@ -45,6 +45,7 @@ MAT_DIR = ("materials", "kh2sora", "hud")
 GEN = ("lua", "kh2sora", "gen", "hud.lua")
 LOOKS_DIR = ("lua", "kh2sora", "gen", "looks")
 COSTUME_DIR = ("lua", "kh2sora", "gen", "costume")
+SCOPE_DIR = ("lua", "kh2sora", "gen", "scope")
 ZERO_BASED_SEQ = ("sprites", "parts", "sgroups", "anims", "agroups")
 
 
@@ -154,6 +155,7 @@ def clear_output(out):
         os.remove(p)
     shutil.rmtree(os.path.join(out, *LOOKS_DIR), ignore_errors=True)
     shutil.rmtree(os.path.join(out, *COSTUME_DIR), ignore_errors=True)
+    shutil.rmtree(os.path.join(out, *SCOPE_DIR), ignore_errors=True)
     shutil.rmtree(os.path.join(out, *MAT_DIR), ignore_errors=True)
 
 
@@ -164,6 +166,11 @@ def _sheet_row(s, mat, size):
 
 def _seq_row(s, sheet):
     return dict({"sheet": sheet}, **{k: Zero(s[k]) for k in ZERO_BASED_SEQ})
+
+
+def _light_row(r):
+    """hud/scopepic.py light(): {n, at = {tint: {sprite colour: layer}}}; JSON made the numbers words"""
+    return {"n": r["n"], "at": {int(t): {int(s): k for s, k in v.items()} for t, v in r["at"].items()}, **{k: r[k] for k in ("once", "ag") if k in r}}
 
 
 def _write_sheet(png, mats, name):
@@ -244,9 +251,19 @@ def build_looks(src, out, log=print):
 
 
 def build_costumes(src, out, log=print):
+    return build_extra(src, out, ("costume", "cos_", COSTUME_DIR, "costume portraits"), log)
+
+
+def build_scopes(src, out, log=print):
+    """<bake>/hud/scope/<boss>.json (hud/scopepic.py) -> gen/scope/<boss>.lua, the same with ags and cover + scope_<boss>.png"""
+    return build_extra(src, out, ("scope", "scope_", SCOPE_DIR, "scope pictures"), log)
+
+
+def build_extra(src, out, what, log=print):
     """<bake>/hud/costume/<key>.json (hud/costumefaces.py) -> gen/costume/<key>.lua {v, key, sheets, seqs} + cos_<key>_<n>.png; one that does not read costs
     only itself. As the looks: never sent, never hashed, each PC's own. Returns the keys written"""
-    d, mats, done = os.path.join(src, "costume"), os.path.join(out, *MAT_DIR), []
+    sub, pre, gen, word = what
+    d, mats, done = os.path.join(src, sub), os.path.join(out, *MAT_DIR), []
     for fn in sorted(os.listdir(d)) if os.path.isdir(d) else ():
         key, ext = os.path.splitext(fn)
         if ext != ".json":
@@ -256,19 +273,20 @@ def build_costumes(src, out, log=print):
                 k = json.load(f)
             sheets, sizes = {}, {}
             for name, s in k["sheets"].items():
-                mat = "cos_" + os.path.splitext(os.path.basename(s["file"]))[0]
+                mat = pre + os.path.splitext(os.path.basename(s["file"]))[0]
                 if mat not in sizes:
                     sizes[mat] = _copy_png(os.path.join(src, s["file"]), mats, mat)
                 sheets[name] = _sheet_row(s, mat + ".png", sizes[mat])
-            _write_gen(os.path.join(out, *COSTUME_DIR, key + ".lua"), {"v": 1, "key": key, "sheets": sheets, "seqs": {n: _seq_row(q, n) for n, q in k["seqs"].items()}})
+            t = {"v": 1, "key": key, "sheets": sheets, "seqs": {n: _seq_row(q, n) for n, q in k["seqs"].items()}}
+            _write_gen(os.path.join(out, *gen, key + ".lua"), dict(t, **{n: k[n] for n in ("ags", "cover") if n in k}, **({"light": _light_row(k["light"])} if k.get("light") else {})))
             done.append(key)
         except Exception as e:  # cosmetic: his normal portraits are shown
-            log(f"kh2sora: HUD costume portraits {key} left out: {type(e).__name__}: {e}")
+            log(f"kh2sora: HUD {word} {key} left out: {type(e).__name__}: {e}")
             for p in os.listdir(mats):
-                if p.startswith(f"cos_{key}_"):
+                if p.startswith((f"{pre}{key}_", f"{pre}{key}.")):
                     os.remove(os.path.join(mats, p))
     if done:
-        log(f"kh2sora: HUD costume portraits {len(done)} ({', '.join(done)})")
+        log(f"kh2sora: HUD {word} {len(done)} ({', '.join(done)})")
     return done
 
 
@@ -320,6 +338,7 @@ def build(bake, out, log=print):
             if n.startswith("look_"):
                 os.remove(os.path.join(mats, n))
     build_costumes(src, out, log)
+    build_scopes(src, out, log)
     return "ok"
 
 

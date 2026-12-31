@@ -277,6 +277,7 @@ end
 local function last() -- the lens light, over every effect
 	if not (got and got.sun and got.sun.flash) or not wanted() or not ours() then return end
 	sky = sky + (safe(lens) or 0) -- (counted with the next picture)
+	if KH2Sora.SmearMore then KH2Sora.SmearMore() end -- (glass shows it too: cl_smear.lua)
 end
 
 -- ------------------------------------------------------------------ when

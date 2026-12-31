@@ -18,6 +18,7 @@ import glassfix as gf   # noqa: E402
 import townfix as fix   # noqa: E402
 from arena import dxt, kh2map   # noqa: E402
 from town import areas, bake, ground, picture   # noqa: E402
+import devpaths   # noqa: E402
 
 FLAG = 0x4001                                                          # no shadow, order 16
 UPPER = 2 | 2 << 2 | 0 << 4 | 127 << 14 | 0 << 24 | 63 << 34           # stops at its edges, its upper half is used
@@ -591,18 +592,18 @@ class Bake(unittest.TestCase):
 CLOSED = ["tt%02d" % n for n in (9, 17, 19, 21, 22, 23, 26, 29, 30, 31, 36, 37, 38, 39)]        # no sky to be seen in them (DATA)
 
 
-@unittest.skipUnless(os.path.isdir(os.path.join(os.environ.get("GMODSORA_BAKE", ""), "town")), "GMODSORA_BAKE is not set, or a build older than the town")
+@unittest.skipUnless(os.path.isdir(os.path.join(devpaths.BAKE, "town")), "no finished build here, or one older than the town (devpaths.BAKE)")
 class Real(unittest.TestCase):
     def test_every_area(self):
         for key in areas.AREAS:
-            with open(os.path.join(os.environ["GMODSORA_BAKE"], "town", key, "picture.json"), encoding="utf-8") as f:
+            with open(os.path.join(devpaths.BAKE, "town", key, "picture.json"), encoding="utf-8") as f:
                 t = json.load(f)
             self.assertGreater(len(t["layers"]), 100)
             self.assertTrue(t["fog"] and len(t["light"]) == 16, key)
             self.assertEqual(bool(t["sky"]), key not in CLOSED, key)
             s = t["shade"]
             self.assertTrue(len(s["faces"]) >= 40 and 0 < s["after"] < len(t["layers"]), key)       # DATA: 40 (White Room) to 4464 (Tram Common)
-            with open(os.path.join(os.environ["GMODSORA_BAKE"], "town", key, "ground.json"), encoding="utf-8") as f:
+            with open(os.path.join(devpaths.BAKE, "town", key, "ground.json"), encoding="utf-8") as f:
                 self.assertEqual(len(s["levels"]), len(json.load(f)["light"]), key)           # one for each; none where the area has no light part: all of it is the street (level 0)
             self.assertTrue({f[0] for f in s["faces"]} <= {0, 1, 2, 3, 4, 5, 6, 7}, key)
             for p in t["pics"]:

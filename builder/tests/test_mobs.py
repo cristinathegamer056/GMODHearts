@@ -51,7 +51,7 @@ def kind(test, row=ONE, caps=(252,)):
 class Rows(unittest.TestCase):
     def test_the_kinds(self):
         self.assertEqual(roster.MOBS, ALL)
-        self.assertEqual(tuple(roster.BOSSES)[-12:], ALL, "behind the bosses: the pictures of their effects keep their numbers")
+        self.assertEqual(tuple(roster.BOSSES)[3:15], ALL, "behind the three bosses they came after, before the four that came later: the pictures of their effects keep their numbers")
         self.assertEqual({n: roster.BOSSES[n].obj for n in EIGHT}, {"largebody": "M_EX050", "hookbat": "M_EX520", "knocker": "M_EX780", "thruster": "M_EX660", "knight": "M_EX760",
                          "creeper": "M_EX880", "samurai": "M_EX910", "dancer": "M_EX930"})
         for n in EIGHT:
@@ -78,7 +78,7 @@ class Rows(unittest.TestCase):
         self.assertEqual({n: roster.BOSSES[n].loops for n in ALL if roster.BOSSES[n].loops}, {"knight": [17], "samurai": [17]})
 
     def test_nobody_offers_them_as_a_boss(self):
-        self.assertEqual(roster.names(), ("roxas", "axel", "sephiroth"))
+        self.assertEqual(roster.names(), ("roxas", "axel", "sephiroth", "saix", "xaldin", "xigbar", "larxene"))
         for f in ("bossgen.lua", "bosspage.lua"):
             self.assertEqual([n for n in ALL if re.search(r"\b%s\b" % n, text(LUA, f))], [], f)
         ps = text(made.REPO, "tools", "Build-KH2.ps1")
@@ -374,7 +374,7 @@ class Tables(unittest.TestCase):
         lines = []
         with mock.patch.object(gcompile, "log", lines.append):
             r = gcompile.write_bosses(type("A", (), {"bake": self.bake, "out": self.out})())
-        self.assertEqual(r, dict(dict.fromkeys(EIGHT, "none"), roxas="ok", axel="none", sephiroth="none", shadow="ok", dusk="failed", soldier="ok", neoshadow="ok", made="ok"))
+        self.assertEqual(r, dict(dict.fromkeys((*EIGHT, "saix", "xaldin", "xigbar", "larxene"), "none"), roxas="ok", axel="none", sephiroth="none", shadow="ok", dusk="failed", soldier="ok", neoshadow="ok", made="ok"))
         self.assertEqual([re.match(r"WARNING boss (\w+): ", ln).group(1) for ln in lines if "WARNING" in ln], ["dusk"])
         self.assertEqual(sorted(os.listdir(os.path.dirname(bossdata.gen_path(self.out, "x")))), sorted("boss_%s.lua" % n for n in r if r[n] == "ok"))
 

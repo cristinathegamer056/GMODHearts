@@ -448,6 +448,31 @@ check.run("his step goes through the world's test (o.held_step), and his turning
 	check.eq(#seen, 20); check.eq(seen[1][1], 3); check.near(seen[1][2], 12, 1e-3)
 end)
 
+-- org4 lane W: Saix's claymore (obj_hover k 0.7, then each frame obj_set_movement(player, stick, 30)): EXE, its step is the fly's, every 2 GFR
+check.run("a held one who hovers walks by his script's wish, softly: v = 0.3 of the wish + 0.7 of the last, every 2 GFR; it glides out; through the world's test; ends with the hold; 1, 4, 8", function()
+	for _, n in ipairs({ 1, 4, 8 }) do
+		for _, who in ipairs({ 1, n }) do
+			local run = setup(n); hold(run, who)
+			local p, seen = proxy(run, who), 0
+			run.held_step = function(id, x, y, z, tx, ty, tz) check.eq(id, who); seen = seen + 1; return tx, ty, tz end
+			p.vel, p.hover = { 0, 0 }, { k = 0.7, vy = 0 }
+			local x, z, v = spots[who][1], spots[who][3], 0
+			for g = 1, 20 do
+				local on = g <= 10
+				p.movement = on and { x = 0.6, y = 0, z = 0.8, speed = 30 } or nil
+				BossRun.frame(run); BossRun.end_frame(run)
+				if g % 2 == 1 then v = (on and 9 or 0) + 0.7 * v end
+				x, z = x + 0.6 * v, z + 0.8 * v
+				check.near(place(run, who).x, x, 1e-3, n .. " x " .. g); check.near(place(run, who).z, z, 1e-3)
+			end
+			check.eq(seen, 20)
+			for id = 1, n do if id ~= who then check.eq(place(run, id), nil) end end
+			BossRun.let_go(run, who); BossRun.frame(run)
+			check.eq(p.hover, nil); check.eq(p.movement, nil)
+		end
+	end
+end)
+
 -- Task 12b: the boss's body and the held one's push each other as any two do (EXE). In Roxas' Reversal both stand on one spot when it begins
 check.run("a held one and the boss on one spot are pushed apart: 90 cm along KH2's x, 5 parts of 6 the held one; nobody else moves; 1, 4 and 8, facing anywhere", function()
 	for _, n in ipairs({ 1, 4, 8 }) do

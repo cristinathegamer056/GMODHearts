@@ -298,7 +298,7 @@ check.run("Sora or Roxas: grey with the reason without him in the build", functi
 end)
 
 check.run("cursor, pages and scrolling: the cursor's row is always on the screen", function()
-	fresh(); env.bosses = "roxas=Roxas;axel=Axel"; ev({ up = true }); check.eq(st.cur, 11, "round"); ev({ down = true }); check.eq(st.cur, 1)
+	fresh(); env.bosses = "roxas=Roxas;axel=Axel"; ev({ up = true }); check.eq(st.cur, 12, "round: the last of its rows, all switches on (12 with the gestures)"); ev({ down = true }); check.eq(st.cur, 1)
 	ev({ prev = true }); check.eq(st.cat, 8); ev({ next = true }); check.eq(st.cat, 1); ev({ cat = 5 }); check.eq(st.cat, 5)
 	for c = 1, #M.CATS do
 		st = M.new(); st.cat = c
@@ -363,12 +363,12 @@ end)
 
 check.run("the bosses' texts hold for every boss: Axel's ring is said, a level row names no single boss", function()
 	fresh()
-	check.eq(row("boss_ring").help:find("Data Axel's and Sephiroth's rings always have KH2's size.", 1, true) ~= nil, true)
+	check.eq(M.say(row("boss_ring").help, env):find("Data Axel's and Sephiroth's rings always have KH2's size.", 1, true) ~= nil, true)
 	for _, id in ipairs({ "boss_level", "sora_level_data", "power_boosts", "boss_max", "boss_admins" }) do
 		local t = M.say(row(id).help, env); check.eq(t:find("Roxas'", 1, true) or t:find("Data Roxas", 1, true) or t:find("Axel", 1, true), nil, id)
 	end
 	check.eq(HostSet.get("bosses").help:find("Roxas", 1, true), nil, "the switch is every boss's")
-	check.eq(row("bossarena").help:find("Axel", 1, true) ~= nil, true, "both arenas are named")
+	check.eq(M.say(row("bossarena").help, { str = function() return "0" end }):find("Axel", 1, true) ~= nil, true, "both arenas are named")
 end)
 
 check.run("who can call a boss: three words, sent as -1, 0 and 1", function()
@@ -432,8 +432,8 @@ check.run("the boss arena: the player's own choice, two words; where nothing mak
 	local r = row("bossarena")
 	check.eq(r.label, "Boss arena"); check.eq(r.host, nil); check.eq(r.cat, "screen"); check.eq(r.head, row("bossintro").head, "beside the boss's other one of his own")
 	env.may_set, env.may_switch = false, false; check.eq(M.why(r, env), nil, "a guest may")
-	check.eq(r.help:find("a boss fight", 1, true) ~= nil, true, "not Roxas' alone: every boss has his own arena")
-	check.eq(r.help:find("In the hidden arena you always see the boss's own arena.", 1, true) ~= nil, true)
+	check.eq(M.say(r.help, env):find("a boss fight", 1, true) ~= nil, true, "not Roxas' alone: every boss has his own arena")
+	check.eq(M.say(r.help, env):find("In the hidden arena you always see the boss's own arena.", 1, true) ~= nil, true)
 	check.eq(M.entry(r, r.get(env), env), "Boss's own arena"); check.eq(line(r.args(env, "0")), "kh2sora_boss_arena 0")
 	check.eq(#M.reset(rows, "screen", env), 0, "the start value")
 	cv.kh2sora_boss_arena = "0"; check.eq(M.entry(r, r.get(env), env), "Normal map")

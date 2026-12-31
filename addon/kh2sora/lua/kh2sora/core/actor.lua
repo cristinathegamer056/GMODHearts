@@ -24,9 +24,9 @@
 --   Actor.point_at(ent, pos)                 a boss's point if he stood at pos (cl_boss.lua)
 -- Heartless and Nobodies (entities/kh2sora_mob.lua) are bosses for every question here, with their own rows (core/mobrows.lua). ent.kh2sora_mob is for who
 -- means the one boss of a fight
-local Units, Mobs
-if include then Units, Mobs = include("kh2sora/core/units.lua"), include("kh2sora/core/mobrows.lua").ROWS
-else Units, Mobs = require("kh2sora.core.units"), require("kh2sora.core.mobrows").ROWS end
+local Units, Mobs, Own
+if include then Units, Mobs, Own = include("kh2sora/core/units.lua"), include("kh2sora/core/mobrows.lua").ROWS, include("kh2sora/core/bossown.lua")
+else Units, Mobs, Own = require("kh2sora.core.units"), require("kh2sora.core.mobrows").ROWS, require("kh2sora.core.bossown") end
 
 local Actor = {}
 
@@ -50,6 +50,7 @@ local ROWS = { roxas = { ph = 90, r = 50, h = 70, w = 500, target = { up = 72, r
 -- a boss without a row yet: as Roxas (a man-size body; 500 = most of KH2's bosses, DATA 00objentry). GUESS until his own row is here
 local DEFAULT = ROWS.roxas
 for name, r in pairs(Mobs) do ROWS[name] = r end
+for _, name in ipairs(Own.LIST) do for n, r in pairs(Own.of(name).actor or {}) do ROWS[n] = r end end -- (core/boss_<name>.lua)
 
 function Actor.boss(ent) return ent ~= nil and ent.kh2sora_boss == true end
 
@@ -67,6 +68,7 @@ function Actor.body(name, n)
 	local b = ROWS[name] or DEFAULT
 	return b.ph, b.r, b.h, on(n, Actor.FIXED) and 0 or on(n, Actor.HEAVY) and Actor.HEAVY_W or b.w
 end
+function Actor.swept(ent) return row(ent).swept == true end -- his push is solved in every frame of his way (sh_move.lua CV.way, D-BOSS-494)
 function Actor.push(ent) return Actor.body(ent.GetBossName and ent:GetBossName() or "", bits(ent)) end
 function Actor.target(ent) return row(ent).target end
 function Actor.target_up(name) return (ROWS[name] or DEFAULT).target.up end -- (by the boss's name: core/bossgen.lua)

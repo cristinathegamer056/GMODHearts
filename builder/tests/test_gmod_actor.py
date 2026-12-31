@@ -315,6 +315,15 @@ class LuaReader(unittest.TestCase):
 
 
 class RemoveBossModels(unittest.TestCase):
+    def test_lit_parts_have_their_own_material(self):
+        """D-BOSS-477: the blades of Xigbar's guns are twice as light as their picture; nobody else has such parts"""
+        from boss import roster
+        from gmod import textures
+        self.assertEqual([n for n in roster.BOSSES if roster.lit(n)], ["xigbar"])
+        self.assertEqual(roster.lit("saix_claymore"), ())
+        self.assertIn('"$color2" "[2 2 2]"', textures.vmt("x", lit=True))
+        self.assertNotIn("$color2", textures.vmt("x"))
+
     def test_models_and_materials_go(self):
         """plan 3 Task 3 (Task 2 review minor): a boss's models AND its VMT / VTF go; other files stay"""
         from gmod import compile as gc

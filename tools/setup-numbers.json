@@ -1,20 +1,20 @@
 {
-  "version": "2.1.0",
+  "version": "2.2.0",
   "margin": 1.14,
-  "measured": { "pc": "2026-12-29", "disc": "2026-12-29", "minutes": "2026-12-29 (four Setups side by side: 57 to 69)" },
-  "pc":   { "peak_gb": 15.5, "stays_gb": 15.5, "addon_gb": 1.4, "music_mb": 185 },
-  "disc": { "peak_gb": 5.9, "stays_gb": 5.9, "addon_gb": 0.8, "music_mb": 126 },
-  "shares": { "pc": [19, 11, 8, 11, 1.5, 2.5], "disc": [34, 1.5, 13, 10, 2, 2] },
+  "measured": { "pc": "2026-12-31", "disc": "2026-12-31 (peak: the update over 2.1.0; a fresh one 7.5)", "minutes": "2026-12-31 (four Setups side by side, game tests and a Deck Setup beside them: 94 to 132; alone it is quicker, not measured)" },
+  "pc":   { "peak_gb": 23.6, "stays_gb": 20.7, "addon_gb": 1.8, "music_mb": 185 },
+  "disc": { "peak_gb": 8.2, "stays_gb": 7.5, "addon_gb": 1.0, "music_mb": 126 },
+  "shares": { "pc": [47, 34, 22, 19, 2.5, 2.5], "disc": [53.5, 3.5, 23, 13.5, 2, 2.5] },
   "minutes": {
-    "whole": "50 to 70",
-    "both_steps": "50 to 65",
-    "step1_pc": "20 to 30",
-    "step1_disc": "20 to 35",
-    "step1_any": "20 to 35",
-    "step2": "25 to 45",
+    "whole": "90 to 130",
+    "both_steps": "90 to 130",
+    "step1_pc": "40 to 50",
+    "step1_disc": "50 to 60",
+    "step1_any": "40 to 60",
+    "step2": "45 to 80",
     "disc_music": "about 3",
-    "lights": "8 to 13",
-    "faces": "10 to 15",
+    "lights": "20 to 25",
+    "faces": "15 to 20",
     "models": "2 to 3"
   }
 }

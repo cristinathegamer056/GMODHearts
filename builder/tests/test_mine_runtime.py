@@ -206,7 +206,7 @@ class RuntimeSounds(unittest.TestCase):
         longer dropped as a tool extra, so gen/sounds.lua gets effects.wall"""
         key = "se/se500.win32.scd#10"
         self.assertEqual(mine_sounds.RUNTIME_KEYS[0], key)
-        self.assertEqual(mine_sounds.RUNTIME_KEYS[1:], tuple("se/se000.win32.scd#%d" % n for n in (105, 106, 109, 110, 111, 112, 113)), "the enemies' coming, leaving, end")
+        self.assertEqual(mine_sounds.RUNTIME_KEYS[1:8], tuple("se/se000.win32.scd#%d" % n for n in (105, 106, 109, 110, 111, 112, 113)), "the enemies' coming, leaving, end")
         self.assertNotIn(key, mine_sounds.TOOL_EXTRA)
         r = rec(10)
         r.update(file="se/se500/010.wav", scd="kh2_first/original/se/se500.win32.scd")

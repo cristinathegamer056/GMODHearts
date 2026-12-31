@@ -3,7 +3,9 @@
 --   HostSet.ROWS                     one row per switch, in the page's order. A NEW FEATURE ADDS ITS ROW HERE:
 --                                    { key = "x", switch = "kh2sora_feature_x", label = "...", help = "one plain sentence",
 --                                      needs = "drive" | nil (the key of another row without which it does nothing),
---                                      note = HostSet.NOTE_* | nil (a change that does not work at once) }
+--                                      note = HostSet.NOTE_* | nil (a change that does not work at once),
+--                                      new = true | nil: made, not released (its ConVar starts at 0): no menu has this row while it is 0
+--                                      (core/setmenu.lua). On the release `new` goes and the ConVar starts at 1 (tests/test_menu_org4.lua) }
 --   HostSet.get(key) -> row | nil
 --   HostSet.by_switch(ConVar name) -> row | nil
 --   HostSet.parse(key, value) -> row, 0 | 1     only a key of ROWS and exactly "0" / "1"; else nil. The server sets nothing else
@@ -55,6 +57,10 @@ HostSet.ROWS = {
 		help = "Blocking works until the guard move is over. Off: as in Kingdom Hearts II, the end of the move no longer blocks." },
 	{ key = "board", switch = "kh2sora_feature_board", label = "Skateboard",
 		help = "Players can ride Kingdom Hearts II's skateboard on any map, from their settings (page Sora). No fighting on it, only tricks." },
+	{ key = "gestures", switch = "kh2sora_feature_gestures", label = "Gestures",
+		help = "Players can wave, cheer, sit down and more, with Kingdom Hearts II's own motions. A step or a hit ends it. Needs a build made with this version of Setup." },
+	{ key = "trinity", switch = "kh2sora_feature_trinity", label = "Trinity Limit",
+		help = "D-pad Left, then Limit: Sora is at the enemy, hits ten times and cannot be hurt, for all his Magic Points. Only in battle, not in a Drive Form or a duel. Needs a build made with this version of Setup." },
 	{ key = "keyblades", switch = "kh2sora_feature_keyblades", label = "Choose a Keyblade",
 		help = "Every player picks one of Kingdom Hearts II's 24 Keyblades." },
 	{ key = "abilities_a", switch = "kh2sora_feature_abilities_a", label = "Ground abilities",
@@ -102,6 +108,14 @@ HostSet.ROWS = {
 		help = "Players can call him too: a fight in a room of fire, with bright, flickering light. Off: nobody can call him." },
 	{ key = "sephiroth", switch = "kh2sora_feature_sephiroth", label = "Sephiroth", needs = "bosses",
 		help = "Players can call him too: Kingdom Hearts II's Sephiroth, with bright, flashing white light. Off: nobody can call him." },
+	{ key = "saix", switch = "kh2sora_feature_saix", label = "Data Saix", needs = "bosses",
+		help = "Players can call him too: he goes berserk under the moon, and you turn his own claymore against him. With bright, flashing light. Off: nobody can call him." },
+	{ key = "xaldin", switch = "kh2sora_feature_xaldin", label = "Data Xaldin", needs = "bosses",
+		help = "Players can call him too: six lances and a wall of wind, on a castle's bridge. With bright, flashing light. Off: nobody can call him." },
+	{ key = "xigbar", switch = "kh2sora_feature_xigbar", label = "Data Xigbar", needs = "bosses",
+		help = "Players can call him too: he shoots from the air, and his room changes its shape. With bright, flashing light. Off: nobody can call him." },
+	{ key = "larxene", switch = "kh2sora_feature_larxene", label = "Data Larxene", needs = "bosses",
+		help = "Players can call her too: she is fast, and soon there are two of her. With lightning and bright, flashing light. Off: nobody can call her." },
 	{ key = "bossvisit", switch = "kh2sora_boss_visit", label = "Sephiroth visits who hides", needs = "sephiroth",
 		help = "With two or more fighters: whoever stays more than 12 metres away from him for 10 seconds gets a visit. Our own idea, Kingdom Hearts II does not have it." },
 	-- plan 2026-12-26 heartless-nobodies (T7)

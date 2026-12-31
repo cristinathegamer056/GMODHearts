@@ -113,11 +113,16 @@ function KH2Sora.FloatOf(ply)
 end
 
 local function age(ent) return math.max(0, CurTime() - ent:GetT0()) end
+local function lower(ent) -- u: the arena is gone, he lies on the map's ground (D-BOSS-688)
+	local t = ent.GetRest and ent:GetRest() or 0
+	return t > 0 and ent:GetRestBy() * Floating.ease(math.max(0, CurTime() - t)) or 0
+end
 local function placeOf(ent, st)
-	local k = (ent:GetCut() or st.late) and 1 or Floating.ease(age(ent))
-	local a = ent:GetAngles()
-	if k >= 1 then return ent:GetPos(), a end
-	return LerpVector(k, ent:GetFrom(), ent:GetPos()), LerpAngle(k, Angle(0, ent:GetFromYaw(), 0), a)
+	local fall = ent.GetFall and ent:GetFall() or 0 -- (D-BOSS-657)
+	local k = fall > 0 and Floating.ease(age(ent), fall) or (ent:GetCut() or st.late) and 1 or Floating.ease(age(ent))
+	local a, p, by = ent:GetAngles(), ent:GetPos(), lower(ent)
+	if k < 1 then p, a = LerpVector(k, ent:GetFrom(), p), LerpAngle(k, Angle(0, ent:GetFromYaw(), 0), a) end
+	return by > 0 and Vector(p.x, p.y, p.z - by) or p, a
 end
 
 local function pose(list, name, cycle)
@@ -138,6 +143,7 @@ local LINES = { { "b000", "b067", 14 }, { "b067", "b140", 11 }, { "b140", "b140"
 	{ "b067", "b079", 6 }, { "b079", "b080", 5 }, { "b067", "b171", 6 }, { "b171", "b172", 5 } }
 local shadowMat
 local SHADOW_SEEN = 2000 -- u from the eye
+local OVER = Vector(0, 0, 0) -- used again: the engine copies it
 local function shadow(ent, st)
 	if st.ground == nil then
 		local at = ent:GetPos()
@@ -151,6 +157,11 @@ local function shadow(ent, st)
 	end
 	local g = st.ground
 	if not g or st.body:GetPos():DistToSqr(EyePos()) > SHADOW_SEEN * SHADOW_SEEN then return end
+	local by = lower(ent)
+	if by ~= (g.by or 0) then -- (nearer to it: darker and sharper)
+		for i = 1, g.nx * g.ny do if g[i] then g[i].h = math.max(0, g[i].h + (g.by or 0) - by) end end
+		g.by = by
+	end
 	st.bones = st.bones or {}
 	st.caps = st.caps or {}
 	local n = 0
@@ -186,7 +197,8 @@ local function shadow(ent, st)
 	for _, i in ipairs(quads) do
 		for _, j in ipairs({ i, i + 1, i + 1 + g.nx, i + g.nx }) do
 			local v = g[j]
-			mesh.Position(Vector(v.x, v.y, v.z + 0.4)) -- (over the floor's own picture)
+			OVER.x, OVER.y, OVER.z = v.x, v.y, v.z + 0.4
+			mesh.Position(OVER) -- (over the floor's own picture)
 			mesh.Color(0, 0, 0, math.floor(dark[j] * Floating.SHADOW_DARK * 255 + 0.5))
 			mesh.TexCoord(0, 0, 0)
 			mesh.AdvanceVertex()
@@ -246,14 +258,15 @@ local STICK_YAW, STICK_PITCH = 180, 120 -- deg a second; KH2's field camera turn
 local HULL = Vector(6, 6, 6)
 
 -- may the view be ours: he is dead and floats on this screen, and nobody has given him another one
-local function mine(me)
-	if not IsValid(me) or me:Alive() then return nil end
+local function free(me)
+	if not IsValid(me) or me:Alive() then return false end
 	local mode = me:GetObserverMode()
-	if mode ~= OBS_MODE_NONE and mode ~= OBS_MODE_DEATHCAM then return nil end -- spectating
+	if mode ~= OBS_MODE_NONE and mode ~= OBS_MODE_DEATHCAM then return false end -- spectating
 	local e = me:GetViewEntity()
-	if IsValid(e) and e ~= me then return nil end
-	return KH2Sora.FloatOf(me)
+	return not (IsValid(e) and e ~= me)
 end
+local function mine(me) return free(me) and KH2Sora.FloatOf(me) or nil end
+local function looksOn(me) return KH2Sora.FollowView ~= nil and KH2Sora.BossFallen ~= nil and KH2Sora.BossFallen(me) ~= nil end -- (D-BOSS-689, cl_follow.lua)
 
 local function line(a, b)
 	local tr = KH2Sora.MapHull({ start = Vector(a.x, a.y, a.z), endpos = Vector(b.x, b.y, b.z), mins = -HULL, maxs = HULL })
@@ -266,9 +279,14 @@ local function stick(dt) -- deg
 	return -FieldCam.kh2_axis(pad.rx) * STICK_YAW * dt, -FieldCam.kh2_axis(pad.ry) * STICK_PITCH * dt -- right = to the right, up = looks up
 end
 
-local function picture(me, fov)
+local function picture(me, fov, origin, angles)
 	local fl = mine(me)
-	if not fl then view = nil; return nil end
+	if not fl then
+		view = nil
+		if not free(me) or not looksOn(me) then return nil end
+		local p, pitch, yaw = KH2Sora.FollowView(me, nil, { pos = origin, pitch = angles.p, yaw = angles.y }) -- (a ragdoll by his own choice: he looks on all the same)
+		return p and { origin = Vector(p.x, p.y, p.z), angles = Angle(pitch, yaw, 0), fov = fov, drawviewer = false } or nil
+	end
 	if not view then
 		view = { st = {}, at = RealTime(), from = not fl.viewed and not fl.ent:GetCut() and seen or nil } -- (back from another view: a cut)
 		fl.viewed = true
@@ -285,6 +303,11 @@ local function picture(me, fov)
 		view.pos, view.pitch, view.yaw = Floating.view(view.st, { dt = dt, centre = { x = at.x, y = at.y, z = at.z + Floating.MIDDLE },
 			yaw = fl.ent:GetFromYaw(), turn = sx - math.deg(mx), tilt = sy + math.deg(my), line = line, from = view.from })
 		view.from = nil
+		if looksOn(me) then
+			view.pos = KH2Sora.FollowEye(me, Vector(at.x, at.y, at.z + Floating.MIDDLE), Vector(view.pos.x, view.pos.y, view.pos.z))
+			local p, pitch, yaw = KH2Sora.FollowView(me, fl.ent, { pos = view.pos, pitch = view.pitch, yaw = view.yaw })
+			if p then view.pos, view.pitch, view.yaw = p, pitch, yaw end
+		end
 	end
 	return { origin = Vector(view.pos.x, view.pos.y, view.pos.z), angles = Angle(view.pitch, view.yaw, 0), fov = fov, drawviewer = false }
 end
@@ -315,7 +338,7 @@ local function wrap()
 		if ply ~= LocalPlayer() then return v end
 		if gave then return v end -- an addon has put its own function round ours: ours has run in there already
 		if not same(v, o, a) then view = nil; return v end
-		local own = picture(ply, v and v.fov or fov)
+		local own = picture(ply, v and v.fov or fov, o, a)
 		gave = own ~= nil
 		return own or v
 	end
@@ -357,5 +380,5 @@ hook.Add("Think", "kh2sora_float", function()
 			local a = EyeAngles()
 			seen = { pos = EyePos(), pitch = a.p, yaw = a.y }
 		else seen = nil end
-	elseif KH2Sora.FloatOf(me) then wrap() end
+	elseif KH2Sora.FloatOf(me) or looksOn(me) then wrap() end
 end)

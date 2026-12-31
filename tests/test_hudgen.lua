@@ -157,8 +157,8 @@ if real and real ~= "" then
 				f:close(); n = n + 1
 				local L = dofile((real:gsub("hud%.lua$", "looks/" .. key .. ".lua")))
 				look(L, key, key)
-				-- every group the command menu draws is there (pieces.cmenu / rcslot, Params.cmenuIcons / cmenuForms / cmenuItems / cmenuMagic / cmenuShort)
-				for _, ag in ipairs({ 2, 4, 6, 9, 11, 16, 18, 20, 37, 39, 40, 41, 44, 45, 48, 49, 50, 51, 52, 53, 54, 55, 57, 58, 59, 60, 65, 66, 67, 68, 69, 74, 75, 76, 77 }) do
+				-- every group the command menu draws is there (pieces.cmenu / rcslot, Params.cmenuIcons / cmenuSecondIcons / cmenuTurn / cmenuLimits / cmenuForms / cmenuItems / cmenuMagic / cmenuShort)
+				for _, ag in ipairs({ 2, 4, 6, 9, 11, 16, 18, 19, 20, 37, 38, 39, 40, 41, 44, 45, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 65, 66, 67, 68, 69, 74, 75, 76, 77 }) do
 					check.eq(HudSeq.length(L, "command", ag) > 0, true, key .. " ag " .. ag)
 				end
 			end

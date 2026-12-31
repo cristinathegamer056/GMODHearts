@@ -214,6 +214,7 @@ function Pub.uncolour(v, n, tex) Grey.colours(v, n, tex and greyTex[tex] or Grey
 end
 local mats = {}
 local OVER = 16 -- batch flag (core/fxpack.lua): KH2 draws it with its depth test off. Only where its owner says so (inst.over: sight below; cl_bossfx.lua)
+local MASK = 4 -- pack blend (gmod/fxdata.py): KH2 writes its depth only
 local FRONT = 32 -- .. only the triangles that face the eye (core/fxplay.lua front)
 local MORE = 64 -- .. a second draw of an older build's packs, not drawn any more
 -- D-FX-19: KH2 works in the picture's own numbers: corner colour up to 2 x full, x picture, cut, blended. GMod's shader does all that in linear
@@ -251,7 +252,7 @@ local function matFor(tex, blend, over, half, scene, grey) -- grey: its copy wit
 	if kh2 then kv["$gammacolorread"], kv["$linearwrite"] = 1, 1 end
 	if kh2 and half then kv["$color2"] = GAIN end
 	if over then kv["$ignorez"] = 1 end
-	if blend == 1 then kv["$translucent"] = 1 elseif blend == 3 then kv["$vertexalpha"] = nil else kv["$additive"] = 1 end
+	if blend == 1 or blend == MASK then kv["$translucent"] = 1 elseif blend == 3 then kv["$vertexalpha"] = nil else kv["$additive"] = 1 end
 	m = CreateMaterial(name, "UnlitGeneric", kv)
 	mats[name] = m
 	if dims then
@@ -469,7 +470,7 @@ function C.sharedAt(f, b, basis, behind)
 end
 -- the shared mesh of batch b, filled when it is asked for the first time | nil: drawn as any other
 function C.share(f, b, mat)
-	if not Share.fits(b, f.alpha) then return nil end
+	if f.inst and f.inst.color or not Share.fits(b, f.alpha) then return nil end
 	local s = Share.get(C.shared, b, mat, C.now)
 	if s and s.want then
 		local own = Mesh(mat)
@@ -492,11 +493,17 @@ hook.Add("ShutDown", "kh2sora_fx", function() sweepKept(0, true) end)
 local unexposed
 do -- (blocks like this one: a file has room for 200 locals)
 local NO_EXPOSURE = Vector(1, 1, 1)
+-- Get names the map's exposure also after our Set, in the same picture (measured in the game, D-BOSS-663). So one call within another put the map's back in the middle of a
+-- list: every effect nearer than a ribbon came out 2 to 6 times too bright
+local within = false
 function unexposed(fn, ...)
+	if within then return fn(...) end
 	local was = cvLook:GetBool() and render.GetToneMappingScaleLinear and render.GetToneMappingScaleLinear()
 	if not was or was.x == 1 and was.y == 1 and was.z == 1 then return fn(...) end
 	render.SetToneMappingScaleLinear(NO_EXPOSURE)
+	within = true
 	local ok, err = pcall(fn, ...)
+	within = false
 	render.SetToneMappingScaleLinear(was)
 	if not ok then error(err, 0) end
 end
@@ -610,6 +617,7 @@ end
 
 -- draws FX.frames' list (also cl_magic.lua's, magic task 9)
 local function drawOne(f)
+	if f.band then return quads(f.band.row, f.band.v, f.band.who) end -- a ribbon in a boss's list (cl_bossfx.lua together)
 	local behind = nil -- not asked yet
 	local right, up, view, draw = C.right, C.up, C.view, C.draw
 	local basis, over = f.inst and f.inst.basis, f.inst and f.inst.over
@@ -623,8 +631,14 @@ local function drawOne(f)
 	local his = f.inst and greyOf(f.inst.owner or f.inst.by or f.inst.kb or f.inst.follow) or nil
 	local rec, lie = C.meshes and f.inst and f.inst.e, f.inst and f.inst.e and f.inst.e.lie
 	local all = rec and (fd == rec.frames[f.frame + 1] and rec.frames or rec.packed and rec.packed.frames)
+	local glass, under = f.inst and f.inst.glass, 0
 	for bi, b in ipairs(fd.batches) do
-		local mask = lie and FX.mask(fd.batches, bi)
+		if glass then -- pieces of glass that lie between its pictures (cl_smear.lua): at the end of a batch that is nearest to theirs
+			local n = b.p and b.n or #b.verts / 11
+			KH2Sora.GlassAt(glass, under + n / 2)
+			under = under + n
+		end
+		local mask = b.blend == MASK and "depth" or lie and FX.mask(fd.batches, bi)
 		if math.floor((b.flags or 0) / MORE) % 2 == 0 and mask ~= "nothing" then
 			local grey = his and Pub.greyed(b.tex)
 			local mat = matFor(b.tex, b.blend, over and math.floor((b.flags or 0) / OVER) % 2 == 1, half and b.tex ~= nil, f.inst and f.inst.scene, grey) -- (no picture: 255 = full, D-FX-25)
@@ -633,7 +647,7 @@ local function drawOne(f)
 			if b.push and behind == nil then behind = hidden(f) end
 			local s = all and rec.shared and not front and not grey and C.share(f, b, mat) or nil
 			if s then C.sharedAt(f, b, basis, behind) end
-			local k, m, n = not s and all and not front and Lean.steady(all, f.frame, bi, b), nil, nil
+			local k, m, n = not s and all and not front and not (f.inst and f.inst.color) and Lean.steady(all, f.frame, bi, b), nil, nil
 			if k then
 				local pos, way = FX.lay(f, b, basis)
 				k = Lean.keep(kept, b, mat, pos, f.yaw or 0, f.scale or 1, f.alpha or 1, way, C.frameNo, C.now)
@@ -678,6 +692,7 @@ local function drawOne(f)
 			end
 		end
 	end
+	if glass then KH2Sora.GlassAt(glass, math.huge) end
 end
 local badSaid = {}
 local function drawAll(live)
@@ -693,6 +708,7 @@ local function drawAll(live)
 		end
 	end
 end
+Pub.sight = sight
 function Pub.draw(live, sora) -- sora: his own, a form's or a spell's effects (sight)
 	if #live == 0 then return end
 	if sora then sight(live) end
@@ -1005,7 +1021,9 @@ function Pub.light.show(live)
 	for i = 1, all do
 		local f = live[i]
 		local inst, there = f.inst, true
-		if inst and inst.turn then
+		local his = inst and KH2Sora.BossAlone and (inst.owner or inst.by or inst.kb or inst.follow) or nil
+		if his and KH2Sora.BossAlone(his) then there = false -- (cl_boss.lua: a scene that shows one Sora)
+		elseif inst and inst.turn then
 			there = Pub.light.seen(inst.owner)
 			-- (gone from the picture: his way until he is back is not drawn as one long streak)
 			if not there and not render.GetRenderTarget() then inst.trace = nil end
@@ -2109,6 +2127,9 @@ end
 local WHITE = { 255, 255, 255 }
 local function drawPass()
 	local fn = FrameNumber()
+	-- KH2 has one list of effects for all who are there, the farthest first (EXE). Where cl_bossfx.lua draws so (BossGen.ONE_LIST) it asks for his rows
+	-- before (FxGives below): "ask" = they are given back instead of drawn, his ribbons too; Pub.handed = the picture for which they were: nothing is left to draw then
+	local ask, left = Pub.handed == "ask", Pub.handed == fn
 	-- the trail follows the blade as drawn: once per frame per Sora drawn this frame
 	local now = UnPredictedCurTime()
 	for ply, s in pairs(per) do
@@ -2118,22 +2139,31 @@ local function drawPass()
 			bladeStep(ply, s, now)
 		end
 	end
-	local K = fxData.elements.kiseki
+	local K = not left and fxData.elements.kiseki
+	local bands = nil
 	if K then
 		for ply, s in pairs(per) do
-			if IsValid(ply) and s.frame == fn then
+			if IsValid(ply) and s.frame == fn and not (KH2Sora.BossAlone and KH2Sora.BossAlone(ply)) then
 				for _, h in ipairs({ s, s.lh }) do -- drive task 9: s.lh = Valor's left hand
 					if h.r.active then
 						local L = h.look or K -- kbhit: his own Keyblade's
 						h.strip, h.quads = h.strip or {}, h.quads or {}
-						local v = FxPick.trail_quads(Trail.strip(h.r, L.segs or 64, h.strip), Trail.look(h.r, L.color or WHITE, L.tail), h.quads)
+						local line = Trail.strip(h.r, L.segs or 64, h.strip)
+						local v = FxPick.trail_quads(line, Trail.look(h.r, L.color or WHITE, L.tail), h.quads)
 						h.maxq = math.max(h.maxq or 0, #v / (4 * STRIDE))
-						quads(L, v, ply)
+						if not ask then quads(L, v, ply)
+						elseif #v > 0 then -- (a Keyblade's ribbon is an effect as the others: DATA element 10 of its own file)
+							local r, p = h.row or { elem = "kiseki", inst = {}, band = {} }, line[1].inner
+							h.row, r.pos, r.band.row, r.band.v, r.band.who = r, p, L, v, ply
+							bands = bands or {}
+							bands[#bands + 1] = r
+						end
 					end
 				end
 			end
 		end
 	end
+	if left then Pub.handed = nil return end
 	local live = FX.frames(fxp, now)
 	Pub.light.show(live)
 	local smooth = cvSmooth:GetBool()
@@ -2163,7 +2193,23 @@ local function drawPass()
 			f.pos = KH2Sora.DrawOrigin(inst.follow)
 		end
 	end
+	if ask then
+		for _, r in ipairs(bands or {}) do live[#live + 1] = r end
+		return live
+	end
 	Pub.draw(live, true)
+end
+-- KH2Sora.FxGives[who]() -> rows (core/fxplay.lua frames, their places as drawn now) | nil. Who has given his does not draw them again in this picture
+KH2Sora.FxGives = KH2Sora.FxGives or {}
+function KH2Sora.FxGives.fx()
+	local fn = FrameNumber()
+	if not on() or state ~= "on" or Pub.handed == fn then return nil end
+	Pub.handed = "ask"
+	local ok, live = pcall(drawPass)
+	Pub.handed = ok and fn or nil
+	if not ok then error(live, 0) end
+	if #live > 0 then Pub.sight(live) end
+	return live
 end
 
 -- cost log (kh2sora_debug_fx_cost 1, this client only): the CPU time of the trail step + draw submission per frame that
@@ -2202,6 +2248,7 @@ end
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_fx", function(depth, sky, sky3d)
 	if KH2Sora.TownOrder then KH2Sora.TownOrder.first(depth, sky, sky3d) end -- what Twilight Town still owes (cl_townorder.lua)
 	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
+	if KH2Sora.BossFxFirst and not (depth or sky or sky3d) then KH2Sora.BossFxFirst() end -- (one list with a boss's: cl_bossfx.lua)
 	if KH2Sora.DrawOrbs and not (depth or sky or sky3d) then -- the Drive orbs (cl_orbs.lua), seen with the effects off too
 		local ok, err = pcall(KH2Sora.DrawOrbs)
 		if not ok and not Pub.orbs_bad then
@@ -2230,4 +2277,7 @@ hook.Add("PostDrawTranslucentRenderables", "kh2sora_fx", function(depth, sky, sk
 	cost.n = cost.n + 1
 	if cost.n >= 300 or cost.swing.n >= 100 then costLine() end
 end)
+-- D-BOSS-651: a boss's farewell begins: what those have who are in it goes. who(player | nil) -> bool (cl_boss.lua)
+KH2Sora.FxAnew = KH2Sora.FxAnew or {}
+function KH2Sora.FxAnew.fx(who) FX.drop(fxp, function(i) return who(i.owner or i.follow) end) end
 function KH2Sora.FxHold(who, dt) return FX.hold(fxp, who, dt) end -- (cl_boss.lua: the end scene, D-BOSS-74)

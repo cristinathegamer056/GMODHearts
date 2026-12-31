@@ -159,7 +159,7 @@ class Ps2Cache:
                         raise SystemExit("ps2: %s has no BAR type-%d entry (bank %s)" % (p, ent["bar_type"], rel))
                 bank = Ps2Bank(rel, kind, d, rec)
                 if kind == "se":
-                    want = int(os.path.basename(rel)[2:5])
+                    want = int(os.path.basename(rel).split(".")[0][2:])
                     if bank.seb.bank != want:
                         raise SystemExit("ps2: %s is SeBlock bank %d, not %d" % (p, bank.seb.bank, want))
                 self.c[rel] = (p, bank)

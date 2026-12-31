@@ -259,7 +259,7 @@ local cvDebug = CreateConVar("kh2sora_debug_combat", "0", FCVAR_NONE,
 	"1 = log Sora's swings and Keyblade hits (kh2sora: SWING / HIT / REACT)", 0, 1)
 
 local KEYBLADE = "weapon_kh2_keyblade"
-local SWING_MODES = { attack = true, airattack = true, limit = true, airlimit = true } -- limit task 9
+local SWING_MODES = { attack = true, airattack = true, limit = true, airlimit = true, trinity = true } -- limit task 9
 local LIMIT = 3 -- Forms.ID.limit
 local C_KEY_GROUP = 2 -- abilities_c: the one Keyblade sphere group of stage C's swings (DATA P_EX100.mset / W_EX010.mdlx)
 local HIT_MARGIN = 16 -- u added to the query sphere (FindInSphere's own bounds test is not documented: GUESS)
@@ -608,7 +608,7 @@ local function applyHit(ply, h)
 	dmg:SetDamage(gmod)
 	dmg:SetDamageForce(force)
 	dmg:SetDamagePosition(h.pos)
-	local refused, immune
+	local refused, immune, safe
 	if isPly then
 		-- sh_duel.lua: the consent hook (PlayerShouldTakeDamage) and the win message read the hit in progress; pcall so
 		-- the bracket always closes
@@ -646,6 +646,7 @@ local function applyHit(ply, h)
 		local bits = row.boost
 		local own = ent.kh2sora_mob and sw.melee and IsValid(sw.wep) and KH2Sora.MobHp(gmod) or nil -- (a crowbar on an ordinary enemy: its own damage, as a gun's; D-MOB-33)
 		immune = KH2Sora.BossTakeHit(ent, ply, mrow, attack, kh2, function(k) return own or (Strike.boosts(k, bits, sup, elem)) end, h.ball, h.win.atkp)
+		if immune == "safe" then immune, safe = nil, true end -- (range 27 of his motion: heard, but no Keyblade has a light for it, DATA W_EX010_*.a.us)
 	else
 		ent:TakeDamageInfo(dmg)
 	end
@@ -662,7 +663,9 @@ local function applyHit(ply, h)
 	-- sound plan Task 6: the KH2 hit SE (atkp sound = se500 #n) at the hit point, Keyblade hits only (sv_sound.lua).
 	-- fx final review I1: h.pos (main's spot) unless kh2sora_feature_fx 1, then the spark's contact point h.at (SndEvent.hit_pos)
 	-- a boss immune to the hit: KH2 plays neither its SE (EXE) nor its spark (EXE: system.18 instead, not in our build)
+	if safe then refused = true end -- (for this line only: no spark)
 	if KH2Sora.SoundSrv and not h.spell and not h.shot and not immune then KH2Sora.SoundSrv.hit(h.pos, row, not sw.melee, ply, h.win.atkp, h.at, refused, h.atYaw, h.rel, h.ball, h.hand ~= nil and h.hand:sub(-2) == "_l", h.bvol ~= nil or h.win.r ~= nil, h.form) end
+	if safe then refused = nil end
 	local label
 	if not IsValid(ent) then
 		label = "killed"
@@ -803,6 +806,25 @@ local function seenBox(ply, ent)
 	if (engine.TickCount() - tc) * engine.TickInterval() > math.min(ply:Ping() / 1000 + SEEN_SLACK, cvUnlag and cvUnlag:GetFloat() or 1) then return mn, mx end
 	local d = s.pos - ent:GetPos()
 	return mn + d, mx + d
+end
+
+-- Trinity Limit: his target as it stands now, before the rewind. He flies to it and pushes it along (core/trinity.lua home), up to 20 cm a GFR in the last thrust, so where a player with a
+-- ping saw it is behind him by then and the tenth hit missed. It counts at either place. -> ent, mins, maxs, balls | nil
+local TRINITY = "a870"
+local function trinTarget(ply, sweeps)
+	for _, sw in ipairs(sweeps) do
+		if sw.atk == TRINITY then
+			local id = ply.GetKS_cmd_lock and ply:GetKS_cmd_lock() or 0 -- (core/trinmove.lua keeps his target there)
+			local ent = id > 0 and Entity(id) or nil
+			if not IsValid(ent) then return nil end
+			local l = ent.kh2sora_boss and KH2Sora.BossBalls and KH2Sora.BossBalls(ent) or nil
+			if l then
+				local a, b = BossBody.box(l)
+				return ent, vec(a), vec(b), l
+			end
+			return ent, ent:WorldSpaceAABB()
+		end
+	end
 end
 
 -- a sphere (h: an upright ellipsoid) meets what seenBox gave -> the ball's number, 0 = the box | nil
@@ -977,6 +999,7 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 	local t0 = bodies > 0 and debug() and SysTime() or nil
 	local clockG = CurTime() * GFR_S -- master review I3: the targets' timers run on one clock
 	-- the sweep runs under pcall: an error must not leave the world rewound (LagCompensation(false) always runs)
+	local tEnt, tMn, tMx, tBalls = trinTarget(ply, sweeps)
 	ply:LagCompensation(true)
 	local ok, err = pcall(function()
 		for _, sw in ipairs(sweeps) do
@@ -1003,6 +1026,11 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 						local stop = stops and stops[wi]
 						if stop and s.g < stop.g then stop = nil end
 						local ball = not landed[copyKey(wi, many)] and (stop and 0 or met(s.c, s.r, s.h, mn, mx, balls))
+						local mn, mx, balls = mn, mx, balls
+						if ball == nil and ent == tEnt then
+							ball = met(s.c, s.r, s.h, tMn, tMx, tBalls)
+							if ball then mn, mx, balls = tMn, tMx, tBalls end
+						end
 						for c = 1, ball and many or 0 do
 							local wi = copyKey(wi, c)
 							local book = ent.kh2sora_rehit
@@ -1045,6 +1073,11 @@ hook.Add("FinishMove", "kh2sora_combat", function(ply)
 						local stop = stops and stops[wi]
 						if stop and s.g < stop.g then stop = nil end
 						local ball = not tried[copyKey(wi, many)] and (stop and 0 or met(s.c, s.r, s.h, mn, mx, balls))
+						local mn, mx, balls = mn, mx, balls
+						if ball == nil and ent == tEnt then
+							ball = met(s.c, s.r, s.h, tMn, tMx, tBalls)
+							if ball then mn, mx, balls = tMn, tMx, tBalls end
+						end
 						for c = 1, ball and many or 0 do
 							local wi = copyKey(wi, c)
 							if not tried[wi] and hs:first(ent:EntIndex(), sw.key or sw.swing, wi) then

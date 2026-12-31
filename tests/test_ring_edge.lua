@@ -126,6 +126,21 @@ check.run("the room's walls stop his lines too, from inside, up to their height:
 	hit, p = w.line({ x = 0, y = -100, z = 0 }, { x = 0, y = -100, z = 1500 }); check.near(p.z, Units.u_to_khcm(100), 1e-3)
 end)
 
+check.run("D-BOSS-549: the unseen box of Xigbar's room has a lid (DATA map/eh10.map type 6: 1000 cm up in every shape): a line from inside meets it, from above and beside it none; without the walls' line a circle with the same lid", function()
+	local r = ring(square(780))
+	local w = Ring.world(r)
+	check.eq(w.lid({ x = 0, y = -1, z = 0 }, { x = 69, y = -1389, z = 1041 }), nil, "a room without one")
+	r.wall, r.lid = 1000, 1000
+	local p, n = w.lid({ x = 0, y = -1, z = 0 }, { x = 69, y = -1389, z = 1041 }) -- (the shot of the tester's film: 547 u up, 411 u out)
+	check.near(p.y, -1000, 1e-6); check.near(p.z, 749.25, 0.1); check.near(p.x, 49.66, 0.1, "as on KH2's own mesh"); check.near(n.y, 1, 1e-9, "it looks down")
+	check.eq(w.lid({ x = 0, y = -1, z = 0 }, { x = 0, y = -900, z = 700 }), nil, "under it"); check.eq(w.lid({ x = 0, y = -1200, z = 0 }, { x = 0, y = -100, z = 0 }), nil, "from above: open")
+	check.eq(w.lid({ x = 0, y = -1, z = 0 }, { x = 0, y = -1200, z = 3000 }), nil, "through the wall first: w.line's")
+	local q, m = Ring.box(780, 1000, { x = 0, y = -1, z = 0 }, { x = 69, y = -1389, z = 1041 })
+	check.near(q.y, -1000, 1e-6); check.near(m.y, 1, 1e-9)
+	q, m = Ring.box(780, 1000, { x = 0, y = -100, z = 0 }, { x = 0, y = -300, z = 1300 })
+	check.near(q.z, 780, 1e-6); check.near(q.y, -220, 1e-6); check.near(m.z, -1, 1e-9); check.eq(Ring.box(780, 1000, { x = 0, y = -100, z = 900 }, { x = 0, y = -300, z = 1300 }), nil)
+end)
+
 check.run("the camera's own walls: the way to the eye ends 5 cm before them, eased in from where the eye was", function()
 	local r = ring(square(1000), { x = 10, y = 20 })
 	local cam = Ring.shape(square(1500))
@@ -221,4 +236,18 @@ check.run("an attack meets the rock: at its height, from its open side only, the
 	w = Ring.world(r, function(ax, ay, az, bx, by, bz) return true, ax + (bx - ax) * 0.1, ay + (by - ay) * 0.1, az + (bz - az) * 0.1, 0, 0, 1, false end)
 	hit, p, n = w.hit(go(300, 1200, 1700)); check.near(p.x, -1250, 1e-3, "the map's is nearer"); check.near(n.y, -1, 1e-6)
 	for _, bad in ipairs({ 5, {}, { 5 }, { { 1, 2 } }, { { 0, 0, 0 / 0, 1, 1, 1, 2, 2, 2 } }, { { 0, 0, 0, 0, 0, 0, 0, 0, 0 } } }) do check.eq(Ring.rock(bad), nil) end
+end)
+
+check.run("a room of lines in a ring that is smaller than it: as much of its outer line as lies in the circle, its holes as they are", function()
+	local plan = { shape = 3, line = { 1600, -150, -1600, -150, -1600, 450, 1600, 450 }, holes = { { 100, 300, 300, 300, 300, 100, 100, 100 } } }
+	local Edge = require("kh2sora.core.ringedge")
+	local t = Edge.read(Ring.plan_text(90, plan, false, 780))
+	check.eq(t.shape, 3); check.eq(#t.holes, 1)
+	local S = Ring.line(t.line, t.holes)
+	local far, side = 0, 0
+	for i = 1, #t.line, 2 do far = math.max(far, math.sqrt(t.line[i] ^ 2 + t.line[i + 1] ^ 2)); check.eq(t.line[i + 1] >= -150.1 and t.line[i + 1] <= 450.1, true) side = math.max(side, t.line[i]) end
+	check.eq(far <= 780.1 and far > 770, true, far); check.eq(side > 740, true, side); check.eq(S.n > 8, true)
+	local whole = Edge.read(Ring.plan_text(90, { shape = 4, line = { 450, 450, 450, -450, -450, -450, -450, 450 } }, false, 780)); check.eq(#whole.line, 8, "all of it is in there")
+	check.eq(#Edge.read(Ring.plan_text(90, plan)).line, 8, "a ring of its own size")
+	check.eq(Edge.read(Ring.plan_text(90, plan, true, 780)).holes[1], nil)
 end)

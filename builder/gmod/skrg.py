@@ -35,6 +35,13 @@ class Group:
         return (self.attr >> 24) & 0x3F
 
 
+    @property
+    def part(self):
+        """which part of the body, 0 = none of its own: the number that a script's obj_show_part / obj_hide_part and the frame triggers 26 / 27 name. DATA: bits 6..10 of the
+        KH2 group word are Saix's 1 to 5, Xaldin's 1 to 7, Xigbar's 1 to 18, just those that their scripts and motions name; the exe's own reading was not followed"""
+        return (self.attr >> 6) & 0x1F
+
+
 @dataclass
 class Model:
     n_bones: int

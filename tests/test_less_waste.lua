@@ -58,7 +58,7 @@ check.run("while his parts are drawn (KH2Sora.PartsOf) our draw hooks leave at o
 			end
 		end
 	end
-	check.eq(n, 10, "all of them are found")
+	check.eq(n, 12, "all of them are found")
 end)
 
 check.run("the hem: only the joints that are used are asked for", function()

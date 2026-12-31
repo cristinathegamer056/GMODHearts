@@ -50,6 +50,13 @@ import pesig    # noqa: E402  (s201: the pin also matches the exe with an Authen
 # voice route, volume 0x3fff) are 6.8 .. 11.5 dB below vgmstream's decode, median 9.8 dB -> gain 10^(-9.8/20). The spread (+-2.4 dB around
 # the median) is not explained; decision 0005 lists it.
 VOICE_GAIN = 0.3236
+# D-BOSS-499. The spread is the clip's own volume: the low 7 bits of the u32 (big-endian) at +0x1C of its VAG header (DATA: against the 14 recordings it leaves 0.05 dB of the +-2.4).
+# FIGHT: what the PS2 plays these bosses' lines at above that, against the song (FOOTAGE PS2 longplay parts 12, 16, 17: 90 lines of Xaldin, 115 of Xigbar, 173 of Saix; as far over it as the PC build is over
+# the HD version, measured the same way in the game. 4.65, taken from Sephiroth's lines alone, stood 1.5 to 2.1 dB too high).
+# For the four new bosses; everybody else's lines stay as they were heard and accepted (decision 0005).
+VOICE_OWN = 0.327 / 85          # the gain for a volume of 1 (the recordings: 85 needs 0.327)
+VOICE_FIGHT = 10 ** (2.65 / 20)
+VOICE_OWN_BANKS = ("n_berserker", "n_dragoon", "n_sniper", "n_larxene")
 # DATA measured proof s6: the recordings' DC blocker, as builder/ps2/render.py HP_A (0.995 at 48 kHz), scaled to the
 # clip's own rate (a = 0.995 ** (48000 / rate)): genie#9 corr 0.9976 -> 0.9999, micky#0 0.9981 -> 1.0000, none worse
 # by more than 0.005.
@@ -175,18 +182,27 @@ def scale_wav(path, gain, hp_a48=None):
     voice_post(path, gain, hp_a48)
 
 
+def voice_gain(rel, vag):
+    """the gain of one PS2 voice clip (its path below the sounds' root, its VAG)"""
+    own = struct.unpack_from(">I", vag, 0x1C)[0] & 0x7F
+    if own and os.path.basename(os.path.dirname(rel)) in VOICE_OWN_BANKS:
+        return own * VOICE_OWN * VOICE_FIGHT
+    return VOICE_GAIN
+
+
 def decode_ps2vag(vgm, kh2, items, vagdir):
-    """[(scd, stream, dst, file)] PS2 voices -> wavs through vgmstream-cli (the clip's own rate), then VOICE_GAIN"""
+    """[(scd, stream, dst, file)] PS2 voices -> wavs through vgmstream-cli (the clip's own rate), then voice_gain"""
     for src, slot, dst, rel in items:
         vag = os.path.join(vagdir, os.path.dirname(rel), os.path.basename(rel)[:-4] + ".vag")
         os.makedirs(os.path.dirname(vag), exist_ok=True)
+        clip = ps2_vag(kh2, src, slot)
         with open(vag, "wb") as f:
-            f.write(ps2_vag(kh2, src, slot))
+            f.write(clip)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         r = subprocess.run([vgm, "-o", dst, vag], capture_output=True)
         if r.returncode or not os.path.exists(dst):
             raise SystemExit("vgmstream-cli failed on %s slot %d: %s" % (src, slot, r.stderr[-300:]))
-        voice_post(dst, VOICE_GAIN, VOICE_HP_A48, VOICE_GAUSS)
+        voice_post(dst, voice_gain(rel, clip), VOICE_HP_A48, VOICE_GAUSS)
 
 
 def _job(task):
@@ -210,7 +226,7 @@ def _tracks_job(task):
         bank = f.read()
     done = []
     for key, v in items:
-        plays, gain = scdtracks.takes(bank, int(key.split("#")[1]), v.get("long", 0))
+        plays, gain = scdtracks.takes(bank, int(key.split("#")[1]), v.get("long") or scdtracks.around(bank, int(key.split("#")[1])))
         dst = os.path.join(out, "kh2_sfx", v["file"])
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         clear_takes(dst)

@@ -23,15 +23,30 @@ if include then
 else
 	Attack = require("kh2sora.core.attack")
 end
+local Gesture
+if include then
+	Gesture = include("kh2sora/core/gesture.lua")
+	assert(Gesture, "kh2sora: gesture.lua failed to load")
+else
+	Gesture = require("kh2sora.core.gesture")
+end
+local TrinMove
+if include then
+	TrinMove = include("kh2sora/core/trinmove.lua")
+	assert(TrinMove, "kh2sora: trinmove.lua failed to load")
+else
+	TrinMove = require("kh2sora.core.trinmove")
+end
 local Pack = {}
 
 Pack.MODES = { "idle", "walk", "run", "jump", "fall", "land", "roll", "flinch", "airflinch", "blow", "blowland", "attack", "airattack",
 	"guard", "reflect", "wall", "airwall", "airrecover", "drive", "entry", "adodge", "item", "cast", "qrun", "qrun_end", "glide", "hover",
 	"limit", "airlimit", "hang", "climb", "leap", "leapon",
-	"board_idle", "board_push", "board_roll", "board_leana", "board_leanb", "board_jump", "board_fall", "board_land", "board_flip", "board_spin", "board_walk", "board_grab", "board_grind", "board_stand" } -- the branches agree on these numbers. 14 / 15: guard task 3, 16 / 17: fx plan task 6
+	"board_idle", "board_push", "board_roll", "board_leana", "board_leanb", "board_jump", "board_fall", "board_land", "board_flip", "board_spin", "board_walk", "board_grab", "board_grind", "board_stand",
+	"trinity" } -- the branches agree on these numbers. 14 / 15: guard task 3, 16 / 17: fx plan task 6
 	-- (the wall rebound), 18: aerial recovery plan task 2 (A212), 19 / 20: drive task 6 (A120 drive-in, the form's entry), 21: master task 4 (A160 Aerial Dodge), 22: items task 3 (A110), 23: magic task 7 (a spell's cast motion,
 	-- state.atk), 24 / 25: wisdom task 6 (A150 / A151 Quick Run), 26 / 27: final task 4 (E170-E173), 28 / 29: limit task 7 (a Limit command's motion on the
-	-- floor / in the air, state.atk), appended; 30 / 31: the ledge grab (A100 / A101), 32 / 33: onto the tram (core/leap.lua), 34 .. 47: the skateboard (core/board.lua Board.MODES, in its order)
+	-- floor / in the air, state.atk), appended; 30 / 31: the ledge grab (A100 / A101), 32 / 33: onto the tram (core/leap.lua), 34 .. 47: the skateboard (core/board.lua Board.MODES, in its order), 48: Trinity Limit (core/trinmove.lua)
 local MODE_ID = {}
 for i, m in ipairs(Pack.MODES) do MODE_ID[m] = i end
 
@@ -127,7 +142,7 @@ function Pack.pack(s, o)
 	o.bmin = s.blow.minxz
 	o.bdx = s.bdir.x
 	o.bdz = s.bdir.z
-	o.atk = motionId(s.atk)
+	o.atk = s.gest and Gesture.pack(s.gest, s.gest_out) or motionId(s.atk) -- (below 0: a gesture, s.mode is "idle")
 	o.d74 = s.d74 or 0
 	o.d75 = s.d75 or 0
 	o.cmd_lock = s.cmd_lock or 0
@@ -146,13 +161,16 @@ function Pack.pack(s, o)
 	o.gbank_l = s.bank == "l"
 	o.gbank_r = s.bank == "r"
 	o.hang_off = s.hang_off and true or false
+	if s.trin then TrinMove.pack(s, o) end
 	return o
 end
 
 function Pack.unpack(f)
 	local mode = Pack.mode_name(f.mode) or "idle"
+	local gest, gestOut = nil, nil
+	if mode == "idle" and (f.atk or 0) < 0 then gest, gestOut = Gesture.unpack(f.atk) end
 	local hfront, hlow = f.hfront and true or false, f.hlow and true or false
-	return {
+	local s = {
 		mode = mode, gfr = f.gfr or 0,
 		vel = { x = f.vx or 0, y = f.vy or 0, z = f.vz or 0 },
 		yaw = f.yaw or 0, want_yaw = f.want_yaw or 0, y = f.y or 0,
@@ -181,7 +199,10 @@ function Pack.unpack(f)
 		adodge_ok = f.adodge_ok and true or false,
 		bank = f.gbank_l and "l" or f.gbank_r and "r" or nil,
 		hang_off = f.hang_off and true or false,
+		gest = gest, gest_out = gestOut,
 	}
+	if mode == "trinity" then TrinMove.unpack(f, s) end
+	return s
 end
 
 return Pack

@@ -456,7 +456,7 @@ function FX.trace(f)
 	h.T[i], h.X[i], h.Y[i], h.Z[i], h.M[i], h.n = t, p.x, p.y, p.z, m, n + 1
 end
 
--- where it stood at the time t -> x, y, z, its axes
+-- where it stood at the time t -> x, y, z, its axes at the note before[, those of the note after, how far on the way to it (0 .. 1)]
 local function stood(h, t)
 	local T, n = h.T, h.n
 	local lo, hi = max(0, n - TRACE), n - 1
@@ -468,7 +468,7 @@ local function stood(h, t)
 	end
 	local i, j = lo % TRACE, hi % TRACE
 	local k = (t - T[i]) / (T[j] - T[i])
-	return h.X[i] + (h.X[j] - h.X[i]) * k, h.Y[i] + (h.Y[j] - h.Y[i]) * k, h.Z[i] + (h.Z[j] - h.Z[i]) * k, h.M[i]
+	return h.X[i] + (h.X[j] - h.X[i]) * k, h.Y[i] + (h.Y[j] - h.Y[i]) * k, h.Z[i] + (h.Z[j] - h.Z[i]) * k, h.M[i], h.M[j], k
 end
 
 -- buf = the batch as it hangs on its owner now: every point with an age goes to where he was at its birth (KH2 multiplies it by the matrix of
@@ -519,59 +519,90 @@ end
 
 -- A ribbon: its corners go to both sides of its way ON THE SCREEN (EXE; fxsolve.py W = R J: the way (right, down) turned to
 -- (-down, right)). The way at a line = from it to the next one, at the last line the one before; as long as it lies across the view.
--- built: buf has every point in the world already (a smooth one); else all of it is written here, each line worked out once
+-- built: buf has every point in the world already, on the owner of now (a smooth one); else all of it is written here, each line worked out once
 local LX, LY, LZ, NX, NY, NZ, WR, WU, LINK = {}, {}, {}, {}, {}, {}, {}, {}, {}
--- KH2 keeps 30 places of a ribbon a second and lays a natural cubic curve through them (EXE; builder/gmod/ppp.py spline, at). The lines here lie on his
--- real way: where he darts it has a corner, KH2's bends. rounded(m) moves the m lines of one strip in S (x, y, z; AGE = quarter frames) onto that curve
-local NOTE = 8 -- a place every 2 frames
-local S, AGE, PLACE, BEND, W = { {}, {}, {} }, {}, {}, {}, {}
-local AL, AN = {}, {} -- the ages of a segment's two lines
-local function rounded(m)
+-- KH2 keeps 30 places of a ribbon a second, each where its owner stood and turned in that very frame, and lays a natural cubic curve through them (EXE;
+-- builder/gmod/ppp.py _ribbon_step, spline, at). The pack's lines lie on the curve of an owner who stands still. So the places are taken out of them, go each to where
+-- he was, and the lines onto the new curve: D-BOSS-500. (Line by line, each with the owner of its own time, a fast turning one, as Xaldin's lances, made a comb of it.)
+local NOTE = 8 -- a place every 2 frames, in quarter frames as the ages
+local QX, QY, QZ = {}, {}, {} -- a line's point on the owner, before his axes (u)
+local AL, AN, FQX, FQY, FQZ = {}, {}, {}, {}, {} -- the ages of a segment's two lines; the first line's QX .. of a strip
+local S, L, AGE, PLACES, BENDS, W = { {}, {}, {} }, { {}, {}, {} }, {}, { {}, {}, {} }, { {}, {}, {} }, {}
+-- the m lines of one strip: S = where they are on the owner of now, L = on his axes, AGE. xx .. zz, px .. = the owner of now, h = his notes (FX.trace)
+local function rounded(m, h, t, step, xx, xy, xz, yx, yy, yz, zx, zy, zz, px, py, pz)
 	local a0, a1 = AGE[1], AGE[m]
 	local n = floor((a1 - a0) / NOTE + 0.5) + 1
-	if n < 3 then return end
-	for d = 1, 3 do
-		local x, i = S[d], 1
-		for k = 1, n do -- the places, out of the lines
-			local a = min(a0 + (k - 1) * NOTE, a1)
+	local lone = n < 3 -- (KH2 draws none of these; ours: each line for itself)
+	if lone then n = m end
+	local even, per = true, m > 1 and (a1 - a0) / (m - 1) or 0
+	for l = 2, m - 1 do if abs(AGE[l] - a0 - (l - 1) * per) > 0.51 then even = false break end end
+	if even then for l = 2, m - 1 do AGE[l] = a0 + (l - 1) * per end end -- (KH2 lays them evenly; the pack has them to a quarter)
+	local X, Y, Z, LX1, LY1, LZ1 = S[1], S[2], S[3], L[1], L[2], L[3]
+	local PX, PY, PZ, i = PLACES[1], PLACES[2], PLACES[3], 1
+	for k = 1, n do
+		local a, u, j = 0, 0, k
+		if lone then a, i = AGE[k], k
+		else
+			a = min(a0 + (k - 1) * NOTE, a1)
 			while i < m - 1 and AGE[i + 1] <= a do i = i + 1 end
 			local span = AGE[i + 1] - AGE[i]
-			PLACE[k] = x[i] + (x[i + 1] - x[i]) * (span > 0 and (a - AGE[i]) / span or 0)
+			u, j = span > 0 and (a - AGE[i]) / span or 0, i + 1
 		end
-		BEND[1], BEND[n], W[2] = 0, 0, 4
-		BEND[2] = PLACE[3] - 2 * PLACE[2] + PLACE[1]
-		for k = 3, n - 1 do
-			local c = 1 / W[k - 1]
-			BEND[k], W[k] = PLACE[k + 1] - 2 * PLACE[k] + PLACE[k - 1] - BEND[k - 1] * c, 4 - c
+		local wx, wy, wz = X[i] + (X[j] - X[i]) * u, Y[i] + (Y[j] - Y[i]) * u, Z[i] + (Z[j] - Z[i]) * u
+		if a > 0 then
+			local x, y, z = LX1[i] + (LX1[j] - LX1[i]) * u, LY1[i] + (LY1[j] - LY1[i]) * u, LZ1[i] + (LZ1[j] - LZ1[i]) * u
+			local ox, oy, oz, M, N, g = stood(h, t - a * step)
+			if not N or N == M then N, g = M, 0 end
+			wx = wx + ox - px + (M[1] + (N[1] - M[1]) * g - xx) * x + (M[2] + (N[2] - M[2]) * g - xy) * y + (M[3] + (N[3] - M[3]) * g - xz) * z
+			wy = wy + oy - py + (M[4] + (N[4] - M[4]) * g - yx) * x + (M[5] + (N[5] - M[5]) * g - yy) * y + (M[6] + (N[6] - M[6]) * g - yz) * z
+			wz = wz + oz - pz + (M[7] + (N[7] - M[7]) * g - zx) * x + (M[8] + (N[8] - M[8]) * g - zy) * y + (M[9] + (N[9] - M[9]) * g - zz) * z
 		end
-		for k = n - 1, 2, -1 do BEND[k] = (BEND[k] - BEND[k + 1]) / W[k] end
-		for l = 1, m do
-			local at = min((AGE[l] - a0) / NOTE, n - 1)
-			local k = min(floor(at), n - 2)
-			local u, a, b = at - k, BEND[k + 1], BEND[k + 2]
-			x[l] = (((b - a) * u + a * 3) * u + PLACE[k + 2] - PLACE[k + 1] - a * 2 - b) * u + PLACE[k + 1]
+		PX[k], PY[k], PZ[k] = wx, wy, wz
+	end
+	for d = 1, 3 do
+		local x, PLACE, BEND = S[d], PLACES[d], BENDS[d]
+		if lone then
+			for l = 1, m do x[l] = PLACE[l] end
+		else
+			BEND[1], BEND[n], W[2] = 0, 0, 4
+			BEND[2] = PLACE[3] - 2 * PLACE[2] + PLACE[1]
+			for k = 3, n - 1 do
+				local c = 1 / W[k - 1]
+				BEND[k], W[k] = PLACE[k + 1] - 2 * PLACE[k] + PLACE[k - 1] - BEND[k - 1] * c, 4 - c
+			end
+			for k = n - 1, 2, -1 do BEND[k] = (BEND[k] - BEND[k + 1]) / W[k] end
+			for l = 1, m do
+				local at = min((AGE[l] - a0) / NOTE, n - 1)
+				local k = min(floor(at), n - 2)
+				local u, a, b = at - k, BEND[k + 1], BEND[k + 2]
+				x[l] = (((b - a) * u + a * 3) * u + PLACE[k + 2] - PLACE[k + 1] - a * 2 - b) * u + PLACE[k + 1]
+			end
 		end
 	end
 end
 -- every strip of the ribbon just laid out (LX .. LINK, 1 .. n) rounded, and its width across its new way (k: build_ribbon's)
-local function round_strips(n, k, rx, ry, rz, ux, uy, uz)
-	local X, Y, Z = S[1], S[2], S[3]
+local function round_strips(n, k, rx, ry, rz, ux, uy, uz, ...)
+	local X, Y, Z, QA, QB, QC = S[1], S[2], S[3], L[1], L[2], L[3]
 	local from = 1
 	while from <= n do
 		local to = from
 		while LINK[to + 1] do to = to + 1 end
 		X[1], Y[1], Z[1], AGE[1] = LX[from], LY[from], LZ[from], AL[from]
+		QA[1], QB[1], QC[1] = FQX[from], FQY[from], FQZ[from]
 		for i = from, to do
 			local l = i - from + 2
 			X[l], Y[l], Z[l], AGE[l] = NX[i], NY[i], NZ[i], AN[i]
+			QA[l], QB[l], QC[l] = QX[i], QY[i], QZ[i]
 		end
-		rounded(to - from + 2)
+		rounded(to - from + 2, ...)
 		for i = from, to do
 			local l = i - from + 1
 			LX[i], LY[i], LZ[i], NX[i], NY[i], NZ[i] = X[l], Y[l], Z[l], X[l + 1], Y[l + 1], Z[l + 1]
 			local x, y, z = LX[i] - NX[i], LY[i] - NY[i], LZ[i] - NZ[i]
 			local l2 = sqrt(x * x + y * y + z * z)
-			if l2 > 1e-6 then WR[i], WU[i] = (x * ux + y * uy + z * uz) * k / l2, -(x * rx + y * ry + z * rz) * k / l2 end
+			if l2 > 1e-6 then WR[i], WU[i] = (x * ux + y * uy + z * uz) * k / l2, -(x * rx + y * ry + z * rz) * k / l2
+			elseif i > from then WR[i], WU[i] = WR[i - 1], WU[i - 1]
+			else WR[i], WU[i] = 0, 0 end
 		end
 		from = to + 1
 	end
@@ -587,26 +618,20 @@ local function build_ribbon(buf, b, f, R, U, scale, basis, built)
 	local n, k, q0, qu = 0, b.q[2] * scale / KHCM, b.q[1] * scale, b.q[3]
 	local xx, xy, xz, yx, yy, yz, zx, zy, zz = axes9(f.yaw, basis)
 	local px, py, pz = f.pos.x, f.pos.y, f.pos.z
-	local h = as and f.inst and f.inst.trace
-	local t, step = h and f.t - f.u / f.hz, h and 1 / (4 * f.hz)
-	local lasting = as and f.inst and f.inst.turn and (h or built) -- (built: left_behind has put the lines on his way already)
-	local function line(v) -- vertex v's point in the world
-		if built then return buf[v * 9 + 1], buf[v * 9 + 2], buf[v * 9 + 3] end
+	local h = as and f.inst and f.inst.trace -- (parts of it stay where their owner was)
+	local function line(v) -- vertex v's point in the world, on the owner of now, and on his axes
+		if built and not h then return buf[v * 9 + 1], buf[v * 9 + 2], buf[v * 9 + 3] end
 		local a1, a2, a3, a4, a5, a6 = byte(ps, v * 10 + 1, v * 10 + 6)
 		local x, y, z = (a1 + ((a2 + 128) % 256 - 128) * 256) * q0, (a3 + ((a4 + 128) % 256 - 128) * 256) * q0, (a5 + ((a6 + 128) % 256 - 128) * 256) * q0
-		local a = h and byte(as, v + 1) or 0
-		if a > 0 then
-			local X, Y, Z, m = stood(h, t - a * step)
-			return m[1] * x + m[2] * y + m[3] * z + X, m[4] * x + m[5] * y + m[6] * z + Y, m[7] * x + m[8] * y + m[9] * z + Z
-		end
-		return xx * x + xy * y + xz * z + px, yx * x + yy * y + yz * z + py, zx * x + zy * y + zz * z + pz
+		if built then return buf[v * 9 + 1], buf[v * 9 + 2], buf[v * 9 + 3], x, y, z end
+		return xx * x + xy * y + xz * z + px, yx * x + yy * y + yz * z + py, zx * x + zy * y + zz * z + pz, x, y, z
 	end
 	for q = 0, quads - 1 do
 		local s = byte(seg, q + 1)
 		if s > 0 then
 			n = n + 1
-			if s == 1 then LX[n], LY[n], LZ[n] = NX[n - 1], NY[n - 1], NZ[n - 1] else LX[n], LY[n], LZ[n] = line(q * 6) end
-			NX[n], NY[n], NZ[n] = line(q * 6 + 1)
+			if s == 1 then LX[n], LY[n], LZ[n] = NX[n - 1], NY[n - 1], NZ[n - 1] else LX[n], LY[n], LZ[n], FQX[n], FQY[n], FQZ[n] = line(q * 6) end
+			NX[n], NY[n], NZ[n], QX[n], QY[n], QZ[n] = line(q * 6 + 1)
 			local x, y, z = LX[n] - NX[n], LY[n] - NY[n], LZ[n] - NZ[n]
 			local l = sqrt(x * x + y * y + z * z)
 			if l > 1e-6 then
@@ -614,11 +639,11 @@ local function build_ribbon(buf, b, f, R, U, scale, basis, built)
 			elseif s == 1 then WR[n], WU[n] = WR[n - 1], WU[n - 1]
 			else WR[n], WU[n] = 0, 0 end
 			LINK[n] = s == 1
-			if lasting then AL[n], AN[n] = byte(as, q * 6 + 1), byte(as, q * 6 + 2) end
+			if h then AL[n], AN[n] = byte(as, q * 6 + 1), byte(as, q * 6 + 2) end
 		end
 	end
 	LINK[n + 1] = false
-	if lasting then round_strips(n, k, rx, ry, rz, ux, uy, uz) end
+	if h then round_strips(n, k, rx, ry, rz, ux, uy, uz, h, f.t - f.u / f.hz, 1 / (4 * f.hz), xx, xy, xz, yx, yy, yz, zx, zy, zz, px, py, pz) end
 	local white = f.alpha or 1
 	local i = 0
 	local x0, y0, z0, x1, y1, z1, X0, Y0, Z0, X1, Y1, Z1
@@ -762,7 +787,7 @@ function FX.grounded(e, b) return e.up ~= nil and floor((b.flags or 0) / 4) % 2 
 -- reached: an opaque ring without a picture that writes depth (DATA the recorded state of bex110.11: dest ZERO, depth write 1) a little over the disc, which
 -- is drawn after it and so is hidden there. Its colour is never seen (FOOTAGE ax_ps4 29.5 to 29.8 s: the glass goes on there); a pack has it as two draws, black
 -- over it and its colour added: the first is to write depth only, the second is nothing.
--- (At the next change of the packs' format: a mark of its own from the builder, fxdata.boss_batches, instead of this look at it.)
+-- For packs of an older build: a newer one has it as one draw of blend 4 (gmod/fxpush.py Mask), which cl_fx.lua knows without this look at it.
 function FX.mask(bs, i)
 	local b, c = bs[i], bs[i + 1]
 	if b.masks == nil then
@@ -820,7 +845,7 @@ end
 -- FX.draw_batch(buf, b, f, right, up, smooth) -> n   one batch of a row f of FX.frames as whoever looks sees it: build_between when smooth and it has a
 -- flow, else build_batch; then what stays behind, and a ribbon's width
 local FLAT = { x = 0, y = 0, z = 0 }
-function FX.draw_batch(buf, b, f, right, up, smooth)
+local function draw_batch(buf, b, f, right, up, smooth)
 	local scale, own, e, n = f.scale or 1, f.inst and f.inst.basis, f.inst and f.inst.e, nil
 	local pos, basis = FX.lay(f, b, own)
 	if e and e.up and floor((b.flags or 0) / 4) % 2 == 1 then right, up = turned(e, f, own, right, up, f.inst.ground) end
@@ -833,8 +858,18 @@ function FX.draw_batch(buf, b, f, right, up, smooth)
 		n = FX.build_batch(buf, b, pos, f.yaw, R, U, f.bound, f.alpha, scale, basis)
 	end
 	if b.f and not ribbon then deepen(buf, b, right, up, scale, smooth and b.tk) end
-	if b.a then left_behind(buf, b, f, scale) end
+	if b.a and not ribbon then left_behind(buf, b, f, scale) end
 	if ribbon then build_ribbon(buf, b, f, right, up, scale, basis, true) end
+	return n
+end
+-- f.inst.color = { r, g, b, a }: what a boss's script multiplies all of it with (effect_set_color, EXE) | nil
+function FX.draw_batch(buf, b, f, right, up, smooth)
+	local n, c = draw_batch(buf, b, f, right, up, smooth), f.inst and f.inst.color
+	if c then
+		for o = 0, (n - 1) * 9, 9 do
+			for k = 1, 4 do buf[o + 5 + k] = max(0, min(255, floor(buf[o + 5 + k] * c[k] + 0.5))) end
+		end
+	end
 	return n
 end
 

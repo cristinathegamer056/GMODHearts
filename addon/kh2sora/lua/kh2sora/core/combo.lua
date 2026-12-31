@@ -338,6 +338,7 @@ local function make_entry(idx, e, name)
 		air = bit.band(e.flag, FL_AIR) ~= 0 or e.jump > 0,
 		finisher = bit.band(e.flag, FL_FINISHER) ~= 0,
 		jump = e.jump, jmax = e.jmax, jmin = e.jmin, smin = e.smin, smax = e.smax, distadj = e.distadj,
+		leap = bit.band(e.flag, FL_JUMP_HIGH) ~= 0, -- (Attack.start_air, D-BOSS-548)
 	}
 end
 

@@ -15,7 +15,7 @@ Where a PC bank's PS2 source is looked for, in this order (plan Task 5):
   3. otherwise unmapped (listed, proven false).
 A bank is proven when the counts are equal (CAPPED: the PS2 count equals the cap and every used id is below it; PS2
 larger than the PC: proven to the PC count), every id the recipe uses is playable on the PC and present on the PS2
-(superset banks: or excluded), and every WD its present sounds name is provided by its source with the right bank id
+(superset banks: or excluded), and every WD its present sounds name (but NO_WD's) is provided by its source with the right bank id
 (wd_proof; a missing WD, a wrong bank id, an .a.fm without a type-32 entry or a sound naming another object's WD =
 not proven), and every driver-slot WD (program_slot 2 / 3 = se/wave0000.wd / se/wave0001.wd) its sounds use is on
 the disc with the right header id (slot_wd_proof, Task 11; rows "slot_wd"). excluded_ids = every id below max_id whose slot pattern differs (all banks). ids >= max_id and
@@ -47,6 +47,9 @@ SUBS = ["000hb", "000mu", "000di", "000ca", "000al", "000tt", "000po", "000gumi"
 EXTRA_OBJ = ["obj/W_EX000.a.fm"]
 # DATA s6 research + s7 survey: se729 has 464 sounds on the PC and 60 on the PS2; only ids < 60 can line up.
 CAPPED = {"se/se729.win32.scd": 60}
+# DATA (every .a.fm on the disc read, 2026-12-29): sounds that name a WD which neither their bank's source nor any other file of the disc has ({bank: {sound: that WD}}). Such a
+# sound is as an empty slot, silent in a disc build; the rest of its bank stands. se266 37 (Xaldin's; only his effect 14 names it) is another object's leftover: WD 256
+NO_WD = {"se/se266.win32.scd": {37: 256}}
 SE_DIR, VOICE_DIR = "se/", "voice/us/battle/"
 
 
@@ -98,6 +101,11 @@ def wd_proof(sound_wds, wds):
         elif wds[wid] != wid:
             probs.append("WD %d's header says bank %d" % (wid, wds[wid]))
     return probs
+
+
+def no_wd(rel, sound_wds, have):
+    """the sounds of the bank rel that NO_WD lets off: named there with the very WD they name, and it is not there"""
+    return [i for i, w in sorted(NO_WD.get(rel, {}).items()) if sound_wds.get(i) == w and w not in have]
 
 
 def slot_wd_proof(raws, have):
@@ -346,10 +354,14 @@ def build(disc, pc, kitlist, lst, recipe):
                     have[w.bank_id] = w.bank_id
                     if w.bank_id != b.bank:
                         wd_probs.append("WD bank %d != SEB bank %d" % (w.bank_id, b.bank))
-                wd_probs += wd_proof({i: b.sound_wd(i) for i in range(b.count) if b.has(i)}, have)
+                sound_wds = {i: b.sound_wd(i) for i in range(b.count) if b.has(i)}
+                off = no_wd(rel, sound_wds, have)
+                wd_probs += wd_proof({i: w for i, w in sound_wds.items() if i not in off}, have)
                 slot_rows(b, pkgs)
                 notes.append("%d .a.fm hold this bank, %d with identical type 31+32 entries" % (len(hit["afm"]), same))
-                ps2_present = b.present()
+                ps2_present = [x and i not in off for i, x in enumerate(b.present())]
+                if off:
+                    notes.append("no WD on the disc for %s" % off)
             if ps2_present is not None:
                 rec["count"] = len(ps2_present)
                 rec["ps2_present"] = sum(ps2_present)

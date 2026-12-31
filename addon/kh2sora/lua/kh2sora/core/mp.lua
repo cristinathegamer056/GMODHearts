@@ -67,9 +67,9 @@ function MP.usable(m)
 	return true
 end
 
--- less MP than the cost (KH2's orange command); Cure is never below
-function MP.below(m, cost)
-	return cost ~= MP.ALL and m.mp < cost
+-- less MP than the cost (KH2's orange command); Cure is never below. limit = a Limit's command: KH2 compares its 255 as a number too (EXE)
+function MP.below(m, cost, limit)
+	return (limit or cost ~= MP.ALL) and m.mp < cost
 end
 
 -- -> true when this spend started MP Charge

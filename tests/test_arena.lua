@@ -152,3 +152,31 @@ check.run("a rock that stands by the floor goes up and down with the ground unde
 	check.near(t[1].x, 100, 1e-9); check.eq(t[3].u, 0.5); check.eq(t[1].a, 4)
 	local flat = Arena.surface(function() return 3 end, 200, 100); check.near(Arena.raise(tri, 1 / 2.54, flat)[2].z, 3, 1e-9)
 end)
+
+-- KH2's see-through spot (D-BOSS-388)
+check.run("a pillar stands before Sora: its middle at his height is nearer to the camera; higher or lower than it, its own middle counts", function()
+	check.eq(Arena.spotUp(120, 0, 600), 120); check.eq(Arena.spotUp(700, 0, 600), 300); check.eq(Arena.spotUp(-1, 0, 600), 300); check.eq(Arena.spotUp(600, 0, 600), 600)
+end)
+check.run("the see-through spot: 4:3 of the screen's middle is 512 x 416, 1.6 times 200 cm of his height, and its height comes from his place ACROSS the screen, as in KH2", function()
+	-- he stands in the middle, 200 cm of him are 104 of KH2's 416 lines: s = 166.4
+	local x, y, rx, ry = Arena.spot(960, 700, 960, 430, 1920, 1080)
+	check.near(x, 960, 1e-6); check.near(rx, 166.4 / 2 * 1440 / 512, 1e-6); check.near(ry, 166.4 / 2 * 1080 / 416, 1e-6)
+	check.near(y, (256 - 48 + 166.4 / 4) * 1080 / 416, 1e-6)
+	local x2, y2 = Arena.spot(960 + 281.25, 700, 960 + 281.25, 430, 1920, 1080) -- 100 of 512 to the right: 100 lines lower
+	check.near(x2 - x, 281.25, 1e-6); check.near(y2 - y, 100 * 1080 / 416, 1e-6)
+	local _, y3 = Arena.spot(960, 300, 960, 30, 1920, 1080); check.near(y3, y, 1e-6, "how high he is on the screen does not matter")
+	check.eq(Arena.spot(960, 430, 960, 430, 1920, 1080), nil); check.eq(Arena.spot(960, 0 / 0, 960, 430, 1920, 1080), nil)
+	-- FOOTAGE cr 1.20 (1056 x 594 of the picture): fitted middle 561, 430, half height 208, by eye his place across 560
+	local _, fy = Arena.spot(560, 470, 560, 470 - 208 * 2 / 1.6, 1056, 594); check.near(fy, 430, 6)
+end)
+check.run("the spot's rim: half through in the middle, less and less outwards, nothing at its end", function()
+	local s = Arena.SPOT
+	check.eq(s[1][1], 0); check.near(s[1][2], 0.5, 1e-9); check.eq(s[#s][2], 0)
+	for i = 2, #s do check.eq(s[i][1] > s[i - 1][1] and s[i][2] <= s[i - 1][2], true) end
+end)
+check.run("a layer of several pillars is cut into one list each: every triangle to the nearest", function()
+	local function tri(l, a) local t = {} for i = 0, 2 do for _, v in ipairs({ l + i, 50 * i, a, 0, 0, 1, 2, 3, 4 }) do t[#t + 1] = v end end return t end
+	local all = {} for _, q in ipairs({ { 900, 0 }, { 0, 900 }, { 880, 10 }, { 0, -900 } }) do for _, v in ipairs(tri(q[1], q[2])) do all[#all + 1] = v end end
+	local got = Arena.split(all, { { 900, 0, 0, 600 }, { 0, 900, 0, 600 }, { 0, -900, 0, 600 }, { -900, 0, 0, 600 } })
+	check.eq(#got[1], 54); check.eq(#got[2], 27); check.eq(#got[3], 27); check.eq(#got[4], 0); check.eq(got[1][28], 880); check.eq(got[3][3], -900)
+end)

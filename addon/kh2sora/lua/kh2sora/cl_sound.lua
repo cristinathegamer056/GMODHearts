@@ -320,10 +320,10 @@ function Sound.boss(name)
 	if type(b) ~= "table" or type(b.se) ~= "table" or type(b.voice) ~= "table" or type(b.trig) ~= "table" then return nil, "none" end
 	return b
 end
-function Sound.clip(key)
+function Sound.clip(key, dice) -- dice(n) -> 1..n: which of its takes (none: any)
 	if not (cvFeature and cvFeature:GetBool()) or not check() then return nil end
 	local f = data.files[key]
-	local path = f and f.dur ~= 0 and SndVariant.pick(f) -- (0: an empty sound of the disc, one sample long: DATA se262.seb cues 0 to 3)
+	local path = f and f.dur ~= 0 and SndVariant.pick(f, dice) -- (0: an empty sound of the disc, one sample long: DATA se262.seb cues 0 to 3)
 	if not path then return nil end
 	return path, (f.vol or 1) * cvGain:GetFloat(), f.dur or 0, f.loop == true
 end
@@ -583,7 +583,7 @@ net.Receive("kh2sora_snd", function()
 		local rel, ball = net.ReadVector(), net.ReadUInt(SndEvent.BALL_BITS)
 		local boss = IsValid(ent) and KH2Sora.BossOf and KH2Sora.BossOf(ent) or nil
 		if boss and KH2Sora.BossContact then
-			local ok, p = pcall(KH2Sora.BossContact, boss, rel, ball)
+			local ok, p = pcall(KH2Sora.BossContact, KH2Sora.BossStruck and KH2Sora.BossStruck(boss, rel, pos) or boss, rel, ball)
 			pos = ok and p or pos
 		end
 		kind = SndEvent.KIND_HIT

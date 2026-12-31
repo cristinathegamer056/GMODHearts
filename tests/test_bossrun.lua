@@ -429,6 +429,32 @@ check.run("a script attack's two radii: an upright ellipsoid; a ball when they a
 	check.eq(BossRun.touch({ pos = { 0, 0, 0 }, from = { 0, 0, 500 }, line = true, r = 50, r2 = 600 }, 0, -300, 250), false)
 end)
 
+check.run("D-BOSS-546: the four new bosses' blows meet KH2's five balls on Sora: over a ring 80 cm high from half a metre up (it met him up to 1.1 m); who lies, is held, or fights an older boss: as before", function()
+	local BossGen = require("kh2sora.core.bossgen")
+	local function gen(ai) return { v = 1, ai = ai, motions = { [0] = { len = 10, loop_top = 0 } }, fx = { el = {} }, sheets = {}, kin = {} } end
+	for _, n in ipairs({ "saix", "xaldin", "xigbar", "larxene" }) do check.eq(BossGen.def(n, gen("x")).body, BossGen.BALLS, n) end
+	for _, n in ipairs({ "roxas", "axel", "sephiroth" }) do check.eq(BossGen.def(n, gen("x")).body, nil, n) end
+	local B = BossGen.BALLS
+	local ring = { pos = { 0, 0, 0 }, r = 600, r2 = 80 }
+	check.eq(BossRun.touch(ring, 100, -40, 0, B), true); check.eq(BossRun.touch(ring, 100, -60, 0, B), false)
+	check.eq(BossRun.touch(ring, 100, -100, 0), true, "the older ones' body")
+	check.eq(BossRun.touch({ pos = { 0, -170, 0 }, r = 10 }, 0, 0, 0, B), false, "over his head"); check.eq(BossRun.touch({ pos = { 0, -140, 0 }, r = 10 }, 0, 0, 0, B), true)
+	check.eq(BossRun.touch({ pos = { 0, 0, 300 }, from = { 0, 0, -300 }, line = true, r = 20 }, 0, 0, 0, B), false, "a line on the floor, under his knees")
+	-- in a fight: the same ring, his feet 90 cm up
+	local function hits(body, more)
+		local def = BossTest.def(); def.body = body
+		local pos = { 0, -90, 200 }
+		local o = { bytes = def.bdx, def = def, mode = "story", level = 49, fighters = { 1 }, rng = 7, pos = function() return pos[1], pos[2], pos[3] end,
+			world = Ring.world({ x = 0, y = 0, z = 0, r = 900 }), registry = BdxCall, log = function() end }
+		for k, v in pairs(more or {}) do o[k] = v end
+		local run = BossRun.new(o)
+		run.fight.attacks = { { handle = 1, flags = 0x101, atkp_row = 1930, sub = 0, shape = { pos = { 0, 0, 0 }, r = 600, r2 = 80 } } }
+		return #BossRun.hits(run)
+	end
+	check.eq(hits(nil), 1); check.eq(hits(B), 0)
+	check.eq(hits(B, { lies = function() return true end }), 1, "thrown down: his balls lie on the floor")
+end)
+
 check.run("attack_set_radius while a time runs, and a second attack_set_time, aim at the radii set last (KH2 reads +0x104 live)", function()
 	local run = wave_run({ [0] = "init", [1] = "main" }, { [1] = { 0, 0, 2000 } }, nil)
 	local vm, f = run.vm, BdxVM.f2b
@@ -502,4 +528,36 @@ check.run("Data Axel plan Task 20: with KH2's start scene he begins behind the m
 		def.start_at = nil
 		b = new().boss; check.eq(b.pos.x, 0); check.eq(b.pos.z, 0)
 	end
+end)
+
+check.run("D-BOSS-472: he stands in motion 0 before his script's first line (EXE): moving and with the parts it hides gone, also when it starts none", function()
+	local Draw = require("kh2sora.core.bossdraw")
+	local function first(def, init)
+		local code = { "init" }
+		for _, i in ipairs(init or {}) do code[#code + 1] = i end
+		for _, i in ipairs({ { "ret" }, "main", { "halt" }, { "b", "main" } }) do code[#code + 1] = i end
+		local run = BossRun.new({ bytes = A.asm(code, { triggers = { [0] = "init", [1] = "main" }, work = 64 }), def = def, mode = "data", level = 99,
+			fighters = { 1 }, rng = 7, pos = function() return 0, 0, 350 end, registry = BdxCall, world = Ring.world({ x = 0, y = 0, z = 0, r = 900 }) })
+		local out = {}
+		for i = 1, 100 do BossRun.frame(run); out[i] = Draw.now(run.boss) or false; BossRun.end_frame(run) end
+		return out, run
+	end
+	local function def(stands, slot) return { motions = { [slot or 0] = { len = 240, loop_top = 0 } }, motions_exact = true, stands = stands } end
+	local l, run = first(def(true))
+	check.eq(l[1] and l[1].slot, 0, "from the first frame"); check.eq(l[1].blend, 0); check.eq(l[1].speed, 1)
+	check.near(l[100].frame, 99, 1.01, "it runs on"); check.eq(run.boss.motion.n, 1, "started once")
+	check.eq(first(def(nil))[100], false, "whoever is not named (a small enemy): as he was")
+	check.eq(first(def(true, 5))[100], false, "no motion 0: none")
+end)
+
+check.run("D-BOSS-472: an event runs (1,34) as long as KH2's start scene; none without the scene, none for whoever is not named", function()
+	local function ran(len, stands)
+		local def = { motions = { [0] = { len = 240, loop_top = 0 } }, motions_exact = true, stands = stands, start = len and { len = len, shots = {} } or nil }
+		local run = BossRun.new({ bytes = A.asm({ "main", { "halt" }, { "b", "main" } }, { triggers = { [1] = "main" }, work = 64 }), def = def, mode = "data", level = 99,
+			fighters = { 1 }, rng = 7, pos = function() return 0, 0, 350 end, registry = BdxCall, world = Ring.world({ x = 0, y = 0, z = 0, r = 900 }) })
+		local n = run.ctx.event() and 1 or 0
+		for _ = 1, 400 do BossRun.frame(run); n = n + (run.ctx.event() and 1 or 0); BossRun.end_frame(run) end
+		return n
+	end
+	check.eq(ran(300, true), 300); check.eq(ran(nil, true), 0); check.eq(ran(300, nil), 0)
 end)

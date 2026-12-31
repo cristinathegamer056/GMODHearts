@@ -79,6 +79,23 @@ check.run("D-BOSS-80: Sora is down: KH2's blow from the front on the slow clock,
 	end
 end)
 
+check.run("D-BOSS-550: he floats with the claymore: his body is turned as the hold's own clock has him, like his place and what he carries; in every other hold as before (his own screen, another player's)", function()
+	for _, own in ipairs({ true, false }) do
+		for _, full in ipairs({ true, false }) do
+			hold, waits = nil, nil
+			local p = player(0)
+			me = own and p or player(0)
+			KH2Sora.BossHandsFull = function() return full end
+			KH2Sora.BossDrawnTime = function() return now end
+			p.yaw = 90 -- (the server is ahead)
+			hold = { slot = 252, seq = "saix_claymore_cap252", len = 120, t0 = now, at = Vector(10, 0, 5), yaw = 45 }
+			check.eq(frame(p).draw_yaw, full and 45 or nil)
+			hold.yaw = 60; check.eq(frame(p).draw_yaw, full and 60 or nil)
+		end
+	end
+	hold, KH2Sora.BossHandsFull = nil, nil
+end)
+
 check.run("held: as he was drawn until the boss is drawn there, then the hold at its place, then himself again", function()
 	for _, own in ipairs({ true, false }) do -- on his own screen, and on another player's
 		hold, waits = nil, nil
@@ -168,6 +185,70 @@ check.run("the hold's own facing turns the root, whatever way he looks by then",
 		end
 		hold = nil
 	end
+end)
+
+check.run("D-BOSS-604: in a boss's arrival and farewell he plays the motion the scene gives him, with its soft change; a model without it or a Drive form: not", function()
+	hold, waits = nil, nil
+	local p, has = player(Pack.mode_id("idle")), true
+	me = p
+	local real = p.LookupSequence
+	function p:LookupSequence(n) if n:find("^gs_scene") then return has and 7 or -1 end return real(self, n) end
+	KH2Sora.BossEndingPose = function() return { base = "gs_scene_guard", frame = 40, len = 160, blend = 10 } end
+	KH2Sora.GestureVariant = function(s, b) return s .. "_b" .. b end
+	local a = frame(p); check.eq(a.base, "gs_scene_guard"); check.eq(a.seq, "gs_scene_guard_b10"); check.eq(a.cycle, 0.25); check.eq(a.gesture, nil, "he holds the Keyblade")
+	has = false; check.eq(frame(p).base, "idle"); has = true
+	KH2Sora.BossEndingPose, KH2Sora.GestureVariant = nil, nil
+	check.eq(frame(p).base, "idle")
+	-- after it he begins anew: what he did as the boss was called (here: his guard) has no end to play any more
+	cv.kh2sora_feature_battlestance, cv.kh2sora_feature_recovery = 1, 1
+	local function after(scene)
+		local q = player(Pack.mode_id("guard")); me = q
+		for _ = 1, 20 do frame(q) end
+		q.mode = Pack.mode_id("idle")
+		if scene then KH2Sora.BossEndingPose = function() return { base = "gs_scene_guard", frame = 40, len = 160, blend = 10 } end; frame(q); KH2Sora.BossEndingPose = nil end
+		return frame(q).base
+	end
+	check.eq(after(false), "a010_27"); check.eq(after(true), "idle")
+end)
+
+check.run("D-BOSS-473: in KH2's start scene Sora stands in his battle idle from its frame 0 on, with the scene's own time: his face to the camera at 202 to 240; and on from there after it", function()
+	local Intro = require("kh2sora.core.bossintro")
+	hold, waits = nil, nil
+	KH2Sora.BossDrawnTime = function() return now end
+	cv.kh2sora_feature_battlestance, cv.kh2sora_feature_recovery = 1, 1
+	for _, own in ipairs({ true, false }) do
+		local near, seq = false, 1
+		KH2Sora.StanceMode = function() return near and 1 or 0 end
+		local p = player(Pack.mode_id("idle"))
+		p.GetKS_bmode, p.GetKS_mseq = function() return near and 1 or 0 end, function() return seq end
+		function p:GetNW2Float(k, d) return self.nw2[k] or d end
+		function p:GetNW2String(k, d) return self.nw2[k] or d end
+		me = own and p or player(0)
+		local from = now
+		local function go(to, f) while now < to do p.gfr = math.floor((now - from) * 60) + 77; f(frame(p)) end end
+		go(now + 0.5, function(a) check.eq(a.base, "idle", "before it: the field's") end)
+		local t0 = now + 1 / 144
+		p.nw2.kh2sora_introt, p.nw2.kh2sora_intro = t0, Intro.text(t0, 5, { 1, 2, 3 }, 90)
+		go(t0 + 5.7, function(a)
+			local g = (now - t0) * 60
+			if g > 40 then near = true end -- (the stance's own timer)
+			if g >= 0 then check.eq(a.base, "bidle", "GFR " .. g); check.near(a.frame, g % 300, 0.01, "GFR " .. g) end
+		end)
+		near = false; go(now + 0.05, function() end) -- (drawn a tick behind)
+		go(now + 0.1, function(a) check.eq(a.base ~= "bidle", true, "the enemy is gone: as ever") end)
+		-- he has moved in between: his own clock again
+		near, seq = true, 2; go(now + 1, function() end)
+		local a = frame(p); check.eq(math.abs(a.frame - (now - t0) * 60 % 300) > 3, true, "his own clock")
+		-- our own short shot (no place for him): nothing changes; empty hands: nothing either
+		near, seq, t0 = false, 3, now
+		p.nw2.kh2sora_introt, p.nw2.kh2sora_intro = t0, Intro.text(t0, 5)
+		go(now + 2, function(b) check.eq(b.base ~= "bidle", true) end)
+		p.nw2.kh2sora_intro = Intro.text(t0, 5, { 1, 2, 3 }, 90)
+		KH2Sora.EmptyHands = function() return true end; go(now + 0.2, function(b) check.eq(b.base, "idle", "empty hands") end); KH2Sora.EmptyHands = nil
+		p.mode = Pack.mode_id("run"); go(now + 0.2, function(b) check.eq(b.base ~= "bidle", true, "he runs") end)
+	end
+	KH2Sora.StanceMode = function() return 0 end
+	cv.kh2sora_feature_battlestance, cv.kh2sora_feature_recovery = nil, nil
 end)
 
 check.run("another model while the hold has him wide (a Drive ends): that one's own size after it", function()

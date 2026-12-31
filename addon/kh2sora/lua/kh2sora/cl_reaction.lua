@@ -57,10 +57,10 @@ local DY = 150 -- GUESS, KH cm, |height difference| (spec 6.2)
 local MSG_TIME = 2 -- GUESS, s, the "Duel!" start message (spec 6.4)
 local USE_REACH = 100 -- GUESS, GMod units from the eye: GMod's own +use reach is about 72-85 u; a little more is safe
 
-local PRIO = { boss_rc = 6, limit_react = 5, duel_invite = 4.6, tram_rc = 4.5, board_rc = 4.4, town_door = 4.3, duel_prompt = 3, duel_wait = 2, duel_msg = 1 }
+local PRIO = { boss_rc = 6, limit_react = 5, trin_break = 5, duel_invite = 4.6, tram_rc = 4.5, board_rc = 4.4, town_door = 4.3, duel_prompt = 3, duel_wait = 2, duel_msg = 1 }
 local HOP = 4.25 -- "Hop On" (action "board") under a door: a board left before it does not lock it, one step aside gives the board back ; Grind stays over it
 local LASTS = 0.5 -- dark for as long as his Drive Form lasts (entry.lasts): under all else, the offer of a duel, which works, and what only tells him something (duel_wait, duel_msg). Dark for a moment (a swing, a jump) it keeps its place, or a press for it would ask for a duel
-local DARK = { duel_invite = 3.9, tram_rc = 3.5, board_rc = 3.4 }
+local DARK = { boss_rc = 4.9, duel_invite = 3.9, tram_rc = 3.5, board_rc = 3.4 }
 local HURT = { flinch = true, airflinch = true, blow = true, blowland = true } -- core/loco.lua HURT
 
 local cvDebug = GetConVar("kh2sora_debug_duel")
@@ -171,6 +171,7 @@ local function promptTarget(ply)
 	if not KH2Sora.DuelOn() then return nil, "off" end
 	if not fitFor(ply) then return nil, "me" end
 	if hurt(ply) then return nil, "hurt" end
+	if KH2Sora.TrinityRuns and KH2Sora.TrinityRuns() then return nil, "limit" end -- (Triangle is Break's: one press too early would ask a friend beside him)
 	if KH2Sora.BoardMode and KH2Sora.BoardMode(ply) then return nil, "board" end -- (no duel is begun from the skateboard)
 	if IsValid(ply:GetNW2Entity("kh2sora_duel_out", NULL)) then return nil, "out" end
 	local pos = ply:GetPos()

@@ -179,6 +179,7 @@ class Case(unittest.TestCase):
         numbers["pc"].update(peak_gb=14.6, stays_gb=14.3, addon_gb=1.4)
         numbers["disc"].update(peak_gb=5.3, stays_gb=5.3, addon_gb=0.8)
         numbers["margin"], numbers["minutes"]["whole"] = 1.14, "50 to 65"
+        numbers["minutes"]["step2"], numbers["shares"]["pc"] = "25 to 45", [19, 11, 8, 11, 1.5, 2.5]   # (fixed here: the real ones change with every measured version)
         put(os.path.join(self.repo, "tools", "setup-numbers.json"), json.dumps(numbers))
         for f in ("ident.py", "iso.py"):
             put(os.path.join(self.repo, "builder", "ps2", f), get(REPO, "builder", "ps2", f))

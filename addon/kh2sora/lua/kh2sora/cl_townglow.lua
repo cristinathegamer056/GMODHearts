@@ -15,13 +15,16 @@
 -- Only in the screen's own whole picture: not in mirrors, water, cameras, a view in a corner. Not while a boss's arena is on this screen, its fades included
 -- (ArenaDraw stands from one Think to another. Not ArenaCovers: that is true only while the map is drawn, never at the sky and never at the end of the picture).
 -- The small pictures' size follows the screen; what is in them is made anew in every picture, so Alt+Tab or a reset of the graphics costs nothing.
+--   KH2Sora.GlowRoom(mark) -> bool       a boss's room (cl_arena.lua, D-BOSS-504), at the end of its picture: the same glow for what mark() draws there (true: there was something),
+--                                         under the stencil. No town is needed; false = switched off, or it does not work here
 -- Setting: kh2sora_town_glow 1 = KH2's glow, 0 = the sky evenly brighter, which is faster (this client only)
+-- Log: "ARENA glow size=" at a room's first picture, "ARENA glow off: <why>": none until the screen has another size
 -- Log: "TOWN glow size= lamps=" at its first picture, "TOWN glow off: <why>: the sky is made evenly brighter": until the town is built again
 -- kh2sora_debug_fx_cost 1: once a second "TOWN glow mean= max= ms" (the processor's time)
 local Glow, Arena = include("kh2sora/core/townglow.lua"), include("kh2sora/core/arena.lua")
 assert(Glow and Arena, "kh2sora: a core file of cl_townglow.lua did not load")
 
-local cv = CreateClientConVar("kh2sora_town_glow", "1", true, false, "On the map gm_twilight_town: 1 = the sky and the lamps glow as in KH2, 0 = the sky is only made brighter, which is faster (this client only)", 0, 1)
+local cv = CreateClientConVar("kh2sora_town_glow", "1", true, false, "1 = the sky and the lamps of gm_twilight_town, and what shines in some boss rooms, glow as in KH2, 0 = the sky is only made brighter, which is faster (this client only)", 0, 1)
 local HOOK = "kh2sora_townglow"
 local PLACE, TURN, CORNER = 32, 4096, 9 -- builder/gmod/towndata.py
 local PIECE = 400 -- corners between two looks at the clock
@@ -58,7 +61,7 @@ local function pictures(w, h)
 	local sw, sh = Glow.size(w, h)
 	if not sw then error("the screen is too small", 0) end
 	local id = sw .. "x" .. sh
-	local s = { w = sw, h = sh, page = {}, soft = {} }
+	local s = { w = sw, h = sh, of = w .. "x" .. h, page = {}, soft = {} }
 	for i, n in ipairs({ "a", "b" }) do
 		local rt = GetRenderTargetEx("kh2sora_townglow_" .. n .. "_" .. id, sw, sh, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_NONE, FLAGS, 0, IMAGE_FORMAT_BGRA8888)
 		if not rt or rt:IsError() or rt:Width() ~= sw or rt:Height() ~= sh then error("no picture of " .. id, 0) end
@@ -121,7 +124,7 @@ local function step(from, move)
 end
 
 local function lit(o) return o ~= nil and o.has and #o.lamps > 0 end
-local function mark()
+local function marks(what) -- what() draws, and only the stencil gets it -> its answer
 	render.ClearStencil()
 	render.SetStencilEnable(true)
 	render.SetStencilWriteMask(255)
@@ -133,6 +136,12 @@ local function mark()
 	render.SetStencilZFailOperation(STENCIL_KEEP)
 	render.OverrideBlend(true, BLEND_ZERO, BLEND_ONE, BLENDFUNC_ADD) -- only the marks
 	render.OverrideDepthEnable(true, false)
+	local some = what()
+	render.OverrideDepthEnable(false)
+	render.OverrideBlend(false)
+	return some
+end
+local function town()
 	if skied and KH2Sora.TownSkyMark then
 		KH2Sora.TownSkyMark(false) -- what is seen of the sky
 		render.SetStencilCompareFunction(STENCIL_EQUAL)
@@ -162,13 +171,15 @@ local function mark()
 		end
 		leave()
 	end
-	render.OverrideDepthEnable(false)
-	render.OverrideBlend(false)
+	return true
 end
 
-local function paint()
+local function paint(what)
 	render.CopyRenderTargetToTexture(render.GetScreenEffectTexture(0))
-	mark()
+	if not marks(what) then
+		render.SetStencilEnable(false)
+		return
+	end
 	-- all else black, taken as it is; then the screen gets back what it had
 	lent = true
 	render.SetStencilCompareFunction(STENCIL_NOTEQUAL)
@@ -194,13 +205,11 @@ end
 
 local function wanted() return on and (got.has or lit(more)) and not failed and cv:GetBool() and KH2Sora.ArenaDraw == nil and ours() end
 
-local function draw()
-	if not waits or not ours() then return end
-	waits, missed = false, 0
-	local t0, tone, fog = SysTime(), render.GetToneMappingScaleLinear(), render.GetFogMode()
+local function whole(what) -- the glow, and whatever goes wrong the engine as it was -> did it work, why not
+	local fog = render.GetFogMode()
 	render.SetToneMappingScaleLinear(ONE)
 	render.FogMode(MATERIAL_FOG_NONE)
-	local ok, err = pcall(paint)
+	local ok, err = pcall(paint, what)
 	if not ok then
 		if KH2Sora.TownSkyBack then KH2Sora.TownSkyBack() end
 		while #open > 0 do leave() end
@@ -216,9 +225,18 @@ local function draw()
 	render.SetStencilCompareFunction(STENCIL_ALWAYS)
 	render.SetStencilPassOperation(STENCIL_KEEP)
 	render.SetStencilReferenceValue(0)
-	skied = false
 	render.FogMode(fog)
-	render.SetToneMappingScaleLinear(tone)
+	-- it stays 1: by PostDrawEffects the engine draws without the map's exposure, but its Get still names that (measured: 2 in Saix's room, up to 5.9 in Xigbar's).
+	-- That put back made the HUD so many times too bright, and the gun scope white
+	return ok, err
+end
+
+local function draw()
+	if not waits or not ours() then return end
+	waits, missed = false, 0
+	local t0 = SysTime()
+	local ok, err = whole(town)
+	skied = false
 	if not ok then return broken("error: " .. tostring(err)) end
 	if not told then
 		told = true
@@ -235,7 +253,7 @@ local function draw()
 end
 
 local function ready()
-	if set then return true end
+	if set and set.of == wide .. "x" .. high then return true end
 	local ok, r = pcall(pictures, wide, high)
 	if not ok then
 		broken(r)
@@ -266,6 +284,36 @@ end
 function KH2Sora.TownGlowTown()
 	if waits or not got or not (lit(got) or lit(more)) or not wanted() or not ready() then return end
 	waits, skied = true, false
+end
+
+local room = {} -- of = the screen's size at the last look, bad = it did not work there, told
+function KH2Sora.GlowRoom(what)
+	if not cv:GetBool() or render.GetRenderTarget() then return false end
+	local w, h = ScrW(), ScrH()
+	local of = w .. "x" .. h
+	if room.of ~= of then room = { of = of } end
+	if room.bad then return false end
+	local ok, err = true, nil
+	if not set or set.of ~= of then
+		ok, err = pcall(pictures, w, h)
+		if ok then set = err end
+	end
+	if ok then ok, err = whole(function()
+		cam.Start3D(EyePos(), EyeAngles()) -- (the end of a picture may have a flat camera)
+		enter("cam")
+		local some = what()
+		render.SetToneMappingScaleLinear(ONE) -- (a figure's own drawing may have put the map's back)
+		leave()
+		return some
+	end) end
+	if not ok then
+		room.bad = true
+		log("ARENA glow off: %s", tostring(err))
+	elseif not room.told then
+		room.told = true
+		log("ARENA glow size=%dx%d", set.w, set.h)
+	end
+	return ok
 end
 
 -- ------------------------------------------------------------------ when

@@ -1,0 +1,95 @@
+"""Gestures for Garry's Mod (addon core/gesture.lua): <bake>/out/gestures (step `gestures`, builder/gesture) ->
+
+  load()     the sequences gs_<id>[_in | _loop | _out] of Sora's own body models, and the table below. The Roxas skin and the world costumes play the body's; no Drive Form
+  write()    gen/gestures.lua  { [id] = { parts = { { seq =, len =, loop = }, .. }, blend_in = GFR, blend_out = GFR } }
+               len    GFR, the sequence's whole length       loop   the GFR it goes back to at its end | false: the next part, or the gesture is over
+               A motion with its loop point in the middle is cut there: _in, then _loop from 0. Where KH2 lets him stand still in the last pose, loop = len - 1
+               (never len: nobody has to divide by 0). `out` (breath, crouch) is his way back to standing: only for who ends the gesture in peace
+  halved()   KH2 stores these motions at 30 frames a second: every second pose goes into the model (qc.py says fps 30), Source fills in between as it does anyway
+
+They are not moved to his place: all 17 begin on the scene's own middle, where he stands (DATA: the standing ones in the very pose of his field idle).
+Two more of them are no gestures (roster.SCENE): sequences alone, no row of the table.
+Optional: a bake without them = one line, no table, no row in the menu; a gesture without all of its motions is left out, one WARNING for all of these.
+"""
+import json
+import os
+import struct
+
+from gesture import roster
+
+from . import huddata, skrp
+
+
+def path(bake, name):
+    return os.path.join(bake, "out", "gestures", name)
+
+
+def _parts(gid, g, rows):
+    """[(sequence, the file, its first pose, its last, loop)]; ValueError: a file is missing or ends in another way than KH2's"""
+    out = []
+    for part, f in g["files"]:
+        if f not in rows:
+            raise ValueError(f"no {f}")
+        n, back, how = rows[f]["frames"], rows[f]["back"], roster.HOW.get(f)
+        if not {"point": 0 < back < n, "whole": back == 0}.get(how, back == n):
+            raise ValueError(f"{f} goes back to {back} of {n}")
+        name = roster.PREFIX + gid + (f"_{part}" if part else "")
+        if how == "point":
+            out += [(name + "_in", f, 0, back, False), (name + "_loop", f, back, n, 0)]
+        else:
+            out.append((name, f, 0, n, {"whole": 0, "stay": n - 1}.get(how, False)))
+    return out
+
+
+def load(bake, n_bones, log=print):
+    """({sequence: (GFR + 1, n_bones, 4, 4) column-form model matrices}, {id: its row of the table}) | ({}, {})"""
+    p, seqs, table, bad = path(bake, "pose.bin"), {}, {}, {}
+    if not os.path.isfile(p):
+        log("gestures: none in this bake")
+        return {}, {}
+    try:
+        with open(path(bake, "motions.json"), encoding="ascii") as f:
+            t = json.load(f)
+        if t.get("v") != 1:
+            raise ValueError("motions.json of another version")
+        rows, pose = t["motions"], skrp.Pose(p)
+        if pose.n_bones != n_bones:
+            raise ValueError(f"{pose.n_bones} bones, Sora's pose {n_bones}")
+        wrong = [f for f, r in rows.items() if pose.dir.get(r["slot"], (0,))[0] != r["frames"] + 1]
+        if wrong:
+            raise ValueError(f"{', '.join(wrong)}: not posed or of another length")
+        for gid, g in roster.GESTURES.items():
+            try:
+                parts = _parts(gid, g, rows)
+            except ValueError as e:
+                bad[gid] = e
+                continue
+            seqs.update({n: pose.slot(rows[f]["slot"])[a:b + 1] for n, f, a, b, _loop in parts})
+            table[gid] = {"parts": [[n, b - a, loop] for n, _f, a, b, loop in parts], "blend_in": g["blend_in"], "blend_out": g["blend_out"]}
+        for n, f in roster.SCENE.items():   # no gesture: his scenes with the Organization (only the sequence)
+            if f in rows:
+                seqs[n] = pose.slot(rows[f]["slot"])[:rows[f]["frames"] + 1]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, struct.error, IndexError) as e:   # cut off or damaged: never the whole convert
+        log(f"WARNING gestures: {p}: {e}: none in this build")
+        return {}, {}
+    if bad:
+        log(f"WARNING gestures: left out: {', '.join(bad)} ({'; '.join(map(str, bad.values()))})")
+    log(f"gestures: {len(table)}, {len(seqs)} sequences, {sum(map(len, seqs.values()))} poses")
+    return seqs, table
+
+
+def halved(frames):
+    return frames[::2]
+
+
+def write(table, gen, log=print):
+    """gen/gestures.lua; without a gesture an earlier convert's goes"""
+    p = os.path.join(gen, "gestures.lua")
+    if not table:
+        if os.path.isfile(p):
+            os.remove(p)
+        return
+    rows = {k: {**g, "parts": [dict(zip(("seq", "len", "loop"), part)) for part in g["parts"]]} for k, g in table.items()}   # (core/gesture.lua reads them by name)
+    with open(p, "w", encoding="ascii", newline="\n") as f:
+        f.write("-- GENERATED by builder/gmod/gestures.py from the player's own KH2: KH2-derived, never commit.\nreturn %s\n" % huddata.lua(rows))
+    log(f"gestures: {' '.join(table)} -> {p}")

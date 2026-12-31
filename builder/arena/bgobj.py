@@ -12,7 +12,7 @@ What is not known is a ValueError: the caller leaves that thing out.
 
 A place: EXE reads a row as 9f 5i 12f, EXE use it: place, turn, size; then model, the group (it stands in the area while the
   bit of that number is set in the same mask that shows the drawing groups, town/areas.py; 0 is always set, DATA), the motion (-1 none), the frame of 1/30 s it
-  starts at, two bits (`look`): 1 = its shadow's height, not used here; 2 = it has the area's colour that a figure at its place would have (EXE). x, y DOWN, z: a model's own y is UP and its z the other way round (DATA map/tt05.map: only so do
+  starts at, two bits (`look`): 1 = Sora is seen through it when it stands before him (EXE; larxeneroom.py spots); 2 = it has the area's colour that a figure at its place would have (EXE). x, y DOWN, z: a model's own y is UP and its z the other way round (DATA map/tt05.map: only so do
   the cloths hang at their poles; map/tt04.map: and the trains stand on their rails all the way, their motion once on top of the place).
 The motion runs round: its length is taken off when it is over, whatever the motion's own head says about its end (EXE).
 A bone: size, then turned about x, y, z, then moved, then its parent (as Sora's: sorabuild/cs/sorabake).

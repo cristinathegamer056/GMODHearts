@@ -56,7 +56,8 @@ return function(W, G, V)
 	S.w, S.h = 1920, 1080
 	G.ScrW, G.ScrH = function() return S.w end, function() return S.h end
 	G.surface = { CreateFont = function() end, SetDrawColor = function(r, g, b, a) assert(r == g and g == b and (r == 0 or r == 255)) S.ink, S.bright = a, r == 255 end,
-		DrawRect = function(x, y, w, h) assert(x == 0 and y == 0 and w == S.w and h == S.h) if S.bright then S.white, S.dark = S.ink, S.dark * (1 - S.ink / 255) else S.dark = S.ink end end }
+		DrawRect = function(x, y, w, h) assert(x == 0 and y == 0 and w == S.w and h == S.h) if S.bright then S.white, S.dark = S.ink, S.dark * (1 - S.ink / 255) else S.dark = S.ink end end, SetMaterial = function() end }
+	G.surface.DrawTexturedRect = G.surface.DrawRect -- (cl_white.lua draws its rectangle with a material: D-BOSS-476)
 	G.draw = { SimpleTextOutlined = function(t) S.text[#S.text + 1] = t end }
 	for k, v in pairs({ MATERIAL_FOG_NONE = 0, MATERIAL_FOG_LINEAR = 1, MATERIAL_TRIANGLES = 2, STUDIO_TRANSPARENCY = 0x80000000, TEXT_ALIGN_CENTER = 1 }) do G[k] = v end
 

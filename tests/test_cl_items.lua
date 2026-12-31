@@ -55,6 +55,7 @@ KH2Sora.Pad.Read = function() return Gate.pad(KH2Sora.PadGate, KH2Sora.Pad.ReadR
 local function nop() end
 KH2Sora.SetDraw = { begin = nop, backdrop = nop, plate = function(_, _, t) drawn[#drawn + 1] = t end, glove = nop, mickey = nop, pill = nop, rect = nop, frame = nop, inside = {},
 	say = function(_, _, t) assert(type(t) == "string") drawn[#drawn + 1] = t end, fit = function(t) return t end, wrap = function(t) return { t } end, width = function(t) return #t * 20 end }
+_G.Vector = _G.Vector or function(x, y, z) return { x = x, y = y, z = z, SetUnpacked = function(s, a, b, c) s.x, s.y, s.z = a, b, c end } end
 dofile("addon/kh2sora/lua/kh2sora/cl_items.lua")
 local S, think = KH2Sora, function() hooks["Think/kh2sora_items"]() end
 
@@ -86,6 +87,17 @@ check.run("test_cl_items_rows", function()
 	fresh(); me.ground = false; r, why = S.ItemRows(); check.eq(why, nil, "the page opens in the air"); check.eq(r[1].state, 5)
 	check.eq(select(3, S.ItemRows()), true, "state 1"); me.ground = nil; check.eq(select(3, S.ItemRows()), false)
 	cv.kh2sora_feature_items = 0; check.eq(S.ItemRows(), nil)
+end)
+check.run("D-BOSS-583: held by a boss's script in the air (Xaldin's Jump): the row is dim until he is on the floor again", function()
+	fresh()
+	local z, cap, get = 0, 0, me.GetNW2Int
+	me.GetNW2Int = function(s, k, d) if k == "kh2sora_cap" then return cap end return get and get(s, k, d) or d end
+	S.BossHold = function() return { at = { x = 5, y = 6, z = z } } end
+	S.MapLine = function(a) check.eq(a.start.x, 5) return { Hit = a.start.z >= 0 and a.endpos.z <= 0 } end
+	local function dim() return select(3, S.ItemRows()) end
+	z = 300; check.eq(dim(), false, "nobody holds him: his own motion says it")
+	cap = 252; check.eq(dim(), true); z = 4; check.eq(dim(), false, "a step"); z = 30; check.eq(dim(), true); cap = 0; check.eq(dim(), false)
+	me.GetNW2Int, S.BossHold, S.MapLine = get, nil, nil
 end)
 check.run("test_cl_items_pick", function()
 	fresh()

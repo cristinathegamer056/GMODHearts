@@ -521,6 +521,49 @@ check.run("the turn behind him goes by where he faces, not by the way he moves (
 	me.pos, me.GetVelocity, cvs.kh2sora_camera_auto, KH2Sora.Pad, KH2Sora.FaceYaw = at, vel, auto, nil, nil
 end)
 
+-- D-BOSS-609. EXE: the field camera turns behind the object's own direction (+0x60 / +0x68), held or not. His script lets him float by his stick, read against this very camera
+check.run("Saix's claymore: the camera turns behind where he floats, not behind where he looked before he took it; round and round at one speed; any other hold as before", function()
+	local at, vel, auto = me.pos, me.GetVelocity, cvs.kh2sora_camera_auto
+	cvs.kh2sora_camera_auto = "1"
+	local lx, ly, btn = 0, -1, 0
+	KH2Sora.Pad = { BTN = { R3 = 1 }, Read = function() return { lx = lx, ly = -ly, rx = 0, ry = 0, r2 = 0, buttons = btn } end }
+	me.GetVelocity = function() return Vector(0, 0, 0) end
+	local face, float
+	local function anew()
+		KH2Sora.FaceYaw, KH2Sora.BossFloatYaw = function() return 0 end, function() return float and face or nil end
+		KH2Sora.BossViewOn, KH2Sora.BossHoldView, KH2Sora.DrawYaw = function() return true end, function() return true end, function() return 0 end
+		view(); KH2Sora.BossViewOn, KH2Sora.BossHoldView, KH2Sora.DrawYaw = nil, nil, nil
+		for _ = 1, 3 do view() end
+		KH2Sora.FaceYaw, face = function() return nil end, 0 -- held: his own mover does not have him
+	end
+	local function delta(a, b) return (b - a + 180) % 360 - 180 end
+	-- n frames of the float: he turns to where the stick points in the picture of `late` frames ago (the way to the server and back), 30 cm a frame
+	local function go(n, late)
+		local seen, v, turned = {}, view(), 0
+		for i = 1, n do
+			seen[#seen + 1] = v.angles.y
+			local want = seen[math.max(1, #seen - late)] + math.deg(math.atan2(-lx, -ly))
+			face = face + math.max(-8, math.min(8, delta(face, want)))
+			local r = math.rad(face); me.pos = me.pos + Vector(math.cos(r) * 11.8, math.sin(r) * 11.8, 0)
+			local was = v.angles.y; v = view(); seen.last = delta(was, v.angles.y); turned = turned + seen.last
+			seen.most = math.max(seen.most or 0, i > 60 and math.abs(seen.last - (seen.before or seen.last)) or 0); seen.before = seen.last
+		end
+		return turned, seen
+	end
+	float = true
+	for _, late in ipairs({ 0, 6, 12 }) do
+		anew(); lx, ly = 1, 0; local t, s = go(240, late)
+		check.eq(t < -60, true, "to the right, as he goes: " .. t); check.eq(s.last < -0.1, true, "and on: " .. s.last); check.eq(s.most < 0.2, true, "evenly, no swinging: " .. s.most)
+		lx = -1; anew(); check.near(go(240, late), -t, 2, "to the left the same")
+		lx, ly = 0, -1; anew(); check.near(go(120, late), 0, 0.5, "straight ahead: it stands")
+	end
+	anew(); face = 90; btn = 1; lx, ly = 0, -1; view(); btn = 0; for _ = 1, 120 do view() end
+	check.near(delta(view().angles.y, 90), 0, 3, "R3: behind him as he looks now")
+	-- any other hold: as before
+	float = false; anew(); lx, ly = 1, 0; local _, s = go(240, 6); check.near(s.last, 0, 0.01, "it does not turn: behind where he looked (what is seen of his way is its spring)")
+	me.pos, me.GetVelocity, cvs.kh2sora_camera_auto, KH2Sora.Pad, KH2Sora.FaceYaw, KH2Sora.BossFloatYaw = at, vel, auto, nil, nil, nil
+end)
+
 check.run("R3 just before a lock-on: the turn behind Sora goes on in the lock-on camera (EXE: the same +0x5C / +0x60)", function()
 	local target = { OBBCenter = function() return Vector(0, 0, 36) end, LocalToWorld = function() local v = me.pos + Vector(0, 150, 36); v.ToScreen = function() return { x = 0, y = 0 } end; return v end }
 	KH2Sora.HasKeyblade = function() return false end
@@ -599,7 +642,7 @@ check.run("watch with a lock-on: he is looked at himself, not the point between;
 	end)
 end)
 
-check.run("camera_reset: once behind Sora at KH2's distance, as R3; one that comes in a watch waits for its end", function()
+check.run("camera_reset: once behind Sora at KH2's distance, at once (D-BOSS-495); one that comes in a watch waits for its end", function()
 	watching(function(set)
 		local due = false
 		KH2Sora.BossCamReset = function() local d = due; due = false; return d end
@@ -611,8 +654,9 @@ check.run("camera_reset: once behind Sora at KH2's distance, as R3; one that com
 		for _ = 1, 60 do v = view() end
 		check.eq(math.abs(v.angles.y) > 30, true, "turned away by the stick: " .. v.angles.y)
 		due = true
-		for _ = 1, 120 do v = view() end
-		check.near(v.angles.y, 0, 1, "behind him again")
+		v = view()
+		check.near(v.angles.y, 0, 0.5, "behind him again, in the first picture")
+		for _ = 1, 120 do v = view() check.near(v.angles.y, 0, 0.5) end
 		check.near(math.sqrt(v.origin.x ^ 2 + v.origin.y ^ 2) * 2.54, 420, 2)
 		set(Vector(0, 300, 40)); for _ = 1, 120 do view() end
 		due = true
@@ -623,6 +667,25 @@ check.run("camera_reset: once behind Sora at KH2's distance, as R3; one that com
 		KH2Sora.BossCamReset = nil
 	end)
 	KH2Sora.BossCamReset = nil
+end)
+
+check.run("camera_warp: the picture jumps with him, field camera and lock-on; without it, it follows", function()
+	watching(function(set)
+		local due = false
+		KH2Sora.BossCamWarp = function() local d = due; due = false; return d end
+		for _ = 1, 60 do view() end
+		local v = view()
+		local was = v.origin.x
+		me.pos = me.pos + Vector(1500, 0, 0)
+		v = view(); check.eq(v.origin.x - was < 1200, true, "it follows: " .. v.origin.x - was)
+		for _ = 1, 400 do v = view() end
+		was = v.origin.x
+		me.pos = me.pos - Vector(1500, 0, 0)
+		due = true
+		v = view(); check.near(v.origin.x, was - 1500, 3, "there at once")
+		KH2Sora.BossCamWarp = nil
+	end)
+	KH2Sora.BossCamWarp = nil
 end)
 
 check.run("watch with a gun out: the shoulder camera waits, as with a lock-on", function()
@@ -768,7 +831,7 @@ end)
 
 -- the two files together, with exactly what sv_boss.lua sends: a watched hold's end, and a camera_reset in the middle of one. Before the fix of 2026-12-23
 -- the side view of D-BOSS-21 came for a moment and the field camera started anew: a cut
-check.run("the real cl_boss.lua and this camera: a watched hold begins, ends or is reset without a cut", function()
+check.run("the real cl_boss.lua and this camera: a watched hold begins, ends or is reset without a cut but KH2's own (camera_reset: one, straight to behind Sora)", function()
 	local ct, nw2 = 500, {}
 	local keep = { CurTime = _G.CurTime, FrameTime = _G.FrameTime, CreateClientConVar = _G.CreateClientConVar }
 	_G.CurTime = function() return ct end
@@ -788,7 +851,7 @@ check.run("the real cl_boss.lua and this camera: a watched hold begins, ends or 
 		for _, how in ipairs({ "end", "reset" }) do
 			nw2 = {}
 			me.pos = Vector(0, 0, 0); me.alive = false; view(); me.alive = true
-			local t0, last, on = ct + 1, nil, 0
+			local t0, last, on, cuts = ct + 1, nil, 0, 0
 			for i = 1, 420 do
 				ct = ct + 1 / 60
 				if ct >= t0 and not nw2.kh2sora_cap then
@@ -799,11 +862,13 @@ check.run("the real cl_boss.lua and this camera: a watched hold begins, ends or 
 				elseif i == 250 then nw2.kh2sora_watch, nw2.kh2sora_camreset = 0, ct end
 				local v = view()
 				check.eq(v ~= nil, true, how .. " " .. i .. ": the KH2 camera has the screen all the time")
-				if last then check.eq(v.origin:Distance(last.origin) < 25, true, ("%s, frame %d: a step of %.0f"):format(how, i, v.origin:Distance(last.origin))) end
+				if last and how == "reset" and i >= 250 and i < 260 and v.origin:Distance(last.origin) >= 25 then cuts = cuts + 1; check.near(v.angles.y, 0, 0.5, "behind Sora at once")
+				elseif last then check.eq(v.origin:Distance(last.origin) < 25, true, ("%s, frame %d: a step of %.0f"):format(how, i, v.origin:Distance(last.origin))) end
 				last = v
 				if i == 249 then on = off(v, boss:WorldSpaceCenter()) end
 			end
 			check.eq(on < 1, true, "it was on him: " .. on)
+			check.eq(cuts, how == "reset" and 1 or 0)
 			if how == "reset" then check.near(last.angles.y, 0, 1, "behind Sora, he is still held") else check.eq(off(last, boss:WorldSpaceCenter()) > 5, true, "off him again") end
 		end
 	end)
@@ -927,4 +992,101 @@ check.run("a square room's camera wall: 5 cm before it, by the way the room lies
 		local most, step = round(902)
 		check.eq(most <= U(500.6), true, "the eye at " .. most .. " of " .. U(495) .. " (in a corner the other wall may be nearer than 5 cm, as in KH2)"); check.eq(most > U(480), true); check.eq(step < 20, true, "no jump: " .. step)
 	end)
+end)
+
+-- D-BOSS-505: over a low wall (Xaldin's bridge, the rail round Saix's pit) KH2's two wall tests a frame keep the eye nearer than one
+check.run("Sora at a low wall, locked on: the eye goes out over it no farther than KH2's", function()
+	local Ring, U = require("kh2sora.core.ring"), require("kh2sora.core.units").khcm_to_u
+	local function box(l) return { { l, 2500 }, { l, -2500 }, { -l, -2500 }, { -l, 2500 } } end
+	local text = Ring.plan_text(0, { line = box(750), camera = { low = box(750), high = box(1400), from = 160 } })
+	local boss = { GetRingEdge = function() return text end, GetRingYaw = function() return 0 end }
+	roomed(function(put, lock)
+		lock(true)
+		KH2Sora.BossCenter = function() return Vector(0, U(-300), U(120)) end
+		me.pos = Vector(0, U(679), 0)
+		put({ ent = boss, x = 0, y = 0, z = 0, r = 900, cam = 2000 })
+		local v
+		for _ = 1, 600 do v = view() end
+		local out = v.origin.y / U(1)
+		check.eq(out > 800 and out < 960, true, "the eye's distance from the middle (KH2's mesh by its rule: 937 cm): " .. out)
+	end)
+end)
+
+-- D-BOSS-515: Xigbar's walls lean: where his room is drawn the camera meets KH2's own faces (left, up, ahead; cm), each from its open side
+check.run("a room whose walls lean: the eye ends 5 cm before the face where the line meets it, low farther out than high; the shape's own faces count too", function()
+	local Ring, U = require("kh2sora.core.ring"), require("kh2sora.core.units").khcm_to_u
+	local lean = { { -2000, 0, 900, -2000, 1000, 400, 2000, 1000, 400, 2000, 0, 900 } } -- ahead: 9 m at the floor, 4 m ten metres up; it looks back
+	local ring = Ring.dress({ x = 10, y = 20, z = 5 }, Ring.shape((function() local t = {} for k = 1, 72 do t[k] = 2000 end return t end)()), 90, 0)
+	local F = Ring.faces(lean)
+	local s = math.sqrt(1.25) -- (its normal: back 1, down 0.5)
+	local function at(up) return Ring.eye_faces(ring, { F }, 10, 20, 5 + U(up), 10, 20 + U(2000), 5 + U(up)) end
+	for _, up in ipairs({ 100, 600 }) do
+		local x, y, z = at(up)
+		check.near(x, 10, 0.01); check.near(y, 20 + U(900 - up / 2 - 5 / s), 0.01); check.near(z, 5 + U(up - 2.5 / s), 0.01)
+	end
+	check.eq(at(1100), nil, "over it"); check.eq(Ring.eye_faces(ring, { F }, 10, 20 + U(2000), 50, 10, 20, 50), nil, "from behind it is open")
+	local floor = Ring.faces({ { -500, 0, -500, -500, 0, 500, 500, 0, 500, 500, 0, -500 } })
+	local _, _, z = Ring.eye_faces(ring, { F, floor }, 10, 20, 5 + U(100), 10, 20, 5 - U(100)); check.near(z, 5 + U(5), 0.01)
+	for _, bad in ipairs({ {}, { { 1, 2, 3, 4, 5, 6 } }, { { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 } }, { { 0, 0, 0, 0, 0, 1, 0, 0, 2 } }, { { 0, 0, 0, 0, 1, 0, "x", 0, 0 } }, 5 }) do check.eq(Ring.faces(bad), nil) end
+
+	local far = {} for k = 1, 72 do far[k] = 700 end
+	local text = Ring.edge_text(90, far, far)
+	local boss = { GetRingEdge = function() return text end, GetRingYaw = function() return 0 end }
+	roomed(function(put, lock)
+		local there
+		KH2Sora.ArenaMesh = function(e, n) check.eq(e, boss) check.eq(n or 0, 0) if there then return there, {} end end
+		lock(true)
+		KH2Sora.BossCenter = function() return Vector(U(-600), 0, 40) end
+		me.pos = Vector(U(600), 0, 0)
+		put({ ent = boss, x = 0, y = 0, z = 0, r = 900, cam = 2000 })
+		local v
+		for _ = 1, 400 do v = view() end
+		check.near(v.origin.x, U(695), 1, "no such room on the screen: the line")
+		there = lean
+		for _ = 1, 400 do v = view() end
+		local up = v.origin.z / U(1)
+		check.near(v.origin.x / U(1), 900 - up / 2 - 5 * s, 1.5, "at the leaning face")
+	end)
+	KH2Sora.ArenaMesh = nil
+end)
+
+-- D-BOSS-496: what stands in a room by itself (Xaldin's statues) holds the camera too, while that room is drawn
+check.run("a statue behind Sora: the eye stays before it, from its side and from above; no room drawn: no statue", function()
+	local Ring, U = require("kh2sora.core.ring"), require("kh2sora.core.units").khcm_to_u
+	local far = {} for k = 1, 72 do far[k] = 1400 end
+	local text = Ring.edge_text(90, far, far)
+	local boss = { GetRingEdge = function() return text end, GetRingYaw = function() return 0 end }
+	-- left of the middle, 2 m to 4 m: x = ahead, y = left
+	local list = { { 620, 200, -150, 400, -150, 400, 150, 200, 150 } }
+	roomed(function(put, lock)
+		local there
+		KH2Sora.ArenaBodies = function(e) check.eq(e, boss) return there end
+		lock(true)
+		KH2Sora.BossCenter = function() return Vector(0, U(-600), 40) end
+		me.pos = Vector(0, 0, 0)
+		put({ ent = boss, x = 0, y = 0, z = 0, r = 900, cam = 2000 })
+		local v
+		for _ = 1, 400 do v = view() end
+		check.eq(v.origin.y > U(200), true, "without: " .. v.origin.y)
+		there = list
+		for _ = 1, 100 do v = view() end
+		check.eq(v.origin.y < U(196) and v.origin.y > U(150), true, "with: " .. v.origin.y)
+		-- D-BOSS-600: KH2's own faces have the statue in them, as it leans; the upright one of a build without them is not asked then
+		KH2Sora.ArenaMesh = function() return { { -900, 0, 9000, 900, 0, 9000, 900, 500, 9000, -900, 500, 9000 } } end
+		for _ = 1, 400 do v = view() end
+		check.eq(v.origin.y > U(200), true, "KH2's faces alone: " .. v.origin.y)
+		KH2Sora.ArenaMesh = nil
+	end)
+	KH2Sora.ArenaBodies = nil
+	local ring = Ring.dress({ x = 10, y = 20, z = 5 }, Ring.shape(far), 90, 0)
+	local B = Ring.bodies(list)
+	check.eq(Ring.eye_bodies(ring, B, 10, 20, 50, 10, 20 + U(500), 50), nil, "that way is ahead: free")
+	local x, y, z = Ring.eye_bodies(ring, B, 10, 20, 50, 10 - U(500), 20, 50)
+	check.near(x, 10 - U(195), 0.01); check.near(y, 20, 0.01); check.near(z, 50, 0.01)
+	x, y, z = Ring.eye_bodies(ring, B, 10 - U(300), 20, 5 + U(800), 10 - U(300), 20, 5 + U(100))
+	check.near(z, 5 + U(625), 0.01, "from above: on its top"); check.near(x, 10 - U(300), 0.01)
+	check.eq(Ring.eye_bodies(ring, B, 10, 20, 5 + U(700), 10 - U(500), 20, 5 + U(700)), nil, "over it")
+	check.eq(Ring.eye_bodies(ring, B, 10 - U(300), 20, 50, 10, 20, 50), nil, "out of it: faces hold from their open side only")
+	for _, bad in ipairs({ {}, { { 620, 1, 2 } }, { { 620, 0, 0, 1, 1, 2, 2 } }, { { 620, 0, 0, 1, "x", 2, 2 } }, 5 }) do check.eq(Ring.bodies(bad), nil) end
+	check.eq(Ring.bodies(nil), nil)
 end)

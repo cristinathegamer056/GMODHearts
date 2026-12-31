@@ -32,6 +32,7 @@ end
 local HudSeq = {}
 
 local F_LINEAR, F_ACTIVE, F_NO_BOUNCE, F_NO_ROTATE, F_NO_SCALE = 0x1, 0x2, 0x10, 0x20, 0x40
+local F_NOT_LAST = 0x8000 -- not shown on its last frame, where the next one begins (EXE; HudSeq.ends)
 local F_COLOR_START, F_NO_COLOR, F_TRANS_START, F_NO_PIVOT = 0x80, 0x400, 0x1000, 0x4000
 
 -- anim row columns (HudData.COLS.anim)
@@ -82,6 +83,8 @@ function HudSeq.restart(st, ag)
 	if ag ~= nil then st.ag = ag end
 	st.t, st.done = 0, false
 end
+
+function HudSeq.strength(c) return math.floor(c / 16777216) % 256 / 128 end -- a colour's alpha (1.0 = KH2 0x80)
 
 function HudSeq.length(data, seq, ag)
 	local anims = HudData.anims(data, seq, ag)
@@ -156,6 +159,8 @@ local function part(data, seq, c, p, out)
 		local k, o = col(s[6 + i], SC), q.c[i]
 		o[1], o[2], o[3], o[4] = k[1] * c.col[1], k[2] * c.col[2], k[3] * c.col[3], k[4] * c.col[4]
 	end
+	q.sprite, q.steps, q.tint = p[5], c.gframe, c.tint -- for HudDraw.light: which sprite, the group's step, the animation's first colour as in the file, its strength now
+	q.ta = c.col[4]
 	out[#out + 1] = q
 end
 
@@ -196,6 +201,7 @@ local function anim(data, seq, parent, a, out, anchor)
 	local f = parent.frame
 	if f < a[A_F0] or f > a[A_F1] then return anchor end
 	local fl = a[A_FLAGS]
+	if a.ends and f == a[A_F1] then return anchor end
 	local delta, t = progress(a, f)
 	local c = CTX
 	c.gframe, c.px, c.py, c.pivx, c.pivy = parent.gframe, parent.px, parent.py, parent.pivx, parent.pivy
@@ -217,6 +223,7 @@ local function anim(data, seq, parent, a, out, anchor)
 	end
 	local k = animColor(a, f, K0)
 	for j = 1, 4 do c.col[j] = c.col[j] * k[j] end
+	c.tint = has(fl, F_NO_COLOR) and 0x80808080 or a[A_COL0]
 	if not has(fl, F_NO_ROTATE) then
 		c.rx = lerp(t, a[A_RX0], a[A_RX1])
 		c.ry = lerp(t, a[A_RY0], a[A_RY1])
@@ -262,13 +269,23 @@ local function build(data, seq, ag, f, out, an) -- out / an: the tables to fill
 end
 
 -- HudSeq.exact(data, seq, ag): this group goes KH2's own way from now on (its rows: progress). Before its first picture: only what this copy of the file kept is forgotten
-function HudSeq.exact(data, seq, ag)
+-- HudSeq.ends(data, seq, ag): in this group an animation is not shown on its last frame when its row says so (0x8000) and another one begins there. Without it two of them are drawn there, and added light is
+-- twice as bright for one frame (Saix's glow, D-BOSS-631). Asked for by group, as the HUD was made and tried without
+local function mark(data, seq, ag, what, which)
 	local rows = type(data) == "table" and HudData.anims(data, seq, ag) or nil
 	if not rows then return end
-	for _, a in ipairs(rows) do a.exact = true end
+	for _, a in ipairs(rows) do a[what] = not which or which(a, rows) end
 	local kept = qcache[data] and qcache[data][seq]
 	if kept then kept[ag] = nil end
 end
+function HudSeq.exact(data, seq, ag) mark(data, seq, ag, "exact") end
+local function followed(a, rows)
+	for _, b in ipairs(rows) do
+		if has(a[A_FLAGS], F_NOT_LAST) and b[A_F0] == a[A_F1] and b[A_F1] > a[A_F1] then return true end
+	end
+	return false
+end
+function HudSeq.ends(data, seq, ag) mark(data, seq, ag, "ends", followed) end
 
 function HudSeq.quads(data, seq, ag, f)
 	if type(data) ~= "table" or f ~= math.floor(f) then return build(data, seq, ag, f) end
@@ -421,6 +438,86 @@ function HudSeq.first(data, seq, ag, f)
 	t = t and t[seq]
 	t = t and t[ag]
 	return t and t[f] or f
+end
+
+-- What scrolls (a menu's smoke, flames, running signs; D-BOSS-521). quads() keeps the sprite where it is, but for a hair; who wants it to run asks here:
+--   HudSeq.runs(data, seq, ag) -> true: a sprite of the group scrolls (memoised)
+--   HudSeq.shift(sheet, s, clock) -> du, dv (sheet px, 0 to pu / pv), pu, pv: how far sprite row s has come within its own rectangle, pu x pv px. EXE
+--     EXE to EXE: scroll x clock x the sheet's size, in whole 1/16 px, GS CLAMP 3 = repeated within the sprite. clock = frames since the
+--     animation's start: it does not go back when the animation loops (EXE)
+--   HudSeq.layers(data, seq, ag, f) -> { key, an, { from, to } | { quad, .. } .. } (memoised, read only): the group's quads in KH2's order, those that stand still as
+--     their numbers in quads(), those that scroll as copies, u / v without any scroll. key = an earlier frame whose still quads are the same (else f), an = the anchor
+local function scrolls(s) return s[5] ~= 0 or s[6] ~= 0 end
+local rcache, lcache = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+local function slot(c, data, seq)
+	local a = c[data]
+	if not a then a = {}; c[data] = a end
+	local b = a[seq]
+	if not b then b = {}; a[seq] = b end
+	return b
+end
+function HudSeq.runs(data, seq, ag)
+	local c = slot(rcache, data, seq)
+	if c[ag] == nil then
+		c[ag] = false
+		for _, a in ipairs(HudData.anims(data, seq, ag) or {}) do
+			for _, p in ipairs(HudData.sgroup(data, seq, a[A_SG]) or {}) do
+				local s = HudData.sprite(data, seq, p[5])
+				if s and scrolls(s) then c[ag] = true end
+			end
+		end
+	end
+	return c[ag]
+end
+
+local function way(scroll, clock, size, p)
+	local n = scroll * clock * size * 16
+	return (n < 0 and math.ceil(n) or math.floor(n)) / 16 % p
+end
+function HudSeq.shift(sheet, s, clock)
+	local sc = sheet.scale or 1
+	local pu, pv = math.ceil(s[3]) - math.floor(s[1]) + 1, math.ceil(s[4]) - math.floor(s[2]) + 1
+	return way(s[5], clock, sheet.ps2w or sheet.tw / sc, pu), way(s[6], clock, sheet.ps2h or sheet.th / sc, pv), pu, pv
+end
+
+local function copyOf(q, s)
+	local o = { x = {}, y = {}, c = {}, blend = q.blend, sprite = q.sprite, u0 = s[1], v0 = s[2], u1 = s[3], v1 = s[4] }
+	for i = 1, 4 do
+		local c = q.c[i]
+		o.x[i], o.y[i], o.c[i] = q.x[i], q.y[i], { c[1], c[2], c[3], c[4] }
+	end
+	return o
+end
+function HudSeq.layers(data, seq, ag, f)
+	local b = slot(lcache, data, seq)
+	local c = b[ag]
+	if not c then c = {}; b[ag] = c end
+	local e = c[f]
+	if e then return e end
+	local qs, an = HudSeq.quads(data, seq, ag, f)
+	local ref = c.ref -- (of a group whose frames are all kept)
+	local same = ref ~= nil and #ref == #qs
+	e = { key = f, an = an and { x = an.x, y = an.y, c = { an.c[1], an.c[2], an.c[3], an.c[4] } } }
+	local last
+	for i = 1, #qs do
+		local q = qs[i]
+		local s = HudData.sprite(data, seq, q.sprite)
+		if scrolls(s) then
+			if not (last and last[1] and type(last[1]) == "table") then last = {}; e[#e + 1] = last end
+			local o = copyOf(q, s)
+			local seen = c.quad and c.quad[i]
+			if seen and twinQuad(seen, o) then o = seen elseif not seen then c.quad = c.quad or {}; c.quad[i] = o end
+			last[#last + 1] = o
+			same = same and ref[i].sprite == q.sprite
+		else
+			if not (last and type(last[1]) == "number") then last = { i, i }; e[#e + 1] = last end
+			last[2] = i
+			same = same and twinQuad(ref[i], q)
+		end
+	end
+	if same then e.key = c.at elseif not ref and HudSeq.length(data, seq, ag) <= KEEP_ALL then c.ref, c.at = qs, f end
+	c[f] = e
+	return e
 end
 
 function HudSeq.look_through(data, seq, ags)

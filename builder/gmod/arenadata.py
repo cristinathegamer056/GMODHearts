@@ -3,6 +3,7 @@
   <out>/lua/kh2sora/gen/arena.lua                       return {v = 1, roxas = E}; each player's own (core/arenadata.lua reads it, never sent)
                                                         axel = A beside it when he has a room (each of them may be missing)
   <out>/lua/kh2sora/gen/arena_sephiroth.lua             return {v = 1, sephiroth = S}: large, so a file of its own: only his fight loads it
+  .. arena_saix.lua, arena_xaldin.lua, arena_xigbar.lua, arena_larxene.lua     the same for each of them (OWN)
   <out>/materials/kh2sora/arena/kh2_<boss>_*.vtf / .vmt  (our own pictures in that folder have other names and stay)
   E = {glass = "<material>", side = px, r = cm, source = "pc" | "ps2",
        glow = {mat, r = cm, strength},                  added light on a larger disc over the glass
@@ -11,7 +12,10 @@
   A = {layers = {{mat, solid, add, u, v, tris = {x, up, z, u, v, r, g, b (128 = the picture as it is), alpha, ..}}, ..}, back = {r, g, b}, r = cm,
        source, fans = {mat, tris = {the same}, at = {{x, up, z}, ..}, turn = rad per GFR} | nil}     a room as it is, in drawing order, no glass (builder/arena/roombake.py)
   S = A's fields with back black, no fans, and: edge, cam = {72 distances, cm}, rock = {{left, up, ahead, ..}, ..}, middle = {x, z}, cogs = {mat, tris, at = {{at = {left, up, ahead}, size, turn}, ..}},
-       light = {colours, faces}; a layer also has part = "sky" | "far" | "floor" | "near", and shade (builder/arena/depthsbake.py has all of them). cam, cogs, light: | nil
+       light = {colours, faces}; a layer also has part = "sky" | "far" | "floor" | "near", and shade (builder/arena/depthsbake.py has all of them); Larxene's pillars: spots (larxeneroom.py). cam, cogs, light: | nil
+  Saix, Xaldin, Xigbar, Larxene: S's fields, and those of MORE that the room has (their meaning: builder/arena/<boss>room.py). places = {boss, sora[, friends]} = {left, up, ahead}, cm.
+       Saix, Xaldin: walls, camera = the exact corners; edge and cam are the same as 72 distances, which cut corners off.
+       Xigbar: no edge of his own but shapes = {{n = 0 .. 4, name, layers = {the same}, line, holes, edge, rock, ..}, ..}: n 0 = the plain floor; one that could not be made is missing. story = {the same}: its bridges
 Every material reads and writes the pictures' own numbers ($gammacolorread, $linearwrite): KH2 multiplies and adds there, not in linear light.
 Places, the picture's turn and the numbers' sources: builder/arena/glassbake.py. No bake = one line, nothing written (the fight stays on the map).
 The PC's glass is DXT1 (10.7 MB; compared at three times its size in KH2's brightness: no squares to be seen), the disc's softer one is kept
@@ -28,7 +32,8 @@ from arena import dxt
 from . import huddata
 
 GEN = ("lua", "kh2sora", "gen", "arena.lua")
-OWN = ("sephiroth",)   # whose room has a file of its own, arena_<boss>.lua
+OWN = ("sephiroth", "saix", "xaldin", "xigbar", "larxene")   # whose room has a file of its own, arena_<boss>.lua
+MORE = ("places", "moon", "walls", "cut", "camera", "floor", "dragon", "haze", "scope", "mesh")
 MATS = ("materials", "kh2sora", "arena")
 PRE = "kh2_"
 LARGE = 512 * 512   # pixels
@@ -82,7 +87,7 @@ def _entry(src, e, d, name, log):
             got[part].append({"mat": mat("%s_%s" % (tex, how), tex, how), "solid": x["solid"], "add": x["add"], "u": x["u"], "v": x["v"], "tris": x["tris"]})
     return {"glass": mat(base + "_glass", base + "_glass", "glass"), "side": e["side"], "r": e["r"], "source": e["source"],
             "glow": {"mat": mat(base + "_glow", base + "_glow", "glow"), "r": e["glow"]["r"], "strength": e["glow"]["strength"]},
-            "clouds": got["clouds"], "wall": got["wall"]}, size
+            "clouds": got["clouds"], "wall": got["wall"], **({"shine": True} if e.get("shine") else {})}, size
 
 
 def _remove(d, starts):
@@ -114,14 +119,21 @@ def _room(src, e, d, name, log):
     for k, p in enumerate(e["pics"]):
         size += 0 if fans and k == fans["pic"] else picture(k)
         how.append("cut" if p["cut"] else "solid")
-    out = []
-    for l in e["layers"]:
-        kind = "add" if l["add"] else how[l["pic"]] if l["solid"] else "alpha"
-        mat = "%s_%d_%s" % (base, l["pic"], kind)
-        _material(os.path.join(d, mat), "%s_%d" % (base, l["pic"]), kind)
-        out.append(dict({k: l[k] for k in ("solid", "add", "u", "v", "tris", "part", "shade") if k in l}, mat="kh2sora/arena/" + mat))
-    row = {"layers": out, "back": e["back"], "r": e["r"], "source": e["source"]}
-    row.update({k: e[k] for k in ("edge", "cam", "rock", "middle", "light") if k in e})
+
+    def layers(rows):
+        out = []
+        for l in rows:
+            kind = "add" if l["add"] else how[l["pic"]] if l["solid"] else "alpha"
+            mat = "%s_%d_%s" % (base, l["pic"], kind)
+            _material(os.path.join(d, mat), "%s_%d" % (base, l["pic"]), kind)
+            out.append(dict({k: l[k] for k in ("solid", "add", "u", "v", "tris", "part", "shade", "spots", "shine") if k in l}, mat="kh2sora/arena/" + mat))
+        return out
+    row = {"layers": layers(e["layers"]), "back": e["back"], "r": e["r"], "source": e["source"]}
+    row.update({k: e[k] for k in ("edge", "cam", "rock", "middle", "light") + MORE if k in e})
+    if "shapes" in e:
+        row["shapes"] = [dict(s, name=k, layers=layers(s["layers"])) for k, s in sorted(e["shapes"].items(), key=lambda q: q[1]["n"])]
+    if e.get("story"):
+        row["story"] = layers(e["story"])
     if "cogs" in e:
         c = dict(e["cogs"])
         k = c.pop("pic")
@@ -155,7 +167,7 @@ def build(bake, out, log=print):
     d = os.path.join(out, *MATS)
     os.makedirs(d, exist_ok=True)
     made, size = {}, {}
-    for name, make in (("roxas", _entry), ("axel", _room), ("sephiroth", _room)):
+    for name, make in (("roxas", _entry), ("axel", _room), *((n, _room) for n in OWN)):
         if name in j:
             try:
                 made[name], size[name] = make(src, j[name], d, name, log)
@@ -174,7 +186,7 @@ def build(bake, out, log=print):
     if "roxas" in made:
         e = made["roxas"]
         log("arena: roxas %s %d px, %d cloud layers, textures %.1f MB -> %s" % (e["source"], e["side"], len(e["clouds"]), size["roxas"] / 1e6, gen))
-    for n in ("axel", "sephiroth"):
+    for n in ("axel",) + OWN:
         if n in made:
             log("arena: %s %s, %d layers, textures %.1f MB -> %s" % (n, made[n]["source"], len(made[n]["layers"]), size[n] / 1e6, os.path.join(out, *_own(n)) if n in OWN else gen))
     return "ok"

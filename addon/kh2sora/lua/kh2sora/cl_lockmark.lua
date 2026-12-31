@@ -66,7 +66,8 @@ hook.Add("HUDPaint", "kh2sora_lockmark", function()
 	end
 	local ply = LocalPlayer()
 	if not IsValid(ply) or not (KH2Sora.IsSora and KH2Sora.IsSora(ply)) or not (KH2Sora.LockWeapon and KH2Sora.LockWeapon(ply))
-		or KH2Sora.BossGrip and KH2Sora.BossGrip() then -- (a boss hangs on him: cl_bosshud.lua)
+		or KH2Sora.BossGrip and KH2Sora.BossGrip() -- (a boss hangs on him: cl_bosshud.lua)
+		or KH2Sora.XigbarNoBar and KH2Sora.BossOf(ply) and KH2Sora.XigbarNoBar(KH2Sora.BossOf(ply)) then -- (his scope and the shots round it have no target: FOOTAGE ps_3900 45.5 to 49 s)
 		LockMark.reset(marks)
 		return
 	end

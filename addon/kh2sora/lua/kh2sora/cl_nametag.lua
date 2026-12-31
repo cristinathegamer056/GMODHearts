@@ -98,7 +98,7 @@ local function paint()
 			e.alive, e.down = ply:Alive(), KH2Sora.DownT0 ~= nil and KH2Sora.DownT0(ply) > 0
 			e.spectating = ply:GetObserverMode() ~= OBS_MODE_NONE
 			e.unseen = ply:GetNoDraw() or seeThrough(ply) or KH2Sora.TownUnseen ~= nil and KH2Sora.TownUnseen(ply) -- (in an area of the town that is not drawn: cl_townload.lua)
-			e.hidden = KH2Sora.ArenaHides ~= nil and KH2Sora.ArenaHides(ply) == true
+			e.hidden = KH2Sora.ArenaHides ~= nil and KH2Sora.ArenaHides(ply) == true or KH2Sora.BossAlone ~= nil and KH2Sora.BossAlone(ply)
 			e.together = fight and KH2Sora.BossFriends(me, ply)
 			if now >= (t.who or 0) then -- what seldom changes: five times a second
 				t.who = now + (t.who and EVERY or EVERY * (0.5 + t.id % 8 / 16))

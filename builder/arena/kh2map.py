@@ -195,7 +195,8 @@ def _order(kind, w, h):
     return at
 
 
-def pictures(t):
+def pictures(t, own=False):
+    """own: the alpha as the file has it, 0 .. 255 with 128 = once; else 128 and more are 255"""
     n, o_index, o_send, o_reg = (struct.unpack_from("<I", t, o)[0] for o in (12, 16, 20, 24))
     if not 0 < n < 256:
         raise ValueError("a texture part of %d pictures" % n)
@@ -223,10 +224,20 @@ def pictures(t):
             at = np.where(gone.reshape(at.shape), 0, at)
         px = body[at]
         pal = _colours(clut, cbp - base, csa * 16, 16 if kind == 0x14 else 256)
-        rgba = _rgba(px.reshape(h, w), pal)
+        rgba = pal[px.reshape(h, w)].copy() if own else _rgba(px.reshape(h, w), pal)
         if gone is not None:
             rgba[gone] = 0
         out.append(rgba)
+    return out
+
+
+def strongest(t):
+    """the greatest alpha of each picture, in the part of it that is used: 128 = once"""
+    out = []
+    for p, a in zip(pictures(t, True), areas(t)):
+        h, w = p.shape[:2]
+        x, y = round(a.at[0] * w), round(a.at[1] * h)
+        out.append(int(p[y:y + max(round(a.size[1] * h), 1), x:x + max(round(a.size[0] * w), 1), 3].max()))
     return out
 
 

@@ -538,6 +538,35 @@ check.run("test_air_finisher_ends_in_fall", function()
 	check.eq(s.atk, "a330"); check.eq(s.d74, 1)
 end)
 
+check.run("D-BOSS-548: ptya flag bit 1: at one of the four new bosses (aim.leap) the highest launch is JumpMax + his jump height (EXE); at everybody else JumpMax, as before", function()
+	local function go(aim, more) -- Attack on the floor at one high above (the rows of flag 10 are the ground's own: A331, straight into the air)
+		local s, B, W = sora(0)
+		local inp = { combo_ctx = { targets = { { dist = 100, dy = -aim.dy, cos = 1, h = 100, locked = true } }, lock = 1, aim = aim } } -- (dy of a pick row counts downward)
+		for k, v in pairs(more or {}) do inp[k] = v end
+		step(s, B, W, press(inp))
+		return s.arc.h, s.atk
+	end
+	local function aim(dy, leap) return { dx = 0, dz = 150, dist = 150, dy = dy, radius = 40, leap = leap } end
+	for _, c in ipairs({ { 211, 211 }, { 252, 252 }, { 253, 252 }, { 534, 252 } }) do -- (its box: 110 + h to 250 + 185 + h over his middle)
+		local h, atk = go(aim(c[1])); check.eq(atk, "a331"); check.near(h, 67, 1e-6, "as before, dy " .. c[1])
+		h, atk = go(aim(c[1], true)); check.eq(atk, "a331"); check.near(h, c[2], 1e-6, "a new boss, dy " .. c[1])
+	end
+	for _, dy in ipairs({ 0, 209, 536 }) do local _, atk = go(aim(dy, true)); check.eq(atk ~= "a331", true, "outside the box, dy " .. dy) end
+	-- in the air his swings come from rows without the bit (Id 10, flag 9): JumpMax, KH2 too
+	local s, B, W = sora(0)
+	jump_to_air(s, B, W); B.y, s.y = 2000, 2000; B.w = { on_ground = false, got_dz = 0, req_dz = 0 }
+	step(s, B, W, press({ combo_ctx = { targets = { { dist = 100, dy = -300, cos = 1, h = 100, locked = true } }, lock = 1, aim = aim(300, true) } }))
+	check.eq(s.arc.h <= 71, true, "in the air: " .. s.arc.h)
+	-- a row without the bit keeps its JumpMax; without a target: Jump
+	s = Loco.new(0)
+	check.eq((Attack.start_air(s, { name = "a330", air = true, jump = 21, jmax = 71, jmin = 21, smin = -8, smax = 8, distadj = 85 }, aim(300, true), 185)), 71)
+	check.eq((Attack.start_air(s, { name = "a331", air = true, jump = 17, jmax = 67, jmin = 17, smin = -8, smax = 8, distadj = 85, leap = true }, nil, 185)), 17)
+	-- High Jump raises it with his jump
+	check.eq((Attack.start_air(s, { name = "a331", air = true, jump = 17, jmax = 67, jmin = 17, smin = -8, smax = 8, distadj = 85, leap = true }, aim(900, true), 535)), 602)
+	local h = go(aim(500, true), { drive_on = true, form_lv = { [5] = 7 } }) -- (High Jump grown with Final Form; whatever it is, his own jump of now)
+	check.eq(h >= 252 and h <= 500, true, "grown: " .. h)
+end)
+
 check.run("test_ground_to_air_entry", function()
 	-- the edge entry (Id 1 -> A330, Jump 21) from the ground: the arc starts there, mode airattack (Ref 7.2)
 	local s, B, W = sora(0)

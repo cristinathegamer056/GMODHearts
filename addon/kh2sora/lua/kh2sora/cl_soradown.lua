@@ -44,6 +44,7 @@ KH2Sora.WhiteAdd("sorawhite", function()
 end)
 
 hook.Add("RenderScreenspaceEffects", "kh2sora_soradown", function()
+	if KH2Sora.ArenaBack then KH2Sora.ArenaBack() end -- (first: cl_arenaclean.lua)
 	if state() and DrawMotionBlur then DrawMotionBlur(BLUR_ADD, BLUR_DRAW, BLUR_DELAY) end
 end)
 

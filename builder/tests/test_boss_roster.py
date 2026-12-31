@@ -42,21 +42,21 @@ def fresh_fxrec():
 class Lists(unittest.TestCase):
     def test_one_list(self):
         from steps import bakes
-        self.assertEqual(roster.names(), ("roxas", "axel", "sephiroth"))
+        self.assertEqual(roster.names(), ("roxas", "axel", "sephiroth", "saix", "xaldin", "xigbar", "larxene"))
         for m in (gcompile, bosscap, fxdata, bakes):
-            self.assertEqual(tuple(m.BOSSES), roster.names() + roster.MOBS, m.__name__)   # (Heartless and Nobodies: test_mobs.py)
+            self.assertEqual(tuple(m.BOSSES), roster.names()[:3] + roster.MOBS + roster.names()[3:], m.__name__)   # (Heartless and Nobodies: test_mobs.py) the four came after them
         with open(os.path.join(made.REPO, "tools", "Build-KH2.ps1"), encoding="utf-8") as f:
             row = re.search(r"^\$Bosses\s*=\s*@\(([^)]*)\)", f.read(), re.M).group(1)
         self.assertEqual(tuple(re.findall(r"'([^']+)'", row)), roster.names())
         with second():
-            self.assertEqual(roster.names(), ("roxas", "axel", "sephiroth", "made"))
+            self.assertEqual(roster.names(), ("roxas", "axel", "sephiroth", "saix", "xaldin", "xigbar", "larxene", "made"))
             for m in (gcompile, bosscap, fxdata, bakes):
                 self.assertEqual(sorted(m.BOSSES), sorted(roster.names() + roster.MOBS), m.__name__)
 
     def test_roxas_row(self):
         r = roster.BOSSES["roxas"]
         self.assertEqual(r._fields, ("obj", "pkg", "set2", "hook", "hands", "ally_ids", "sheets", "voice", "mission", "fx", "fx_hands", "keep", "loops",
-                                     "tail_late", "blade", "start", "capture_roots", "atkp", "blade_se", "played", "whole", "keyhalf"))
+                                     "tail_late", "blade", "start", "capture_roots", "atkp", "blade_se", "played", "whole", "keyhalf", "mset", "kin", "switched", "holds", "ways", "lit", "ended"))
         self.assertEqual((r.obj, r.pkg, r.set2, r.hook), ("B_EX390", "kh2_fifth", "B_EX390_2", 161))
         self.assertEqual((r.played, r.whole), ((), ()))
         self.assertEqual((r.hands, r.ally_ids), ({"light": "W_EX010_ROXAS_LIGHT", "dark": "W_EX010_ROXAS_DARK"}, {"light": 2386, "dark": 2387}))
@@ -349,7 +349,7 @@ class SecondBoss(unittest.TestCase):
 
     def test_effects(self):
         got = fxdata.boss_sets(dict.fromkeys(("bmade.7", "bmade.21", "bmade.21~60", "bex390.1", "rxkbl.3")))
-        self.assertEqual(got["made"], {"pack": "bmade", "el": {7: "bmade.7", 21: "bmade.21"}, "tail": {21: "bmade.21~60"}, "kb": {}, "kbtail": {}})
+        self.assertEqual(got["made"], {"pack": "bmade", "el": {7: "bmade.7", 21: "bmade.21"}, "tail": {21: "bmade.21~60"}, "kb": {}, "kbtail": {}, "kin": {}})
         self.assertEqual((list(got), got["roxas"]["kb"]), (["roxas", "made"], {"light": {3: "rxkbl.3"}, "dark": {}}))
         self.assertEqual(fxdata.boss_names(got["made"]), ["bmade.7", "bmade.21", "bmade.21~60"])
 
@@ -361,11 +361,11 @@ class SecondBoss(unittest.TestCase):
 
     def test_a_failure_costs_only_him(self):
         self.step()
-        self.assertEqual(self.write(), ({"roxas": "ok", "axel": "none", "sephiroth": "none", **dict.fromkeys(roster.MOBS, "none"), "made": "ok"}, []))
+        self.assertEqual(self.write(), ({"roxas": "ok", **dict.fromkeys(("axel", "sephiroth", "saix", "xaldin", "xigbar", "larxene", *roster.MOBS), "none"), "made": "ok"}, []))
         with open(os.path.join(self.bake, "out", "boss", "made", "ai.bdx"), "ab") as f:
             f.write(b"x")   # not the size his table names
         r, warned = self.write()
-        self.assertEqual(r, {"roxas": "ok", "axel": "none", "sephiroth": "none", **dict.fromkeys(roster.MOBS, "none"), "made": "failed"})
+        self.assertEqual(r, {"roxas": "ok", **dict.fromkeys(("axel", "sephiroth", "saix", "xaldin", "xigbar", "larxene", *roster.MOBS), "none"), "made": "failed"})
         self.assertEqual((len(warned), warned[0].startswith("WARNING boss made: ")), (1, True), warned)
         self.assertEqual([os.path.exists(bossdata.gen_path(self.out, n)) for n in ("roxas", "made")], [True, False])
 

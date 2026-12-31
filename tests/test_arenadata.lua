@@ -166,6 +166,13 @@ check.run("a land: one bad number in its cogs or its colours costs only them, on
 	local e = depths(function(s) s.cogs, s.light = nil, nil end); check.eq(#e.lacks, 0, "a build without: nothing to say")
 end)
 
+check.run("the things KH2 lets one see through: their places come along; damaged ones: the layer as ever, without them", function()
+	local function with(x) return depths(function(s) s.layers[5].spots = x end).layers[5].spots end
+	local got = with({ { 636, -636, 0, 600 }, { -636, 636, 0, 600 } }); check.eq(#got, 2); check.eq(table.concat(got[1], " "), "636 -636 0 600")
+	check.eq(depths().layers[5].spots, nil)
+	for _, x in ipairs({ 5, {}, { 5 }, { { 1, 2, 3 } }, { { 1, 2, 3, 0 / 0 } }, { { 1, 2, 9, 3 } } }) do check.eq(with(x), nil) end
+end)
+
 local real = os.getenv("KH2SORA_ARENA_GEN")
 if real and real ~= "" then
 	check.run("a real build's table", function()
@@ -186,3 +193,59 @@ if real and real ~= "" then
 		local n = 0; for _, l in ipairs(e.layers) do n = n + l.n end; check.eq(n, 8982)
 	end)
 end
+
+-- the rooms of Saix, Xaldin, Xigbar and Larxene (builder/arena/<boss>room.py): lands too, each in a file of its own
+check.run("each of the four has a file of his own", function()
+	for _, b in ipairs({ "sephiroth", "saix", "xaldin", "xigbar", "larxene" }) do check.eq(A.file(b), "kh2sora/gen/arena_" .. b .. ".lua") end
+	check.eq(A.file("roxas"), "kh2sora/gen/arena.lua"); check.eq(A.file("axel"), "kh2sora/gen/arena.lua")
+end)
+local function shaped(f)
+	local tris = room().axel.layers[1].tris
+	local function l(mat, part, solid) return { mat = mat, part = part, solid = solid ~= false, add = false, shade = part == "floor", u = 0, v = 0, tris = tris } end
+	local t = { v = 1, xigbar = { r = 1788, back = { 0, 0, 0 }, source = "pc", layers = { l("dome", "sky"), l("hall", "near") }, scope = { rifle = { 0, 0, 550 }, ledge = { 0, 800, 1900 } }, moon = { 1, 2, 0 / 0 },
+		shapes = { { n = 0, name = "plain", layers = { l("wood", "floor"), l("side", "near") } }, { n = 3, name = "strip", layers = { l("lane", "floor") } } } } }
+	if f then f(t.xigbar) end
+	return A.entry(t, "xigbar")
+end
+check.run("a room with shapes: by their numbers; its other numbers come along when they are whole", function()
+	local e, why = shaped(); check.eq(why, nil); check.eq(#e.lacks, 0); check.eq(#e.layers, 2)
+	check.eq(e.shapes[0].name, "plain"); check.eq(#e.shapes[0].layers, 2); check.eq(e.shapes[3].layers[1].mat, "lane"); check.eq(e.shapes[1], nil); check.eq(depths().shapes, nil)
+	check.eq(table.concat(A.mats(e), " "), "dome hall wood side lane"); check.eq(e.scope.ledge[3], 1900); check.eq(e.moon, nil, "not a number")
+end)
+check.run("D-BOSS-683: the bridges of his scenes; damaged: one line, all else stays", function()
+	local function with(...) local parts = { ... } return shaped(function(x) x.story = {} for i, p in ipairs(parts) do x.story[i] = { mat = "bridge" .. i, part = p, solid = true, add = false, u = 0, v = 0, tris = x.layers[1].tris } end end) end
+	check.eq(shaped().story, nil); local e = with("near", "near"); check.eq(#e.lacks, 0); check.eq(#e.story, 2); check.eq(table.concat(A.mats(e), " "), "dome hall wood side lane bridge1 bridge2")
+	e = with("near", "sky"); check.eq(e.story, nil); check.eq(#e.lacks, 1); check.eq(#e.layers, 2); check.eq(e.shapes[3] ~= nil, true)
+end)
+check.run("a damaged shape costs only itself and one line; the plain floor the room", function()
+	for _, f in ipairs({ function(s) s.layers[1].tris = 5 end, function(s) s.layers = {} end, function(s) s.layers[1].part = "sky" end, function(s) s.layers[1].part = nil end, function(s) s.n = "x" end }) do
+		local e = shaped(function(x) f(x.shapes[2]) end); check.eq(e.shapes[0] ~= nil, true); check.eq(e.shapes[3], nil); check.eq(#e.lacks, 1); truthy(not e.lacks[1]:find("\n"))
+		local none, why = shaped(function(x) f(x.shapes[1]) end); check.eq(none, nil); truthy(why:find("stays on the map", 1, true))
+	end
+	check.eq(shaped(function(x) x.shapes = 5 end), nil); check.eq(shaped(function(x) x.shapes = {} end), nil)
+end)
+if real and real ~= "" then
+	check.run("a real build's rooms of the four: whole, their lines read, the texts fit", function()
+		local Ring = require("kh2sora.core.ring")
+		for b, want in pairs({ saix = { 26028, 36 }, xaldin = { 19480, 18 }, xigbar = { 14107, 0 }, larxene = { 5480, 0 } }) do
+			local t = dofile((real:gsub("arena%.lua$", "arena_" .. b .. ".lua")))
+			local e, why = A.entry(t, b); check.eq(why, nil, b); check.eq(#e.lacks, 0)
+			local n = 0; for _, l in ipairs(e.layers) do n = n + l.n end
+			for _, s in pairs(e.shapes or {}) do for _, l in ipairs(s.layers) do n = n + l.n end end
+			local plans, texts, longest = Ring.plans(t[b]), 0, 0
+			for k, p in pairs(plans) do
+				local s = Ring.plan_text(90, p); check.eq(p.bad, false, b); check.eq(s ~= nil and #s <= 511, true, b .. k)
+				local got = Ring.room({ GetRingEdge = function() return s end }); check.eq(got ~= nil and got.cam ~= nil, true, b .. k)
+				if want[2] > 0 then check.eq(got.edge.n, want[2]) check.eq(got.cam.over ~= nil, true) end
+				texts, longest = texts + 1, math.max(longest, #s)
+			end
+			check.eq(texts, b == "xigbar" and 5 or 1)
+			print(b, "triangles", n, "longest text", longest, "rock", #plans[0].rock, "edge", plans[0].edge ~= nil)
+		end
+	end)
+end
+
+check.run("what glows (D-BOSS-478): a layer's word, and Roxas' for his whole glass; anything else is none", function()
+	local function with(x) return depths(function(s) s.layers[5].shine = x end).layers[5].shine end
+	check.eq(with(true), true) check.eq(with(nil), nil) check.eq(with("yes"), nil)
+end)

@@ -18,6 +18,11 @@ SHEETS = {
 # the target marks (s9): as SHEETS, but a build whose extract lacks them only has no marks (cl_lockmark.lua draws its own)
 MARK = ("kh2_first/original/field2d/us/tt0field.2dd", "fiel",
         "kh2_first/remastered/field2d/us/tt0field.2dd/US_tt0field_2dd0.png")
+# Saix's berserk gauge (org4 S1), out of the mission of his Data fight: boss/pickboss.py fetches both files (a disc build: unpack.py). As MARK: optional,
+# without it cl_boss_saix.lua draws a plain one
+BERSERK = ("kh2_fifth/original/msn/us/EH15_MS104.bar", "gage",
+           "kh2_fifth/remastered/msn/us/EH15_MS104.bar/US_EH15_MS104_bar0.png")
+BERSERK_DISC = "gg_e"   # .. and what the disc's (Japanese) mission calls the same two entries
 # the other looks of the command menu (menu looks plan, user 2026-12-15): key -> as SHEETS. zz0 = Config's "Kingdom Hearts"
 # style (EXE), the rest = KH2's world looks, <world><n>command.2dd (EXE); "command" above is tt0.
 # Order = the in-game list's. Left out: eh1 (= tt1), es0 / di0 (unfinished). Files: hud/kh2_looks.json, optional

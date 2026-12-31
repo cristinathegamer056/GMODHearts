@@ -164,8 +164,9 @@ REACTIONS = [(0, "reversal", "M_EX990", 241), (1, "reversal_b", "M_EX990", 242),
              (6, "full_swing_bandit", "M_EX060", 252), (7, "fail_safe", "M_EX900", 254), (8, "snag", "M_EX770", 253),
              (9, "sparkle_ray", "M_EX770", 254), (10, "ex760_254", "M_EX760", 254), (11, "duel_stance", "M_EX910", 252),
              (12, "the_end", "M_EX910", 253), (13, "ex890_254", "M_EX890", 254)]
-# party limits: every nested entry of these limit/fm bars that has the member's sub-anb, numbered in this order
-LIMIT_BARS = ["donald", "donald2", "goofy", "goofy2", "trinity"]
+# party limits: every nested entry of these limit/fm bars that has the member's sub-anb, numbered in this order: a new one goes to
+# the end, or the others' numbers move. trinity_zz = Trinity Limit alone (builder/gmod/combatdata.py TRINITY_ROW)
+LIMIT_BARS = ["donald", "donald2", "goofy", "goofy2", "trinity", "trinity_zz"]
 # summon limits (Sora's side): every nested entry of these summon msets, numbered in this order; short name for the slot
 SUMMON_LIMITS = [("P_EX330", "peterpan", "ex330"), ("P_EX340", "tink", "ex340"), ("P_EX350", "chickenlittle", "ex350"),
                  ("P_AL010", "genie", "al010"), ("N_HB040_BTL", "stitch", "hb040")]

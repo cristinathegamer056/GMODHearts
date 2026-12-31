@@ -14,13 +14,15 @@ def tga(w, h, bgra):
     return head + bytes(bgra)
 
 
-def vmt(basetexture, alpha=False, shines=False):
-    """alpha = cut out where its alpha says so; shines = its alpha is how much of a point lights by itself (never both)"""
+def vmt(basetexture, alpha=False, shines=False, lit=False):
+    """alpha = cut out where its alpha says so; shines = its alpha is how much of a point lights by itself (never both); lit = twice as light as its picture (D-BOSS-477)"""
     lines = ['"VertexLitGeneric"', "{", f'\t"$basetexture" "{basetexture}"']
     if alpha:
         lines += ['\t"$alphatest" "1"', '\t"$alphatestreference" "0.5"', '\t"$nocull" "1"']
     elif shines:
         lines.append('\t"$selfillum" "1"')
+    if lit:
+        lines.append('\t"$color2" "[2 2 2]"')
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -40,7 +42,7 @@ def vmt_costume(basetexture, way, envmap=None, mask=None):
     return "\n".join(lines + ["}"]) + "\n"
 
 
-def vtex_txt(clamp_s=False, clamp_t=False):
+def vtex_txt(clamp_s=False, clamp_t=False, whole=False):
     """the options next to each TGA, in the words of the game's vtex: no mipmap blur tricks, keep 8888 so KH2's palette art stays exact; the effect textures
-    (fxdata) add clamps / clampt where KH2's batch clamps that axis"""
-    return '"nocompress" "1"\n"nolod" "1"\n' + ('"clamps" "1"\n' if clamp_s else '') + ('"clampt" "1"\n' if clamp_t else '')
+    (fxdata) add clamps / clampt where KH2's batch clamps that axis; whole = no smaller copies (D-BOSS-664)"""
+    return '"nocompress" "1"\n"nolod" "1"\n' + ('"clamps" "1"\n' if clamp_s else '') + ('"clampt" "1"\n' if clamp_t else '') + ('"nomip" "1"\n' if whole else '')

@@ -8,6 +8,7 @@ What vtex does, measured on the 429 of its files in a finished build (tools/comp
 - A smaller copy is made from the big picture, from the fifth copy on from the one four steps bigger. A new point is the mean of a round window six new points wide,
   weighted with sinc(d) * sinc(d / 3), d = distance in new points; colours in light (gamma 2.2), alpha as it is. Beyond the edge the picture goes round, or its last
   point goes on where "clamps" / "clampt" say so.
+- "nomip" (not measured against vtex: its two flags and the file's shape are the format's own): the big picture alone.
 - The preview has 16 points at the most and is always made as if the picture went round. Its blocks are the one thing that differs here: vtex has its own DXT1 coder,
   ours is arena/dxt.py. The game doesn't draw it.
 """
@@ -22,7 +23,8 @@ from arena import dxt
 from . import textures
 
 PREVIEW = 16
-KNOWN = {textures.vtex_txt(s, t): (s, t) for s in (False, True) for t in (False, True)}
+NOMIP = 0x100
+KNOWN = {textures.vtex_txt(s, t, whole): (s, t, whole) for s in (False, True) for t in (False, True) for whole in (False, True)}
 _LIGHT = (np.arange(256) / 255.0) ** 2.2
 _PLAIN = np.arange(256) / 255.0
 
@@ -70,6 +72,7 @@ def vtf(tga, txt):
     clamp = KNOWN.get(txt.decode("ascii").replace("\r\n", "\n"))
     if clamp is None:
         raise ValueError("not our options: %r" % txt)
+    *clamp, whole = clamp
     w, h = struct.unpack_from("<2H", tga, 12)
     if tga[:18] != textures.tga(w, h, b"") or len(tga) != 18 + w * h * 4 or not w or not h or w & w - 1 or h & h - 1:
         raise ValueError("not our kind of picture (%d x %d)" % (w, h))
@@ -78,14 +81,14 @@ def vtf(tga, txt):
     if not see:
         px = px[..., :3]
     levels = [px]
-    for i in range(1, max(w, h).bit_length()):
+    for i in range(1, 1 if whole else max(w, h).bit_length()):
         levels.append(smaller(levels[max(0, i - 4)], max(1, w >> i), max(1, h >> i), *clamp))
     pw, ph = w, h
     while max(pw, ph) > PREVIEW:
         pw, ph = max(1, pw // 2), max(1, ph // 2)
     small = smaller(px[..., :3], pw, ph)[..., ::-1]
     preview = dxt.dxt1(np.pad(small, ((0, -ph % 4), (0, -pw % 4), (0, 0)), "edge"))
-    flags = dxt.NOLOD | (0x4 if clamp[0] else 0) | (0x8 if clamp[1] else 0) | (dxt.EIGHTBITALPHA if see else 0)
+    flags = dxt.NOLOD | (NOMIP if whole else 0) | (0x4 if clamp[0] else 0) | (0x8 if clamp[1] else 0) | (dxt.EIGHTBITALPHA if see else 0)
     head = struct.pack("<4s3I2HI2H4x3f4xfIBI3B4xI8x", b"VTF\0", 7, 4, 104, w, h, flags, 1, 0, *_mean(px), 1.0, dxt.FORMATS["bgra" if see else "bgr"], len(levels),
                        dxt.FORMATS["dxt1"], pw, ph, 1, 3)
     parts = struct.pack("<4sI4sI4sI", b"\x01\0\0\0", 104, b"\x30\0\0\0", 104 + len(preview), b"CRC\x02", zlib.crc32(txt + tga))

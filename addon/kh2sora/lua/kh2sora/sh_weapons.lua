@@ -65,7 +65,7 @@ function KH2Sora.WeaponInfo(wep)
 end
 
 local function rides(ply) return KH2Sora.BoardMode ~= nil and KH2Sora.BoardMode(ply) ~= nil end
-function KH2Sora.WeaponKind(ply)
+local function kindOf(ply) -- what he carries, in a gesture too
 	if not KH2Sora.IsSora(ply) or rides(ply) then return nil end
 	local w = ply:GetActiveWeapon()
 	if not IsValid(w) then return nil end
@@ -96,8 +96,14 @@ function KH2Sora.WeaponKind(ply)
 	return kind, w, hto
 end
 
+function KH2Sora.WeaponKind(ply)
+	if KH2Sora.GestureOf and KH2Sora.GestureOf(ply) then return nil end -- (a gesture: empty hands)
+	return kindOf(ply)
+end
+
+-- these two in a gesture as well: the attack that ends it (sh_gesture.lua GestureLatch) is KH2's combo with a melee weapon, never the weapon's own
 function KH2Sora.ComboWeapon(ply)
-	local kind = KH2Sora.WeaponKind(ply)
+	local kind = kindOf(ply)
 	return kind == "keyblade" or kind == "melee"
 end
 
@@ -120,7 +126,7 @@ function KH2Sora.LockWeapon(ply)
 end
 
 function KH2Sora.MeleeCombo(ply)
-	local kind = KH2Sora.WeaponKind(ply)
+	local kind = kindOf(ply)
 	if kind ~= "melee" then return false end
 	-- pre-flip (I2): the client predicts with the server's gen/combat.lua flag, not its own (WK.remap_data)
 	local data = WK.remap_data(SERVER, KH2Sora.CombatData, GetGlobalBool("kh2sora_combat_data", false))

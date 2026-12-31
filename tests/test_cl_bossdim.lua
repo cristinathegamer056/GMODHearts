@@ -242,3 +242,15 @@ check.run("the duel stays as dark as KH2 has it: GMod's own eye (the exposure) d
 	check.eq(sets, n, "then the engine's again")
 	render.GetToneMappingScaleLinear, render.ResetToneMappingScale, render.GetHDREnabled = nil, nil, nil
 end)
+
+check.run("a light of another of his bodies counts; it stays when another one leads, and when that one is gone", function()
+	fresh()
+	local a, b = {}, {}
+	me.boss = a
+	KH2Sora.BossBody = function(p, e) return p.boss ~= nil and (e == a or e == b) end
+	KH2Sora.BossDimEvents(b, { light(101, 1, 80, 60) }); check.near(dark(103), 80, 1e-6)
+	KH2Sora.BossDimEvents(a, { light(103, 2, 64, 1) }); check.near(dark(104), 40, 1e-6, "both")
+	me.boss = b; check.near(dark(105), 40, 1e-6)
+	a.gone = true; check.near(dark(106), 40, 1e-6)
+	me.boss = nil; check.eq(dark(106.1), 128)
+end)

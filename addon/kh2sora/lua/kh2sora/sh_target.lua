@@ -34,6 +34,7 @@ local Params = need("kh2sora/core/params.lua")
 local Units = need("kh2sora/core/units.lua")
 local M = need("kh2sora/core/movemath.lua")
 local Friend = need("kh2sora/core/friend.lua")
+local Target = need("kh2sora/core/target.lua")
 local BStance = need("kh2sora/core/bstance.lua")
 local Actor = need("kh2sora/core/actor.lua")
 local Ring = need("kh2sora/core/ring.lua")
@@ -70,6 +71,19 @@ function KH2Sora.BossOf(ply)
 	return e
 end
 
+-- The boss who has beaten this player while others still fight him (sv_boss.lua; the four newest bosses, D-BOSS-657), from the blow to his next life | nil. He is no fighter any more:
+-- only his screen asks, which goes on showing the arena, and his body, which lies on its floor
+function KH2Sora.BossFallen(ply)
+	local e = ply.GetNW2Entity and ply:GetNW2Entity("kh2sora_fallen") or nil
+	return IsValid(e) and e or nil
+end
+
+-- ent is his boss, or another body of that one (Larxene's twins, Saix's claymore: sv_bosskin.lua). Told by what every client has: such a body has a number, and lies in the same ring (one fight a server)
+function KH2Sora.BossBody(ply, ent)
+	local b = KH2Sora.BossOf(ply)
+	if not b or b == ent then return b ~= nil end
+	return ent.GetBodyNo ~= nil and (ent:GetBodyNo() or 0) > 0 and ent:GetRingX() == b:GetRingX() and ent:GetRingY() == b:GetRingY() and ent:GetRingR() == b:GetRingR()
+end
 local CAM = {} -- boss -> u
 for n, cm in pairs(BossGen.CAMERA) do CAM[n] = Units.khcm_to_u(cm) end
 -- The ring this player fights in -> { x, y, z, r, ent = the boss, stop, cam = how far his fighters and their camera go | nil } (u) | nil (no fight). sv_boss.lua networks this fight's own centre and radius (the
@@ -97,7 +111,8 @@ end
 local function bossRow(ent)
 	local c, t = Actor.point_now(ent), Actor.target(ent)
 	local k = M.from_gmod(c.x, c.y, c.z)
-	return { id = ent:EntIndex(), x = k.x, y = k.y, z = k.z, r = t.r, h = t.h, alive = true, kind = "boss", ent = ent,
+	return { id = ent:EntIndex(), x = k.x, y = k.y, z = k.z, r = t.r, h = t.h, up = t.up, alive = true, kind = "boss", ent = ent,
+		afar = Actor.swept(ent) or nil, -- (D-BOSS-672: the four new bosses)
 		noauto = not Actor.auto(ent) or nil }
 end
 
@@ -153,7 +168,7 @@ local function row(ent, kind)
 	if kind == "orb" then
 		local c = Actor.place_now(ent)
 		local k = M.from_gmod(c.x, c.y, c.z)
-		return { id = ent:EntIndex(), x = k.x, y = k.y, z = k.z, r = ORB_R, h = ORB_R, alive = true, kind = "orb", ent = ent }
+		return { id = ent:EntIndex(), x = k.x, y = k.y, z = k.z, r = ORB_R, h = ORB_R, up = 0, alive = true, kind = "orb", ent = ent }
 	end
 	local c = ent:LocalToWorld(ent:OBBCenter())
 	local k = M.from_gmod(c.x, c.y, c.z)
@@ -206,7 +221,11 @@ function KH2Sora.IsHostile(ply, ent)
 end
 
 -- he holds this fighter: attached to him, no target for him (EXE). The others keep their lock (KH2 has one player: ours)
-local function heldBy(ply) return ply.GetNW2Int ~= nil and ply:GetNW2Int("kh2sora_cap", 0) > 0 end
+-- (D-BOSS-547) the four new bosses: only the one attached to him; who holds him from afar can be aimed at and locked on to all the time
+local function heldBy(ply, ent)
+	if ply.GetNW2Int == nil or ply:GetNW2Int("kh2sora_cap", 0) <= 0 then return false end
+	return not Actor.swept(ent) or Actor.attached(ent)
+end
 -- Sephiroth's Shadow Flare orbs (entities/kh2sora_bossorb.lua puts each one in KH2Sora.Orbs): KH2's lock-on, auto target and attacks take them as any enemy (object 2322 is of type 3 and has a
 -- target ball: EXE). Nobody's body: not in Bodies(), so nothing pushes or is pushed.
 --   KH2Sora.OrbFor(ply, ent) -> bool    ent is one of his fight's orbs, and not hit yet
@@ -218,7 +237,7 @@ function KH2Sora.OrbFor(ply, ent)
 end
 local function kindOf(ply, ent)
 	if ent == ply or not IsValid(ent) then return nil end
-	if ent.kh2sora_orb then return KH2Sora.OrbFor(ply, ent) and not heldBy(ply) and "orb" or nil end
+	if ent.kh2sora_orb then return KH2Sora.OrbFor(ply, ent) and not heldBy(ply, ent) and "orb" or nil end
 	if ent:IsPlayer() then
 		-- duel plan task 2: everyone with kh2sora_pvp 1, else only my current duel opponent (server table on the server,
 		-- NW2 kh2sora_duel_opp on the client: sh_duel.lua)
@@ -230,9 +249,15 @@ local function kindOf(ply, ent)
 		return (not KH2Sora.IsFriendly(ply, ent) and not KH2Sora.IsNeutral(ply, ent)) and "npc" or nil
 	end
 	if ent.IsNextBot and ent:IsNextBot() then return "nextbot" end
-	if ent.kh2sora_mob then return Actor.lockable(ent) and not KH2Sora.IsDead(ent) and not heldBy(ply) and not KH2Sora.BossOf(ply) and "boss" or nil end -- (an ordinary enemy: everybody's but who is in a boss's fight)
-	if Actor.boss(ent) and Actor.lockable(ent) and KH2Sora.BossOf(ply) == ent and not heldBy(ply) then return "boss" end
+	if ent.kh2sora_mob then return Actor.lockable(ent) and not KH2Sora.IsDead(ent) and not heldBy(ply, ent) and not KH2Sora.BossOf(ply) and "boss" or nil end -- (an ordinary enemy: everybody's but who is in a boss's fight)
+	if Actor.boss(ent) and Actor.lockable(ent) and not heldBy(ply, ent) and KH2Sora.BossBody(ply, ent) then return "boss" end
 	return nil
+end
+
+-- the body he was locked on to is gone, or cannot be locked on to any more, and the fight has others: the nearest of those within range (D-BOSS-379) -> its id | nil
+function KH2Sora.LockNext(ply, was, cands, sora, range)
+	if not (IsValid(was) and Actor.boss(was) and not was.kh2sora_mob) or Actor.lockable(was) or heldBy(ply, was) or not KH2Sora.BossBody(ply, was) then return nil end
+	return Target.nearest(cands, sora, range, function(c) return c.kind == "boss" and c.ent ~= was end)
 end
 
 function KH2Sora.TargetRow(ply, ent)
@@ -247,10 +272,12 @@ local NONE, NOID = {}, {} -- (only to be read, as every answer of TargetCands)
 function KH2Sora.TargetCands(ply, pos, keep_ent)
 	-- nobody on the map whom he could take, the usual case with players alone: no distance to work out
 	if KH2Sora.NobodyFor(ply) and not IsValid(keep_ent) then return NONE, NOID end
+	local boss = KH2Sora.BossOf(ply)
+	if boss and not Actor.swept(boss) then boss = nil end -- (D-BOSS-672: one of the four new ones is a candidate from any distance)
 	local rad = Units.khcm_to_u(math.max(KH2Sora.LockRange()) + CAND_MARGIN)
 	local may = KH2Sora.MayTarget(ply, pos, rad)
 	local cands, byId = {}, {}
-	if #may == 0 and not IsValid(keep_ent) and next(KH2Sora.Orbs) == nil then return cands, byId end
+	if #may == 0 and not boss and not IsValid(keep_ent) and next(KH2Sora.Orbs) == nil then return cands, byId end
 	local function add(ent)
 		local kind = kindOf(ply, ent)
 		if kind and KH2Sora.TownWorld and KH2Sora.TownApart(ply, ent) then return end -- (Twilight Town: in another area, not to be seen from here)
@@ -263,6 +290,7 @@ function KH2Sora.TargetCands(ply, pos, keep_ent)
 	for i = 1, #may do add(may[i]) end
 	for orb in pairs(KH2Sora.Orbs) do if IsValid(orb) and pos:DistToSqr(orb:GetPos()) <= rad * rad then add(orb) end end
 	if IsValid(keep_ent) then add(keep_ent) end
+	if boss then add(boss) end
 	-- FindInSphere's order is not guaranteed to match between client and server: sort by id so ties pick the same
 	table.sort(cands, function(a, b) return a.id < b.id end)
 	return cands, byId
@@ -274,6 +302,7 @@ function KH2Sora.TargetAim(c, sora)
 		dx = dx, dz = dz, dist = math.sqrt(dx * dx + dz * dz),
 		dy = c.y - (sora.y + P("soraPartUp")),
 		radius = c.r or P("tgtR"),
+		leap = c.kind == "boss" and IsValid(c.ent) and Actor.swept(c.ent), -- one of the four new bosses (core/attack.lua start_air, D-BOSS-548)
 	}
 end
 

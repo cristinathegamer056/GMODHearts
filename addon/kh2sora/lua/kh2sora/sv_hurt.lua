@@ -156,10 +156,10 @@ function KH2Sora.QueueSpark(ply, gx, gy)
 	ply:SetSparkSeq(ply:GetSparkSeq() + 1)
 end
 
-local SWING_MODES = { attack = true, airattack = true, limit = true, airlimit = true } -- limit task 9
+local SWING_MODES = { attack = true, airattack = true, limit = true, airlimit = true, trinity = true } -- limit task 9
 local LIMIT = 3 -- Forms.ID.limit
 local GUARD_MODES = { guard = true, reflect = true }
-local AIR_MODES = { jump = true, fall = true, airflinch = true, blow = true, airattack = true, airrecover = true, adodge = true, airlimit = true, glide = true, hover = true, leap = true, leapon = true }
+local AIR_MODES = { jump = true, fall = true, airflinch = true, blow = true, airattack = true, airrecover = true, adodge = true, airlimit = true, glide = true, hover = true, leap = true, leapon = true, trinity = true }
 local function debug() return cvDebug and cvDebug:GetBool() end
 
 -- the light KH2 push a blocked melee hit gives its attacker (Params guardRepelReact, GUESS)
@@ -500,6 +500,10 @@ function KH2Sora.HurtTake(ent, dmg)
 	local fromTrigger = isTrigger(att) or isTrigger(inf)
 	local hasAtt = IsValid(att) and att ~= ent and not fromTrigger and not att:IsWorld()
 	local dtype = dmg:GetDamageType()
+	if hasAtt and KH2Sora.TrinityHolds and KH2Sora.TrinityHolds(ent) then -- Trinity Limit: nothing hits him, a Guard has nothing to do (EXE read his +0x126 bit 0)
+		refuseCombo(ent, att)
+		return true
+	end
 	if magicTake(ent, dmg, att, inf, fromTrigger, hasAtt, dtype) then return true end
 	-- guard task 4: the Guard decides first (kh2sora_feature_guard 1); a block = no damage, no hurt reaction
 	if guardHit(ent, dmg, att, inf, fromTrigger, hasAtt, dtype) then return true end
@@ -552,12 +556,15 @@ function KH2Sora.HurtTake(ent, dmg)
 	-- the hold ends, then the blow. An enemy's: first, for he is put down where it has taken him, and from there he flies (Dancer: 3.8 m from where he stood)
 	local moved = KH2Sora.MobHolding and KH2Sora.MobHolding(ent) and Hurt.class(hit.react) >= 2 and KH2Sora.BossHitHeld and KH2Sora.BossHitHeld(ent, false)
 	local sp = ent:GetPos()
-	local dx, dy = HitMap.hit_dir(blast, xy(sp), hasAtt and xy(att:GetPos()) or nil, dpos and xy(dpos) or nil,
+	local from = hasAtt and att:GetPos() or nil
+	if ba and att == ba.ent and ba.from then from, sp = ba.from, ba.to end -- (one who runs into him: both places of one frame, D-BOSS-494)
+	local dx, dy = HitMap.hit_dir(blast, xy(sp), from and xy(from) or nil, dpos and xy(dpos) or nil,
 		forceV.x, forceV.y)
 	if not dx then
 		local a = math.rad(ent:GetYaw()) -- on top of him: push him backwards
 		dx, dy = -math.cos(a), -math.sin(a)
 	end
+	if not moved and KH2Sora.BossHeldHit and KH2Sora.BossHeldHit(ent, hit, dx, dy) then return end -- (he carries a boss's weapon: pushed, no more)
 	if not moved and KH2Sora.BossHitHeld and Hurt.class(hit.react) >= 2 then KH2Sora.BossHitHeld(ent, false) end
 	KH2Sora.QueueHit(ent, hit, dx, dy)
 	if cvDebug and cvDebug:GetBool() then

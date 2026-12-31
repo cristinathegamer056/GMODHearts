@@ -93,6 +93,7 @@ local STALE_GRACE = 0.1 -- s: the jitter of a healthy connection must not cost h
 local function serverTime() return engine.TickCount() * engine.TickInterval() end -- (CurTime is the client's inside a Move)
 
 function KH2Sora.LimitStale(ply)
+	if KH2Sora.TrinityStale and KH2Sora.TrinityStale(ply) then return true end -- (sv_trinity.lua: the same for Trinity Limit)
 	local r = running[ply]
 	return r ~= nil and r.till ~= nil and Limit.MODES[modeOf(ply)] == true and serverTime() > r.till + STALE_GRACE
 end

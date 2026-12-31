@@ -1,0 +1,22 @@
+{"what": "The cutscene motions of the gestures (gesture/pickgestures.py): names, sizes, sha256, no KH2 bytes. Optional",
+ "files": [
+  ["kh2_third/original/anm/fm/wi/p_ex100/EWI11104E.anb", 35744, "a3651d371b3dfa9158addafbc5c27c7631b3c5bf54557a9a0d56775fb3231226"],
+  ["kh2_third/original/anm/fm/mu/p_ex100/EMU10103E.anb", 42112, "06e9feaf1452ff8c3f3a0ebc793b049ed5fe5fcb98c56182ba51c74a5cccb34c"],
+  ["kh2_second/original/anm/fm/he/p_ex100/EHE30102E.anb", 32544, "5b9e0a92bb32863952bbed8133da8be190fc0f2c238e7e0c0b52bfc5ee46ed3d"],
+  ["kh2_second/original/anm/fm/he/p_ex100/EHE21707E.anb", 48144, "f2c134405239bfe5f3a365ff1570b09bbc194c950472b601b41eac40d151ace0"],
+  ["kh2_second/original/anm/fm/ex/p_ex100/EEX00018E.anb", 31808, "3a2c879182bdd4f9bc818bdbcaefc7b684472e1955bce6ba51768391bddabe5b"],
+  ["kh2_third/original/anm/fm/wi/p_ex100/EWI10401E.anb", 16976, "1d4444810095d6fdaabe69fb9f847e8dcea6ae39b602dec7c1d2199b79436237"],
+  ["kh2_third/original/anm/fm/tr/p_ex100/ETR10205E.anb", 28432, "5ecd212d537e6e755fc5b18c5f7fa8924eeaf2c1f48cf080e8544824fbaf0f7a"],
+  ["kh2_third/original/anm/fm/tr/p_ex100/ETR10206E.anb", 19376, "bd690e7bb6a3d63391bcb5ef642628848a88b78cca5d278bba80475f1a09acdc"],
+  ["kh2_second/original/anm/fm/hb/p_ex100/EHB20803E.anb", 27568, "4b93faea52cc02ee94954c1d64fd7f0454cbf6220d5a050fa370043899890134"],
+  ["kh2_second/original/anm/fm/dc/p_ex100/EDC10407E.anb", 31296, "59e1f8f89e57e1559340452b0fabec3044757e5efcd1400293a10f56705ac421"],
+  ["kh2_third/original/anm/fm/po/p_ex100/EPO00001E.anb", 28864, "30f61fa33eaa53043a131350076e418fb7b585f0a46822393e7579cff04cdde2"],
+  ["kh2_third/original/anm/fm/po/p_ex100/EPO00002E.anb", 12496, "c74f70a870a4d8c7ae7e2bf277573098aa2d53456177e73278e53e854b1fec0b"],
+  ["kh2_third/original/anm/fm/po/p_ex100/EPO00004E.anb", 28496, "f2972e0f22ba39e9efc42b8a583d2d0a25fb04c2908da9f8d6bbfb20ab98a211"],
+  ["kh2_third/original/anm/fm/po/p_ex100/EPO00005E.anb", 28128, "7ec76fd359b4254bcc7bed7850c60b757f8d0fea54d3b1b1aa60180b0ee06f5d"],
+  ["kh2_third/original/anm/fm/po/p_ex100/EPO00006E.anb", 17824, "333aa99e1ac11577437692fab239a2895114089ca377fff7813d44aedf80e11a"],
+  ["kh2_third/original/anm/fm/po/p_ex100/EPO00008E.anb", 36096, "5d86625890134e79d3066ec2544454fba754bb8f2d7db814c39ef276425cec7b"],
+  ["kh2_second/original/anm/fm/es/p_ex100/EES99701E.anb", 18864, "e9d38bca1178a5640e41a23ff4ee24a175d2bf82592c30966bd2cc17937a9985"],
+  ["kh2_second/original/anm/fm/ex/p_ex100/EEX00001C.anb", 15616, "88816298122258d83be23cad11e1b130702d63e7a77098e85858516147d85c71"],
+  ["kh2_second/original/anm/fm/ex/p_ex100/EEX00016A.anb", 41072, "d8ae0427d69c979006a7a28edc008df6addd3ed18c6552ebff6a75bc64758e77"]
+]}

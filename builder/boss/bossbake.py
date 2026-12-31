@@ -5,9 +5,10 @@
 Run by the sorabuild steps boss_<name> (builder/sorabuild/steps/bakes.py), which also bakes his body with sorabake.
 Reads (PC extract or the PS2 files unpacked into the PC layout; the same names; obj, hook, .. = his row):
   <pkg>/original/obj/<obj>.mdlx           his AI script = the BAR entry of type 3 (builder/boss/bdxextract.py)
-  <pkg>/original/obj/<obj>.mset           motion set 1; its entry <hook> = set 2 (a nested BAR, type 20)
+  <pkg>/original/obj/<mset>.mset          motion set 1 (mset = his row's, mostly <obj>); its entry <hook> = set 2 (a nested BAR, type 20)
   <pkg>/original/obj/<set2>.mset          set 2 as its own file (checked against that entry: same slots, same lengths)
   obj/<hands>.mset                        his weapons' motions (attack rows, sounds, effects they name)
+  obj/<kin>.mdlx, .a.us, their .mset      the things with a script of their own that his script makes (roster `kin`)
   obj/W_EX010.mdlx                        only with `blade` windows: the collision rows of the Keyblade that Sora throws
   obj/<obj>.a.us                          his effect / sound file (the SE bank number of its type-31 entry; its PAX elements:
                                           builder/boss/paxlife.py; its camera motions: builder/boss/evcam.py)
@@ -28,7 +29,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..")))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "sorabuild", "sounds", "mine")))
-from boss import bdxextract, bdxscan, evcam, mobs, paxlife, roster  # noqa: E402
+from boss import bdxextract, bdxscan, evcam, evtrail, mobs, paxlife, roster, scenes  # noqa: E402
 from gmod import kbreach  # noqa: E402
 import kh2bin  # noqa: E402
 
@@ -85,7 +86,13 @@ class BossError(Exception):
 
 def gfr(mo):
     """(len, loop_top, start, frames) in GFR (60 Hz) from an interpolated motion's header: FrameStart / FrameEnd /
-    FramesPerSecond / FrameReturn (DATA), x 60 / fps as sorabake does (s91 FPSFIX). loop_top = len: no loop (it holds)"""
+    FramesPerSecond / FrameReturn (DATA), x 60 / fps as sorabake does (s91 FPSFIX). loop_top = len: no loop (it holds).
+    A raw motion (Larxene's set 161) has its length in GFR itself, and its first pose is its start whatever FrameStart says (EXE,
+    EXE). A type nobody knows: ValueError"""
+    if kh2bin.is_raw(mo):
+        length, fs, fe, fps, fr = kh2bin.raw_info(mo)
+        top = int(round((fr - fs) * 60.0 / fps)) if fr < fe else length
+        return length, max(0, min(top, length)), 0, length
     total, fs, fe, fr = kh2bin.motion_info(mo)
     fps = struct.unpack_from("<4f", mo, 0xa0 + 0x80)[2]
     k = 60.0 / fps if fps > 0 else 2.0
@@ -112,7 +119,10 @@ def motion_set(data, set_no, digests=None):
         tr = next((x[2] for x in inner if x[0] == kh2bin.T_TRIGGERS), None)
         if not mo:
             continue
-        length, top, start, total = gfr(mo)
+        try:
+            length, top, start, total = gfr(mo)
+        except ValueError as err:
+            raise BossError("motion %d (%s): %s" % (i, nm, err))
         rg, ft = kh2bin.triggers(tr) if tr else ([], [])
         if digests is not None:
             digests[i] = hashlib.sha1(e).hexdigest()
@@ -298,10 +308,19 @@ def finish(mission, battle, name):
 def start(mission, stem, name):
     """his mission's start scene (evcam.scene); None: no such file or event, or one that cannot be read (costs only this scene)"""
     try:
-        return evcam.scene(kh2bin.bar(mission), stem) if mission and stem else None
+        bar = kh2bin.bar(mission) if mission and stem else None
+        out = evcam.scene(bar, stem) if bar else None
     except (ValueError, struct.error) as e:
         print("WARNING boss %s: the camera of the fight's start cannot be read (%s): left out" % (name, e))
         return None
+    if out and "smear" in out:
+        try:
+            t = evtrail.trail(bar)
+            if t:
+                out["trail"] = t
+        except ValueError as e:
+            print("WARNING boss %s: the trail of the fight's start cannot be read (%s): an even blur instead" % (name, e))
+    return out
 
 
 def gameover(battle, name):
@@ -392,8 +411,23 @@ def trig_ids(rows, kind):
     return out
 
 
-def build(row, kh2, pkg, calls=None):
-    """row = one of roster.BOSSES -> (bdx bytes, table dict); BossError on anything missing or odd"""
+def kin_table(obj, k, prefer, read, calls):
+    """the tables of an object that a boss's script makes and that runs a script of its own (roster `kin`): as his, by the same names"""
+    path, who = k.find("obj/%s.mdlx" % obj, prefer=prefer), roster.KIN[obj]
+    try:
+        ai = bdxextract.extract(read("obj/%s.mdlx" % obj))
+    except ValueError as e:
+        raise BossError("%s.mdlx: %s" % (obj, e))
+    mset = read("obj/%s.mset" % who.mset)
+    motions, nested = motion_set(mset, 1)
+    return {"model": obj, "id": who.id, "ai": ai.hex(), "motions": motions, "captures": capture_rows(mset, nested, None), "script": script_scan(ai, calls),
+            "cols": [list(r) for r in kbreach.col_rows(path) if r[1] == kbreach.ATTACK_TYPE], "hurt": hurt_rows(path), "aim": hurt_rows(path, AIM_TYPE)[:1], "reactions": reaction_rows(path),
+            "groups0": groups_on(path), "el": paxlife.elements(read("obj/%s.a.us" % obj))}
+
+
+def build(row, kh2, pkg, calls=None, more=None):
+    """row = one of roster.BOSSES -> (bdx bytes, table dict); BossError on anything missing or odd. more (a dict) gets "mset": his motion set with those of his
+    arrival and farewell behind its own (boss/scenes.py), when he has them"""
     name, hook = roster.name_of(row), row.hook
     k = kh2bin.Kh2(kh2)
     prefer = (pkg, "kh2_sixth", "kh2_first", "kh2_fifth")
@@ -417,9 +451,21 @@ def build(row, kh2, pkg, calls=None):
         bdx = bdxextract.extract(read("obj/%s.mdlx" % row.obj))
     except ValueError as e:
         raise BossError("%s.mdlx: %s" % (row.obj, e))
-    mset = read("obj/%s.mset" % row.obj)
+    mset = read("obj/%s.mset" % roster.mset(row))
     d1, d2 = {}, {}
-    set1, nested = motion_set(mset, 1, d1)
+    def loose(rel):   # (not an object's file: another package)
+        p = k.find(rel)
+        if p is None:
+            return None
+        with open(p, "rb") as f:
+            return f.read()
+
+    coming, longer = scenes.bake(name, loose, mset)
+    set1, nested = motion_set(longer or mset, 1, d1)
+    if coming and any(r[1] not in set1 for t in (coming["arrive"], coming["leave"]) for r in t["him"]):
+        raise BossError("the motions of his arrival cannot be read")
+    if longer and more is not None:
+        more["mset"] = longer
     set2 = {} if hook is None else motion_set(nested_entry(mset, hook), 2, d2)[0]
     for s, r in set2.items():   # the same bytes as set 1's slot: the body bake keeps one pose of it (boss_<name> pose_2)
         if d1.get(s) == d2[s]:
@@ -446,7 +492,7 @@ def build(row, kh2, pkg, calls=None):
             raise BossError("KH2 file missing: obj/%s.mdlx (in %s)" % (BLADE, kh2))
         chain["blade_cols"] = [list(r) for r in kbreach.col_rows(p) if r[1] == kbreach.ATTACK_TYPE and r[0] in {w[3][1] for w in thrown}]
     if row.set2 and not same_set(set2, motion_set(read("obj/%s.mset" % row.set2), 2)[0]):
-        raise BossError("%s.mset entry %d and %s.mset differ" % (row.obj, hook, row.set2))
+        raise BossError("%s.mset entry %d and %s.mset differ" % (roster.mset(row), hook, row.set2))
     kb = {h: motion_set(read("obj/%s.mset" % n), 1)[0] for h, n in row.hands.items()}
     ally = {}
     for h, n in row.hands.items():   # its effect file missing: it has no effects, it still fights
@@ -473,14 +519,18 @@ def build(row, kh2, pkg, calls=None):
         if rid not in rows:
             raise BossError("00battle enmp has no row %d" % rid)
         sheets[mode] = rows[rid]
-    scan = script_scan(bdx, calls or bdxscan.read_calls())
+    calls = calls or bdxscan.read_calls()
+    scan = script_scan(bdx, calls)
+    kin = {n: kin_table(o, k, prefer, read, calls) for n, o in row.kin.items()}
+    if kin:
+        chain["kin"] = kin
     if hook is not None and hook not in scan["hooks"]:
         raise BossError("his script never hooks set %d (hooks %s)" % (hook, scan["hooks"]))
     have = set(set1) | set(set2)
     missing = sorted(s for s in scan["motion_slots"] if s not in have)
-    sets = [set1, set2] + list(kb.values())
+    sets = [set1, set2] + list(kb.values()) + [r[k] for r in kin.values() for k in ("motions", "captures")]
     held = [captures] if roster.is_mob(name) else []   # (Sora's halves of a boss's commands name no row of their own: DATA)
-    se = scan["se"] + sorted(set().union(*(trig_ids(r, "se") for r in sets)) - set(scan["se"]))
+    se = scan["se"] + sorted(set().union(*(trig_ids(r, "se") for r in sets), *(r["script"]["se"] for r in kin.values())) - set(scan["se"]))
     aus = read("obj/%s.a.us" % row.obj)
     msn = row.mission and k.find(row.mission, prefer=prefer)   # (a Heartless or a Nobody has none)
     if msn:
@@ -498,6 +548,12 @@ def build(row, kh2, pkg, calls=None):
             with open(p, "rb") as f:
                 kb_bank[h] = seb_bank(f.read())
     el = paxlife.elements(aus, late=row.tail_late)
+    if coming and scenes.FX in el:
+        raise BossError("he has an effect %d of his own" % scenes.FX)
+    if coming:
+        chain.update(arrive=coming["arrive"], leave=coming["leave"])
+        el[scenes.FX] = coming["row"]
+        se = [*se, *(coming[k]["se"][1] for k in ("arrive", "leave") if "se" in coming[k])]
     shared = {r["se"] for r in el.values() if 0 < r["se"] < 1000}   # (the bank for everything, se000: the enemies' coming, leaving and end)
     t = {
         "v": 1, "obj": row.obj, "pkg": pkg,
@@ -505,9 +561,9 @@ def build(row, kh2, pkg, calls=None):
         "motions": set1, "motion_sets": {} if hook is None else {hook: set2}, "nested": nested,
         "script": dict(scan, missing=missing),
         "sheets": sheets, "lv": lvpm(battle), "patn": patn(battle), "btl_bits": BTL_BITS,
-        "atkp_ids": sorted(set(scan["atkp"]).union(row.atkp, *(ALLY_ATKP.get(i, ()) for i in row.ally_ids.values()), *(trig_ids(r, "atkp") for r in sets + held), {w[3][0] for w in thrown}, {r[10] for r in guards})),
+        "atkp_ids": sorted(set(scan["atkp"]).union(row.atkp, *(r["script"]["atkp"] for r in kin.values()), *(ALLY_ATKP.get(i, ()) for i in row.ally_ids.values()), *(trig_ids(r, "atkp") for r in sets + held), {w[3][0] for w in thrown}, {r[10] for r in guards})),
         "cmd_ids": sorted(set(scan["cmd"]) | set(scan["react_cmd"]) | set().union(*(trig_ids(r, "cmd") for r in sets + held))
-                          | {r[1] for r in reactions}),
+                          | {r[1] for r in reactions} | {i for r in kin.values() for i in r["script"]["cmd"] + r["script"]["react_cmd"] + [x[1] for x in r["reactions"]]}),
         "sounds": {"se": sorted(set(se)), "banks": sorted({x // 1000 for x in se if x // 1000 != SE_WEAPON_BANK}),
                    "seb": bank, "voice": {"bank": row.voice, "cues": sorted(trig_ids(set1, "voice") | trig_ids(set2, "voice"))}},
         "fx": {"pax": "%s.a.us" % row.obj, "ids": sorted(x for x in trig_ids(set1, "fx") | trig_ids(set2, "fx") | set(scan["fx"]) if x >= 0),   # -1 = no effect (GUESS: frame triggers with an empty caster)
@@ -518,7 +574,8 @@ def build(row, kh2, pkg, calls=None):
         "cols": cols, "hurt": hurt, "aim": aim,
         # plan 5 Task 7: builder/gmod/sounddata.py boss_section (gen/sounds.lua boss.<name>)
         "snd": {"bank": bank, "voice": row.voice, "kb": kb_bank, "se": sorted(set(se) | shared | {i for i in trig_ids(sounding, "se") if roster.is_mob(name)}),
-                "trig": sound_triggers(set1, set2, sounding, name, hook)},
+                "trig": dict(sound_triggers(set1, set2, sounding, name, hook),
+                             **{s: x for n, r in kin.items() for s, x in sound_triggers(r["motions"], {}, r["captures"], "%s_%s" % (name, n), None).items()})},
         "captures": captures, "reactions": reactions, "cams": cams(aus, name),
         "finish": finish(msn, battle, name), "gameover": gameover(battle, name),
         **chain,
@@ -533,10 +590,12 @@ def main(argv=None):
     ap.add_argument("--pkg", help="default: his row's")
     ap.add_argument("--json", required=True)
     ap.add_argument("--bdx", required=True)
+    ap.add_argument("--mset", help="his motion set with two more behind its own; the file is there only when he has them")
     a = ap.parse_args(argv)
     row = roster.BOSSES[a.boss]
     try:
-        bdx, t = build(row, a.kh2, a.pkg or row.pkg)
+        more = {}
+        bdx, t = build(row, a.kh2, a.pkg or row.pkg, more=more)
     except (BossError, OSError, ValueError, KeyError, struct.error) as e:
         print("boss %s: %s" % (a.boss, e or type(e).__name__))
         return 1
@@ -544,6 +603,11 @@ def main(argv=None):
         os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
     with open(a.bdx, "wb") as f:
         f.write(bdx)
+    if a.mset and os.path.exists(a.mset):
+        os.remove(a.mset)   # never an older bake's
+    if a.mset and "mset" in more:
+        with open(a.mset, "wb") as f:
+            f.write(more["mset"])
     with open(a.json, "w", encoding="utf-8", newline="\n") as f:
         json.dump(t, f, indent=None, separators=(",", ":"), sort_keys=True)
     s = t["script"]

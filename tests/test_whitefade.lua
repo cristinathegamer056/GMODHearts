@@ -20,11 +20,16 @@ local hooks, rects, logs = {}, {}, {}
 _G.CLIENT = true
 _G.include = function(p) return require((p:gsub("%.lua$", ""):gsub("/", "."))) end
 _G.hook = { Add = function(ev, id, fn) hooks[ev .. "/" .. id] = fn end }
-_G.surface = { SetDrawColor = function(r, g, b, a) rects[#rects + 1] = { r, g, b, a } end, DrawRect = function() end }
+_G.surface = { SetDrawColor = function(r, g, b, a) rects[#rects + 1] = { r, g, b, a, added = KH2Sora.Added() } end, DrawTexturedRect = function() end, SetMaterial = function() end }
+_G.CreateMaterial = function() return {} end
 local open = 0
 _G.cam = { Start2D = function() open = open + 1 end, End2D = function() open = open - 1 end }
 _G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
 _G.KH2Sora = { Log = function(f, ...) logs[#logs + 1] = f:format(...) end }
+local added = false -- light that is added (D-BOSS-476)
+_G.BLEND_SRC_ALPHA, _G.BLEND_ONE, _G.BLENDFUNC_ADD = 4, 1, 0
+_G.render = { OverrideBlend = function(on) added = on end }
+KH2Sora.Added = function() return added end
 assert(loadfile("addon/kh2sora/lua/kh2sora/cl_white.lua"))()
 
 check.run("the glue: the strongest of all that ask, once, over the whole HUD (PostDrawHUD); one that fails is dropped with one line", function()
@@ -32,7 +37,7 @@ check.run("the glue: the strongest of all that ask, once, over the whole HUD (Po
 	draw(); check.eq(#rects, 0, "nobody asks")
 	local a, b = 0.25, nil
 	KH2Sora.WhiteAdd("a", function() return a end); KH2Sora.WhiteAdd("b", function() return b end)
-	draw(); check.eq(#rects, 1); check.eq(rects[1][1] .. ":" .. rects[1][4], "255:64")
+	draw(); check.eq(#rects, 1); check.eq(rects[1][1] .. ":" .. rects[1][4], "255:64") check.eq(rects[1].added, true) check.eq(added, false, "put back")
 	b = 1; draw(); check.eq(#rects, 2); check.eq(rects[2][4], 255)
 	a, b = 0, nil; draw(); check.eq(#rects, 2)
 	b = 0.5; KH2Sora.WhiteAdd("b", function() return b, true end); draw(); check.eq(rects[3][1] .. ":" .. rects[3][3] .. ":" .. rects[3][4], "0:0:128", "black"); rects[3] = nil

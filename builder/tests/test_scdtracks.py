@@ -38,10 +38,11 @@ def track(*body, release=0, off=None, end=True):
 
 
 ON = op(7)
+SAW = (b"\x11" * 40 + b"\xff" * 40) * 40      # nibbles of a clip that goes up and down all the time
 
 
 def scd(sounds, tracks, clips):
-    """sounds = [(type, volume, [(track, clip[, weight, slot])])]; clips = [(level, frames, rate[, loop start, loop end])]: a steady level, mono"""
+    """sounds = [(type, volume, [(track, clip[, weight, slot])])]; clips = [(level, frames, rate[, loop start, loop end])]: a steady level (or its nibbles), mono"""
     hs, ns, nt, na = 0x30, len(sounds), len(tracks), len(clips)
     osnd = hs + 0x20
     otrk = osnd + 4 * ns
@@ -65,7 +66,8 @@ def scd(sounds, tracks, clips):
         ls, le = loop or (0, 0)
         ba = 7 + (frames - 2 + 1) // 2     # one block: 2 samples in its head, two in each byte
         fmt = struct.pack("<HHIIHHH", 2, 1, rate, 0, ba, 4, 8) + struct.pack("<HHhh", frames, 1, 256, 0)
-        block = struct.pack("<Bhhh", 0, 16, level, level) + bytes(ba - 7)
+        body, level = (level[:ba - 7].ljust(ba - 7, b"\0"), 0) if isinstance(level, bytes) else (bytes(ba - 7), level)
+        block = struct.pack("<Bhhh", 0, 16, level, level) + body
         struct.pack_into("<I", d, oaud + 4 * i, put(struct.pack("<IIIIIIIHH", len(block), 1, rate, 12, ls, le, 0, 0, 0) + fmt + block))
     return bytes(d) + tail
 
@@ -138,6 +140,20 @@ class Takes(unittest.TestCase):
         (x, _), _g = self.takes([(13, 1.0, [(0, 0, 0, 0), (0, 0, 0, 1)])], [track(op(9, "ff", 1.25, 0.8), ON, off=1000)], [(1000, 4800, RATE)])
         self.assertTrue(4800 / 1.25 - 2 <= len(x) <= 4800 / 0.8 + 2, len(x))
 
+    def test_random_volume_stays_within_its_range(self):
+        """command 8 {loudest, quietest} (PUBLIC, VFXEditor's name): se266 64"""
+        x, _ = self.takes([(1, 1.0, [(0, 0)])], [track(op(8, "ff", 1.0, 0.5), ON, off=100)], [(10000, 480, RATE)])
+        v = [ms(t, 5) * 32768 for t in x]
+        self.assertEqual((len(v), len({round(q) for q in v})), (4, 4))
+        self.assertTrue(4998 <= min(v) < 7500 < max(v) <= 10002, v)
+        self.assertTrue(self.needs([(0, 0)], track(op(8, "ff", 1.0, 0.5), ON, off=100)))
+
+    def test_command_0x24_stops_the_clip_at_once(self):
+        """se322 29: after its volume has gone down to nothing, in the key off's place"""
+        (x,), _ = self.takes([(1, 1.0, [(0, 0)])], [track(ON, op(3, "i", 50), op(0x24), release=66)], [(10000, 9600, RATE)])
+        self.assertAlmostEqual(len(x), 0.050 * RATE, delta=2)
+        self.assertAlmostEqual(ms(x, 45) * 32768, 10000, delta=2)
+
     def needs(self, rows, *tracks, kind=1, clips=((1000, 4800, RATE), (500, 4800, RATE, 2880, 4800))):
         return scdtracks.needs(scd([(kind, 1.0, rows)], tracks, list(clips)), 0)
 
@@ -185,9 +201,9 @@ class Build(unittest.TestCase):
         p = os.path.join(self.kh2, "kh2_sixth", "original", *bank.split("/"))
         os.makedirs(os.path.dirname(p), exist_ok=True)
         loop = track(ON, op(3, "i", 60), op(0xD, "ii", 0, 0), op(3, "i", 40), op(0xE), end=False)
-        sounds = [(1, 0.5, [(0, 0), (0, 0)]), (1, 0.5, [(1, 0)])] + [(1, 0.5, [(0, 1)])] * 25 + [(1, 1.0, [(2, 2)])]
+        sounds = [(1, 0.5, [(0, 0), (0, 0)]), (1, 0.5, [(1, 0)])] + [(1, 0.5, [(0, 1)])] * 25 + [(1, 1.0, [(2, 2)])] + [(1, 1.0, [(2, 3)]), (1, 1.0, [(3, 3)])]
         with open(p, "wb") as f:
-            f.write(scd(sounds, [track(ON, off=100), track(op(9, "ff", 1.1, 0.9), ON, off=100), loop], [(20000, 480, RATE), (500, 480, RATE), (1000, 4800, RATE, 2880, 4800)]))
+            f.write(scd(sounds, [track(ON, off=100), track(op(9, "ff", 1.1, 0.9), ON, off=100), loop, track(op(9, "ff", 1.05, 0.95), end=False) + loop], [(20000, 480, RATE), (500, 480, RATE), (1000, 4800, RATE, 2880, 4800), (SAW, 4800, RATE, 2880, 4800)]))
 
     def mine(self):
         import kh2snd
@@ -197,14 +213,15 @@ class Build(unittest.TestCase):
 
     def test_the_banks_played_by_their_tracks(self):
         import mine_sounds
-        self.assertEqual(mine_sounds.TRACK_BANKS, tuple("se/se%s.win32.scd" % n for n in ("363", "393", "262", "000", "201", "214", "200", "236", "202", "205", "288", "252", "282", "255", "268", "269")), "Sephiroth's, Roxas', Axel's, the one for all, and the twelve enemies'")
+        self.assertEqual(mine_sounds.TRACK_BANKS, tuple("se/se%s.win32.scd" % n for n in ("363", "393", "262", "000", "201", "214", "200", "236", "202", "205", "288", "252", "282", "255", "268", "269",
+                                                                                                "322", "266", "320", "392", "3315")), "Sephiroth's, Roxas', Axel's, the one for all, the twelve enemies', and Saix's, Xaldin's, Xigbar's, Larxene's, their arrivals and farewells")
         self.assertLessEqual({"se/se%d.win32.scd" % n for n in mine_sounds.SE_BANK.values()}, set(mine_sounds.TRACK_BANKS), "whoever fights is heard KH2's way")
         self.assertEqual(list(mine_sounds.LONG), [self.BANK + "#27", "se/se393.win32.scd#63"])
         self.assertGreater(mine_sounds.LONG[self.BANK + "#27"], 763 / 60 + 0.5, "Meteor's sound lives 763 GFR (his script, run offline) and goes out in 0.5 s")
         got, _ = self.mine()
         self.assertEqual({k: v["codec"] for k, v in got.items() if int(k.split("#")[1]) < 3}, {self.BANK + "#0": "scdtracks", self.BANK + "#1": "scdtracks", self.BANK + "#2": "adpcm"})
         self.assertEqual((got[self.BANK + "#0"]["rate"], got[self.BANK + "#27"]["long"], got[self.BANK + "#27"]["codec"]), (RATE, mine_sounds.LONG[self.BANK + "#27"], "scdtracks"))
-        self.assertFalse([k for k, v in got.items() if v.get("loop")], "it is made as long as it is needed")
+        self.assertFalse(got[self.BANK + "#27"].get("loop"), "it is made as long as it is needed")
 
     def test_an_endless_sound_of_no_written_length_stays_its_clip(self):
         """se000's low HP beep and Magnet's: the game plays the clip itself, again where it has to"""
@@ -212,6 +229,25 @@ class Build(unittest.TestCase):
         with mock.patch.object(mine_sounds, "LONG", {}):
             got, _ = self.mine()
         self.assertEqual((got[self.BANK + "#27"]["codec"], got[self.BANK + "#27"]["loop"]), ("adpcm", True))
+
+    def test_an_endless_sound_with_a_random_pitch_gets_takes_as_long_as_its_clip(self):
+        """D-BOSS-542: one pitch for the whole sound. All takes are as long as the clip and stay endless, so the client starts any of them again after the same time"""
+        import mine_sounds
+        self.assertEqual(mine_sounds.ENDLESS_DICE, ("se/se320.win32.scd#25", "se/se392.win32.scd#36"), "of the four new bosses; the enemies' 236 22 and 282 32 stay as they were heard")
+        k, plain = self.BANK + "#29", self.BANK + "#28"
+        with mock.patch.object(mine_sounds, "ENDLESS_DICE", (k,)):
+            got, _ = self.mine()
+        self.assertEqual([(got[x]["codec"], got[x]["loop"], "long" in got[x]) for x in (k, plain)], [("scdtracks", True, False), ("adpcm", True, False)])
+        out, snd = os.path.join(self.tmp, "o"), {k: {f: got[k][f] for f in ("file", "volume", "channels", "loop")}}
+        self.assertEqual(bs.play_tracks(self.kh2, {k: got[k]}, out, snd, 1), 1)
+        self.assertEqual((len(snd[k]["variants"]), snd[k]["loop"], snd[k]["volume"]), (3, True, got[k]["volume"]))
+        import wave
+        seen = set()
+        for f in [snd[k]["file"]] + snd[k]["variants"]:
+            with wave.open(os.path.join(out, "kh2_sfx", f)) as w:
+                self.assertEqual((w.getnframes(), w.getframerate()), (4800, RATE), "0.1 s, as the clip")
+                seen.add(w.readframes(4800))
+        self.assertEqual(len(seen), 4)
 
     def test_several_banks_at_once_give_the_same_as_one_after_the_other(self):
         self.put("se/se393.win32.scd")

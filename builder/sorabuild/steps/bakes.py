@@ -6,6 +6,7 @@ Merge order (strict, each merge appends slots to the previous result): base bake
 Sora also gets the chest bake (chestkh2: KH2's chest-open motions, slots 1600 / 1604) after s149.
 """
 import importlib.util
+import json
 import os
 import shutil
 import sys
@@ -19,6 +20,7 @@ if os.path.dirname(sb.HERE) not in sys.path:
 from boss import roster  # noqa: E402
 from costume import roster as costumes  # noqa: E402
 from deck import roster as deck  # noqa: E402
+from gesture import roster as gesture  # noqa: E402
 
 CS_TOOLS = ["sorabake", "partybake"]   # (GmodSora) gobake dropped: step floating poses the Game Over motion with sorabake
 BK = os.path.join(sb.HERE, "bakes")
@@ -225,12 +227,13 @@ def _sora_hits(ctx):
     run_tool(ctx, "sorabake", "hitbake", [fb], dict(kh2mot_env(ctx), SORABAKE_HIT_FBODY="1"))
     out = ctx.outp("sora_hits.bin")
     # s106: every slot of the base bake + slots 664 668 684 788 from the FBODY bake
-    ctx.py(os.path.join(BK, "merge_hits.py"), base, fb, out + ".tmp")
+    # + Trinity's own hits (step trinity)
+    ctx.py(os.path.join(BK, "merge_hits.py"), base, fb, out + ".tmp", os.path.join(wd(ctx, "trinity"), "sora_hits.bin"))
     ctx.commit(out + ".tmp", out)
 
 
-def limit_set(ctx, d, bar, base, who):
-    """Carve a Limit bar's motions of one participant into plain msets (mkmset.py) and bake them with partybake.
+def limit_set(ctx, d, bar, base, who, hits=False):
+    """Carve a Limit bar's motions of one participant into plain msets (mkmset.py) and bake them with partybake. hits: his weapon's hit windows too.
     who: list of (name, bodyname, weaponname, body model, weapon model, weapon joint, prty, slots...)"""
     for (n, body, wbar, model, weapon, wj, prty) in who:
         O = os.path.join(ctx.kh2, "kh2_sixth", "original", "obj")
@@ -241,6 +244,8 @@ def limit_set(ctx, d, bar, base, who):
                "PARTYBAKE_MSET": ms, "PARTYBAKE_KBMSET": mw}
         run_tool(ctx, "partybake", "bake", [os.path.join(d, "%s_motion.bin" % n), os.path.join(d, "%s_params.h" % n)], env)
         run_tool(ctx, "partybake", "pose", [os.path.join(d, "%s_pose.bin" % n)], env)
+        if hits:
+            run_tool(ctx, "partybake", "hitbake", [os.path.join(d, "%s_hits.bin" % n)], env)
 
 
 def _lim133(ctx):    # s133: Comet (Donald) + Whirli-Goof (Sora, Goofy)
@@ -259,6 +264,12 @@ def _knock149(ctx):  # s149: Knocksmash (goofy2.bar) slots 1400.. (Sora, Goofy)
 def _duck150(ctx):   # s150: Duck Flare (donald2.bar) slots 1500.. (Donald)
     d = wd(ctx, "s150")
     limit_set(ctx, d, "donald2", 1500, [("donald", "0020", "0021", "P_EX020", "W_EX020", "131", "17")])
+
+
+def _trinity(ctx):
+    """Trinity Limit alone (our notes T3): Sora's one motion of trinity_zz.bar, slot 1700 = a870 of builder/gmod/slots.json.
+    It switches no constraint (kh2mot.exe on the carved set, 2026-12-29: at most 0.06 cm from KH2's own pose), so the plain bake is KH2's"""
+    limit_set(ctx, wd(ctx, "trinity"), "trinity_zz", 1700, [("sora", "0010", "0011", "P_EX100", "W_EX010", "178", "1")], hits=True)
 
 
 def _chest(ctx):  # (chestkh2) Sora's KH2 chest-open motions (F_EX030 / F_EX040 .mset AZ10 / AZ50 '0010') at slots 1600 / 1604
@@ -284,7 +295,7 @@ def _sora_mp(ctx):
     for kind, nm in (("motion", "sora_motion.bin"), ("pose", "sora_pose.bin")):
         merge_chain(ctx, kind, os.path.join(wd(ctx, "sora_base"), nm.split("_")[1]),
                     [os.path.join(wd(ctx, "s133"), "sora_%s.bin" % kind), os.path.join(wd(ctx, "s149"), "sora_%s.bin" % kind),
-                     os.path.join(wd(ctx, "chest"), "sora_%s.bin" % kind)],
+                     os.path.join(wd(ctx, "chest"), "sora_%s.bin" % kind), os.path.join(wd(ctx, "trinity"), "sora_%s.bin" % kind)],
                     ctx.outp(nm))
     # the temp merge files are 80 MB each: drop them
     shutil.rmtree(os.path.join(ctx.work, "bakes", "merge_tmp", ctx.step), ignore_errors=True)   # (s168) per step: steps run in parallel
@@ -614,7 +625,7 @@ def _final(part):
 
 # ---------------------------------------------------------------- GMODHearts plan 3 (Organization XIII bosses): a boss of his own
 # who there is: builder/boss/roster.py. Step boss_<name>: his AI bytes + tables (builder/boss/bossbake.py -> boss/<name>/<name>.json, ai.bdx; contract
-# builder/gmod/bossdata.py) and his body (sorabake: model, skel, motion + pose of set 1 = <obj>.mset; motion_2 + pose_2 of the hooked set 2 =
+# builder/gmod/bossdata.py) and his body (sorabake: model, skel, motion + pose of set 1 = <obj>.mset, or the row's `mset`; motion_2 + pose_2 of the hooked set 2 =
 # <set2>.mset: its slots that differ from set 1; only a boss who has one). Built last by Build-KH2 ($Bosses): a failure is one WARNING line and
 # costs only that boss. Boss objects outside kh2_sixth / kh2_first: sorabake (prebuilt in the kit) searches only those two but takes a full path
 # (the boss spike's ACTOR_PKG): the row's pkg
@@ -745,6 +756,24 @@ def _board(ctx):
                                          *(["--ps2"] if ctx.cfg.get("source") == "ps2" else [])), "sounds.json")
 
 
+def _gestures(ctx):
+    """The gestures (builder/gesture): KH2's cutscene motions whose files are there (gesture/pickgestures.py), joined to one motion set and posed as `floating`, on Sora's
+    own skeleton; his hands are empty (builder/gmod/gestures.py makes nothing of the Keyblade's bones)"""
+    pose, heads = ctx.outp("gestures/pose.bin"), ctx.outp("gestures/motions.json")
+    flat = os.path.join(wd(ctx, "gestures"), "flat.mset")
+    os.makedirs(os.path.dirname(pose), exist_ok=True)
+    for p in (pose, heads):   # never an older bake's
+        if os.path.exists(p):
+            os.remove(p)
+    ctx.py(os.path.join(os.path.dirname(sb.HERE), "gesture", "join.py"), "--kh2", ctx.kh2, "--mset", flat, "--out", heads + ".tmp")
+    with open(heads + ".tmp", encoding="ascii") as f:
+        slots = [str(r["slot"]) for r in json.load(f)["motions"].values()]
+    env = {"SORABAKE_MSET": flat, "SORABAKE_FORM": "gestures"}
+    run_tool(ctx, "sorabake", "pose", [pose], env, extra=slots)
+    _constraints(ctx, "gestures", pose, env)
+    ctx.commit(heads + ".tmp", heads)
+
+
 def _allies(ctx, name, rows, o):
     """the mesh, skeleton and poses of a boss's own weapons (<name>.json "ally": {hand: {model, motions}}), each from its own .mdlx / .mset"""
     for h, r in sorted(rows.items(), reverse=True):   # light, dark
@@ -768,6 +797,28 @@ def _allies(ctx, name, rows, o):
             ctx.log("WARNING boss %s: his %s Keyblade not baked (%s): it does not fight for Sora after The End" % (name, h, e))
 
 
+def _kin(ctx, name, rows, o):
+    """the objects that his script makes and that have motions of their own (<name>.json "kin"; Saix's claymore), each from its own .mdlx / .mset: roots, poses, body, and Sora's
+    halves in those motions on Sora's skeleton, as a boss's own. He is not there without them: they fight as he does"""
+    b = BOSSES[name]
+    for n, r in sorted(rows.items()):
+        base = "%s/%s/original/obj/" % (ctx.kh2.replace("\\", "/"), b.pkg)
+        env = {"SORABAKE_MODEL": base + r["model"] + ".mdlx", "SORABAKE_MSET": base + roster.KIN[r["model"]].mset + ".mset", "SORABAKE_KB_NOMESH": "1", "SORABAKE_KB_JOINT": "0",
+               "SORABAKE_FORM": "boss%skin%s" % (name, n)}
+        motion, pose, model, skel, cap, way = (o("kin_%s_%s" % (n, f)) for f in roster.KIN_FILES)
+        run_tool(ctx, "sorabake", "bake", [motion, os.path.join(wd(ctx, "boss_" + name), "params_%s.h" % n)], env)
+        run_tool(ctx, "sorabake", "pose", [pose], env, extra=sorted(r["motions"], key=int))
+        run_tool(ctx, "sorabake", "model", [model], env)
+        run_tool(ctx, "sorabake", ["skel", env["SORABAKE_MODEL"]], [skel], env)
+        slots = sorted(r["captures"], key=int)
+        flat = os.path.join(wd(ctx, "boss_" + name), "capture_%s.mset" % n)
+        ctx.py(os.path.join(BK, "flatten_summon_mset.py"), env["SORABAKE_MSET"], flat, *slots)
+        env = {"SORABAKE_MSET": flat, "SORABAKE_FORM": "boss%skin%scap" % (name, n)}
+        run_tool(ctx, "sorabake", "pose", [cap], env, extra=slots)
+        _constraints(ctx, "boss %s %s" % (name, n), cap, env)
+        run_tool(ctx, "sorabake", "bake", [way, os.path.join(wd(ctx, "boss_" + name), "params_cap_%s.h" % n)], env)
+
+
 def _boss(name):
     def run(ctx):
         import json
@@ -776,17 +827,18 @@ def _boss(name):
         base = "%s/%s/original/obj/" % (ctx.kh2.replace("\\", "/"), b.pkg)
         js, bdx = o(name + ".json"), o("ai.bdx")
         os.makedirs(os.path.dirname(js), exist_ok=True)
-        ctx.py(os.path.join(BOSS_PY, "bossbake.py"), "--boss", name, "--kh2", ctx.kh2, "--pkg", b.pkg, "--json", js + ".tmp", "--bdx", bdx + ".tmp")
+        w = wd(ctx, "boss_" + name)
+        longer = os.path.join(w, "scenes.mset")   # his motions and those of his arrival and farewell (boss/scenes.py), when he has them
+        ctx.py(os.path.join(BOSS_PY, "bossbake.py"), "--boss", name, "--kh2", ctx.kh2, "--pkg", b.pkg, "--json", js + ".tmp", "--bdx", bdx + ".tmp", "--mset", longer)
         ctx.commit(js + ".tmp", js)
         ctx.commit(bdx + ".tmp", bdx)
         with open(js, encoding="utf-8") as f:
             t = json.load(f)
         slots1 = sorted(int(s) for s in t["motions"])
-        env = {"SORABAKE_MODEL": base + b.obj + ".mdlx", "SORABAKE_MSET": base + b.obj + ".mset",
+        env = {"SORABAKE_MODEL": base + b.obj + ".mdlx", "SORABAKE_MSET": longer if os.path.isfile(longer) else base + roster.mset(b) + ".mset",
                "SORABAKE_KB_NOMESH": "1", "SORABAKE_FORM": "boss" + name}
         if roster.is_mob(name):
             env["SORABAKE_KB_JOINT"] = "0"   # sorabake hangs W_EX010 on a hand bone of the body (178 of Sora's): a Shadow has 74 (as _allies)
-        w = wd(ctx, "boss_" + name)
         run_tool(ctx, "sorabake", "bake", [o("motion.bin"), os.path.join(w, "params.h")], env)
         run_tool(ctx, "sorabake", "model", [o("model.bin")], env)
         run_tool(ctx, "sorabake", "pose", [o("pose.bin")], env, extra=[str(s) for s in slots1])
@@ -798,6 +850,7 @@ def _boss(name):
             run_tool(ctx, "sorabake", "bake", [o("motion_2.bin"), os.path.join(w, "params_2.h")], env2)
             run_tool(ctx, "sorabake", "pose", [o("pose_2.bin")], env2, extra=[str(s) for s in slots2])
             _constraints(ctx, "boss " + name, o("pose_2.bin"), env2)
+        _kin(ctx, name, t.get("kin", {}), o)
         # plan 4 Task 7: the capture entries, flattened as the summons' call motions (the first non-empty inner motion: "0010",
         # the one with the triggers; GUESS-light, as builder/boss/bossbake.py capture_rows), then posed on Sora's skeleton: no
         # SORABAKE_MODEL = sorabake's own P_EX100 (as sora_pose.bin); no kh2mot graft (its slots are Sora's own mset's), _constraints instead
@@ -806,8 +859,9 @@ def _boss(name):
         for f in (cap, o("capture_motion.bin")):
             if os.path.exists(f):
                 os.remove(f)   # never an older bake's next to this one
-        if roster.is_mob(name) and not caps:
-            return   # nobody holds Sora (the Shadow); the flattener would take 252 and 253
+        if not caps and (roster.is_mob(name) or not b.holds):
+            _allies(ctx, name, t.get("ally", {}), o)
+            return   # nobody holds Sora (the Shadow), or only what he makes does (Saix); the flattener would take 252 and 253
         try:
             ctx.py(os.path.join(BK, "flatten_summon_mset.py"), env["SORABAKE_MSET"], flat, *[str(s) for s in caps])
             env3 = {"SORABAKE_MSET": flat, "SORABAKE_FORM": "boss" + name + "cap"}
@@ -842,13 +896,14 @@ STEPS = [
     Step("sora_model", _sora_model, outputs=["sora_model.bin"], deps=["cs_build"]),
     Step("kh2mot", _kh2mot, work_outputs=["kh2mot_mode.txt"]),
     Step("sora_base", _sora_base, work_outputs=["bakes/sora_base/motion.bin", "bakes/sora_base/pose.bin"], deps=["cs_build", "kh2mot"]),
-    Step("sora_hits", _sora_hits, outputs=["sora_hits.bin"], deps=["cs_build", "kh2mot"]),
+    Step("sora_hits", _sora_hits, outputs=["sora_hits.bin"], deps=["cs_build", "kh2mot", "trinity"]),
     Step("lim133", _lim133, work_outputs=["bakes/s133/%s_%s.bin" % (n, k) for n in ("sora", "goofy", "donald") for k in ("motion", "pose")],
          deps=["cs_build"]),
     Step("knock149", _knock149, work_outputs=["bakes/s149/%s_%s.bin" % (n, k) for n in ("sora", "goofy") for k in ("motion", "pose")],
          deps=["cs_build", "lim133"]),
     Step("chest", _chest, work_outputs=["bakes/chest/sora_motion.bin", "bakes/chest/sora_pose.bin"], deps=["cs_build"]),
-    Step("sora_mp", _sora_mp, outputs=["sora_motion.bin", "sora_pose.bin"], deps=["sora_base", "lim133", "knock149", "chest"]),
+    Step("trinity", _trinity, work_outputs=["bakes/trinity/sora_%s.bin" % k for k in ("motion", "pose", "hits")], deps=["cs_build"]),
+    Step("sora_mp", _sora_mp, outputs=["sora_motion.bin", "sora_pose.bin"], deps=["sora_base", "lim133", "knock149", "chest", "trinity"]),
     # GMODHearts drive task 1: Valor Form (body P_EX100_BTLF, two Keyblade chains; outputs forms/valor_*.bin)
     Step("form_valor", _form("valor", "lr"), outputs=form_outputs("valor", "lr"), deps=["cs_build", "kh2mot"]),
     # GMODHearts master task 2: Master Form (body P_EX100_TRIF, two Keyblade chains, D334's body windows in hits_r)
@@ -869,6 +924,8 @@ STEPS = [
     Step("leap", _leap, outputs=["leap_pose.bin"], deps=["cs_build"]),
     # KH2's skateboard (builder/deck)
     Step("board", _board, outputs=deck.outputs(), deps=["cs_build"]),
+    # the gestures (builder/gesture)
+    Step("gestures", _gestures, outputs=gesture.OUTPUTS, deps=["cs_build"]),
     # GMODHearts plan 3 Task 1: the bosses (builder/boss/roster.py: AI bytes, motion sets, tables, body)
 ] + [Step(("mob_" if roster.is_mob(n) else "boss_") + n, _boss(n), outputs=boss_outputs(n), deps=["cs_build"]) for n in BOSSES   # (mob_: tools/Setup.ps1 says "Data <name> ready" for boss_)
 ] + [Step("costume_" + k, _costume(k), outputs=costumes.outputs(k), deps=["cs_build"]) for k in costumes.KEYS

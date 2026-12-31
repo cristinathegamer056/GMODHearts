@@ -192,8 +192,9 @@ local function look(p, h) -- one who is up there, or whose place we keep
 	end
 	if Hidden.under(at.z) and K.walks(p) then seat(p) end
 	if fights(p) or down(p) then return end
-	local g = KH2Sora.BossScene and KH2Sora.BossScene(p)
-	if g and not Hidden.homeward(g, Finish.END, Load.OUT) then return end
+	local g, farewell = nil, nil
+	if KH2Sora.BossScene then g, farewell = KH2Sora.BossScene(p) end
+	if g and (farewell or not Hidden.homeward(g, Finish.END, Load.OUT) or KH2Sora.BossFarewellDue ~= nil and KH2Sora.BossFarewellDue(p)) then return end -- (D-BOSS-604: the farewell comes first)
 	homeward(p, h, h.here and "here" or "fight")
 end
 

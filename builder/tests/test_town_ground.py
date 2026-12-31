@@ -1,4 +1,4 @@
-"""builder/town/ground.py and bake.py: a made-up room in, faces and places out. With GMODSORA_BAKE set to a build that has the town: its own checks."""
+"""builder/town/ground.py and bake.py: a made-up room in, faces and places out. With a finished build that has the town (devpaths.BAKE): its own checks."""
 import contextlib
 import io
 import json
@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
 import townfix as fix   # noqa: E402
 from town import areas, bake, ground   # noqa: E402
+import devpaths   # noqa: E402
 
 R = fix.R
 AREA = areas.Area("t1", "Test Square", "a/t1.map", "a/t1.ard", "d/t1.map", "d/t1.ard", (0x1E,), (0, 1))
@@ -262,19 +263,19 @@ class Bake(unittest.TestCase):
         self.assertIn("no ground under the entry", said)
 
 
-@unittest.skipUnless(os.path.isdir(os.path.join(os.environ.get("GMODSORA_BAKE", ""), "town")), "GMODSORA_BAKE is not set, or a build older than the town")
+@unittest.skipUnless(os.path.isdir(os.path.join(devpaths.BAKE, "town")), "no finished build here, or one older than the town (devpaths.BAKE)")
 class Real(unittest.TestCase):
     def test_every_area(self):
         """all areas of a finished build, as the game gets them"""
         for a in areas.AREAS.values():
-            with open(os.path.join(os.environ["GMODSORA_BAKE"], "town", a.key, "ground.json"), encoding="utf-8") as f:
+            with open(os.path.join(devpaths.BAKE, "town", a.key, "ground.json"), encoding="utf-8") as f:
                 t = json.load(f)
             self.assertEqual(faults(t, a), [], a.key)
 
     def test_it_would_be_seen(self):
         """a hole, a buried or a hanging way in, one that is not there: each is told"""
         a = areas.AREAS["tt02"]
-        with open(os.path.join(os.environ["GMODSORA_BAKE"], "town", a.key, "ground.json"), encoding="utf-8") as f:
+        with open(os.path.join(devpaths.BAKE, "town", a.key, "ground.json"), encoding="utf-8") as f:
             good = json.load(f)
         at = good["entries"][0]
         for what, t in (("buried", dict(good, entries=[at[:3] + [at[3] - 15] + at[4:]])), ("hangs", dict(good, entries=[at[:3] + [at[3] + 15] + at[4:]])), ("doors", dict(good, entries=[[7] + at[1:]])),

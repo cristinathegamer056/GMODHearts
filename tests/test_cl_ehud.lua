@@ -56,6 +56,12 @@ check.run("test_cl_ehud_who", function()
 	S.K.AbilMenuOpen = function() return true end; check.eq(S.draw(), 0, "under the Abilities page")
 end)
 
+check.run("test_cl_ehud_room_for_trinity", function() -- the whole bar goes down with it, nothing else changes
+	local S = rig() S.msg_(70, 50, 50) S.draw() local a = {} for i, c in ipairs(S.calls) do a[i] = c.y end
+	S.K.TrinityBarDrop = function() return 38 end S.draw() local by = S.calls[1].y - a[1] check.eq(by > 38, true)
+	for i, c in ipairs(S.calls) do check.near(c.y - a[i], by, 0.01, i) end
+end)
+
 check.run("test_cl_ehud_player", function() -- E5: PvP off / the duel over hides it in that frame
 	local S = rig()
 	S.me.lock.IsPlayer = function() return true end

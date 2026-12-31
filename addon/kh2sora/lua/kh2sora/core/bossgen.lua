@@ -10,8 +10,10 @@
 --   Plan 4 Task 1: btl_bits (his battle bits obj+0x6C8: 2 for Roxas, EXE via EXE; an old gen 0) and
 --   patn = { [bit] = { [kind + 1] = new kind } } (DATA 00battle patn; 255 = keep is left out) with patn_order = the bits
 --   in file order (EXE walks the rows in that order; core/bossobj.lua BossObj.patn_rewrite).
-local Actor
-if include then Actor = include("kh2sora/core/actor.lua") else Actor = require("kh2sora.core.actor") end
+-- Saix, Xaldin, Xigbar and Larxene have their rows in files of their own (core/bossown.lua): added to the tables below at the end of this file.
+local Actor, BossOwn, Ending
+if include then Actor, BossOwn, Ending = include("kh2sora/core/actor.lua"), include("kh2sora/core/bossown.lua"), include("kh2sora/core/bossending.lua")
+else Actor, BossOwn, Ending = require("kh2sora.core.actor"), require("kh2sora.core.bossown"), require("kh2sora.core.bossending") end
 local BossGen = {}
 
 -- the bosses a build can have, in the menu's order (builder/gmod/compile.py BOSSES); every other table here is by these names, and a boss
@@ -143,6 +145,13 @@ BossGen.CHAIN = { axel = { first = 444, group = 20, blows = { [16] = true, [18] 
 -- on); part = the object number he looks himself up by (4014, DATA 00objentry B_EX390)
 BossGen.ALLY = { roxas = { entry = 35823, off = 30901, word = 16400 } }
 BossGen.PART = { roxas = 4014 }
+-- his own object's number (DATA 00objentry): what his script finds and counts by it (obj_search_by_entry, obj_count_entry); no row = nobody asks
+BossGen.ENTRY = {}
+-- the objects his script makes that are no row of the build (gen `kin`): def.kin (core/bosskin.lua) by the object's number. Larxene makes herself
+BossGen.KIN = {}
+BossGen.LANDS = {} -- his class lands him out of motion range 30 (D-BOSS-369); no row = the older three, as they were made
+-- the mission's gauge, { max, value, halve } (core/bdxcall/org.lua; DATA his mission file); no row = none
+BossGen.GAUGE = {}
 
 -- The Flash with several players (decided, 2026-12-26: everybody in its way gets their own Block; core/bossrun.lua). DATA his script:
 -- OWN_WORDS: the work words of his script that are one fighter's each (core/bdxvm.lua): 72 = "Block was pressed". With it his reaction and hit triggers run for the fighter they are about
@@ -156,7 +165,12 @@ BossGen.BLOCKED = { sephiroth = { row = 1353, word = 72, cap = 253, blows = 1354
 -- that is how a Block bounces him; and his script's attacks hit again after their row's Interval. No row = such a one is passed over, an attack hits once: Roxas' and Axel's fights were made so
 BossGen.HELD_MET = { sephiroth = true }
 -- WHITE_OVER: the white of his holds lies over the HUD too (FOOTAGE: Final Mix PS3 and the PS2's; Roxas' and Axel's were made under it)
-BossGen.WHITE_OVER = { sephiroth = true }
+-- Saix' Magna Storm (sx_ap 443.97 to 444.10 s), Xigbar's storm (ps_4140 8.6 to 9.3 s): FOOTAGE
+-- Sora's effects and spells lie among his by how far they are, in one list as KH2 has it (cl_bossfx.lua oneList; D-BOSS-570). The published bosses' fights keep two
+BossGen.ONE_LIST = { saix = true, xaldin = true, xigbar = true, larxene = true }
+-- D-BOSS-657: who is beaten by one of these while others still fight comes down to the floor and goes on seeing the arena (sv_boss.lua BossLies, cl_arena.lua)
+BossGen.LOOKS_ON = { saix = true, xaldin = true, xigbar = true, larxene = true }
+BossGen.WHITE_OVER = { sephiroth = true, saix = true, xigbar = true }
 
 -- a boss whose light on the map (cl_bossdim.lua) stays for his end scene and the game over, as in KH2, where the map's colour is a task of its own (EXE): Sephiroth's
 -- last phase is dark to its end (his act "dead" takes 30 GFR to put it out; that the end scene's freeze does not stop that: GUESS), Axel's storm goes out in 30 GFR too when its act
@@ -164,6 +178,8 @@ BossGen.WHITE_OVER = { sephiroth = true }
 BossGen.LIGHT_STAYS = { sephiroth = true, axel = true }
 -- a boss after whose start scene the HUD is made anew: its pieces come in as KH2's (cl_hud.lua, cl_cmenu.lua). FOOTAGE: all three (D-BOSS-280). No row = it is simply there again
 BossGen.HUD_ANEW = { sephiroth = true, axel = true, roxas = true }
+-- a boss whose HP bar goes while he cannot be locked on to, as KH2's (cl_bosshud.lua isAway, D-BOSS-582). No row = it stays then (decided, 2026-12-23: D-BOSS-170)
+BossGen.BAR_GOES = {}
 -- the feeling extras (core/bossmood.lua; the user, 2026-12-26; each off until a player chooses it): feathers = the element of his warps (DATA N_HB630.bdx: obj_effect_start_bind 1), sword =
 -- the bone at its hilt, reach = how far along that bone's x its last ball is, cm, face = the bone of his head (DATA N_HB630.mdlx, collision rows of 382 and 230). No row = none of it
 BossGen.FEELING = { sephiroth = { feathers = 1, sword = "b382", reach = 368, face = "b230" } }
@@ -181,6 +197,23 @@ local function ally(name, t)
 	return hands and { hands = hands, entry = c.entry, off = c.off, word = c.word } or nil
 end
 
+-- the objects that his script makes and that have a script of their own (gen `kin`: Saix's claymore) -> def.kin (core/bosskin.lua) | nil. None of them is he: their HP are their own
+local function kin(name, t)
+	local out
+	for n, r in pairs(type(t.kin) == "table" and t.kin or {}) do
+		out = out or {}
+		out[r.id] = { name = name .. "_" .. n, ai = r.ai, motions = r.motions, captures = r.captures, reactions = r.reactions, hurt = r.hurt, groups0 = r.groups0, el = r.el, sheet = "own",
+			scaleparts = r.scaleparts } -- (the parts its script switches: without them the first one it hides hid the whole claymore, seen in the game)
+	end
+	for id, r in pairs(BossGen.KIN[name] or {}) do out = out or {}; out[id] = out[id] or r end
+	return out
+end
+-- GFR his script is ahead of KH2's scene when that begins (def.lead). FOOTAGE: 5 to 10 in seven starts of KH2's own (Saix AP 10, DM 4; Xigbar PS 10; Larxene AP 8, CR 5, 6 and 5): it runs already
+-- while the event is loaded. Told by his first lines, by his dark at 314 and by the white at the scene's 80
+BossGen.LEAD = 8
+-- The four new bosses (def.body, D-BOSS-546): KH2 tests an attack on his five balls of type 2 (EXE; DATA P_EX100.mdlx rows 4 to 8: head r 16, hands, hips, chest
+-- r 18), posed. Over his 97 body motions (DATA P_EX100.mset) the lowest begins 33 cm up and the highest ends at 148 (medians): foot, head = 30 inside those, for the column's own BODY_R
+BossGen.BALLS = { foot = 63, head = 118 }
 function BossGen.def(name, t)
 	if type(t) ~= "table" then return nil, "no table" end
 	if t.v ~= 1 then return nil, "version " .. tostring(t.v) end
@@ -205,13 +238,15 @@ function BossGen.def(name, t)
 	end
 	local sp, weapons = t.scaleparts, ally(name, t)
 	local start = type(t.start) == "table" and type(t.start.shots) == "table" and tonumber(t.start.len) and t.start or nil
+	local g, gauge = BossGen.GAUGE[name], nil
+	if g then gauge = { max = g.max, value = g.value, halve = g.halve } end
 	local first = type(sp) == "table" and type(sp.models) == "table" and sp.models[1] or ("boss/" .. name)
-	return {
+	local def = {
 		stop = BossGen.STOP[name], stop_self = BossGen.STOP_SELF[name], leap = BossGen.LEAP[name], -- (in KH2's own room; the glue asks BossGen.stop for this fight's)
 		room_pos = BossGen.ROOM_POS[name],
 		seb = type(t.sounds) == "table" and t.sounds.seb or nil, -- his own sound bank (DATA the seb of his .a.fm)
 		name = name, label = BossGen.LABELS[name] or name, model = "models/kh2sora/" .. first .. ".mdl", bdx = t.ai,
-		tables = { enmp = enmp, lv = t.lv or {}, atkp = t.atkp or {}, cmd = t.cmd or {} },
+		tables = { enmp = enmp, lv = t.lv or {}, atkp = t.atkp or {}, cmd = t.cmd or {}, gauge = gauge },
 		motions = t.motions, motion_sets = t.motion_sets or {}, missing_slots = t.missing_slots or {},
 		motions_exact = true, scaleparts = sp,
 		target_height = Actor.target_up(name), -- where he is aimed at (KH cm over his place)
@@ -221,8 +256,8 @@ function BossGen.def(name, t)
 		hurt = type(t.hurt) == "table" and t.hurt or {}, -- the balls he is hit on (core/bossbody.lua); none in an old gen: the hull
 		guards = type(t.guards) == "table" and t.guards or nil, -- what guards on his body (type 13 rows: BossObj.guards); an enemy's alone
 		fx = t.fx, -- plan 5 Task 1
-		reflect = BossGen.REFLECT[name],
-		ally = weapons, part = BossGen.PART[name], -- D-BOSS-55; nil in a build from before
+		reflect = BossGen.REFLECT[name], kin = kin(name, t),
+		ally = weapons, entry = BossGen.ENTRY[name], part = BossGen.PART[name], lands = BossGen.LANDS[name], -- D-BOSS-55; nil in a build from before
 		no_hurting = BossGen.ALLY[name] ~= nil and not weapons or nil, -- such an old build: nobody names a fighter's motion, so none is ever "in a hurt motion"
 		clash_rows = BossGen.CLASH_ROWS[name],
 		clash_slot = BossGen.CLASH_SLOTS[name], -- final fix wave item 4 (EXE)
@@ -230,10 +265,25 @@ function BossGen.def(name, t)
 		floor = BossGen.FLOOR[name],
 		chain = BossGen.CHAIN[name],
 		start = start, start_at = start and BossGen.START[name] or nil, -- (Data Axel plan Task 20; core/bossintro.lua)
+		arrive = start and Ending.ready(t.arrive) and t.arrive or nil, leave = start and Ending.ready(t.leave) and t.leave or nil, -- D-BOSS-604
 		each = BossGen.EACH[name], max_ctx = BossGen.MAX_CTX[name], bg_rows = BossGen.BG_ROWS[name], aim_up = BossGen.AIM_UP[name], fighter_hp = BossGen.FIGHTER_HP[name],
 		own_words = BossGen.OWN_WORDS[name], rc_all = BossGen.RC_ALL[name], blocked = BossGen.BLOCKED[name], held_met = BossGen.HELD_MET[name], pull = BossGen.PULL[name], visit = BossGen.VISIT[name],
 		modes = BossGen.MODES[name], ring = BossGen.RING[name], -- (nil: both fights; the host's ring)
 	}
+	local own = BossOwn.of(name)
+	for _, n in ipairs(BossGen.LIST) do def.stands = def.stands or n == name or nil end -- (BossObj.stand, D-BOSS-472; the small enemies: as they were)
+	def.lead = own and start and BossGen.LEAD or nil -- (the older three begin as they always did)
+	def.body = own and BossGen.BALLS or nil -- (D-BOSS-546)
+	if own and own.def then own.def(def, t) end
+	return def
+end
+
+for _, name in ipairs(BossOwn.LIST) do
+	table.insert(BossGen.LIST, name)
+	for key, v in pairs(BossOwn.of(name).gen or {}) do
+		BossGen[key] = BossGen[key] or {}
+		BossGen[key][name] = v
+	end
 end
 
 return BossGen

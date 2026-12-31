@@ -113,7 +113,7 @@ function X.new(o)
 	env.player = { GetAll = function() count("player.GetAll") local t = {} for _, p in ipairs(W.players) do if p.valid then t[#t + 1] = p end end return t end }
 	env.player.GetHumans, env.player.GetBots = env.player.GetAll, function() return {} end
 	env.player_manager = { GetPlayerClass = function(p) count("GetPlayerClass") return p.class end, GetPlayerClasses = function() return {} end, RegisterClass = function() end }
-	env.concommand, env.net, env.timer, env.scripted_ents, env.file = quiet, quiet, quiet, quiet, quiet
+	env.concommand, env.net, env.timer, env.scripted_ents, env.file = quiet, o.net or quiet, quiet, quiet, quiet
 	env.SetGlobalBool = function(k, v) W.globals[k] = v end
 	env.SetGlobal2String = env.SetGlobalBool
 	env.GetGlobalBool = function(k, d) if W.globals[k] == nil then return d end return W.globals[k] end
@@ -266,19 +266,23 @@ function X.new(o)
 		MOVE_VARS = NetVars.MOVE_VARS, NetVars = NetVars,
 		Log = function(f, ...) W.logs[#W.logs + 1] = string.format(f, ...) end,
 		IsSora = function(p) return env.IsValid(p) and p:IsPlayer() and env.player_manager.GetPlayerClass(p) == "player_kh2sora" end,
-		GenLoad = { when = function(_, rel, _, fn) local t = gen(rel) fn(t, t == nil and "missing" or nil) end,
-			read = function(_, rel) local t = gen(rel) return t, t == nil and "missing" or nil end, main_mode = function() return true end },
+		-- as core/genload.lua: opts.mine is a client's word, a server gets nothing for it (tests/test_genload.lua)
+		GenLoad = { when = function(_, rel, o, fn) local t = not (o and o.mine and env.SERVER) and gen(rel) or nil fn(t, t == nil and "missing" or nil) end,
+			read = function(_, rel, o) local t = not (o and o.mine and env.SERVER) and gen(rel) or nil return t, t == nil and "missing" or nil end, main_mode = function() return true end },
 		BossCanHit = function(p, e) return p.nw2.kh2sora_boss == e end, BossHolding = function(p) return p.held == true end, BossShove = function() return true end, HitKind = function(_, e) return e.kind == "npc" and "npc" or nil end,
 		MagicStep = function(p, s) W.magic = (W.magic or 0) + (s.ev.cast_start and 1 or 0) end,
 	}
 	env.KH2Sora = KH
 	W.K = KH
-	for _, f in ipairs({ "sh_duel", "sh_soradown", "sh_target", "sh_weapons", "sh_abil", "sh_limit", "sh_keyblade", "sh_mapask", "sh_ledge", "sh_board", "sh_move", "sh_items" }) do
+	for _, f in ipairs({ "sh_duel", "sh_soradown", "sh_target", "sh_weapons", "sh_abil", "sh_limit", "sh_keyblade", "sh_mapask", "sh_ledge", "sh_board", "sh_gesture", "sh_trinity", "sh_move", "sh_items" }) do
 		local there = io.open(root .. "kh2sora/" .. f .. ".lua", "rb") -- (sh_mapask: the town's branch ; sh_board: the skateboard's)
 		if there then there:close() env.include("kh2sora/" .. f .. ".lua") end
 	end
 	if W.server then
-		for _, f in ipairs({ "sv_mp", "sv_drive", "sv_limit" }) do env.include("kh2sora/" .. f .. ".lua") end
+		for _, f in ipairs({ "sv_mp", "sv_drive", "sv_limit", "sv_trinity" }) do
+			local there = io.open(root .. "kh2sora/" .. f .. ".lua", "rb")
+			if there then there:close() env.include("kh2sora/" .. f .. ".lua") end
+		end
 		KH.CombatStep = function(p, a, b) W.sweeps = (W.sweeps or "") .. table.concat({ p.index, tostring(a.atk), tostring(a.gfr), tostring(b.atk or b.motion), tostring(b.gfr), ("%.17g"):format(b.yaw) }, ",") .. ";" end
 	end
 	return W
@@ -439,7 +443,8 @@ function M:cmd(p, c)
 	local keys, old = c.keys or 0, p.oldkeys or 0
 	local ucmd = { GetButtons = function() return keys end, SetButtons = function(_, k) keys = k end, CommandNumber = function() return p.cmdn end,
 		ClearMovement = function() c.fwd, c.side = 0, 0 end, SetImpulse = function() c.imp = 0 end, SetViewAngles = function() end, GetViewAngles = function() return self.env.Angle(0, 0, 0) end }
-	for _, h in ipairs(self.hooks.StartCommand or {}) do if h[1] == "kh2sora_held" or h[1] == "kh2sora_bossscene" or h[1] == "kh2sora_board" then h[2](p, ucmd) end end
+	for _, h in ipairs(self.hooks.StartCommand or {}) do if h[1] == "kh2sora_held" or h[1] == "kh2sora_bossscene" or h[1] == "kh2sora_board" or h[1] == "kh2sora_weapons_remap" then h[2](p, ucmd) end end
+	self.lastKeys = keys
 	local mv = { o = V(p.pos.x, p.pos.y, p.pos.z), v = V(0, 0, 0) }
 	function mv:GetOrigin() return V(self.o.x, self.o.y, self.o.z) end
 	function mv:SetOrigin(v) self.o = V(v.x, v.y, v.z) end
@@ -447,7 +452,7 @@ function M:cmd(p, c)
 	function mv:GetForwardSpeed() return f32(c.fwd or 0) end
 	function mv:GetVelocity() return p.vel or V(0, 0, 0) end
 	function mv:GetSideSpeed() return f32(c.side or 0) end
-	function mv:GetUpSpeed() return 0 end
+	function mv:GetUpSpeed() return f32(c.up or 0) end
 	function mv:SetUpSpeed() end
 	function mv:GetAngles() return self.ang end
 	function mv:GetMoveAngles() return self.ang end

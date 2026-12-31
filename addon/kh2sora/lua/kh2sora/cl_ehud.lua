@@ -118,7 +118,7 @@ hook.Add("HUDPaint", "kh2sora_ehud", function()
 	if w ~= layoutW or h ~= layoutH then layoutW, layoutH, layout = w, h, HudLayout.frame(w, h) end
 	local HudDraw = KH2Sora.HudDraw
 	local u, part = layout.unit, HudDraw.part
-	local ox, oy = HudLayout.px(layout, 0, 0, "right")
+	local ox, oy = HudLayout.px(layout, 0, KH2Sora.TrinityBarDrop and KH2Sora.TrinityBarDrop() or 0, "right") -- (lower while Trinity's gauge is over it)
 	HudDraw.ux = layout.ux
 	local an = part(SEQ, AG.frame, 0, ox, oy, u)
 	if not an then HudDraw.ux = nil return end

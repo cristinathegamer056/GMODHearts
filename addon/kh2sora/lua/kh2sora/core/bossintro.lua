@@ -25,7 +25,7 @@
 --   BossIntro.trail(start, g) -> 0..1     how strong the last pictures stay in this one
 --   BossIntro.spots(at, dir) -> { { x, z, yaw } .. }   (boss space, cm) where the fighters stand, the first the caller's, then beside him in turns. at = core/bossgen.lua
 --                                         START { his, Sora's distance from the middle }, dir = from the middle to the caller; the boss is behind the middle and faces him
---   BossIntro.text(t0, len[, at, yaw]) -> string, BossIntro.read(string, t0) -> { len, at, yaw }   what the server tells a fighter, one value: at = { x, y, z } (u) and
+--   BossIntro.text(t0, len[, at, yaw[, kind]]) -> string, BossIntro.read(string, t0) -> { len, at, yaw, kind }  (kind: core/bossending.lua, nil = this scene)   what the server tells a fighter, one value: at = { x, y, z } (u) and
 --                                         yaw (GMod) where it has put him = the frame of KH2's shots; nil = he stands where he was: our own shot
 local BossIntro = {}
 
@@ -36,7 +36,7 @@ BossIntro.SKIP = 0.2 -- s: back after a press or a hit
 BossIntro.MIN = 1.5 -- s: with less of the wait left it does not start
 BossIntro.SETTLE = 0.3 -- s after t0: HP going down is the spawn's own (sv_boss.lua hpApply)
 BossIntro.AWAY = 3 -- frames
-BossIntro.LOAD = 1 -- s: KH2's scene waits no longer than that for the room (ours; KH2 loads it under a black screen)
+BossIntro.LOAD = 2 -- s: no longer black than that while the room is made (ours; KH2 loads it under a black screen. With 1 the map was seen before Sephiroth's room on a busy PC)
 BossIntro.PAD = 0xF02F -- the face buttons, R1, the D-pad (cl_pad.lua Pad.BTN)
 BossIntro.FOV = 60 -- degrees
 BossIntro.FAR, BossIntro.NEAR = 210, 120 -- u from him: start, end
@@ -92,11 +92,12 @@ function BossIntro.step(st, i)
 	return w
 end
 
-function BossIntro.tap(st, keys, pad, live, mask)
-	keys, pad = bit.band(keys, mask), bit.band(pad, BossIntro.PAD)
+function BossIntro.tap(st, keys, pad, live, mask, pads) -- pads: the pad's buttons that count | nil: BossIntro.PAD
+	pads = pads or BossIntro.PAD
+	keys, pad = bit.band(keys, mask), bit.band(pad, pads)
 	local new = st.keys ~= nil and bit.bor(bit.band(keys, bit.bnot(st.keys)), bit.band(pad, bit.bnot(st.pad))) or 0
 	st.keys, st.pad = keys, pad
-	return new ~= 0 or bit.band(live, BossIntro.PAD) ~= 0
+	return new ~= 0 or bit.band(live, pads) ~= 0
 end
 
 function BossIntro.shot(f, boss)
@@ -179,7 +180,7 @@ end
 
 function BossIntro.trail(start, g)
 	if not start.smear or g < start.smear then return 0 end
-	return BossIntro.TRAIL * math.max(0, math.min(1, (start.smear + BossIntro.TRAIL_LEN - g) / BossIntro.TRAIL_OUT))
+	return BossIntro.TRAIL * math.max(0, math.min(1, (start.smear + (start.smear_len or BossIntro.TRAIL_LEN) - g) / BossIntro.TRAIL_OUT))
 end
 
 function BossIntro.spots(at, dir)
@@ -195,15 +196,15 @@ function BossIntro.spots(at, dir)
 	return out
 end
 
-function BossIntro.text(t0, len, at, yaw)
+function BossIntro.text(t0, len, at, yaw, kind)
 	local s = ("%.4f|%.4f"):format(t0, len)
-	return at and s .. ("|%.4f|%.4f|%.4f|%.4f"):format(at[1], at[2], at[3], yaw) or s
+	return at and s .. ("|%.4f|%.4f|%.4f|%.4f"):format(at[1], at[2], at[3], yaw) .. (kind and "|" .. kind or "") or s
 end
 function BossIntro.read(s, t0)
 	local v = {}
 	for n in tostring(s or ""):gmatch("[^|]+") do v[#v + 1] = tonumber(n) end
 	if not v[2] or math.abs(v[1] - t0) > 0.05 then return { len = BossIntro.LEN } end -- (NW2Float t0: 32 bits)
-	return { len = v[2], at = v[6] and { v[3], v[4], v[5] } or nil, yaw = v[6] }
+	return { len = v[2], at = v[6] and { v[3], v[4], v[5] } or nil, yaw = v[6], kind = v[7] }
 end
 
 return BossIntro

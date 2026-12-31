@@ -88,7 +88,7 @@ check.run("the two places are not mixed up: which file may use which (core/actor
 		check.eq(count(f, "[%.]p[lo][ai][cn][et]_now%(") == 0 or NOW[f] == true, true, f .. ": place_now / point_now is for what the move works out")
 		check.eq(count(f, "[%.]point_drawn%(") == 0 or DRAWN[f] == true, true, f .. ": point_drawn is for what is seen")
 	end
-	check.eq(count("kh2sora/sh_move.lua", "Actor.place_now%("), 2, "pushBody and nearestEnemy"); check.eq(count("kh2sora/sh_target.lua", "Actor.point_now%("), 1, "bossRow")
+	check.eq(count("kh2sora/sh_move.lua", "Actor.place_now%("), 3, "pushBody, nearestEnemy, and CV.way: the way of one who runs into him (D-BOSS-494)"); check.eq(count("kh2sora/sh_target.lua", "Actor.point_now%("), 1, "bossRow")
 end)
 
 check.run("the enemy HP bar's kind: a boss is one, and has his own bar", function()

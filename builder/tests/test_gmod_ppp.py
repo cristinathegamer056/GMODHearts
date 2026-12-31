@@ -340,6 +340,19 @@ class Play(unittest.TestCase):
         r = ppp.Rand(1)
         self.assertEqual([r.next() for _ in range(4)], [41, 18467, 6334, 26500])    # the C library's well known first four
 
+    def test_the_turn_about_z_first(self):
+        """command 92, pppMatrixZYX (EXE): about z, then y, then x (87 the other way round); then the sizes, then the place"""
+        def corner(cid):
+            g = sprite()
+            g["commands"] = [(POINT, [v3(0, 1, 2, 3)], (0x40, 0)), (41, [i3(0, 0x4000, 0x4000, 0x4000)], (0x30, 0)), (SCALE, [v3(0, 2, 3, 1)], (0x50, 0)),
+                             (COLOR, [col(0, *[128 * 128] * 4)], (0x60, 0)), (cid, [only(0)], (0x40, 0x30, 0x50)), (112, [only(0)], (0x70, 0)),
+                             (SHAPE, [shape_key(0)], (0x80, 0x60))]
+            (_s, vs), = ppp.play(one([g]), 21)[0]
+            return [round(float(x), 3) for x in vs[5][:3]]
+        # the picture's corner (1, 1), sized (2, 3, 0). z: (-3, 2, 0), y: (0, 2, 3), x: (0, -3, 2); 87 = x: (2, 0, 3), y: (3, 0, -2), z: (0, 3, -2)
+        self.assertEqual(corner(92), [1, -1, 5])
+        self.assertEqual(corner(87), [1, 5, 1])
+
     def test_unknown_things_are_said(self):
         bad = sprite()
         bad["commands"].append((7, [only(0)], (0, 0)))
@@ -475,9 +488,24 @@ class Play(unittest.TestCase):
         # with a length of its own (40 cm = the whole picture) the far end only says where it starts: it goes on from the near edge
         (_s, vs), = ppp.play(self.ribbon(_A0=3, _90=40.0), 21)[4]
         self.assertEqual([round(vs[i][7], 3) for i in (0, 1, 6, 7)], [0.99, 1.235, 0.255, 0.5])
-        for at in ({"_A0": 4}, {"_9E": 1}):
+        for at in ({"_A0": 4}, {"_9E": 4}):
             with self.assertRaises(ppp.Unsupported):
                 ppp.play(self.ribbon(**at), 21)
+
+    def test_a_ribbon_picture_that_starts_further_in(self):
+        """key byte 0x9E (EXE): the strip begins 1 / 2 / 3 quarters into the picture, and ends that much later: past the edge the picture goes on"""
+        def along(axis=6, corners=(0, 1, 7), **at):
+            (_s, vs), = ppp.play(self.ribbon(**at), 21)[4]
+            return [round(vs[i][axis], 3) for i in corners]
+        self.assertEqual(along(_9E=1), [0.26, 0.75, 1.24])
+        self.assertEqual(along(_9E=2), [0.51, 1.0, 1.49])
+        self.assertEqual(along(_9E=3), [0.76, 1.25, 1.74])
+        self.assertEqual(along(axis=7, _9E=2), [0.01, 0.01, 0.01], "across it nothing changes")
+        self.assertEqual(along(_9C=1, _9E=2), [0.51, 0.75, 0.99], "a strip half as long: the second half")
+        self.assertEqual(along(_9C=2, _9E=3), [0.76, 0.875, 0.99], "the last quarter")
+        self.assertEqual(along(axis=7, _A0=3, _9E=2), [1.49, 1.0, 0.51], "down the picture from the far end")
+        # with a length of its own (8 cm = the strip, a piece is 10): past the strip's end it starts at the strip's start again, not at the picture's
+        self.assertEqual(along(corners=(0, 1, 6, 7), _9E=2, _90=8.0), [0.51, 1.735, 0.755, 1.98])
 
     def test_the_blend_that_only_darkens(self):
         state, _vs = ppp.play(one([sprite()], shapes=[shape(0, [(10, -1, (128,) * 4, 0x46)])]), 21)[0][0]
@@ -956,6 +984,43 @@ class RealSephiroth(unittest.TestCase):
                     n += 1
                 self.assertEqual(n, 60 + row["tail"] if row["loop"] else row["total"] + row["delay"])
                 self.assertTrue(drawn)
+
+
+
+ORG4 = os.environ.get("GMODSORA_KH2_OBJ") or os.path.join(BAKE_PS2 + ".work", "kh2", "kh2_fifth", "original", "obj")
+
+
+class RealOrg4(unittest.TestCase):
+    """Data Saix, Xaldin, Xigbar: the elements that needed command 92 or a ribbon picture that starts further in. GMODSORA_KH2_OBJ = a folder with
+    their effect files (.a.us of the PC, .a.fm of the disc: the same effects); without it those of the GMODSORA_BAKE_PS2 bake"""
+    # {file: (its elements, {the new ones: how many GFR it lasts})}
+    WANT = {"B_EX160_LV99": (26, {22: 130}), "B_EX130_LV99": (143, {135: 351}), "B_EX140_LV99": (77, {83: 52, 84: 52, 85: 52})}
+
+    def test_the_last_ones_play(self):
+        seen = 0
+        for name, (count, new) in self.WANT.items():
+            path = next((p for p in (os.path.join(ORG4, name + e) for e in (".a.us", ".a.fm")) if os.path.isfile(p)), None)
+            if not path:
+                continue
+            seen += 1
+            with open(path, "rb") as f:
+                pax = ppp.Pax(f.read())
+            self.assertEqual(len(pax.elements), count, name)
+            for ident in sorted(pax.elements):
+                with self.subTest(name, element=ident), np.errstate(all="ignore"):
+                    pl = ppp.Player(pax.effect(ident), element=pax.element(ident))      # raises Unsupported for a command it does not know
+                    n, drawn = 0, 0
+                    while ident in new and n < 600:
+                        f = pl.frame()
+                        if f is None:
+                            break
+                        drawn += sum(len(rows) for _s, rows in f)
+                        n += 1
+                    if ident in new:
+                        self.assertTrue(drawn)
+                        self.assertEqual(n, new[ident])
+        if not seen:
+            self.skipTest("no effect files of the four (GMODSORA_KH2_OBJ)")
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ and icon sheets of fontimage.bar, fontinfo.bar 'sys' advances, sys.bar label tex
 category, name / description), and (optional) the sounds recipe's hud.icon_widths (mined from the KH2 FM exe).
 Writes hud.json: sheets (file, size, PS2 size, HD scale), seqs (rows as arrays, `cols` names the fields), layouts,
 font, icons (+ button cells), labels (KH2 text codes + a readable text), abilities, pieces (pieces.PIECES) and counts.
-Also writes costume/*.json + *.png, the world costumes' portraits (costumefaces.py), and looks.json + looks/*.png: the other command menu looks (pieces.LOOKS), {v, sheets{key}, seqs{key}} shaped as in
+Also writes costume/*.json + *.png, the world costumes' portraits (costumefaces.py), scope/*.json + *.png, a boss's gun scope (scopepic.py), and looks.json + looks/*.png: the other command menu looks (pieces.LOOKS), {v, sheets{key}, seqs{key}} shaped as in
 hud.json, whose content does not depend on them. Optional, one by one: a look that is missing or does not read is left out
 (`hud: look <key> left out: <why>`); looks with the same pixels share one picture.
 A missing file (no KH2 install, a partial extract) = nothing written, ONE log line
@@ -195,6 +195,7 @@ def bake(kh2, out, recipe=None, ps2=False, faces=None):
     marks = [pieces.MARK] if all(os.path.isfile(os.path.join(kh2, r)) for r in pieces.MARK[:2 if ps2 else 3:2]) else []
     if not marks:
         print("hud: no target marks in this extract (the plain ones stay)")
+    saix = [pieces.BERSERK] if all(os.path.isfile(os.path.join(kh2, r)) for r in pieces.BERSERK[:2 if ps2 else 3:2]) else []
     for name, (f2d, ent, png) in [(n, pieces.SHEETS[n]) for n in ("gauge", "command")] + [("mark", m) for m in marks]:
         b = _read(kh2, f2d)
         imgd = kh2hud.bar_entry(b, ent, b"IMGD")
@@ -208,6 +209,19 @@ def bake(kh2, out, recipe=None, ps2=False, faces=None):
             continue
         sheet(name, w, h, ps2wh, f"DATA {f2d} '{ent}' " + ("(PS2 disc)" if ps2 else f"+ {os.path.basename(png)}"))
         seqs[name] = _seq_json(kh2hud.read_seqd(kh2hud.bar_entry(b, ent, b"SEQD")), name)
+
+    for f2d, ent, png in saix:
+        dst = os.path.join(tmp, "sheets", "berserk.png")
+        try:
+            b, ent = _read(kh2, f2d), pieces.BERSERK_DISC if ps2 else ent
+            imgd, seq = kh2hud.bar_entry(b, ent, b"IMGD"), _seq_json(kh2hud.read_seqd(kh2hud.bar_entry(b, ent, b"SEQD")), "berserk")
+            w, h = _disc_png(imgd, dst) if ps2 else _copy_png(os.path.join(kh2, png), dst)
+            sheet("berserk", w, h, kh2hud.imgd_size(imgd), f"DATA {f2d} '{ent}' " + ("(PS2 disc)" if ps2 else f"+ {os.path.basename(png)}"))
+            seqs["berserk"] = seq
+        except Exception as e:  # his alone: whatever a damaged file makes the readers raise costs only this
+            print(f"hud: Saix's gauge left out: {type(e).__name__}: {e} (a plain one is drawn)")
+            if os.path.isfile(dst):
+                os.remove(dst)
 
     f2d, ent, png = pieces.SHEETS["camp"]
     b = _read(kh2, f2d)
@@ -349,6 +363,12 @@ def bake(kh2, out, recipe=None, ps2=False, faces=None):
     except Exception as e:  # cosmetic too
         print(f"hud: costume portraits: none ({type(e).__name__}: {e})")
         shutil.rmtree(os.path.join(tmp, "costume"), ignore_errors=True)
+    try:
+        from hud import scopepic
+        scopepic.bake(kh2, tmp, ps2)
+    except Exception as e:  # and this one
+        print(f"hud: scope picture: none ({type(e).__name__}: {e})")
+        shutil.rmtree(os.path.join(tmp, "scope"), ignore_errors=True)
     shutil.rmtree(out, ignore_errors=True)
     os.replace(tmp, out)
     print(f"kh2sora: HUD bake sprites={counts['sprites']} groups={counts['groups']} labels={counts['labels']}")

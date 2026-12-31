@@ -142,3 +142,10 @@ check.run("a room's layers and the shadows lie on one surface", function()
 	local a, b = Arena.lay(tri, cm, rough), Arena.lay(tri, cm, g)
 	check.eq(#a, #b) for i = 1, #a do check.near(a[i].z, b[i].z, 1e-9) check.near(a[i].z, g.z(a[i].x, a[i].y), 1e-6) end
 end)
+check.run("D-BOSS-684: in the scenes round Xigbar's fight the shadow lies on every floor that is there; outside of all, or without them: one", function()
+	local box = { -100, -100, 100, -100, 100, 100, -100, 100 }
+	local back = { -100, 100, 100, 100, 100, -100, -100, -100 }
+	local far = { 500, 500, 600, 500, 600, 600 }
+	local shapes = { [0] = { floor = { far, box } }, { floor = { box, back } }, { floor = { far } }, {}, { floor = { back } } }
+	check.eq(S.floors(shapes, 0, 50), 3, "once a shape, whichever way round a piece goes") check.eq(S.floors(shapes, 590, 520), 2) check.eq(S.floors(shapes, 900, 0), 1) check.eq(S.floors(nil, 0, 0), 1)
+end)

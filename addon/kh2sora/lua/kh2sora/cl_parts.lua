@@ -1110,7 +1110,7 @@ function KH2Sora.ShadowLook(ply, p)
 	return t
 end
 
-local function away(ply) return KH2Sora.KbAway ~= nil and KH2Sora.KbAway(ply) or KH2Sora.Swimming ~= nil and KH2Sora.Swimming(ply) end -- L3 (sh_sheath.lua); both hands are busy in the water (cl_swim.lua)
+local function away(ply) return KH2Sora.BossHandsFull ~= nil and KH2Sora.BossHandsFull(ply) or KH2Sora.KbAway ~= nil and KH2Sora.KbAway(ply) or KH2Sora.Swimming ~= nil and KH2Sora.Swimming(ply) end -- L3 (sh_sheath.lua); both hands are busy in the water (cl_swim.lua)
 local function drawForm(ply, k, f, p, flags)
 	if KH2Sora.ApplyDrawOrigin then KH2Sora.ApplyDrawOrigin(ply) end
 	k.lastName, k.lastCyc = p.seq, p.cycle -- (as drawParts: what he dies in)
@@ -1166,6 +1166,7 @@ local partsAlone
 hook.Add("PrePlayerDraw", "kh2sora_parts", function(ply, flags)
 	local k = kids[ply]
 	if drawing or not k then return end
+	if KH2Sora.BossAlone and KH2Sora.BossAlone(ply) then return true end -- (cl_boss.lua: a scene that shows one Sora)
 	if KH2Sora.ArenaSkip and KH2Sora.ArenaSkip(ply, ply.DrawModel, ply) then return true end -- a fighter on the glass platform: a little later (cl_arena.lua)
 	-- drive task 9: the form drawn instead of the player (only with kh2sora_feature_drive 1: k.form exists only then)
 	local f = k.form

@@ -18,7 +18,8 @@ Payload of one element:
      a quantized value v means v * q / 65536 (KH cm for x,y,z and ox,oy; texture units for u,v)
   u8 ntex, ntex x { u8 length, name }   texture names of the element ("" = none: the drawing side's plain material)
   per frame: u16 batches; per batch: u8 tex index (255 = none), u8 blend, u8 flags, u32 vertices n, u8 mode
-     blend 0 additive, 1 alpha, 2 taken away (picture - colour x alpha), 3 solid: covers, writes depth (fxdata.SORA_BLENDS, boss_batches)
+     blend 0 additive, 1 alpha, 2 taken away (picture - colour x alpha), 3 solid: covers, writes depth (fxdata.SORA_BLENDS, boss_batches), 4 only
+     writes depth: nothing of it is seen (fxpush.Mask)
      flags the recording's (1 offsets, 2 sorted, 4 upright, 8 ribbon) + 16 = drawn over everything, 32 = only what faces the eye (fxdata.OVER, FRONT); 64 =
      a second draw of an older build, not drawn any more
      (8: ox = the width across its way, signed, oy = 0; fxdata.ribbon_rows) + 128 = has ages

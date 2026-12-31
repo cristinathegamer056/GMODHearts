@@ -217,6 +217,12 @@ local function own_target(vm, ctx, h)
 	vm.bdx_tgt = vm.bdx_tgt or { n = 0 }
 	local t = vm.bdx_tgt[h]
 	local me = ctx and ctx.boss
+	local whole = ctx and ctx.fight and ctx.fight.returns and (ctx.fight.whole or ctx.fight) -- his shots go back to him: a player's own target is he, the one who leads
+	if whole and BossFight.id_of(ctx.fight, h) then
+		if not t then t = M.TGT + 16 * vm.bdx_tgt.n; vm.bdx_tgt.n, vm.bdx_tgt[h] = vm.bdx_tgt.n + 1, t end
+		t_set(vm, t, whole.boss.left and 0 or whole.boss.handle, 0, 0, 0)
+		return t
+	end
 	if me and ctx.world and ctx.world.mob and ctx.fight and BossFight.id_of(ctx.fight, h) then -- a player's own target is an enemy: of all of them this machine knows its own, whose command he has taken
 		if not t then
 			t = M.TGT + 16 * vm.bdx_tgt.n
@@ -330,7 +336,7 @@ local function new_attack(vm, ctx, owner_h, atkp, group, sub, th)
 		bone = nil, -- KH2 has no bone here: the attack moves only by set_pos / set_line
 		owner = owner_h, owner_fighter = id, pax = owner_h, flags = 0x100, callback = nil, reflecter = 0,
 		only = th and th.fighter and owner_h == 0 and 0 or th and th.only or nil, -- the one fighter it may meet (core/bossparty.lua); nil = everybody; 0 = nobody: it is a fighter's who is out
-		by = th,
+		by = th, body = ctx.body, -- (body: whose script made it, core/bosskin.lua)
 	}
 	if id and ctx.world and ctx.world.mob then
 		if not ctx.pattacks then
@@ -547,6 +553,15 @@ local DEFS = {
 		local o = boss_of(ctx, rec_handle(vm, a[1]))
 		if o then o.sheet_addr = addr end
 	end },
+	-- btlobj_dup_sheet(obj, row) (EXE): the sheet of that row that is in use already, HP as they are, with one user more; nobody has one: a new one
+	{ 2, 95, "EXE", function(vm, a, ctx)
+		local fight = fight_of(ctx)
+		if not fight then return end
+		local at = fight.sheet_addr
+		if not at or fight.sheet_row ~= a[2] then at = BossFight.set_sheet(fight, vm, a[2]) end
+		local o = boss_of(ctx, rec_handle(vm, a[1]))
+		if o then o.sheet_addr = at end
+	end },
 	{ 10, 52, "EXE", function(vm, a, ctx) -- btlobj_is_reflect_motion(obj): motion 140..150 playing
 		local o = boss_of(ctx, rec_handle(vm, a[1]))  -- (EXE: obj+0x180 - 0x8C < 11; +0x180 = the slot)
 		local s = o and o.motion and o.motion.slot or -1
@@ -580,6 +595,26 @@ local DEFS = {
 		local e = fight and fight.sheet_row and fight.tables.enmp and fight.tables.enmp[fight.sheet_row]
 		local base = e and e.elem and e.elem[a[2] + 1] or 0
 		BossFight.poke8(vm, a[1] + 0x1A8 + a[2], math.floor((base * a[3] + 99) / 100))
+	end },
+	-- sheet_set_hitback_addition(sheet, v): the float at sheet+0x1C8. Whoever has that sheet is pushed back with so much more strength, before the push is scaled (EXE).
+	-- A fighter's sheet is only his HP here: his is kept apart, M.hitback
+	{ 1, 348, "EXE", function(vm, a, ctx)
+		local fight, h = fight_of(ctx), vm.bdx_sheets and vm.bdx_sheets[a[1]]
+		local id = h and fight and BossFight.id_of(fight, h)
+		if id then
+			fight.hitback = fight.hitback or {}
+			fight.hitback[id] = b2f(a[2])
+		elseif a[1] ~= 0 then poke(vm, a[1] + 0x1C8, a[2]) end
+	end },
+	{ 2, 91, "EXE", function(vm, a) return { M.REACT[a[1]] or a[1] } end }, -- damage_get_reaction_type(kind): its group (EXE, as below)
+	{ 2, 92, "EXE", function(vm, a) -- damage_is_finish(dmg): the hit's own kind (+0x27) is 6, 7, 10 or 11 (EXE)
+		local k = a[1] ~= 0 and band(bit.rshift(peek(vm, a[1] + 0x24), 24), 0xFF) or 0
+		return { b(k == 6 or k == 7 or k == 10 or k == 11) }
+	end },
+	-- sysobj_is_blow(h): the action's flag bit 6: the blow (4), the blow out of the fly action (8) and 21 (table EXE; nobody of ours has that one)
+	{ 10, 22, "EXE", function(vm, a, ctx)
+		local o = boss_of(ctx, a[1])
+		return { b(o and (o.blow or o.flying and o.flying.stop)) }
 	end },
 	-- damage_is_reaction(dmg): the hit's reaction kind (byte +0x26) grouped (EXE: 1, 12 -> 1;
 	-- 3, 6, 8, 10, 13, 16, 18 -> 3; 4, 7, 9, 11, 15, 17 -> 4; others kept) > 1
@@ -774,6 +809,12 @@ local DEFS = {
 }
 
 M.REACT = BossObj.REACT_GROUP -- EXE (core/bossobj.lua)
+
+-- What a script has added to the strength a fighter is pushed back with (1,348); KH2 cm, before the push's own factor. 0: nothing, or he is out
+--   M.hitback(fight, id) -> number
+function M.hitback(fight, id)
+	return BossFight.is_in(fight, id) and fight.hitback and fight.hitback[id] or 0
+end
 
 -- the damage record for the script's damage trigger: the hit's own reaction kind at byte +0x27 and the kind after the
 -- object's reaction patterns at +0x26 (plan 4 Task 1: EXE run by the hit handler EXE before the

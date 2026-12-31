@@ -58,6 +58,96 @@ check.run("a client that sees him first in the middle of a motion plays only wha
 	check.eq(play(st, { { 0, rec(201, 1) } }, 1 + 100 / 60, 6, 60), "cut se393024", "back again: no burst")
 end)
 
+-- Xigbar's line of the start scene (24, on frame 0 of motion 231, 252 GFR round, his first motion) came 4.2 s late: his entity is first drawn 3 to 7 GFR after its start
+-- (log: "BOSS draw ent=84 seq=p231 frame=6.9"), so it was taken for one seen in the middle; and it was said at the loop's seam, where KH2 fires only what comes AFTER the loop's
+-- start (EXE: from < F <= to). FOOTAGE: once, 0.2 s after the first picture
+check.run("a body's very first motion is heard from its beginning though it is drawn a few frames late; the loop's seam says nothing twice", function()
+	local X = BossSnd.motions({ trig = { xigbar_231 = { { 0, "voice", 24 }, { 100, "se", 320001 } } }, len = { xigbar_231 = { 252, 0 } } }, "xigbar")
+	local function heard(first, fps, until_)
+		local st, out = BossSnd.track(), {}
+		for i = 0, (until_ - first) * fps do
+			local t = first + i / fps
+			-- (the server sends the record again at the seam: KH2's step 0 -> 2)
+			local r = t < 1 + 251 / 60 and rec(231, 1, { f0 = 1 }) or rec(231, 1 + 251 / 60, { f0 = 1 })
+			for _, e in ipairs(BossSnd.motion(st, "xigbar", r, t, X)) do if e ~= BossSnd.CUT then out[#out + 1] = ("%s@%.1f"):format(e.kind .. e.id, t) end end
+		end
+		return table.concat(out, " ")
+	end
+	for _, fps in ipairs({ 60, 144 }) do check.eq((heard(1.1, fps, 8)):gsub("@[%d.]+", ""), "voice24 se320001 se320001", fps .. " fps") end
+	check.eq(heard(1.1, 60, 2), "voice24@1.1")
+	check.eq(heard(1 + 40 / 60, 60, 2), "", "over LATE: he came in the middle of it")
+end)
+
+-- D-BOSS-497: no Heartless or Nobody and none of the three older bosses has a sound in the first 0.2 s of its first motion, so the rule above gives them nothing at their spawn; who only
+-- comes to see one later, just after a motion began, hears what is still to come, as in 2.1.0 (the Dusk's 181 and the Knight's 201 have a sound on frame 2)
+check.run("a Heartless, a Nobody, Roxas, Axel, Sephiroth: seen first just after a motion began, nothing of it is made up for", function()
+	for _, name in ipairs({ "shadow", "dusk", "soldier", "neoshadow", "largebody", "hookbat", "knocker", "thruster", "knight", "creeper", "samurai", "dancer", "roxas", "axel", "sephiroth" }) do
+		local X = BossSnd.motions({ trig = { [name .. "_181"] = { { 2, "se", 1 }, { 14, "se", 2 } } }, len = { [name .. "_181"] = { 90, 90 } } }, name)
+		local st, out = BossSnd.track(), {}
+		for i = 0, 60 do out[#out + 1] = str(BossSnd.motion(st, name, rec(181, 1), 1 + (7 + i) / 60, X)) end
+		check.eq((table.concat(out, " "):gsub("%s+", " "):gsub(" $", "")), "cut se2", name)
+	end
+end)
+
+-- D-BOSS-498: a loop is a loop when the motion's time passes its end (EXE: [+0x44] >= [+0x40], then - length + top), however short it is. The Large Body's charge (205): 122 GFR, its
+-- loop from 98, a sound on 102 and 114. A round of 24 GFR was taken for a correction of the drawn frame, and after the first no step was heard
+check.run("a short loop sounds in every round, whatever the frame rate; a correction in it, over its seam too, sounds nothing twice", function()
+	local X = BossSnd.motions({ trig = { largebody_205 = { { 46, "se", 31 }, { 102, "se", 1 }, { 114, "se", 2 } } }, len = { largebody_205 = { 122, 98 } } }, "largebody")
+	local function heard(fps, recs, speed)
+		local st, out = BossSnd.track(), {}
+		for i = 0, 188 * fps / 60 / (speed or 1) do
+			local t = 1 + (i + 0.01) / fps
+			local r = rec(205, 1, { speed = speed or 1 })
+			for _, x in ipairs(recs or {}) do if t >= x.start then r = x end end
+			for _, e in ipairs(BossSnd.motion(st, "largebody", r, t, X)) do if e ~= BossSnd.CUT then out[#out + 1] = e.id end end
+		end
+		return table.concat(out, " ")
+	end
+	local all = "31 1 2 1 2 1 2 1 2" -- 46, 102, 114, 126, 138, 150, 162, 174, 186
+	for _, fps in ipairs({ 15, 20, 60, 144, 240 }) do check.eq(heard(fps), all, fps .. " fps") end
+	check.eq(heard(60, nil, 1.5), all, "faster")
+	-- the server's corrections: 3 GFR back in the round, 3 back over the seam (124 -> 121), 3 on over it (121 -> 100)
+	check.eq(heard(60, { rec(205, 1 + 116 / 60, { f0 = 113 }) }), "31 1 2 1 2 1 2 1", "back")
+	check.eq(heard(60, { rec(205, 1 + 124 / 60, { f0 = 121 }) }), "31 1 2 1 2 1 2 1", "back over the seam")
+	check.eq(heard(60, { rec(205, 1 + 121 / 60, { f0 = 100 }) }), all, "on over the seam")
+	check.eq(heard(60, { rec(205, 1 + 127 / 60, { f0 = 121 }) }), "31 1 2 1 2 1 2 1", "back over the seam and over a sound: that one is not said again")
+end)
+
+-- what is heard of it: an id that still sounds is not started again (EXE), and the 30 is 0.62 s long: two starts a charge of 190 GFR (our recording: the second 1.73 s after the 31)
+check.run("the Large Body's charge: its 30 begins twice", function()
+	local X = BossSnd.motions({ trig = { largebody_205 = { { 46, "se", 31 }, { 102, "se", 30 }, { 114, "se", 30 } } }, len = { largebody_205 = { 122, 98 } } }, "largebody")
+	for _, fps in ipairs({ 30, 60, 144 }) do
+		local st, ends, out = BossSnd.track(), 0, {}
+		for i = 0, 189 * fps / 60 do
+			local t = 1 + (i + 0.01) / fps
+			for _, e in ipairs(BossSnd.motion(st, "largebody", rec(205, 1), t, X)) do
+				if e.id == 30 and t >= ends then out[#out + 1] = ("%.1f"):format(t - 1 - 46 / 60); ends = t + 0.62 end
+			end
+		end
+		check.eq(table.concat(out, " "), "0.9 1.7", fps .. " fps")
+	end
+end)
+
+-- Axel's 208: 30 GFR, its loop from 18, his line 17 on 18. KH2 asks for it once, not at each seam (EXE: from < F <= to). (His script's 18, priority 1, 1.17 s, starts with it: 17 must not come after it)
+check.run("Axel's 208: his 17 is asked for once, not again at each seam", function()
+	local X = BossSnd.motions({ trig = { axel_208 = { { 17, "se", 262052 }, { 18, "voice", 17 } } }, len = { axel_208 = { 30, 18 } } }, "axel")
+	local function said(script)
+		local st, v, out, begun = BossSnd.track(), {}, {}, nil
+		if script then BossSnd.voice(v, 1, 1, 1.17, nil, nil, 1) end
+		for i = 0, 102 do
+			local t = 1 + i / 60
+			local evs = BossSnd.motion(st, "axel", rec(208, 1), t, X)
+			for k, e in ipairs(evs) do
+				if e == BossSnd.CUT then begun = evs.at[k]
+				elseif e.kind == "voice" and BossSnd.voice(v, t, 0, 0.45, 1, e.f, evs.at[k], begun) then out[#out + 1] = e.id .. "@" .. i end
+			end
+		end
+		return table.concat(out, " ")
+	end
+	check.eq(said(false), "17@18")
+	check.eq(said(true), "", "18 has the higher priority")
+end)
+
 check.run("a correction of the same motion is no new start; a real restart is", function()
 	local st = BossSnd.track()
 	check.eq(play(st, { { 0, rec(201, 1) }, { 1.3, rec(201, 1.4, { f0 = 26 }) }, { 1.5, rec(201, 1.6, { f0 = 34, speed = 0.5 }) } }, 0.9, 12, 60),

@@ -92,6 +92,10 @@ Abil.DEFS = {
 	fireboost = { item = 408, stat = 120, ap = 3, cat = "support", feature = "mpabil", max = 3, src = "DATA 03system item" },
 	blizzardboost = { item = 409, stat = 121, ap = 4, cat = "support", feature = "mpabil", max = 3, src = "DATA 03system item" },
 	thunderboost = { item = 410, stat = 122, ap = 5, cat = "support", feature = "mpabil", max = 3, src = "DATA 03system item" },
+	-- Trinity Limit alone (core/trinity.lua; plan 2026-12-29-trinity.md T2). 198's category is 1, a Limit: KH2 has it on the Action page
+	-- (Kairi sora_abil.h from the exe). 400 is Combination Boost, the Limits' time; "comboboost" is Combo Boost (390)
+	trinitylimit = { item = 198, ap = 5, cat = "action", feature = "trinity", src = "DATA 03system item 198" },
+	combinationboost = { item = 400, ap = 4, cat = "support", feature = "trinity", src = "DATA 03system item 400; EXE (x 0.8)" },
 }
 
 -- HUD H4: growth abilities (one row, its item = the level's; on / off only: off = that player's level 0). growth = "roll":

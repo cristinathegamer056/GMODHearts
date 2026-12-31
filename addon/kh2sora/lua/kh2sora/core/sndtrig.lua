@@ -16,7 +16,10 @@
 --   - a carry or a gap resume marks the triggers it skipped (f <= now) fired, so a correction right after them is silent.
 --   - after pause() (the glue saw no motion: respawn, the anim toggled off / on) the next call is a resume too, unless the
 --     motion has only just started (frame <= RESUME_START): then it is a new start and its frame-0 triggers fire.
--- Wrap versus correction: a backward move of more than len / 2 is a wrap, anything smaller a correction (GUESS).
+-- Loop versus correction: KH2 has no corrections; a motion loops when its time passes its end (EXE: [+0x44] >= [+0x40], then - length + the loop's top), however short the
+-- loop. Who knows the motion's own time (the bosses and enemies: core/bosssnd.lua) says how often it passed the end (`round`), and that alone decides; a frame behind the furthest one in
+-- (round, frame) is a correction (D-BOSS-498). Without `round` (Sora's, from predicted frames; no sound of his lies in such a short loop but Wisdom's jump's on its very top, once in KH2 too):
+-- a backward move of more than len / 2 is a wrap, anything smaller a correction (GUESS).
 -- loop_from nil counts as a loop from 0 for that rule: the builder's loop table only holds 0 < from < 1 (recipe
 -- mine_actors.py), so walk / run / idle come with no loop_from although they loop whole. A one-shot never goes back
 -- by len / 2 within one instance (it holds its end; each swing / mode start is a new instance), so it is unaffected.
@@ -30,8 +33,8 @@
 -- API
 --   SndTrig.RESUME_GAP                       seconds (GUESS)
 --   SndTrig.new() -> state
---   SndTrig.advance(state, motion_name, instance, frame, mdata[, now]) -> fired
---     mdata = sounds.motions[motion_name] ({ len, loop_from?, trig = { {f, kind, ...}, ... } }) or nil (fires nothing);
+--   SndTrig.advance(state, motion_name, instance, frame, mdata[, now[, round]]) -> fired
+--     round = how often this instance passed its end so far (0, 1, ..), see above; mdata = sounds.motions[motion_name] ({ len, loop_from?, trig = { {f, kind, ...}, ... } }) or nil (fires nothing); .after = a wrap fires only what comes after loop_from;
 --     instance = any value that changes when the motion restarts; now = a clock in seconds (optional: no gap rule
 --     without it); fired = the trigger rows of mdata.trig, in firing order.
 --   SndTrig.step_index(state, base, cycle) -> se705 index to play (advances the shared counter for kinds 0 / 4 / 13).
@@ -75,6 +78,7 @@ end
 
 function SndTrig.reset(state)
 	state.motion, state.instance, state.prev, state.t = nil, nil, nil, nil
+	state.round = nil
 	state.fired = {}
 	state.resume = nil
 end
@@ -99,7 +103,7 @@ local function collect(state, mdata, lo, hi, lo_incl, out)
 	end
 end
 
-function SndTrig.advance(state, motion_name, instance, frame, mdata, now)
+function SndTrig.advance(state, motion_name, instance, frame, mdata, now, round)
 	local out = {}
 	local last_t = state.t
 	state.t = now
@@ -112,7 +116,8 @@ function SndTrig.advance(state, motion_name, instance, frame, mdata, now)
 	local same = pmotion ~= nil and pmotion == motion_name
 	local carry = pmotion ~= nil and CARRY[pmotion] == motion_name
 	local new = not carry and (not same or instance ~= state.instance)
-	state.motion, state.instance, state.prev = motion_name, instance, frame
+	local was = not new and state.round or nil
+	state.motion, state.instance, state.prev, state.round = motion_name, instance, frame, round
 	if new or carry or gap then
 		state.fired = {}
 	end
@@ -134,14 +139,27 @@ function SndTrig.advance(state, motion_name, instance, frame, mdata, now)
 		collect(state, mdata, -1, frame, false, out)
 		return out
 	end
-	if frame > prev then
+	if round and was and round ~= was then
+		if round < was then -- a correction back over the seam: the furthest place stays
+			state.prev, state.round = prev, was
+			return out
+		end
+		collect(state, mdata, prev, mdata.len, false, out)
+		state.fired = {}
+		if round - was > 1 then -- a long frame over a whole round: what lies in it sounded, once is enough
+			collect(state, mdata, mdata.loop_from or 0, mdata.len, not mdata.after, out)
+			for i, r in ipairs(mdata.trig or {}) do state.fired[i] = r.f <= frame or nil end
+		else
+			collect(state, mdata, mdata.loop_from or 0, frame, not mdata.after, out)
+		end
+	elseif frame > prev then
 		collect(state, mdata, prev, frame, false, out)
-	elseif frame < prev then
+	elseif frame < prev and not (round and was) then
 		local len = mdata.len or 0
 		if prev - frame > len / 2 then -- a wrap (GUESS: more than half the motion back); a smaller step back = a correction
 			collect(state, mdata, prev, len, false, out)
 			state.fired = {}
-			collect(state, mdata, mdata.loop_from or 0, frame, true, out)
+			collect(state, mdata, mdata.loop_from or 0, frame, not mdata.after, out)
 		end
 	end
 	return out

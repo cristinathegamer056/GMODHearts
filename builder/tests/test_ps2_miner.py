@@ -285,6 +285,15 @@ class Ps2MinerTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.cache().get(VOICE)
 
+    def test_a_bank_number_of_four_digits(self):
+        """se3315, the event sounds of the Organization's scenes (D-BOSS-607)"""
+        rel = "se/se3315.win32.scd"
+        seb = _put(self.root, "kh2_first/original/se/se3315.seb", ps2fix.make_seb([ps2fix.make_sound([ps2fix.seq((0, "end"))], wd=8)], bank=3315))
+        c = self.cache()
+        c.banks[rel] = {"kind": "se", "proven": True, "max_id": 1, "excluded_ids": [], "count": 1, "seb": {"file": seb.split("/original/")[1], "ps2": "KH2/se/se3315.seb"},
+                        "wd": {"file": "se/wave0008.wd", "ps2": "KH2/se/wave0008.wd"}}
+        self.assertEqual(c.get(rel)[1].seb.bank, 3315)
+
     def test_seb_bank_of(self):
         self.assertEqual(ps2snd.seb_bank_of(ps2fix.make_seb([b"\x01\0\0"], bank=526)), 526)
         self.assertIsNone(ps2snd.seb_bank_of(b"ORIGIN\0\0" + b"\0" * 40))
@@ -338,6 +347,24 @@ class Ps2MinerTests(unittest.TestCase):
         with wave.open(w) as f:
             self.assertEqual(struct.unpack("<6h", f.readframes(3)),
                              (1000, -2000, round(1000 * a), round(-2000 * a), round(1000 * a * a), round(-2000 * a * a)))
+
+    def test_voice_gain_by_the_clips_own_volume(self):
+        # D-BOSS-499: a VAG's u32 at +0x1C holds the clip's volume (low 7 bits). The four new bosses' lines get it, at the level the PS2 plays a fight's lines at; everybody else keeps VOICE_GAIN
+        import math
+        import struct
+        sys.path.insert(0, os.path.join(SB, "sounds"))
+        import build_sounds as b
+
+        def vag(v):
+            return b"VAGp" + b"\0" * 24 + struct.pack(">I", v) + b"\0" * 32
+        for who in ("n_roxas", "n_axel_re", "sephiroth", "hb0_sora", "genie"):
+            self.assertEqual(b.voice_gain("voice/us/battle/%s/003.wav" % who, vag(0x1E4)), b.VOICE_GAIN)
+        for who in ("n_berserker", "n_dragoon", "n_sniper", "n_larxene"):
+            loud, soft, none = (b.voice_gain("voice/us/battle/%s/003.wav" % who, vag(v)) for v in (0x1FF, 0x1C6, 0))
+            self.assertAlmostEqual(loud / soft, 127 / 70)
+            self.assertTrue(6.0 < 20 * math.log10(loud / b.VOICE_GAIN) < 6.5, loud)  # (FOOTAGE: his own fights on the PS2)
+            self.assertLess(loud, 1.0)          # nothing clips
+            self.assertEqual(none, b.VOICE_GAIN)    # no volume in it: as before
 
     def test_voice_gauss_tone(self):
         # plan Task 13: gauss_wav gives a 22050 Hz voice the SPU2 interpolation's tone: 500 Hz kept, 8 kHz about -7 dB

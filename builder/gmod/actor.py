@@ -12,6 +12,9 @@
            ranges) with one WARNING line: Source cannot show it (the reference pose's scale stays in the mesh).
            boss/mobs.py SHRINKS (the Creeper): it changes its shape by its bones' scale, 20 of its 24 go under ZERO_SCALE while the others make the blade. Nothing is hidden there: a
            triangle between a small bone and a big one closes the shape. All of it is soft, down to LEAST
+  parts    what a script shows and hides by its number (boss/roster.py `switched`; skrg.Group.part) is a bodygroup "part<n>" in each model that has some of it:
+           scaleparts.parts = {n = {{model, part, bodygroup}, ..}}, 0 = shown, 1 = off, all shown at first. What has the lowest number in a model is its body: bodygroup
+           0 when it can go too. A boss without `switched`: one mesh, no `parts`
   check    tools/actor_check.py <bake>/out/boss/<name> <addon>: every vertex of the compiled models per frame vs the bake.
 Output is KH2-derived: git-ignored, never commit.
 """
@@ -20,7 +23,7 @@ import os
 
 import numpy as np
 
-from boss import mobs  # noqa: E402  (builder/ is on sys.path: hdtex wants it there too)
+from boss import mobs, roster  # noqa: E402  (builder/ is on sys.path: hdtex wants it there too)
 
 from . import combatdata, hdtex, qc, scalekeys, skel, skrg, skrp, smd, textures
 
@@ -209,7 +212,7 @@ def _ranges(mask):
 
 def analyse(bake_dir, name, log=print):
     """the bake -> {info, parts, mdl, links, frames {seq: (n, bones, 4, 4)}, ref (set, slot, frame), ref_k, tris [(group,
-    tri, model index, hide group id or 0)], scaleparts}. ValueError: a part hidden in the reference pose"""
+    tri, model index, hide group id or 0, or -1 - n: the switched part n)], base [each model's body part], scaleparts}. ValueError: a part hidden in the reference pose"""
     info = read_info(bake_dir, name)
     parts = plan(info)
     mdl, poses = skrg.read(os.path.join(bake_dir, "model.bin")), _poses(bake_dir)
@@ -307,8 +310,23 @@ def analyse(bake_dir, name, log=print):
                 per[b] = (min(lo, r["min"]), max(hi, r["max"]), c + 1)
         log(f"WARNING boss {name}: bone scale left out on {len(per)} bones (Source cannot scale a bone; scaleparts.soft "
             "lists the frames): " + ", ".join(f"{b} x{lo:g}-{hi:g} in {c} seqs" for b, (lo, hi, c) in sorted(per.items())))
+    switch = set(roster.switched(name))
+    base = [min((g.part for g, _, w, _ in tris if w == i), default=0) for i in range(len(parts))]   # (Xaldin has nothing but numbered parts)
+    if switch:
+        both = sorted({(g.part, tuple(groups[h]["bones"])) for g, _, w, h in tris if h and g.part in switch})
+        if both:
+            raise ValueError(f"{name}: part {both[0][0]} is switched and shrinks to nothing: bones {list(both[0][1])}")
+        tris = [(g, t, w, -1 - g.part if h == 0 and g.part in switch and g.part != base[w] else h) for g, t, w, h in tris]
+        if any(not any(w == i and h == 0 for _, _, w, h in tris) for i in range(len(parts))):
+            raise ValueError(f"{name}: no body left beside its switched parts")
+        sp["parts"] = {}
+        for i, p in enumerate(parts):
+            n0 = 1 + sum(1 for g in groups.values() if g["part"] == i + 1)
+            rows = ([(base[i], 0)] if base[i] in switch else []) + [(n, n0 + k) for k, n in enumerate(sorted({-1 - h for _, _, w, h in tris if w == i and h < 0}))]
+            for n, bg in rows:
+                sp["parts"].setdefault(n, []).append({"model": "boss/" + p["model"], "part": i + 1, "bodygroup": bg})
     skel_m, mesh, what = reference(bake_dir, name, mdl, ref_k, log=log)
-    return {"info": info, "parts": parts, "mdl": mdl, "links": lk, "frames": frames, "ref": ref, "ref_k": ref_k,
+    return {"base": base, "info": info, "parts": parts, "mdl": mdl, "links": lk, "frames": frames, "ref": ref, "ref_k": ref_k,
             "ref_skel": skel_m, "ref_mesh": mesh, "ref_what": what,
             "tris": tris, "scaleparts": sp}
 
@@ -346,8 +364,9 @@ def prepare(args, bake_dir, name, log=print):
         def tri_rows(sel):
             out = []
             for g, t, _, _ in sel:
-                m = gc.material(g, tag)
-                mats.add((m, g.tex, bool(g.attr & skrg.ATTR_ALPHA)))
+                lit = g.part in roster.lit(name)
+                m = gc.material(g, tag) + ("_lit" if lit else "")
+                mats.add((m, g.tex, bool(g.attr & skrg.ATTR_ALPHA), lit))
                 out.append((m, [([(node[b], w) for b, w in lk[int(v)]], pos[v], vn[v], uv(int(v))) for v in t]))
             return out
 
@@ -363,6 +382,10 @@ def prepare(args, bake_dir, name, log=print):
                 rel = f"boss/{model}_{g['name']}.smd"
                 put(rel, ref_s[None], tri_rows([x for x in tris if x[2] == i and x[3] == k]))
                 bgs.append((g["name"], rel))
+        for n in sorted({-1 - x[3] for x in tris if x[2] == i and x[3] < 0}):
+            rel = f"boss/{model}_part{n}.smd"
+            put(rel, ref_s[None], tri_rows([x for x in tris if x[2] == i and x[3] == -1 - n]))
+            bgs.append((f"part{n}", rel))
         seqs = []
         for n, ms in seq_s.items():
             rel = f"boss/anims/{model}_{n}.smd"
@@ -371,7 +394,7 @@ def prepare(args, bake_dir, name, log=print):
         qcp = os.path.join(work, f"boss_{model}.qc")
         with open(qcp, "w", encoding="ascii", newline="\n") as f:
             f.write(qc.text(f"kh2sora/boss/{model}.mdl", f"boss/{model}.smd", seqs, keep=names, bodygroups=bgs,
-                            sectionframes=SECTION_FRAMES))
+                            sectionframes=SECTION_FRAMES, body_off=a["base"][i] in roster.switched(name)))
         job["qcs"].append(qcp)
         job["models"].append((f"boss/{model}", bones))
         log(f"boss/{model}: {len(bones)} bones, {sum(1 for x in tris if x[2] == i)} tris "
@@ -379,11 +402,11 @@ def prepare(args, bake_dir, name, log=print):
             f"{len(seqs)} sequences -> {qcp}")
     matdir = os.path.join(args.out, "materials", "models", "kh2sora")
     os.makedirs(matdir, exist_ok=True)
-    for t in sorted({t for _, t, _ in mats}):
+    for t in sorted({t for _, t, _, _ in mats}):
         gc.write_texture(work, f"{tag}_t{t}", mdl.textures[t])
         job["tex"].append(f"{tag}_t{t}")
-    for m, t, alpha in sorted(mats):
+    for m, t, alpha, lit in sorted(mats):
         with open(os.path.join(matdir, f"{m}.vmt"), "w", encoding="ascii", newline="\n") as f:
-            f.write(textures.vmt(f"models/kh2sora/{tag}_t{t}", alpha))
+            f.write(textures.vmt(f"models/kh2sora/{tag}_t{t}", alpha, lit=lit))
     sp = dict(a["scaleparts"], scale=scale, mesh=a["ref_what"])
     return job, sp

@@ -6,8 +6,8 @@ GMODHearts is a free fan project. It is not affiliated with or endorsed by Squar
 Kingdom Hearts files**: your PC builds Sora from your own copy of the game.
 
 ## 1. What you need
-- A **Windows** PC (64-bit) with 19.3 GB of free space for the PC game, or 7.6 GB for the PS2 disc. Setup needs that much while it works; about 16 GB
-  (disc: 6 GB) stay in use afterwards, until you delete the `build` folder (section 2).
+- A **Windows** PC (64-bit) with 29.0 GB of free space for the PC game, or 10.4 GB for the PS2 disc. Setup needs that much while it works; about 21 GB
+  (disc: 8 GB) stay in use afterwards, until you delete the `build` folder (section 2).
 - **Garry's Mod** on Steam.
 - **Your own copy of Kingdom Hearts II Final Mix**, one of these two:
   - the PC game, part of *KINGDOM HEARTS -HD 1.5+2.5 ReMIX-* on Steam or the Epic Games Store. It must be installed and unmodified;
@@ -22,11 +22,11 @@ Start Garry's Mod once before you install, so that its folders exist.
 2. Unzip both into one folder, best `C:\Games\GMODHearts`: right-click each zip > **Extract All...**
    You should now see `Setup.cmd` and a folder named `kit` next to each other. If Windows asks about the folder `kit`
    that is there already, let it merge the two.
-   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 16 GB. Setup asks
+   Do not use a folder inside **OneDrive** (often `Documents` and the desktop): it would upload up to 24 GB. Setup asks
    first if you do.
 3. Close Garry's Mod.
 4. Double-click **`Setup.cmd`**. If Windows shows a blue warning, click **More info**, then **Run anyway**.
-5. A blue window opens and shows which games it found. Press **Make my Sora!** It took 50 to 70 minutes on our PC.
+5. A blue window opens and shows which games it found. Press **Make my Sora!** It took 90 to 130 minutes on our PC.
    Leave the window open: it shows what it is making. You can use the PC meanwhile, but keep Garry's Mod closed.
    (The small black window in the taskbar belongs to it. Leave it there too.)
 6. When it says **Sora is ready!**, start Garry's Mod.
@@ -47,14 +47,23 @@ does that; Setup goes on when it wakes up).
 
 **No window, only text?** Then Windows could not open it, and Setup goes on as text by itself. `Setup.cmd -Console` always does that. For an update it takes the same game as last time, and asks when it does not know it any more.
 
-**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 16 GB, from the PS2 disc 6 GB). The next Setup then
+**To free space** after that, you may delete the `build` folder next to `Setup.cmd` (about 21 GB, from the PS2 disc 8 GB). The next Setup then
 starts from the beginning. Keep the folder `your-files-kept` if there is one: it holds your own versions of files that Setup
 replaced.
 
 **Your own files** in `addons\kh2sora` stay when you start Setup again. If you changed one of Setup's files, Setup puts its
 own back and keeps a copy of yours in `your-files-kept`, next to `Setup.cmd`.
 
-**To update**, unzip the new version over the old one and start `Setup.cmd` again.
+**To update**, close Garry's Mod, unzip the new version over the old one and start `Setup.cmd` again.
+**For 2.2.0 everybody runs Setup again,** with the PC game and with the PS2 disc. The new bosses, the gestures and Trinity Limit are made from your own Kingdom Hearts II, so they are not there before.
+**You also need the new kit this time,** `GMODHearts-kit-1.2.0`: unzip it into the same folder before you start Setup, and let Windows replace the files. With an older kit Setup stops. (On a Steam Deck
+without a Windows PC the new download has its kit in it already.)
+
+> **Do you use other addons?** For your first start with GMODHearts, switch them off. Some addons change the player's character, movement, camera or animations too, and then Sora can have the wrong body or jump around.
+> 1. In Garry's Mod's main menu open **Addons** and press **Disable All**.
+> 2. Look into the folder `GarrysMod\garrysmod\addons` too: addons in there stay on. Move them somewhere else for now, but keep `kh2sora`.
+> 3. Start Garry's Mod again and become Sora.
+> 4. Everything fine? Switch your addons on again, a few at a time. If something goes wrong, the last ones you switched on are the reason. Please tell us which addon it was!
 
 When Setup is done, the addon is here inside your Garry's Mod folder:
 
@@ -85,10 +94,10 @@ page **Sora**, **Show the welcome**, or type `kh2sora_welcome` in the console. I
 
 To try a fight, open the spawn menu, go to **NPCs** and spawn an enemy such as a Zombie.
 
-### Boss battles: Data Roxas, Data Axel and Sephiroth
+### Boss battles: Data Roxas, Axel, Saix, Xaldin, Xigbar and Larxene, and Sephiroth
 1. Become Sora and go to a large, flat, open place (gm_flatgrass, for example). Look at the ground where he should appear. In Twilight Town any place will do (see below).
 2. Open the GMODHearts settings (on a controller: hold OPTIONS, Xbox: Menu), go one page to the right to **Boss battles**, and choose
-   **Data Roxas**, **Data Axel** or **Sephiroth**. The menu closes and he appears. Or use the spawn menu: **Utilities** > **GMODHearts** > **Bosses**.
+   one of the seven: **Data Roxas**, **Data Axel**, **Sephiroth**, **Data Saix**, **Data Xaldin**, **Data Xigbar** or **Data Larxene**. The menu closes and the boss appears. Or use the spawn menu: **Utilities** > **GMODHearts** > **Bosses**.
 
 A ring forms around him. Every Sora and Roxas player inside it fights, up to eight; more fighters give him more health. Fighters
 cannot leave the ring. Everyone else is put outside and can join the next fight. There is one fight at a time on a server. At the
@@ -100,6 +109,8 @@ fight. It is hidden only while Axel is inside the wall of fire, and in the short
 **You want to stop?** Open the settings again: the first row of **Boss battles** is now **Leave the fight**. The screen goes dark for a
 moment and you are out: not beaten, but it is no win either. Your friends fight on, and you can join the next fight. If you were the
 last one, the boss goes away.
+
+**Beaten, and your friends fight on?** Against Data Saix, Xaldin, Xigbar and Larxene your view follows a friend. Press any button (keyboard: click or press Space) to go back.
 
 On a dedicated server only admins can call a boss, unless the owner allows everyone (section 7).
 The host's game or server needs the boss in its build. If your own build is from an older version, run Setup again, or you see a stand-in
@@ -171,8 +182,111 @@ Good to know:
   controls**). With **Sephiroth visits who hides** (host, page **Features on / off**), whoever stays more than 12 metres away from him for 10 seconds gets a visit; only with friends.
 - You can hear a song of your own in his fight: see "Your own song in a boss fight" in section 5.
 
+**Data Saix** fights in a great round hall under the moon.
+
+**You played GMODHearts before? Run Setup again** (section 2).
+
+> **Flashing lights:** this fight has bright, flashing light. His blasts flash, and the whole screen turns white several times, also at Magna Storm. Lowering **Brightness of the light
+> effects** (GMODHearts settings, page **Screen and controls**) makes only part of it softer. If you are sensitive to flashing lights, please leave this fight out.
+> The settings and the spawn menu remind you of this before you call him, and the chat once in your first fight against him.
+
+*The gauge.* At the top left you see a claymore and a bar named **BERSERK**. Now and then he stops, spreads his arms and calls the moon: the room gets darker and the bar fills. Hit him then: he can
+be hit all the time, and the last blow of a combo stops him. When the bar is full, he floats up, bursts and goes **berserk**. Then your hits do almost nothing.
+
+*Turn his own claymore against him.* All three commands are on the same button: Triangle (Xbox: Y, keyboard: E).
+1. **Berserk.** He throws or drops his claymore. Run to it, within 3 metres, and press when the name lights up in the command menu. Be quick: it lies there only for a moment.
+2. **Eclipse.** Sora holds the claymore now. Walk up to Saix with the stick (keyboard: your walking keys) and press. You can strike up to three times. It has to reach him, so go close first.
+3. **Magna Storm.** The big blow at the end. If Saix is berserk, this ends it and empties his bar.
+
+Good to know:
+- **While he is calm,** guard his swings or use Reflect: often he loses the claymore. The three commands take much more of his health then.
+- His blasts: use Reflect. The rings of fire along the floor: jump over them or roll away. The pillars of blue fire: keep away.
+- A blast can throw you out of Berserk. Try again with the next claymore.
+- When his health is low, he stays berserk much longer. Then Magna Storm is the best way to end it.
+- **With friends:** everyone near the claymore is offered Berserk, and the first to press has it. If that player goes down or leaves, it falls to the floor and the next one can take it. There is one bar for all.
+- His hall is about 37 metres across. On a map with less room he comes with a smaller ring, about 22 metres across.
+
+**Data Xaldin** fights on a long, narrow bridge at night, with six lances and the wind.
+
+**You played GMODHearts before? Run Setup again** (section 2).
+
+> **Flashing lights:** this fight has bright, flashing light. The whole screen turns white several times, many times in a row during his own Jump. Lowering **Brightness of the light effects**
+> (GMODHearts settings, page **Screen and controls**) makes only part of it softer. If you are sensitive to flashing lights, please leave this fight out.
+> The settings and the spawn menu remind you of this before you call him, and the chat once in your first fight against him.
+
+*The wind.* It blows around him and takes almost all of your damage. So do not just keep hitting him. Break it:
+1. **Learn.** Stand close to one of his lances. When **Learn** lights up in the command menu, press Triangle (Xbox: Y, keyboard: E), again and again. Each press gives you one Jump, up to nine.
+   Good moments: right before and after he thrusts, and most of all after you have guarded a thrust.
+2. **Jump.** It stands in Attack's place now, with the number you have. Press the attack button: Circle (Xbox: B, keyboard: left mouse button; with `kh2sora_layout west`: Cross, Xbox: A).
+   Sora comes down on him from above. One Jump that hits breaks the wind.
+3. **Jump again and again.** While you come down you can press for the next one. He can hardly answer, and this is where he loses his health.
+
+What he does, and what helps:
+- **A bolt of wind** from far away: guard or use Reflect.
+- **His own Jump** (from 75 % of his health): he comes down on you with one lance after another. Keep moving. Learn lights up at the strikes, so you can collect Jumps.
+- **The dance of the lances and the dragon** (when his health is low): he rides on his lances and blows a beam of wind along the bridge. Nothing hurts him then. Run, roll or use Reflect.
+- After that he often vanishes and comes up right beside you. Guard.
+
+Good to know:
+- **At the very end only a Jump beats him.** Your other hits leave him his last bit of health.
+- **With friends:** everyone near a lance can press Learn, and each of you has your own Jumps. One Jump that hits breaks the wind for all. If you go down or leave, your Jumps are gone.
+- In Anti Form you lose your Jumps.
+- Fight under the open sky: under a low roof a Jump can miss.
+- The bridge needs a flat place about 54 metres across. With less room you fight in a round ring of the host's size.
+
+**Data Xigbar** floats and shoots, and his room changes its shape while you fight.
+
+**You played GMODHearts before? Run Setup again** (section 2).
+
+> **Flashing lights:** this fight has bright, flashing light. The whole screen turns white each time the room changes, and there is flickering grey noise in his scope. Lowering **Brightness of the
+> light effects** (GMODHearts settings, page **Screen and controls**) makes only part of it softer. If you are sensitive to flashing lights, please leave this fight out.
+> The settings and the spawn menu remind you of this before you call him, and the chat once in your first fight against him.
+
+1. **Send his shots back.** Guard his red shots or use Reflect. When one hits him, he hangs in the air, stunned: jump up and land a whole combo.
+2. **The room changes.** The floor becomes a long strip, for example, or gets holes. Everyone is carried along, and nobody can fall: the holes are walls. **The last blow of a combo** on him brings the whole
+   floor back.
+3. **The big blue shot** (from 75 % of his health). It crosses the room for a while. Guard does not stop it, Reflect does. When it is close, **Warp Snipe** lights up in the command menu: press Triangle
+   (Xbox: Y, keyboard: E), and again each time it lights up. Sora strikes it back at Xigbar.
+4. **His scope.** He aims at one of you from far away, and that player looks through his scope: you see yourself. Keep moving, and use Reflect against the quick shots. When the scope flashes gold and
+   **Break** lights up, press the same button at once: you have only a moment. Then press again for **Warp Snipe**, up to three times. If you miss Break, wait for the next one.
+5. **The storm** (from 40 %). You stand on a small square, and shots come from all sides for almost 20 seconds. Nothing hurts him then. Keep running and rolling along the edge. Afterwards he hangs there, open: attack!
+
+Good to know:
+- **You do not like the view through the scope?** Switch **View through Xigbar's scope** off (GMODHearts settings, page **Screen and controls**). Your own camera stays then, and Break is offered to you all the same.
+  You see the scope only with the KH2 camera.
+- **With friends:** only the player he aims at sees the scope and gets Break. The others fight on, and their hits count, but they do not end the scope.
+- His health bar is hidden while he aims through the scope.
+- His room is about 36 metres across. On a map with less room he comes with a smaller ring, about 16 metres across.
+
+**Data Larxene** is fast, throws lightning, and soon there are two of her. Her round room is the smallest of all.
+
+**You played GMODHearts before? Run Setup again** (section 2).
+
+> **Flashing lights:** this fight has bright, flashing light. Lightning strikes again and again, and the whole screen turns white at times. Lowering **Brightness of the light effects** (GMODHearts
+> settings, page **Screen and controls**) makes only part of it softer. If you are sensitive to flashing lights, please leave this fight out.
+> The settings and the spawn menu remind you of this before you call her, and the chat once in your first fight against her.
+
+*Two of her.* When yellow lightning rises around her, keep away: she splits in two. Neither of them is the false one. They share one health bar, so hit whichever you can reach.
+
+**Merge** makes one of them again. Land a whole combo on one of the two. When its last blow throws her and **Merge** lights up in the command menu, press Triangle (Xbox: Y, keyboard: E). You must be
+within 8 metres. Sora whirls her into the other one. After that there is only one Larxene, and she is open for a moment: attack!
+
+What she does, and what helps:
+- **Lightning:** Guard does not stop it. Use Reflect, or keep running.
+- **Her knives and her dashes:** guard or use Reflect. In one dash there are five of her for a moment.
+- **She vanishes, and lightning closes in around you:** use Reflect. Afterwards she is one again by herself.
+- **Turning arms of lightning** (when her health is low): nothing hurts her then. Run with the arms, and use Reflect. A dash of five comes right after it, and then there are two of her again.
+
+Good to know:
+- **With friends:** each of the two picks her own target. Merge goes to the player whom the struck one is after, which is often not the one who struck her. Only one Merge runs at a time, and it counts for all of you.
+  The others can go on hitting her meanwhile.
+- When one of the two goes away, your lock-on goes over to the other.
+- **PS2 version:** she speaks Japanese there, as on the Final Mix disc.
+- Her room is about 17 metres across. If the host's ring is smaller and the map has no more room, she fights in that one.
+
 **The arenas.** When the fight begins, the map around you turns dark and the boss's own place from Kingdom Hearts II appears around you: the
-round stained-glass floor for Roxas, the room with the wall of fire for Axel, The Dark Depths with its rocks and the castle for Sephiroth. Setup makes them from your own Kingdom Hearts II.
+round stained-glass floor for Roxas, the room with the wall of fire for Axel, The Dark Depths with its rocks and the castle for Sephiroth, the hall under the moon for Saix, the bridge
+for Xaldin, the room that changes its shape for Xigbar and the small round room for Larxene. Setup makes them from your own Kingdom Hearts II.
 - Only the fighters see it, each on their own screen. Whoever watches sees the normal map. When the fight is over, or you are out of
   it, your map is back.
 - Axel's wall of fire is part of his fight: it is there on the normal map too, and those who watch see it as well.
@@ -278,6 +392,48 @@ rooms, the Tunnelway, the Underground Concourse and the Mysterious Tower.
   Central Station and the Underground Concourse. Walk up and press Triangle (Xbox: Y, keyboard: E) for **Hop On**. A board you have taken is back at its place after a minute.
 - **Rails to grind on** are Kingdom Hearts II's own too, the benches in the Sandlot for example. There are some in the Sandlot, Station Heights, Tram Common,
   Central Station and the Underground Concourse, and none on other maps.
+
+### Gestures
+**You played GMODHearts before? Run Setup again** (section 2): the
+motions come from your own Kingdom Hearts II, from its cutscenes. Sora and Roxas can do them, and everyone sees it.
+
+- **Controller:** press D-pad Left while no list of the command menu is open. As in Kingdom Hearts II, the menu turns to its second page. Go down to **Gestures** and
+  press Circle (Xbox: B). D-pad Up / Down moves, Circle (Xbox: B) chooses, D-pad Left goes back one step each time, at last to the first page.
+  (With `kh2sora_layout west`: Cross, Xbox: A.) The one you used last is on top.
+- **Keyboard:** give the list a key, for example with `bind n kh2sora_gestures` in the console. It opens the list at once, and closes it again. The mouse wheel moves, the left mouse button chooses, Space goes back.
+  Or play one at once: `kh2sora_gesture wave`, also as `bind m "kh2sora_gesture wave"`.
+- **Mouse:** in the settings, on the page **Sora**, under **Gestures**.
+
+| Gesture | Name for the console | Gesture | Name for the console |
+|---|---|---|---|
+| Wave | `wave` | Think | `think` |
+| Say hi | `hi` | Shrug | `shrug` |
+| Cheer | `cheer` | Look far | `look` |
+| Victory | `victory` | Catch breath | `breath` |
+| Relax | `relax` | Crouch | `crouch` |
+| Cross arms | `arms` | Sit down | `sit` |
+
+- **It ends** when you move, jump, attack, block, roll or use magic, or choose the same one again. Short ones end by themselves.
+- **It protects from nothing:** any hit ends it.
+- Your character stays on his spot and his Keyblade is away for as long as it lasts. You can look around freely.
+- Not while you walk or run, in the air, in water, on a ladder, on the skateboard or the tram, in a seat, in a duel, in a boss's ring or in a Drive Form. Then the row is grey. Choose it, and a message says why.
+- A friend whose build has no gestures sees you just standing there.
+
+### Trinity Limit
+**You played GMODHearts before? Run Setup again** (section 2).
+It is the Limit Sora has when no friend is with him: he is at the enemy at once, wherever it floats, and hits ten times. Roxas has it too.
+
+- **First switch on the ability Trinity Limit** on the ability screen. It costs 5 AP. At the start all your points are used: switch another ability off first.
+- **Controller:** in battle, with the Keyblade in your hand, press D-pad Left while no list of the command menu is open. On the second page go down to **Limit**, press
+  Circle (Xbox: B), then Circle again on **Trinity**. (With `kh2sora_layout west`: Cross, Xbox: A.) The menu stays on that page afterwards: D-pad Left turns it back.
+- **Keyboard:** give the list a key, for example with `bind l kh2sora_limit` in the console. The mouse wheel moves, the left mouse button chooses, Space goes back.
+- **Break** (green, over the menu): press Triangle (Xbox: Y, keyboard: E) near the end, and he does it all again. Once, or twice with the ability **Combination Boost**.
+- **Stop** stands in Limit's place meanwhile: choose it, and this round is the last one. (Keyboard: your key for `kh2sora_limit` puts the cursor on it, then the left mouse button.)
+- The yellow **gauge** at the top right is the time that is left for a Break.
+- **It takes all your MP**, however much you have, and MP Charge begins. The charge waits until the Limit is over. During MP Charge you cannot start it.
+- **Nothing can hurt you** from the first moment to the last.
+- It takes the enemy you lock on to, else the one Sora faces, else the nearest one within 10 metres. Without any he does it on the spot. Walls stop him.
+- Not outside a battle, in a Drive Form or in a duel. Then the row is grey, and choosing it tells you why. Is **Limit** itself grey? Switch on the ability **Trinity Limit** on the ability screen (5 AP).
 
 ### Twilight Town
 
@@ -407,6 +563,9 @@ Everything here is on from the start, except Garry's Mod weapons.
 | **Start an attack of Limit Form at once** (only in Limit Form, in place of the spells) | Hold the same key + 1 Sonic Blade, 2 Ars Arcanum, 3 Strike Raid, 4 Ragnarok | Hold L1 + Circle Sonic Blade, Triangle Ars Arcanum, Square Strike Raid, Cross Ragnarok | Hold LB + B Sonic Blade, Y Ars Arcanum, X Strike Raid, A Ragnarok |
 | Go back from a page | Space | D-pad Left, or Cross (`west`: Circle) | D-pad Left, or A (`west`: B) |
 | Open the Items page | Left mouse button on Items | D-pad Right on Items | D-pad Right on Items |
+| **Second page of the menu** (there only while the host has the gestures or Trinity Limit on, section 3): turn to it and back | No key needed: a key for the gestures opens their list at once | D-pad Left, with no list open | D-pad Left, with no list open |
+| **Gestures** (section 3): open | No key yet, see below | D-pad Left, then Circle on Gestures (`west`: Cross) | D-pad Left, then B on Gestures (`west`: A) |
+| **Trinity Limit** (section 3): open its list | No key yet, see below | D-pad Left, then Circle on Limit (`west`: Cross) | D-pad Left, then B on Limit (`west`: A) |
 | **Items and Keyblades:** open / close (L1 / R1 changes the page) | No key yet, see below | Create | View |
 | **GMODHearts settings:** open | No key yet, see below | Hold OPTIONS for half a second | Hold Menu for half a second |
 | **Ability screen:** open / close | No key yet, see below | Press OPTIONS shortly | Press Menu shortly |
@@ -458,7 +617,7 @@ combo's last hit, a second one does not follow it: go on with Attack.
 | Reload | R | L1 | LB |
 | Lock on with a gun | Middle mouse button | R1 | RB |
 
-To give these a key, for example O, G, J, K, H and V, type these once in the console:
+To give these a key, for example O, G, J, K, H, V, N and L, type these once in the console:
 
     bind o kh2sora_settings
     bind g kh2sora_drive_menu
@@ -466,6 +625,8 @@ To give these a key, for example O, G, J, K, H and V, type these once in the con
     bind k kh2sora_items_menu
     bind h kh2sora_sheath
     bind v +kh2sora_shortcut
+    bind n kh2sora_gestures
+    bind l kh2sora_limit
 
 ## 5. The GMODHearts settings
 **The everyday options** are in the spawn menu (**Q**) > **Utilities** > **GMODHearts**: Become Sora, your Keyblade, your abilities
@@ -504,6 +665,7 @@ without one it has a plain look.
 | **Welcome** (button) | **Show the welcome**: the three cards for new players again (section 3). |
 | **Skateboard** (button) | **Get on**: the menu closes and you stand on the board. While you ride, the button says **Put it away**. If you cannot get on right now, it is grey and the line at the bottom says why (section 3). |
 | **Deck** (list) | How your board looks: **By your clothes**, or one of eight from Kingdom Hearts II's worlds. The picture shows it. Everyone sees it. A grey one is not in your build. |
+| **Gestures** (list) | Choose one: the menu closes and your character does it (section 3). If you cannot right now, it is grey and the line at the bottom says why. The row is there only while the host has the gestures on. |
 
 **Boss battles**
 
@@ -553,17 +715,18 @@ song in a boss fight" below.
 | **Model for Soras without a build** (list) | The model you see for Sora if you have no build of your own. |
 | **Control scheme** (list) | **Japanese**: Circle (Xbox: B) attacks and chooses, Cross (Xbox: A) jumps and goes back. **American**: the two buttons change places, in the fight and in all menus. It starts on Japanese, on a Steam Deck or Linux on American. |
 | **Camera follows by itself** | The camera turns behind Sora while you run. It starts on. |
-| **Boss arena** (list) | Where you see a boss fight: **Boss's own arena** (Roxas: Kingdom Hearts II's stained glass in the dark; Axel: his room with the wall of fire; Sephiroth: The Dark Depths) or **Normal map**. In the hidden arena you always see the boss's own arena. Only on your own screen. It starts with the arena. |
+| **Boss arena** (list) | Where you see a boss fight: **Boss's own arena** (Roxas: Kingdom Hearts II's stained glass in the dark; Axel: his room with the wall of fire; Sephiroth: The Dark Depths; Saix, Xaldin, Xigbar and Larxene: their own places too) or **Normal map**. In the hidden arena you always see the boss's own arena. Only on your own screen. It starts with the arena. |
 | **Dark around Data Axel's fire** | When you fight Data Axel with **Boss arena** on **Normal map**: what lies behind his wall of fire gets dark, much like the black room behind it in Kingdom Hearts II. Off: your map stays as bright as it is. It works at once, also during a fight, and only on your own screen. It starts on. |
 | **Shadows in the boss arena** | The shadows of Sora, his friends and the boss on the arena's floor. Off makes boss fights faster on a slow PC, most with many players. It works at once, also during a fight, and only on your own screen. It starts on. |
 | **Shadows in Twilight Town** | Only on the map gm_twilight_town: the shadows of players, characters, bosses and things on its streets. Off makes the map faster on a slow PC, most with many players. It works at once, and only on your own screen. It starts on. |
-| **Soft glow in Twilight Town** | Only on the map gm_twilight_town: the sky and the street lamps shine softly over the roofs, as in Kingdom Hearts II. Off: the sky is only made brighter, which is faster on a slow PC. It works at once, and only on your own screen. It starts on. |
+| **Soft glow in Twilight Town** | On the map gm_twilight_town the sky and the street lamps shine softly over the roofs, and in some boss arenas what is bright does, as in Kingdom Hearts II. Off: the town's sky is only made brighter, which is faster on a slow PC. It works at once, and only on your own screen. It starts on. |
 | **Sun and smoke in Twilight Town** | Only on the map gm_twilight_town: the bright sun, the smoke from the chimneys, the splashing water and the sparks in the mansion's cellar, as in Kingdom Hearts II. Off can help on a slow PC. It works at once, and only on your own screen. It starts on. |
 | **Names of places in Twilight Town** (list) | Only on the map gm_twilight_town: when you come into a place, its name shows for about 2 seconds, also when you are not Sora. **KH2's own picture** (how it starts): the one from your game, in English from the PC game, in Japanese with English below from the PS2 disc. **Our Japanese picture**: drawn by us, Japanese with English below, for everybody. **Plain English text**, or **Off**. **KH2's own picture** needs a new Setup: until then you see the text. Not during a boss fight or a duel. Only on your own screen. |
 | **Camera shot when a boss fight starts** | KH2's own camera shots before he attacks; every fighter is put in front of him for them, and nobody is hurt, the boss neither, until they are over (5 seconds). You cannot move while you watch; any action button skips the shots, then you can. With this off you are still put in front of him, and the boss takes no damage for the first 5 seconds. The HUD is hidden during it, also the HUD of other addons. It starts on. |
 | **Sephiroth's entrance** (list) | The camera when his fight starts: **KH2's own** (how it starts) or **Along his sword**, ours, which goes up along the blade to his face. Only on your own screen. This row and the next two are only there while the host has Sephiroth switched on. |
 | **More feathers for Sephiroth** | Black feathers also fall when his fight starts and when he is beaten. Our own idea. Only on your own screen. It starts off. |
 | **Sephiroth's last moments** (list) | When he has little health left, his song gets a little louder, up to your own music volume, and the room a little darker: **Song and room**, **Only the song**, **Only the room** or **Off** (how it starts). Our own idea. Only on your own screen. |
+| **View through Xigbar's scope** | When Data Xigbar aims at you from far away you see yourself through his scope, as in Kingdom Hearts II, only with the KH2 camera. Off: your own camera stays, and Break is offered to you as well. Only on your own screen. It starts on. The row is there only while the host has him switched on. |
 | **Hints in a boss fight** | When your hits no longer beat the boss (Axel's floor burns, or only the last blow of a combo is missing), a message says once in the fight what to do. Only for you. It starts on. |
 
 **Music and sound**
@@ -597,7 +760,7 @@ The host's own changes are remembered (on a dedicated server: a superadmin's); a
 | **Boss difficulty** (list) | How hard every boss hits you, and how hard you hit him: Beginner (his 50 %, yours 150 %), Standard (100 %, 100 %), Proud (200 %, 100 %), Critical (400 %, 125 %). It starts with Standard. A change counts from the next fight on, never in the middle of one. The boss's health and moves stay the same. Kingdom Hearts II's own Critical is 200 %, but there Sora also has only about half the health. Also on the page **Boss battles** and in the spawn menu, under the bosses. |
 | **Sora's level in Data fights** (1 to 99) | Sora's own strength, defense and health from Kingdom Hearts II for that level. It starts at 99. It counts against Sephiroth too. |
 | **Power Boosts** (0 to 100) | Kingdom Hearts II's item that makes Sora stronger: +1 strength each, for every Sora, only in boss fights. It starts at 0, a Sora who used none. At level 99 the first few (5 with the Kingdom Key) change nothing against a Data boss, and more than about 25 do nothing more. |
-| **Size of the boss ring** (200 to 3000) | Its radius. It starts at 500, as large as Roxas' place in Kingdom Hearts II. Data Axel's and Sephiroth's rings always have KH2's size. |
+| **Size of the boss ring** (200 to 3000) | Its radius. It starts at 500, as large as Roxas' place in Kingdom Hearts II. Data Axel's and Sephiroth's rings always have KH2's size. So have those of Data Saix, Xaldin, Xigbar and Larxene where the map has room. |
 | **Most fighters in one ring** (1 to 8) | The player who calls the boss and those nearest the boss fight, the others watch. It starts at 8. |
 | **Level of the enemies** (1 to 99) | The Heartless' and Nobodies' own health, strength and defense from Kingdom Hearts II for that level. It starts at 1. It counts for those who come from now on. This row and the next three are only there while they are switched on. |
 | **Enemy difficulty** (list) | How hard Heartless and Nobodies hit you, and how hard you hit them: Beginner (theirs 50 %, yours 150 %), Standard (100 %, 100 %), Proud (200 %, 100 %), Critical (400 %, 125 %). It starts with Standard and works at once. Bosses, duels and guns stay as they are. Kingdom Hearts II's own Critical is 200 %, but there Sora also has only about half the health. Ours keeps all of his, so they hit harder instead. |
@@ -617,6 +780,7 @@ the next map and the next time; on a dedicated server, a superadmin's too. If a 
 **Enemies in Twilight Town** is off at the start. It needs **Heartless and Nobodies** and puts Kingdom Hearts II's own
 groups of them on the map gm_twilight_town (section 3).
 **Sephiroth** and **Sephiroth visits who hides** are there too. The second one is our own idea and starts off.
+**Data Saix**, **Data Xaldin**, **Data Xigbar**, **Data Larxene**, **Gestures** and **Trinity Limit** have a switch each too. All six start on.
 The last one, **More room for fast code on the server**, does for the server what **More room for fast code** does for your own game: it
 counts for all the server's addons, so switch it off if another addon has trouble there.
 
@@ -693,6 +857,8 @@ switch them in the GMODHearts settings (section 5).
 | `kh2sora_feature_music 1` | Players can hear Kingdom Hearts II's music: the boss's song in a boss fight, and field and battle music for whoever sets **KH2 music** to **Always**. A build made from the PS2 disc has the disc's own songs. |
 | `kh2sora_feature_town 1` | Twilight Town stands on the map gm_twilight_town (section 3). `0` leaves only a plain floor there. Other maps never change. |
 | `kh2sora_feature_board 1` | Players can ride the skateboard (section 3). `0` switches it off, and whoever rides gets off. |
+| `kh2sora_feature_gestures 1` | Players can play gestures (section 3). `0`: nobody can. |
+| `kh2sora_feature_trinity 1` | Trinity Limit, Sora's Limit when he is alone (section 3). `0`: nobody has it. |
 | `kh2sora_feature_duel 1` | Two Soras can agree to a duel. |
 | `kh2sora_feature_costumes 1` | Players can choose a costume or a Drive Form's clothes. `0`: everybody sees the normal clothes. |
 | `kh2sora_feature_formclothes 1` | Roxas has clothes of his own in each Drive Form. `0`: everybody sees his normal clothes. |
@@ -700,6 +866,10 @@ switch them in the GMODHearts settings (section 5).
 | `kh2sora_feature_bosses 1` | Players can call a boss and fight him (section 3). `0` switches the bosses off. |
 | `kh2sora_feature_axel 1` | Data Axel can be called too. `0`: nobody can call him. |
 | `kh2sora_feature_sephiroth 1` | Sephiroth can be called too; the host's build must have him. `0`: nobody can call him. His fight has bright, flashing light: if you are sensitive to that, please leave it out. |
+| `kh2sora_feature_saix 1` | Data Saix can be called too (section 3); the host's build must have him. His fight has bright, flashing light: if you are sensitive to that, please leave it out. `0`: nobody can call him. |
+| `kh2sora_feature_xaldin 1` | Data Xaldin can be called too (section 3); the host's build must have him. His fight has bright, flashing light: if you are sensitive to that, please leave it out. `0`: nobody can call him. |
+| `kh2sora_feature_xigbar 1` | Data Xigbar can be called too (section 3); the host's build must have him. His fight has bright, flashing light: if you are sensitive to that, please leave it out. `0`: nobody can call him. |
+| `kh2sora_feature_larxene 1` | Data Larxene can be called too (section 3); the host's build must have her. Her fight has bright, flashing light: if you are sensitive to that, please leave it out. `0`: nobody can call her. |
 | `kh2sora_boss_visit 1` | Sephiroth visits whoever hides: with two or more fighters, a player who stays more than 12 metres away from him for 10 seconds is the target of his next move, the launcher. Our own idea, not Kingdom Hearts II's, so it is off at the start. |
 | `kh2sora_boss_admins` -1, 0 or 1 | Who can call a boss. `-1` is normal: everyone in a game that a player hosts, only admins on a dedicated server. `0`: everyone. `1`: only admins. |
 | `kh2sora_boss_difficulty` 0 to 3 | For every boss, from the next fight on. `0`: Beginner. `1` is normal: Standard. `2`: Proud. `3`: Critical. |
@@ -773,6 +943,7 @@ finishers. The rest is off until the player picks it.
 | `kh2sora_boss_entrance own` | Sephiroth's fight starts with our camera, which goes up along his sword to his face. `kh2` is normal: Kingdom Hearts II's own. |
 | `kh2sora_boss_feathers 1` | Black feathers also fall when Sephiroth's fight starts and when he is beaten. `0` is normal, as in Kingdom Hearts II. |
 | `kh2sora_boss_mood` 0 to 3 | When Sephiroth has little health left: `1`: his song gets a little louder and the room a little darker, `2`: only the song, `3`: only the room. `0` is normal, as in Kingdom Hearts II. |
+| `kh2sora_boss_scope 0` | When Data Xigbar aims at you, your own camera stays. `1` is normal: you see yourself through his scope, as in Kingdom Hearts II. Break is offered either way. |
 | `kh2sora_boss_hints 0` | No message in a boss fight about what to do when your hits no longer beat him. `1` is normal. |
 | `kh2sora_snd_voice 0` | No voice for Sora. `1` is normal. |
 | `kh2sora_snd_gain 0.5` | Volume of Sora's sounds, from 0 to 1. |
@@ -870,8 +1041,10 @@ when that box cannot be shown. Missed one? Look for `kh2sora: MESSAGE` in the co
 | A message says `The hidden arena is still in use` | A boss fight there has only just ended. Call him again in a moment. |
 | I came through a door and I am off the skateboard | That is how it works in Twilight Town: a way with the dark ends the ride. Get on again. |
 | **Get on** (skateboard) is grey | The line at the bottom says why: you are in a Drive Form, a fight, a seat, the water or the air, for example. If it says **Not in your build**, run Setup again. |
+| A gesture is grey, or nothing happens | Choose it, and a message says why: you are in the air, the water, a fight or a Drive Form, for example. If it says **Not in your build**, run Setup again. If it says **Not in the host's build**, the host runs Setup again. |
 | Twilight Town has only plain colours | For a moment after you come into a place: your PC is still loading its pictures. If they stay plain, its pictures are missing in your build. Run Setup again; if it says at its end that something of Twilight Town is missing, follow that line. |
 | Data Axel is not on the page **Boss battles** | The host's build is from an older version: the host runs Setup again. Or the host has switched **Data Axel** off (Features on / off). |
+| Data Saix, Xaldin, Xigbar or Larxene is not on the page **Boss battles** | The host's build is from an older version: the host runs Setup again, with the new kit (section 2). Or the host has switched this boss off (Features on / off). |
 | Data Axel's health bar is empty, but he does not fall | The floor still burns. Put the fire out first (section 3): keep hitting him, and when he vanishes into the flames, wait in the middle for **Burst Frontier**. |
 | The fire in Data Axel's fight is too bright | Lower **Brightness of the light effects** (GMODHearts settings > Screen and controls). |
 | Sora does not roll | Roll while moving; standing still he guards. If you played an older version, Dodge Roll may be off in your saved abilities: open the ability screen (press OPTIONS shortly, or **Abilities** in the GMODHearts settings), go to **Dodge Roll** and switch it on. If there are not enough Ability Points left, switch another ability off first. Also check that the host's **Dodge Roll level** is not 0. |
@@ -906,7 +1079,7 @@ when that box cannot be shown. Missed one? Look for `kh2sora: MESSAGE` in the co
 | Left mouse button or Circle does not attack | With Kingdom Hearts II's screen on, choose **Attack** in the command menu first (mouse wheel or D-pad). |
 | The Kingdom Hearts gauges do not show | The host switches on **Kingdom Hearts II's screen** in the GMODHearts settings (section 5). If the console says `no hud bake`, build again. |
 
-**Not in GMODHearts yet:** summons, and most of the enemies from Kingdom Hearts II.
+**Not in GMODHearts yet:** summons, Kingdom Hearts II's other bosses, and most of the enemies from Kingdom Hearts II.
 
 **Not supported yet:** riding lifts and moving platforms (the tram in Twilight Town works), conveyor belts, crawling under low openings, and pushing
 loose objects by walking into them.

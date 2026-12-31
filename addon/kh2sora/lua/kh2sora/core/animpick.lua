@@ -214,7 +214,8 @@ local SLOT = { idle = 2, walk = 7, run = 11, jump = 14, fall = 18, land = 22, ro
 	-- limit task 4 (DATA slots.json): the Limit commands' motions, P_EX100_KH1F.mset only (played only in Limit Form)
 	k400 = 844, k401 = 848, k402 = 852, k410 = 884, k411 = 888, k412 = 892, k413 = 896, k414 = 900, k415 = 904, k416 = 908,
 	k420 = 924, k421 = 928, k422 = 932, k423 = 936, k430 = 964, k431 = 968, k432 = 972, k433 = 976, k434 = 980, k435 = 984,
-	k436 = 988, k437 = 992 }
+	k436 = 988, k437 = 992,
+	a870 = 1700 } -- Trinity Limit alone (DATA slots.json)
 local GUARD_IN = { a160 = "EXE JUMP jump command, blend 0 (Dusklight kh2blend.cpp M_DODGE)",
 	 guard = "EXE attack start (ptya Guard A322 = 173, BlendTime 0)",
 	reflect = "EXE guard reaction (blend 0)",
@@ -242,14 +243,14 @@ end
 -- by AnimPick.set_attack. Once through (the converter bakes them without a loop): the end holds. Every swing starts
 -- with a cut. No data / unknown name -> idle. Only the swing / cast names (a3NN, mNNN; A160 is the Aerial Dodge, a loop) are taken: the combat data also holds idle,
 -- jump, land, roll... (Combo's free frames), which keep their own rows here (loops, lengths, blends).
-local ATK_MODES = { attack = true, airattack = true, cast = true, limit = true, airlimit = true } -- cast (magic task 7), limit (limit task 7: k4NN, only in the form's rows): a spell's motion m056..m067, the same rules
+local ATK_MODES = { attack = true, airattack = true, cast = true, limit = true, airlimit = true, trinity = true } -- cast (magic task 7), limit (limit task 7: k4NN, only in the form's rows): a spell's motion m056..m067, the same rules
 local ATTACK = {} -- swing name -> length (GFR)
 
 function AnimPick.set_attack(motion)
 	ATTACK = {}
 	for name, m in pairs(motion or {}) do
 		local n = type(name) == "string" and string.lower(name) or ""
-		if (n:match("^a3%d%d$") or n:match("^m%d%d%d$")) and type(m) == "table" and type(m.frames) == "number" and m.frames > 0 then
+		if (n:match("^a3%d%d$") or n:match("^m%d%d%d$") or n == "a870") and type(m) == "table" and type(m.frames) == "number" and m.frames > 0 then
 			ATTACK[n] = m.frames
 		end
 	end
@@ -277,7 +278,7 @@ local function motion_of(mode, anim, battle, form, empty)
 	if ATK_MODES[mode] then
 		if anim and swing(anim, form) then return anim end
 		-- no such motion (a form's own swing just after the Revert, review F1): the air pose, never a missing motion
-		return (mode == "airattack" or mode == "airlimit") and "fall" or nil
+		return (mode == "airattack" or mode == "airlimit" or mode == "trinity") and "fall" or nil
 	end
 	if ANIM_MODES[mode] then
 		return MOTION[anim] and anim or nil

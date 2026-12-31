@@ -1,6 +1,7 @@
 -- A Sora who has died, floating (D-BOSS-89; sv_float.lua makes it, cl_float.lua draws it). Nothing can touch it: no body, no physics, no damage. One
 -- spawned any other way removes itself. NetworkVars: Ply = whose it is; From / FromYaw = where he stood when he died; T0 = when (server time);
--- Cut = he floats at once, without the way there (beaten by a boss: that is under the full white, D-BOSS-82).
+-- Cut = he floats at once, without the way there (beaten by a boss: that is under the full white, D-BOSS-82); Fall = but he comes down from there in so many seconds (D-BOSS-657);
+-- RestBy = so much lower (u) he lies from Rest (server time, 0 = not yet) on: that boss and his arena are gone (D-BOSS-688).
 AddCSLuaFile()
 
 ENT.Type = "anim"
@@ -16,6 +17,9 @@ function ENT:SetupDataTables()
 	self:NetworkVar("Vector", 0, "From")
 	self:NetworkVar("Float", 0, "T0")
 	self:NetworkVar("Float", 1, "FromYaw")
+	self:NetworkVar("Float", 2, "Fall")
+	self:NetworkVar("Float", 3, "Rest")
+	self:NetworkVar("Float", 4, "RestBy")
 	self:NetworkVar("Bool", 0, "Cut")
 end
 
@@ -40,6 +44,7 @@ if SERVER then
 	end
 else
 	function ENT:Draw(flags)
+		if KH2Sora and KH2Sora.BossAlone and KH2Sora.BossAlone(self:GetPly()) then return end -- (cl_boss.lua: a scene that shows one Sora)
 		if KH2Sora and KH2Sora.ArenaSkip and KH2Sora.ArenaSkip(self, self.Draw, self, flags) then return end
 		if KH2Sora and KH2Sora.FloatDraw then KH2Sora.FloatDraw(self, flags) end
 	end

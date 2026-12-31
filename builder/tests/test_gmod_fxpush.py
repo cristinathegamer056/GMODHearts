@@ -23,6 +23,15 @@ def pushed(z, kind=1):
     return g
 
 
+def masking(byte=1, sort=2, over=0, z=-20.0, start=0):
+    """a model that KH2 only writes into the depth (pppDrawMdl, key byte 0xD)"""
+    g = made.sprite(start=start)
+    g["commands"] = g["commands"][:3] + [(41, [made.i3(0, 0, 0, 0)], (0x90, 0)), (87, [made.only(0)], (0x40, 0x90, 0x50)), (made.FRONT, [made.only(0)], (0x70, 0)),
+                                         (124, [struct.pack("<I6fB3x", 0, 0, 0, z, 1, 1, 1, 1)], (0x70, 0)),
+                                         (137, [struct.pack("<Ii8B", 0, 3, sort, 0, 0, 0, 0x20, byte, over, 0)], (0x60, 0))]
+    return g
+
+
 def job(what):
     """run in a process of its own"""
     if what == "die":
@@ -61,6 +70,15 @@ class Push(unittest.TestCase):
     def test_along_the_owners_axes(self):
         p = ppp.Pax(made.one([pushed(-50.0, 0), pushed(-300.0, 0), pushed(-50.0, 0)]))
         self.assertEqual(fxpush.runs(ppp.Player(p.effect(21), element=p.element(21)), 1), [[[6, (0, 0, -50)], [6, (0, 0, -300)], [6, (0, 0, -50)]]])
+
+    def test_depth_only(self):
+        """Data Xigbar's rain (B_EX140 87 / 106): a tube in each hole that KH2 writes into the depth alone (EXE: GS TEST NEVER, on
+        failing depth only; no colour: EXE), so that a bullet is not seen before it is out. Only a draw KH2 does at once (sort byte 2), not one over everything"""
+        mdl = [made.model(3, [(-4, -4, 0), (4, -4, 0), (-4, 4, 0), (4, 4, 2)])]
+        run = lambda *gs: fxpush.runs(ppp.Player(ppp.Pax(made.one(list(gs), models=mdl)).effect(21)), 1)   # noqa: E731
+        self.assertEqual(run(made.sprite(), masking(), made.sprite()), [[[6, 0], [6, fxpush.Mask(-20)], [6, 0]]])
+        self.assertEqual(run(masking(z=0.0)), [[[6, fxpush.Mask(0)]]], "without a push too")
+        self.assertEqual([run(masking(**k)) for k in ({"byte": 0}, {"sort": 0}, {"over": 1})], [[[[6, -20]]]] * 3)
 
     def test_from_the_files(self):
         with tempfile.TemporaryDirectory() as d:

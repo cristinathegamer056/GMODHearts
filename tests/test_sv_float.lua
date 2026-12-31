@@ -162,3 +162,32 @@ check.run("a gamemode of rounds cleans up the map for the next one: who died in 
 	end
 	gm = { IsSandboxDerived = true }
 end)
+
+check.run("D-BOSS-657: beaten by a boss while others fight on: down to the floor in his own time; alone, or dead another way: where he hung", function()
+	KH2Sora.BossLies = function(p) return p.low end
+	local p = sora({ pos = Vector(0, 0, 200), low = 0 })
+	p.kh2sora_dying = true
+	local e = die(p)
+	check.near(e.Pos.z, 45 / 2.54, 1e-6); check.eq(e.nw.From.z, 200); check.eq(e.nw.Cut, true); check.near(e.nw.Fall, (200 - 45 / 2.54) / 150, 1e-6)
+	hooks["PlayerDisconnected/kh2sora_float"](p)
+	p = sora({ pos = Vector(0, 0, 200) }); p.kh2sora_dying = true; e = die(p); check.eq(e.Pos.z, 200); check.eq(e.nw.Fall, 0); hooks["PlayerDisconnected/kh2sora_float"](p)
+	p = sora({ pos = Vector(0, 0, 200), low = 0 }); e = die(p); check.eq(e.Pos.z, 200, "no boss's blow"); hooks["PlayerDisconnected/kh2sora_float"](p)
+	KH2Sora.BossLies = nil
+end)
+
+check.run("D-BOSS-688: once that boss and his arena are gone he comes down to the ground of the map; not before, not one who hangs where he was struck", function()
+	local boss = {}
+	KH2Sora.BossLies = function(p) return p.low end
+	KH2Sora.BossFallen = function(p) return p.by and not boss.removed and boss or nil end
+	local p, q, r = sora({ pos = Vector(0, 0, 200), low = 0, by = true }), sora({ pos = Vector(90, 0, 200), low = 0, by = true }), sora({ pos = Vector(0, 90, 200) })
+	p.kh2sora_dying, q.kh2sora_dying, r.kh2sora_dying = true, true, true
+	local e, f, g = die(p), die(q), die(r)
+	for _, x in ipairs({ e, f, g }) do x:Think(); check.eq(x.nw.Rest, 0, "the others fight on") end
+	check.near(e.nw.RestBy, 45 / 2.54, 1e-6); check.eq(g.nw.RestBy, 0)
+	now = now + 20; boss.removed = true
+	e:Think(); f:Think(); g:Think(); check.eq(e.nw.Rest, now); check.eq(f.nw.Rest, now); check.eq(g.nw.Rest, 0); check.near(e.Pos.z, 45 / 2.54, 1e-6, "his place stays: the way is the clients'")
+	local t = now; now = now + 5; e:Think(); check.eq(e.nw.Rest, t, "once")
+	e.removed = true; hooks["PostCleanupMap/kh2sora_float"](); check.eq(made[#made].nw.Rest, t, "after a map cleanup he lies there still"); check.near(made[#made].nw.RestBy, 45 / 2.54, 1e-6)
+	for _, x in ipairs({ p, q, r }) do hooks["PlayerDisconnected/kh2sora_float"](x) end
+	KH2Sora.BossLies, KH2Sora.BossFallen = nil, nil
+end)

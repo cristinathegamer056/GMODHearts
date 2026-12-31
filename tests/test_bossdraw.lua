@@ -166,6 +166,19 @@ check.run("Task 7: BossDraw.probe: ACTOR line at a mark (frame from the record, 
 	check.eq(BossDraw.probe("cl", 42, d, nil, 12, 0, 0, 0), nil)
 end)
 
+-- D-BOSS-563: Larxene's new bodies were seen for two or three pictures before their portal
+check.run("a fade of one frame shows no part of itself: a new body made unseen is never seen, one told again to go stays gone, one that was there goes with that frame", function()
+	local out, back, q = BossDraw.fade_code(0, 0), BossDraw.fade_code(1, 0), {}
+	BossDraw.fades(q, 100, out)
+	for _, g in ipairs({ -2, -0.5, 0, 0.4, 1, 3 }) do check.eq(BossDraw.alpha(q, 100 + g / 60), 0, "new, frame " .. g) end
+	BossDraw.fades(q, 101, out)
+	for g = -1, 2, 0.25 do check.eq(BossDraw.alpha(q, 101 + g / 60), 0, "again, frame " .. g) end
+	BossDraw.fades(q, 102, back)
+	for g = -1, 2, 0.25 do check.eq(BossDraw.alpha(q, 102 + g / 60), g < 1 and 0 or 1, "in, frame " .. g) end
+	q = {}; BossDraw.fades(q, 0, 0); BossDraw.alpha(q, 50); BossDraw.fades(q, 100, out)
+	for g = -1, 2, 0.25 do check.eq(BossDraw.alpha(q, 100 + g / 60), g < 1 and 1 or 0, "he was there, frame " .. g) end
+end)
+
 -- plan 4 Task 3 (blend-turn.md A / Fix 2): KH2 cross-fades a blended start (blend b > 2, EXE) from a frozen
 -- snapshot of the old pose (+0x120, EXE) to the new motion held at its start frame (+0x128), weight t / b for
 -- t = 2 .. b (EXE). The client draws it with the model's fade-in variant: p<slot>[_set]_b8 /
@@ -225,4 +238,25 @@ check.run("Task 3: the record carries the blend; the continuation keeps it; a bl
 	local r3 = BossDraw.anchor(d, { slot = 201, set = 1, start = 20, f0 = 1, speed = 1, blend = 0 },
 		{ slot = 201, set = 1, frame = 1, speed = 1, blend = 8 }, 20)
 	check.eq(r3 ~= nil and r3.blend, 8)
+end)
+
+-- Bodies whose switched parts are bodygroups (gen scaleparts.parts: Xigbar's 18 guns, arms ..): each part goes by itself
+check.run("a body with switched parts: the record says which are off, each a bodygroup of its model; all of it hidden: all off", function()
+	local SW = { models = { "boss/x", "boss/x_2" }, parts = { [0] = { { model = "boss/x", part = 1, bodygroup = 0 }, { model = "boss/x_2", part = 2, bodygroup = 0 } }, [1] = { { model = "boss/x", part = 1, bodygroup = 1 } },
+		[18] = { { model = "boss/x", part = 1, bodygroup = 18 } } } }
+	local d = def(); d.parts = SW.parts
+	local o = BossObj.new(d)
+	check.eq(o.def.parts, SW.parts)
+	BossObj.motion_start(o, 201, 0, 0)
+	local function hide() return BossDraw.now(o).hide end
+	check.eq(hide(), 0)
+	local a = BossDraw.switched(SW, 0); check.eq(#a, 4); for _, r in ipairs(a) do check.eq(r.on, true) end
+	o.parts_hidden[1] = true; local one = hide(); o.parts_hidden[18] = true; local two = hide()
+	check.eq(one ~= 0 and one ~= 1 and two ~= one, true); check.eq(two < 2 ^ 31, true, "a NetworkVar Int")
+	local function off(h) local l = {}; for _, r in ipairs(BossDraw.switched(SW, h)) do if not r.on then l[#l + 1] = r.model .. ":" .. r.part .. "/" .. r.bodygroup end end table.sort(l); return table.concat(l, " ") end
+	check.eq(off(one), "boss/x:1/1"); check.eq(off(two), "boss/x:1/1 boss/x:1/18")
+	check.eq(BossDraw.parts({ groups = { [1] = {} } }, 0, 1, 0, two)[1], true, "a part off is not all of him")
+	o.parts_hidden[1], o.parts_hidden[18], o.hidden = nil, nil, true
+	check.eq(off(hide()), "boss/x:1/0 boss/x:1/1 boss/x:1/18 boss/x_2:2/0")
+	o.hidden = false; check.eq(hide(), 0); check.eq(BossDraw.switched({}, 1), nil, "a body without: nothing")
 end)

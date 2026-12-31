@@ -5,8 +5,9 @@
 --       this enemy away meanwhile ends it himself: its script does not come to its word then
 --   { "carry", on, bone, id = the player }    he hangs on this enemy's bone (the Dancer's grab), and no more
 --   { "star", frames, id = the player }       nothing can hurt him for so long; an enemy's own: o.star_until, by its clock (BossObj o.clock)
---   { "cmd_over", slot, cmd, handle }         a command put into a held player's menu, aimed at that enemy; ctx.cmd(slot, cmd, handle, player's handle) if there is one. slot 0 = the
---       reaction command (KH2's 1), 1 to 4 the menu's rows (KH2's 3 to 6: EXE)
+--   { "cmd_over", slot, cmd, handle, count }  a command put into a player's menu, aimed at that object; slot 0 = the reaction command (KH2's 1), 1 to 4 the menu's rows (KH2's 3 to 6:
+--       EXE), 5 = Attack's own row (KH2's 0: EXE), with its count. KH2's 2 (Limit's row, command 0x51) and any other: nothing
+--       ctx.cmd(slot, cmd, count, handle, th) if there is one: slot as the script said it, handle = the object its hook runs on, else the player (core/bossrun.lua cmd_over, cmd_boss)
 --   and core/bdxcall/battle.lua's { "pattack", .. }
 -- Under Sephiroth's group (core/bdxcall/seph.lua) 1,309 is there already and stays his. 1,119 is put over core/bdxcall/obj.lua's: a world without steps (a boss's) answers 0 as before
 local BdxVM, BdxMath, BossObj, BossFight, BossFx
@@ -37,6 +38,9 @@ local SPEC = BdxVM.SCRATCH + 0x378000
 -- the death effects that live now, over all enemies (EXE): four, the next one lets the oldest fade
 local DEAD, DEAD_FADE = 4, 4 -- how many; frames (EXE)
 local dead, nextDead = {}, 1
+
+-- command_override's slot -> core/bosscmd.lua's
+M.CMD_SLOT = { [0] = 5, [1] = 0, [3] = 1, [4] = 2, [5] = 3, [6] = 4 }
 
 local DEFS = { -- { set, id, "EXE re:0x..", function(vm, a, ctx, th) .. end } (as core/bdxcall/seph.lua's)
 	-- progress_check_flag(n) (EXE, a bit of the save): has the story come so far. Ours: nothing has, but what its caller says (sv_mob.lua opt.story:
@@ -75,7 +79,8 @@ local DEFS = { -- { set, id, "EXE re:0x..", function(vm, a, ctx, th) .. end } (a
 	end },
 	{ 1, 90, "EXE", function(vm, a, ctx) -- obj_act_shout(obj, act, spread) (EXE): the others of its kind start that act: core/mobtalk.lua
 		local o = obj(vm, ctx, a[1])
-		if o then BossObj.event(o, { "shout", BdxMath.cstr(vm, a[2]), b2f(a[3]) }) end
+		if o and ctx.shout then ctx.shout(o, BdxMath.cstr(vm, a[2]), b2f(a[3])) -- (the bodies of one fight hear it themselves: core/bosskin.lua)
+		elseif o then BossObj.event(o, { "shout", BdxMath.cstr(vm, a[2]), b2f(a[3]) }) end
 	end },
 	{ 1, 92, "EXE", function(vm, a, ctx) -- obj_scatter_prize(obj, row) (EXE): what lies in that row of 00battle przt
 		local o = obj(vm, ctx, a[1])
@@ -138,13 +143,12 @@ local DEFS = { -- { set, id, "EXE re:0x..", function(vm, a, ctx, th) .. end } (a
 	{ 1, 130, "EXE", function(vm, a) -- obj_cmp(a, b): 0 = the same one
 		return { a[1] ~= 0 and a[2] ~= 0 and peek(vm, a[1] + 4) - peek(vm, a[2] + 4) or 0 }
 	end },
-	{ 1, 165, "EXE", function(vm, a, ctx, th) -- command_override(slot, cmd, target, x) (EXE): one row of the player's menu
-		local s = a[1]
-		s = s == 1 and 0 or s >= 3 and s <= 6 and s - 2 or nil
+	{ 1, 165, "EXE", function(vm, a, ctx, th) -- command_override(slot, cmd, target, count) (EXE): one row of the player's menu
+		local s = M.CMD_SLOT[a[1]]
 		if not s then return end
 		local h = a[3] ~= 0 and peek(vm, a[3] + 4) or 0
-		BossObj.event(ctx.boss, { "cmd_over", s, a[2], h })
-		if ctx.cmd then ctx.cmd(s, a[2], h, th and th.hook_on or ctx.fight and BossFight.player(ctx.fight, ctx, th)) end
+		BossObj.event(ctx.boss, { "cmd_over", s, a[2], h, a[4] })
+		if ctx.cmd then ctx.cmd(a[1], a[2], a[4], th and th.hook_on or ctx.fight and BossFight.player(ctx.fight, ctx, th), th) end
 	end },
 	{ 1, 167, "EXE", function(vm, a, ctx, th) -- obj_act_start_pri(obj, name) (EXE): only over an act that is worth no more
 		local o = obj(vm, ctx, a[1])

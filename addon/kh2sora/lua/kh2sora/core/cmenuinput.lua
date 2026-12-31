@@ -3,6 +3,8 @@
 --   CMenuIn.route(m, st, ev) -> out (one reused table: read it before the next call)
 --     ev = fresh presses only: up down left right confirm cancel (the pad / a live pad), attack_key (+attack), jump_key
 --       (+jump), key_up key_down key_confirm key_back (the kh2sora_cmenu_* commands),
+--       key_gest (kh2sora_gestures: the page Gestures opens, over another one too, and closes from everywhere in it),
+--       key_limit (kh2sora_limit: the Limit list, the same way),
 --       key_drive (kh2sora_drive_menu: opens the Drive page from any row, closes an open one), wheel = notches (> 0 up)
 --     st = core/cmenu.lua's + slot_owns_down (the Reaction slot shows a duel invite: D-pad Down declines it)
 --       shortcut = KH2's shortcut page is over the menu (L1 / +kh2sora_shortcut held, magic task 9): it has no cursor and the menu's is
@@ -11,6 +13,7 @@
 --     out = { action = core/cmenu.lua's action | nil, moved = rows (+ down), attack = send IN_ATTACK (only when the press
 --       ran the Attack row: Q4), jump_eaten = the press closed the page (no jump), sound = a Sound.play_ui name | nil,
 --       log = the CMENU line | nil, pick = that line is logged without kh2sora_debug_hud too }
+--   Left on the top page turns to KH2's second page and back (EXE; core/cmenu.lua turn); without anything on it: nothing. With a page open: one step back
 --   Order in one frame: moves, then confirm, else Right (opens the page of a row that has one), else Left / cancel / back.
 --   Cancel and jump are one button (core/buttons.lua `db`): on the top page it stays the jump.
 --   The button stays down after its press; both return what the command gets (one call per command):
@@ -30,7 +33,7 @@ end
 
 local CMenuIn = {}
 local out = {}
-local SOUND = { open = "submenu", drive = "decide", item = "decide", magic = "decide", limit = "decide", revert = "decide", bosscmd = "decide", error = "error" } -- DATA se000 #3 #2 #5; Attack is silent
+local SOUND = { open = "submenu", drive = "decide", item = "decide", magic = "decide", limit = "decide", gesture = "decide", trinity = "decide", trinstop = "decide", revert = "decide", bosscmd = "decide", error = "error" } -- DATA se000 #3 #2 #5; Attack is silent
 
 local function act(a)
 	out.action, out.sound = a, SOUND[a.kind]
@@ -43,7 +46,7 @@ local function act(a)
 		out.sound, out.log = "cursor", "CMENU move row=" .. a.id .. " page=top"
 	elseif a.kind == "error" then
 		out.log, out.pick = string.format("CMENU pick %s ok=0 why=%s", a.id, a.why), true
-	end -- drive / item / magic / revert: the caller logs the pick with its answer
+	end -- drive / item / magic / revert / gesture / trinity: the caller logs the pick with its answer
 end
 
 function CMenuIn.route(m, st, ev)
@@ -74,8 +77,18 @@ function CMenuIn.route(m, st, ev)
 		act(CMenu.go_drive(m, st))
 	elseif ev.right and m.page == "top" then
 		local r = CMenu.rows(m, st)[m.cur]
-		if (r.id == "drive" or r.id == "items" or r.id == "magic" or r.id == "limit") and r.state == 0 then act(CMenu.confirm(m, st)) end
-	elseif (ev.left or ev.cancel or ev.jump_key or ev.key_back or ev.key_drive) and CMenu.back(m) then
+		if (r.id == "drive" or r.id == "items" or r.id == "magic" or r.id == "limit") and r.state == 0 or (r.id == "gestures" or r.id == "limits") and r.state < 4 then act(CMenu.confirm(m, st)) end
+	elseif ev.key_gest or ev.key_limit then
+		if m.page == "limits" and ev.key_limit or (m.page == "gestures" or m.page == "gestgroup") and ev.key_gest then
+			CMenu.reset(m)
+			out.sound, out.log = "cancel", "CMENU back"
+		else
+			local a = (ev.key_gest and CMenu.go_gest or CMenu.go_limits)(m, st)
+			if a then act(a) end
+		end
+	elseif ev.left and m.page == "top" then
+		if CMenu.turn(m, st) then out.sound, out.log = "page", "CMENU turn page=" .. (m.second and 2 or 1) end -- DATA se000 #20 (EXE)
+	elseif (ev.left or ev.cancel or ev.jump_key or ev.key_back or ev.key_drive) and CMenu.back(m, st, ev.left) then
 		out.jump_eaten = (ev.cancel or ev.jump_key) and true or false
 		out.sound, out.log = "cancel", "CMENU back"
 	end

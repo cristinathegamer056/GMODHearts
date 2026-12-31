@@ -138,7 +138,7 @@ end)
 local Abil = require("kh2sora.core.abil")
 local REAL = { dodgeroll = 3, highjump = 2, quickrun = 2, aerialdodge = 3, aerialrecovery = 2, aircomboplus = 1, finishingplus = 5, negativecombo = 2, combomaster = 4 }
 local function realCtx(max) return { ap_max = max, level = function() return 1 end, cost = function(n) return REAL[n] or Abil.DEFS[n].ap end } end
-local function every() local s = {}; for _, n in ipairs(Abil.menu_names()) do s[n] = 1 end; s.negativecombo, s.berserkcharge = 0, 0; return s end
+local function every() local s = {}; for _, n in ipairs(Abil.menu_names()) do s[n] = 1 end; s.negativecombo, s.berserkcharge, s.trinitylimit, s.combinationboost = 0, 0, 0, 0; return s end
 local GROWTH = { "dodgeroll", "highjump", "quickrun", "aerialdodge" }
 
 check.run("test_abilmenu_start_fits", function()

@@ -8,7 +8,7 @@
 local Board
 if include then Board = include("kh2sora/core/board.lua") else Board = require("kh2sora.core.board") end
 local USES = {}
-for _, m in ipairs({ "attack", "airattack", "guard", "reflect", "cast", "limit", "airlimit", "drive", "entry" }) do USES[m] = true end
+for _, m in ipairs({ "attack", "airattack", "guard", "reflect", "cast", "limit", "airlimit", "trinity", "drive", "entry" }) do USES[m] = true end
 local Sheath = {}
 
 function Sheath.uses(mode) return USES[mode or ""] == true end

@@ -8,7 +8,7 @@ Output <out>/lua/kh2sora/gen/fx.lua     return { frameHz = 60, elements = { hit,
                                         (unchanged by the formfx job: byte-identical for the same recording)
        <out>/materials/kh2sora/fx/fx<N>.vtf   (sources: <work>/materialsrc/kh2sora/fx/fx<N>.tga + .txt;
                                         fx<N>_<s><t> = a pack texture used with other clamps (s, t 0 / 1) than the Keyblade elements' fx<N>,
-                                        or with more than one clamp setting in the packs)
+                                        or with more than one clamp setting in the packs; ..w = no smaller copies: WHOLE)
        <out>/data_static/kh2sora/fx/<pack>.dat   (formfx) the Drive form effects, packs drive / valor / wisdom / final / master / limit / anti / ground / air,
                                         format builder/gmod/fxpack.py, read by core/fxpack.lua
        <out>/lua/kh2sora/gen/fxdrive.lua  (formfx) the index of those packs, I below
@@ -44,13 +44,16 @@ Output <out>/lua/kh2sora/gen/fx.lua     return { frameHz = 60, elements = { hit,
                   limit .code = { charge, shot, trail, catch, arcanum = { .. } } started by KH2's code (Kairi GUESS-light)
         boss = { roxas = { pack = "bex390",   (plan 5 Task 3) a boss's effects, one pack: his own file and his Keyblades'
                   el = { [id] = "bex390.<id>" }, kb = { light = { [id] = "rxkbl.<id>" }, dark = { [id] = "rxkbd.<id>" } },
+                  born = { [id] = {"bex400.<id>~0", frames} }   a loop whose end comes with its start (roster `ended`)
                   kbtail = { light = { [id] = "rxkbl.<id>~<at>" }, .. },   their loop ends, as tail
                   kbribbon = { light = { [id] = as ribbon }, .. }, kbhit = { light = { [EffectOnHit] = id }, .. },   of their own files
                   tail = { [id] = "bex390.<id>~<at>" }   a loop's end as recorded: loop_end sent at frame <at>, the frames before are empty
                   screen = {id, ..}   his elements that only bend the picture behind them: not drawn (D-FX-12), in none of the others
-                  hit = { [n] = id }   what a struck one shows by the row's atkp EffectOnHit n (boss_hits); hit_off = when he takes no hurt; hit_body = on the
+                  hit = { [n] = id }   what a struck one shows by the row's atkp EffectOnHit n (boss_hits); hit_off = when he takes no hurt; hit_floor / hit_wall = where a shot meets the map; hit_body = on the
                       struck player's body
                   layer = { [id] = n }   his elements that ask for a layer of the picture (boss_layers)
+                  kin = { claymore = { el, tail, cap, ribbon, screen, layer, hit, .. } }   the same of what his script makes, from ITS effect file (roster KIN; ids are that file's
+                      own: Saix's claymore has a 5, and so has he), in his pack
                   cap = { [slot] = { {gfr, id}, .. } } } }   frame trigger 1 of his capture motions (DATA roxas.json captures)
                   ribbon = { [id] = { tex, blend, color = {r, g, b}, tail = { {r, g, b}, .. }, samples, segs, a = {bone, x, y, z}, b = .., on = { {first, last GFR}, .. } or nil } }
                       a Keyblade ribbon (boss_ribbons), drawn from the live bones (core/bossribbon.lua): the recorder has none
@@ -96,7 +99,7 @@ import shutil
 import struct
 import zlib
 
-from boss import roster   # (builder/ is on sys.path: this package is found there)
+from boss import roster, scenes   # (builder/ is on sys.path: this package is found there)
 
 from . import combatdata, fxpack, fxpush, plainvtf, textures
 from .forms import KEYBLADES
@@ -174,8 +177,18 @@ MAGIC_GLOW = 0   # element 0 = the cast glow loop (GUESS-light, Dusklight fxbake
 # plan 5 Task 3: a boss's effects (recording: builder/sorabuild/steps/fxrec.py): pack = his own recording prefix too, roster row fx; fx_hands / hands
 # = the prefixes / objects of his weapons
 BOSSES = roster.BOSSES
+# D-BOSS-664: KH2 has no smaller copies of its effect pictures (DATA: each .dds of the recording has the one). In a small copy the points at an edge take from the
+# other side of the picture: from afar the black tip of Saix's pillars came out white, cut straight, with red lines. Their pictures are files of their own
+# (fx<N>_<s><t>w), without copies; the published bosses' and enemies' stay as they are
+WHOLE = ("saix", "xaldin", "xigbar", "larxene")
 BOSS_ROUNDS = 2   # ours: rounds (DPD total time) kept of a boss's loop, FORM_FRAME_CAP at least: his script ends a loop when it likes, so
 # the client goes round in it; the first round is the start, the second the steady one
+# the recordings whose loops turn_of() looks at (D-BOSS-520), None = all of them. Of the published bosses and enemies only those loops that were measured to
+# come nearer to KH2 so (D-BOSS-522: KH2's next 300 frames against the ones shown, both builds); the others stay as they are
+TURNS = {"bex130": None, "bex140": None, "bex160": None, "bex220": None, "bex400": None,
+         "bex390": {2, 3, 16, 17, 39, *range(45, 53), 62, 63}, "bex110": {41, 42}, "nhb630": {23, 24, 26, 27, 30, 31, 32},
+         "mex420": {8, 10}, "mex050": {7, 10}, "mex760": {17}, "mex930": {13, 14}}
+LOOK, ALIEN = 8, 200.0
 # kbhit: the other Keyblades (recording: steps/fxrec.py KB_SETS): set -> its recording prefix. DATA W_EX010_<set>.a.us: every file has the same
 # five elements with the same key words: 1 = EffectOnHit 1, 2 = EffectOnHit 2, 3 = a wall, 0 and 10 by the exe
 KB = {st: "w_ex010_" + st for st, _item, _name in KEYBLADES if st != "00"}
@@ -206,6 +219,7 @@ NO_PICTURE = 0.5   # u and v of every corner of a draw without a picture (KH2 gi
 PPP_FLAGS = 202  # pppRyjMngFlag: its key byte 6 = the layer an effect asks for (EXE -> effect +0xC0)
 TAKES = 2   # pack blend: picture - source x alpha (cl_fx.lua)
 SOLID = 3   # .. covers and writes depth: a solid shape
+MASK = 4    # .. writes depth only, no colour (fxpush.Mask)
 
 HEAD = struct.Struct("<4sIIIII")
 TEXENT = struct.Struct("<II")
@@ -479,14 +493,23 @@ def convert_batch(b, vs, bound, tex_name):
 PUSH = 44        # behind a batch's 44 numbers: how much further from the camera it counts in depth, cm (- = nearer; near)
 
 
+MASKING = (OP_ADD, BLEND_ZERO, BLEND_ONE)    # ours, of a fxpush.Mask: a blend that shows nothing (no recording has it)
+
+
 def near(frames, push, bound, name="", log=print):
-    """raw PHF2 frames, every batch cut where KH2's push changes and with it as one number more (fxpush.split); push = fxpush's runs | None. A shift
+    """raw PHF2 frames, every batch cut where KH2's push changes and with it as one number more (fxpush.split); push = fxpush's runs | None. A part that is
+    only depth gets the blend MASKING. A shift
     along the owner's axes turns as place() turns the points: [x, y, z]"""
     if not push:
         return frames
     s = 1 if bound else -1
     along = lambda z: [s * z[0], -z[1], -s * z[2]] if isinstance(z, tuple) else z   # noqa: E731
-    return [[(b + (along(z),), vs) if z else (b, vs) for b, vs, z in fr] for fr in fxpush.split(frames, push, name, log)]
+
+    def cut(b, z):
+        if isinstance(z, fxpush.Mask):
+            b, z = b[:4] + MASKING + b[7:], z.push
+        return b + (along(z),) if z else b
+    return [[(cut(b, z), vs) for b, vs, z in fr] for fr in fxpush.split(frames, push, name, log)]
 
 
 def push_of(b):
@@ -606,7 +629,7 @@ def write_textures(src, used, clamps, work, log, extra=None):
         with open(os.path.join(d, nm + ".tga"), "wb") as f:
             f.write(textures.tga(w, h, bgra))
         with open(os.path.join(d, nm + ".txt"), "w", encoding="ascii", newline="\n") as f:
-            f.write(textures.vtex_txt(cs, ct))
+            f.write(textures.vtex_txt(cs, ct, nm.endswith("w")))
         names.append(os.path.join(d, nm + ".txt"))
     for i in sorted(used):
         w, h, bgra = dds_bgra(src.texture(i))
@@ -722,7 +745,8 @@ def boss_batches(b):
             (OP_ADD, BLEND_SRCALPHA, BLEND_INVSRCALPHA): [(True, 1, True)],
             (OP_ADD, BLEND_ZERO, BLEND_INVSRCALPHA): [(True, 1, False)],
             (OP_REVSUB, BLEND_SRCALPHA, BLEND_ONE): [(True, TAKES, True)],
-            (OP_ADD, BLEND_SRCALPHA, BLEND_ZERO): [(False, 1, False), (True, 0, True)]}.get(kind)
+            (OP_ADD, BLEND_SRCALPHA, BLEND_ZERO): [(False, 1, False), (True, 0, True)],
+            MASKING: [(False, MASK, True)]}.get(kind)
 
 
 def boss_frames(frames, bound, tex_name, name, log):
@@ -837,7 +861,7 @@ def ribbon_rows(vs, bound):
 
 
 SORA_BLENDS = {(OP_ADD, BLEND_SRCALPHA, BLEND_ONE): 0, (OP_ADD, BLEND_SRCALPHA, BLEND_INVSRCALPHA): 1,
-               (OP_REVSUB, BLEND_SRCALPHA, BLEND_ONE): TAKES, (OP_ADD, BLEND_SRCALPHA, BLEND_ZERO): SOLID}   # (op, source, dest) as recorded
+               (OP_REVSUB, BLEND_SRCALPHA, BLEND_ONE): TAKES, (OP_ADD, BLEND_SRCALPHA, BLEND_ZERO): SOLID, MASKING: MASK}   # (op, source, dest) as recorded
 
 
 def pack_frames(frames, bound, tex_name, name="", log=print):
@@ -936,14 +960,15 @@ def boss_tails(effects, prefix):
 
 
 def boss_sets(effects):
-    """{boss: {pack, el, tail, kb}} of BOSSES that the recording holds"""
+    """{boss: {pack, el, tail, kb, kbtail, kin}} of BOSSES that the recording holds. kin = {what his script makes: {el, tail}}: of its own file"""
     out = {}
     for b, d in BOSSES.items():
         el = id_names(effects, d.fx)
         if el:
             out[b] = {"pack": d.fx, "el": el, "tail": boss_tails(effects, d.fx),
                       "kb": {k: id_names(effects, pre) for k, pre in d.fx_hands.items()},
-                      "kbtail": {k: boss_tails(effects, pre) for k, pre in d.fx_hands.items()}}
+                      "kbtail": {k: boss_tails(effects, pre) for k, pre in d.fx_hands.items()},
+                      "kin": {k: {"el": id_names(effects, roster.KIN[o].fx), "tail": boss_tails(effects, roster.KIN[o].fx)} for k, o in d.kin.items()}}
     return out
 
 
@@ -970,6 +995,33 @@ def play_ours(src, kh2, bosses, log):
                 log("WARNING fx: %s: %s stays as in the recording, its trail sticks to him (%s: %s)" % (b, n, type(e).__name__, e))
 
 
+def play_ended(src, kh2, bosses, log):
+    """a row's `ended`: d["born"] = {element id: "<name>~0"}, those elements played by our player with loop_end at once, on the recording's pictures.
+    One it cannot make keeps the loop end the recording has, a WARNING each"""
+    from . import ppp, ppprec
+    for b, d in bosses.items():
+        names = [(i, d["el"][i]) for i in BOSSES[b].ended if i in d["el"]]
+        if not names:
+            continue
+        pax, why = None, ""
+        try:                      # (whatever it is: these only, the build goes on)
+            aus = in_extract(kh2, boss_file(b) + ".a.us")
+            pax = ppp.Pax(aus) if aus is not None else None
+        except Exception as e:    # noqa: BLE001
+            why = " (%s: %s)" % (type(e).__name__, e)
+        if pax is None:
+            log("WARNING fx: %s: no %s.a.us to play in the KH2 extract%s: %s end as a loop that has run" % (b, boss_file(b), why, ", ".join(n for _i, n in names)))
+            continue
+        for i, n in names:
+            try:
+                body, frames, _raw, _cut = ppprec.own(src, n, pax, i, make=lambda numbers, i=i: ppprec.one(pax, numbers, i, 0, widths=True))
+                off, _nf, bone, pf = src.effects[n]
+                src.effects[n + "~0"], src.own[n + "~0"] = (off, frames, bone, pf), body
+                d.setdefault("born", {})[i] = n + "~0"
+            except Exception as e:   # noqa: BLE001
+                log("WARNING fx: %s: %s ends as a loop that has run (%s: %s)" % (b, n, type(e).__name__, e))
+
+
 def play_whole(src, kh2, rows, log):
     """a PC recording: the elements the recorder cannot catch whole (boss/roster.py whole), and their loop ends, get our player's frames. rows = json_rows();
     one it cannot make keeps the recording's, a WARNING each"""
@@ -991,13 +1043,21 @@ def play_whole(src, kh2, rows, log):
 
 
 def boss_file(boss, hand=None):
-    """the KH2 file (without its ending) of a boss, or of his weapon in `hand`"""
-    return "obj/" + (BOSSES[boss].hands[hand] if hand else BOSSES[boss].obj)
+    """the KH2 file (without its ending) of a boss, or of his weapon in `hand`, or of what his script makes (`hand` = its name in the row's kin)"""
+    b = BOSSES[boss]
+    return "obj/" + (b.hands[hand] if hand in b.hands else b.kin[hand] if hand else b.obj)
+
+
+def boss_own(d, hand=None):
+    """({element id: name}, {element id: its loop end}) of one boss_sets() entry: his own file's, or that of `hand` (boss_file)"""
+    if hand in d["kin"]:
+        return d["kin"][hand]["el"], d["kin"][hand]["tail"]
+    return (d["kb"][hand], d["kbtail"][hand]) if hand else (d["el"], d["tail"])
 
 
 def boss_names(d):
     """the recorded names of one boss_sets() entry, each once"""
-    return [n for t in (d["el"], d["tail"], *d["kb"].values(), *d["kbtail"].values()) for n in t.values()]
+    return [n for t in (d["el"], d["tail"], d.get("born", {}), *d["kb"].values(), *d["kbtail"].values(), *(t for k in d["kin"].values() for t in k.values())) for n in t.values()]
 
 
 def boss_json(bake, boss):
@@ -1009,10 +1069,12 @@ def boss_json(bake, boss):
         return {}
 
 
-def boss_caps(table, d):
-    """{recorded name: frames kept} of his own loops whose total time the table has"""
-    rows = (table.get("fx") or {}).get("el") or {}
-    return {n: max(FORM_FRAME_CAP, BOSS_ROUNDS * rows[str(i)]["total"]) for i, n in d["el"].items() if str(i) in rows}
+def boss_caps(table, d, totals=False):
+    """{recorded name: frames kept} of his own loops whose total time the table has; totals: {name: that time}"""
+    out = {}
+    for el, rows in [(d["el"], (table.get("fx") or {}).get("el") or {})] + [(k["el"], ((table.get("kin") or {}).get(n) or {}).get("el") or {}) for n, k in d["kin"].items()]:
+        out.update({n: rows[str(i)]["total"] if totals else max(FORM_FRAME_CAP, BOSS_ROUNDS * rows[str(i)]["total"]) for i, n in el.items() if str(i) in rows})
+    return out
 
 
 def in_extract(kh2, rel):
@@ -1136,7 +1198,7 @@ def boss_ribbons(src, kh2, boss, d, tex_name, log, hand=None):
                           shorter than its effect (ribbon_times)
     hand = "light" / "dark": that Keyblade's own file instead (D-BOSS-55)"""
     from . import kbtrail, ppp
-    file, els, tails = (boss_file(boss, hand), *((d["kb"][hand], d["kbtail"][hand]) if hand else (d["el"], d["tail"])))
+    file, els, tails = (boss_file(boss, hand), *boss_own(d, hand))
     aus, mdlx = in_extract(kh2, file + ".a.us"), in_extract(kh2, file + ".mdlx")
     if aus is None or mdlx is None:
         if els:
@@ -1195,22 +1257,55 @@ def two_rounds(frames, want):
     return frames + [steady[k % len(steady)] for k in range(want - len(frames))] if steady else frames
 
 
-def boss_screen(kh2, boss, d, packed):
+def turns_in(name):
+    """turn_of() looks at this recorded element (TURNS)"""
+    pre, _, i = name.partition(".")
+    return pre in TURNS and (TURNS[pre] is None or int(i) in TURNS[pre])
+
+
+def turn_of(frames, total):
+    """D-BOSS-520: how many frames a kept loop (boss_caps) goes round in, where that fits clearly better than its `total`; None = its total.
+    KH2 starts each program of a loop anew when that program is over, so what is seen comes again after other times than the element's total
+    (Xaldin's lances: 200, total 180), and parts of it turn on and never come again just so. Compared: the last LOOK kept frames with those one round before: how far
+    the light lies from where it was, cm, and 60 x how much of it has changed (ours); other corners than before count ALIEN"""
+    import numpy as np
+    n = len(frames)
+    if total < LOOK or n < 2 * total:
+        return None
+
+    def look(fr):
+        v = np.array([q[:6] + q[10:14] for _b, vs in fr for q in vs], float).reshape(-1, 10)
+        return [(b[0], b[3:7], len(vs)) for b, vs in fr if vs], v[:, :3] + v[:, 3:6], v[:, 9] * v[:, 6:9].max(1, initial=0) / 65535
+
+    def seam(a, b):
+        if a[0] != b[0]:
+            return ALIEN
+        both = max(a[2].sum(), b[2].sum(), 1.0)
+        return ((np.minimum(a[2], b[2]) * np.linalg.norm(a[1] - b[1], axis=1)).sum() + 60 * np.abs(a[2] - b[2]).sum()) / both
+
+    seen = [look(f) for f in frames]
+    off = lambda p: sum(seam(seen[n - 1 - k], seen[n - 1 - k - p]) for k in range(LOOK)) / LOOK   # noqa: E731
+    now = off(total)
+    best, p = min(((off(p), p) for p in range(total, n - LOOK - 20)), default=(now, total))
+    return p if now > 1 and best < min(0.6 * now, ALIEN / 2) else None   # (ALIEN / 2: mostly other pieces are no fit)
+
+
+def boss_screen(kh2, boss, d, packed, hand=None):
     """[element id] of his that only bend the picture behind them (PPP command pppKeShpDtt), which neither build draws (D-FX-12):
     recorded, nothing in them, and not lost"""
     from . import ppp
-    aus = in_extract(kh2, boss_file(boss) + ".a.us")
+    aus = in_extract(kh2, boss_file(boss, hand) + ".a.us")
     pax = ppp.Pax(aus) if aus is not None else None
-    return [i for i, n in d["el"].items() if pax and n not in packed and i in pax.elements and PPP_SCREEN in pax.effect(i).uses]
+    return [i for i, n in boss_own(d, hand)[0].items() if pax and n not in packed and i in pax.elements and PPP_SCREEN in pax.effect(i).uses]
 
 
-def boss_layers(kh2, boss, d):
+def boss_layers(kh2, boss, d, hand=None):
     """{element id: n} of his that ask for a layer (PPP_FLAGS). EXE: odd n = behind all others, 1 the
     farthest (his clouds 37), then 3 (the white sky 36 / 43); even n = in front of all, 2 the nearest; the rest far to near"""
     from . import ppp
-    aus, out = in_extract(kh2, boss_file(boss) + ".a.us"), {}
+    aus, out = in_extract(kh2, boss_file(boss, hand) + ".a.us"), {}
     pax = ppp.Pax(aus) if aus is not None else None
-    for i in d["el"] if pax else ():
+    for i in boss_own(d, hand)[0] if pax else ():
         if i in pax.elements:
             n = next((c.keys[0][1][6] for g in pax.effect(i).programs for c in g.commands if c.id == PPP_FLAGS), 0)
             if n:
@@ -1218,11 +1313,15 @@ def boss_layers(kh2, boss, d):
     return out
 
 
+BG_SPARKS = ("xaldin", "xigbar")   # D-BOSS-567: whose shots show where they meet the map (the other two new ones' files have no such keys; Roxas and Sephiroth have them and are out: as they were)
+
+
 def boss_hits(kh2, boss, d, low=1, hand=None):
     """{atkp EffectOnHit n: element id} of what his hits show (EXE: the first PAX row whose 64-bit key
     +8 has bit (n - 1) of its high word and `low`: 1 = he is hurt, 4 = he takes no hurt (EXE);
     0x400 = what burns on the struck player's own body, bound to it, an earlier one let go; 0x800 = the same for anybody else, not exported: a boss here
     hits only players (Axel: 51); EXE).
+    0x100, 2 = a shot met the map: a floor, anything else (EXE).
     0x10 = two attacks met and this one's owner has it (EXE; the Large Body's belly: 11).
     hand: of what that Keyblade of his hits (its own file: attack_set_obj_pax)"""
     from . import ppp
@@ -1236,17 +1335,26 @@ def boss_hits(kh2, boss, d, low=1, hand=None):
     return out
 
 
-def boss_index(d, table, packed):
-    """gen/fxdrive.lua boss.<name> over the packed names"""
+def boss_index(d, table, packed, effects, turn=None):
+    """gen/fxdrive.lua boss.<name> over the packed names; effects = the recording's ({name: (.., its frames, ..)}); turn = {name: turn_of()}"""
     kept = lambda t: {i: n for i, n in t.items() if n in packed}   # noqa: E731
     out = {"pack": d["pack"], "el": kept(d["el"]), "tail": kept(d["tail"]), "kb": {k: kept(t) for k, t in d["kb"].items()}}
+    born = kept(d.get("born", {}))
+    if born:
+        out["born"] = {i: [n, effects[n][1]] for i, n in born.items()}
+    round_ = lambda el: {i: turn[n] for i, n in el.items() if n in (turn or {})}   # noqa: E731
+    if round_(out["el"]):
+        out["turn"] = round_(out["el"])
     tails = {k: kept(t) for k, t in d["kbtail"].items() if kept(t)}
     if tails:
         out["kbtail"] = tails
-    caps = {int(s): [[r[1], r[2][0]] for r in m.get("ft", []) if r[0] == TRIG_EFFECT] for s, m in (table.get("captures") or {}).items()}
-    caps = {s: rows for s, rows in caps.items() if rows}
+    started = lambda t: {int(s): rows for s, m in (t.get("captures") or {}).items() for rows in [[[r[1], r[2][0]] for r in m.get("ft", []) if r[0] == TRIG_EFFECT]] if rows}   # noqa: E731
+    caps = started(table)
     if caps:
         out["cap"] = caps
+    for k, t in d["kin"].items():
+        r = {"el": kept(t["el"]), "tail": kept(t["tail"]), "turn": round_(kept(t["el"])), "cap": started((table.get("kin") or {}).get(k) or {})}
+        out.setdefault("kin", {})[k] = {n: v for n, v in r.items() if v}
     return out
 
 
@@ -1331,6 +1439,9 @@ def build_drive(src, bake, out, base_clamps, log, kh2=None):
     bosses = boss_sets(src.effects)
     btables = {b: boss_json(bake, b) for b in bosses}
     play_ours(src, kh2, bosses, log)
+    play_ended(src, kh2, bosses, log)
+    rows = json_rows(bake)
+    rows.update({t: rows[n] for d in bosses.values() for i, t in d.get("born", {}).items() for n in [d["el"][i]] if n in rows})
     if json_source(bake) != DISC_PLAYER:   # (a disc build's are whole already: gmod/ppprec.py record)
         play_whole(src, kh2, json_rows(bake), log)
     ground, air = ability_names(src.effects, GROUND_SETS), ability_names(src.effects, AIR_SETS)
@@ -1355,17 +1466,27 @@ def build_drive(src, bake, out, base_clamps, log, kh2=None):
             packs[pk] = names
     if mnames:
         packs["magic"] = [n for sp in MAGIC_SPELLS for lv in (1, 2, 3) for n in mnames.get(sp, {}).get(lv, [])]
-    caps = {}
+    caps, totals, rounds = {}, {}, {}
     for b, d in bosses.items():
         packs[d["pack"]] = boss_names(d)
         caps.update(boss_caps(btables[b], d))
+        totals.update(boss_caps(btables[b], d, True))
     bpacks = {d["pack"] for d in bosses.values()}
+    whole = {d["pack"] for b, d in bosses.items() if b in WHOLE}
     packs.update({KB_PACK + st: names for st, names in kbs.items()})
+    coming = [b for b in bosses if str(scenes.FX) in (btables[b].get("fx") or {}).get("el", {})]
+    from . import scenefx
+    cube_push = scenefx.add(src, kh2, log) if coming and kh2 else None   # (played by us in both builds, one for all of them)
+    if cube_push is not None:
+        packs[scenes.FX_PACK] = [scenes.FX_NAME]
+        loops[scenes.FX_NAME] = 0
+        bpacks.add(scenes.FX_PACK)
+        whole.add(scenes.FX_PACK)
     cap = {n: (caps.get(n) or magic_life(n) or FORM_FRAME_CAP) if loops.get(n, 1) else 0 for names in packs.values() for n in names}
     if kh2 and json_source(bake) != DISC_PLAYER:   # (a disc build's frames are our player's already)
         from . import fxtrail
-        fxtrail.repair(src, kh2, json_rows(bake), list(cap), log=log)
-    turns, turn_push = round_off(src, kh2, json_rows(bake), cap, log) if kh2 else ({}, {})
+        fxtrail.repair(src, kh2, rows, list(cap), log=log)
+    turns, turn_push = round_off(src, kh2, rows, cap, log) if kh2 else ({}, {})
     dclamps = {}   # (one element's vertices in memory at a time: a boss's take 10 GB as Python numbers)
     for n in cap:
         for i, c in src.clamps(n, cap[n]):
@@ -1387,6 +1508,11 @@ def build_drive(src, bake, out, base_clamps, log, kh2=None):
         used[nm] = (i, cl)
         return nm
 
+    def whole_name(i, cs, ct):
+        nm = "fx%d_%d%dw" % (i, cs, ct)
+        used[nm] = (i, {(cs, ct)})
+        return nm
+
     d = os.path.join(out, "data_static", "kh2sora", "fx")
     os.makedirs(d, exist_ok=True)
     index = {k: v for k, v in sets.items()}
@@ -1397,8 +1523,10 @@ def build_drive(src, bake, out, base_clamps, log, kh2=None):
     index["pack_of"] = {}
     err = {"err_pos": 0.0, "err_off": 0.0, "err_uv": 0.0}
     total = 0
-    push = fxpush.pushes(kh2, json_rows(bake), {n: min(src.effects[n][1], cap[n] or 1 << 30) for n in cap}, log=log) if kh2 else {}
+    push = fxpush.pushes(kh2, rows, {n: min(src.effects[n][1], cap[n] or 1 << 30) for n in cap}, log=log) if kh2 else {}
     push.update(turn_push)
+    if cube_push:
+        push[scenes.FX_NAME] = cube_push
     for pk, names in packs.items():
         payloads, nv = [], 0
         for n in names:
@@ -1406,9 +1534,12 @@ def build_drive(src, bake, out, base_clamps, log, kh2=None):
             frames = near(frames, push.get(n), bound, n, log)
             if n in caps and loops.get(n):
                 frames = two_rounds(frames, caps[n])
+                turn = turn_of(frames, totals.get(n, 0)) if turns_in(n) else None
+                if turn:
+                    rounds[n] = turn
             if pk.startswith(KB_PACK):
                 frames = kb_frames(frames)
-            packed = (boss_frames if pk in bpacks else pack_frames)(frames, bound, tex_name, n, log)
+            packed = (boss_frames if pk in bpacks else pack_frames)(frames, bound, whole_name if pk in whole else tex_name, n, log)
             p, st = fxpack.encode_element(packed, bound, bone, bool(loops.get(n)), rec, None, up=own_up(frames, bound), half=True)
             if (pk == "magic" or pk in bpacks) and not st["verts"]:
                 log("fx: %s %s draws nothing (every triangle alpha 0 / additive black): left out" % (pk, n))
@@ -1462,18 +1593,27 @@ def build_drive(src, bake, out, base_clamps, log, kh2=None):
                                                                           for t in index["magic"].get(sp, {}).values()))
                                                          for sp in MAGIC_SPELLS), index["packs"]["magic"]["bytes"]))
     if bosses:
-        index["boss"] = {b: boss_index(d, btables[b], index["pack_of"]) for b, d in bosses.items()}
+        index["boss"] = {b: boss_index(d, btables[b], index["pack_of"], src.effects, rounds) for b, d in bosses.items()}
         for b, d in bosses.items():
-            ribbons = boss_ribbons(src, kh2, b, d, tex_name, log)
+            pic = whole_name if b in WHOLE else tex_name
+            ribbons = boss_ribbons(src, kh2, b, d, pic, log)
             hands = lambda f: {h: t for h in d["kb"] for t in [f(h)] if t}   # noqa: E731
             screen = boss_screen(kh2, b, d, index["pack_of"])
             for k, v in (("ribbon", ribbons), ("screen", screen), ("layer", boss_layers(kh2, b, d)),
                          ("hit", boss_hits(kh2, b, d)), ("hit_off", boss_hits(kh2, b, d, 4)), ("hit_body", boss_hits(kh2, b, d, 0x400)),
                          ("hit_guard", boss_hits(kh2, b, d, 0x10)),
-                         ("kbribbon", hands(lambda h: boss_ribbons(src, kh2, b, d, tex_name, log, h))),
+                         *((n, boss_hits(kh2, b, d, low)) for n, low in (("hit_floor", 0x100), ("hit_wall", 2)) if b in BG_SPARKS),
+                         ("kbribbon", hands(lambda h: boss_ribbons(src, kh2, b, d, pic, log, h))),
                          ("kbhit", hands(lambda h: boss_hits(kh2, b, d, 1, h)))):
                 if v:
                     index["boss"][b][k] = v
+            for h in d["kin"]:   # the same of what his script makes, from its own file
+                for k, v in (("ribbon", boss_ribbons(src, kh2, b, d, pic, log, h)), ("screen", boss_screen(kh2, b, d, index["pack_of"], h)), ("layer", boss_layers(kh2, b, d, h)),
+                             *((n, boss_hits(kh2, b, d, low, h)) for n, low in (("hit", 1), ("hit_off", 4), ("hit_body", 0x400), ("hit_guard", 0x10)))):
+                    if v:
+                        index["boss"][b]["kin"][h][k] = v
+        for b in coming if scenes.FX_NAME in index["pack_of"] else ():
+            index["boss"][b]["el"][scenes.FX] = scenes.FX_NAME
         for pk in sorted(bpacks):
             log("kh2sora: FX pack %s elements=%d bytes=%d" % (pk, index["packs"][pk]["elements"], index["packs"][pk]["bytes"]))
     if kbs:

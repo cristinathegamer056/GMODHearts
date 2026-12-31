@@ -168,7 +168,7 @@ end
 -- p1 hit-frame hitch: the attacker's swing motion name from its networked mode name (AnimPick.mode_name) and KS_atk,
 -- as sh_anim.lua derives it; nil when it is not in a swing. name_of = Attack.motion_name. No KH2Sora.Anim call.
 function FxPick.hit_motion(mode_name, atk_id, name_of)
-	if (mode_name ~= "attack" and mode_name ~= "airattack" and mode_name ~= "limit" and mode_name ~= "airlimit") or not atk_id or atk_id <= 0 then return nil end
+	if (mode_name ~= "attack" and mode_name ~= "airattack" and mode_name ~= "limit" and mode_name ~= "airlimit" and mode_name ~= "trinity") or not atk_id or atk_id <= 0 then return nil end
 	return name_of(atk_id)
 end
 

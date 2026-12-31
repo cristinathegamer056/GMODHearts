@@ -38,12 +38,17 @@
 -- inset = how far before the walls a fighter's middle stops, self = the boss's, both u. Then inside, clamp, hold, push_out and the boss's world go by the edge, and r is only the
 -- circle round all of it (who is in the fight). edge nil = the circle, as ever.
 --   Ring.shape(cm list) -> S | nil                 72 distances as a shape in u
+--   Ring.line(corners[, holes]) -> S | nil         .. or its walls as lines, cm, with holes in it (Xaldin's bridge, Xigbar's shapes)
 --   Ring.dress(ring, S, yaw[, inset]) -> ring
+--   Ring.plans(e) -> { [n] = P }                  what the server needs of a room's entry in gen/arena_<boss>.lua: one plan, 0; or one a shape (Xigbar: 0 = the plain floor). P = { shape = n | nil,
+--                                                  edge | line, holes, cam, camera, high = cm | nil, party = where its fighters stand { { left, up, ahead }, .. } | nil, rock = R | nil, bad = its rock does not read }
+--   Ring.plan_text(inset cm, P[, open[, clip cm]]) -> string | nil     edge_text for a plan; open = its outer line alone, no holes (a normal map: only its size changes);
+--                                                  clip = the ring is smaller than the room: of the outer line (convex) only what lies in a circle so big
 --   Ring.rock(list) -> R | nil                     ring.rock: what stops his attacks there (core/ringedge.lua, cm; the server's alone); ring.rocky() -> bool: is it there now (nil: yes)
 --   Ring.reach_at(ring, x, y) -> u                 how far the edge is from the middle, in the direction of that place (ring.r of a circle)
 --   Ring.depth(ring, x, y) -> u                    the way to the nearest wall, + inside
 --   Ring.edge_text(inset cm, edge, cam) -> string | nil     what the server gives his entity (NetworkVar RingEdge): everybody has the server's edge, whatever his own build has
---   Ring.room(ent) -> { inset, edge, cam | nil } | nil       .. read again (kept for each text); Ring.wear(ring) -> ring   a ring of KH2Sora.BossRing (ring.ent) gets its edge
+--   Ring.room(ent) -> { inset, edge, cam | nil, shape = its number | nil } | nil       .. read again (kept for each text); Ring.wear(ring) -> ring   a ring of KH2Sora.BossRing (ring.ent) gets its edge
 --   Ring.eye_in(ring, S, k, from x y z, eye x y z) -> x, y, z | nil   the camera's wall there, k times as far (while it closes in): the eye stops EYE cm before it (EXE)
 --   Ring.eye_scale(ring, S, x, y) -> k             >= 1: so many times as far as that wall a place is
 --   Ring.turned(dir, x, y, z) -> x, y, z           a place of KH2's room against its middle (cm, x right, y down, z ahead) -> boss space; dir = sv_boss.lua's, from the middle to who called him
@@ -157,6 +162,7 @@ end
 
 -- ------------------------------------------------------------------ a room's edge (header)
 function Ring.shape(cm) return Edge.shape(cm, Units.khcm_to_u(1)) end
+function Ring.line(cm, holes) return Edge.line(cm, holes, Units.khcm_to_u(1)) end
 function Ring.rock(cm) return Edge.rock(cm, Units.khcm_to_u(1)) end
 function Ring.dress(ring, S, yaw, inset)
 	ring.edge, ring.inset = S, inset
@@ -185,6 +191,66 @@ local function pull(ring, x, y, inset)
 end
 
 Ring.edge_text = Edge.text
+function Ring.plans(e)
+	if type(e) ~= "table" then return {} end
+	local function plan(s, more, n)
+		local list, bad = {}, false
+		for _, rock in ipairs({ e.rock or {}, more or {} }) do
+			if type(rock) == "table" then for _, f in ipairs(rock) do list[#list + 1] = f end else bad = true end
+		end
+		local R = not bad and Ring.rock(list) or nil
+		return { shape = n, edge = s.edge, line = s.line, holes = s.holes, cam = e.cam, camera = e.camera, high = type(s.high) == "number" and s.high or nil, party = s.party, rock = R, bad = bad or not R and #list > 0 }
+	end
+	if e.shapes == nil then return { [0] = plan({ edge = e.edge, line = Ring.line(e.walls) and e.walls or nil }) } end
+	local out = {}
+	for _, s in ipairs(type(e.shapes) == "table" and e.shapes or {}) do
+		if type(s) == "table" and type(s.n) == "number" then out[s.n] = plan(s, s.rock, s.n) end
+	end
+	return out
+end
+local SIDES = 24 -- (ours) of the circle; its corners lie on it
+local function clipped(line, r)
+	local at, far = {}, 0
+	for i = 1, #line, 2 do
+		at[#at + 1] = { line[i], line[i + 1] }
+		far = math.max(far, line[i] ^ 2 + line[i + 1] ^ 2)
+	end
+	if far <= r * r then return line end
+	local reach = r * math.cos(math.pi / SIDES)
+	for k = 1, SIDES do
+		local a = 2 * math.pi * (k - 0.5) / SIDES
+		local c, s, out = math.cos(a), math.sin(a), {}
+		for i, p in ipairs(at) do
+			local q = at[i % #at + 1]
+			local d, e = reach - p[1] * c - p[2] * s, reach - q[1] * c - q[2] * s
+			if d >= 0 then out[#out + 1] = p end
+			if (d >= 0) ~= (e >= 0) then
+				local t = d / (d - e)
+				out[#out + 1] = { p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t }
+			end
+		end
+		at = out
+	end
+	local out = {}
+	for i, p in ipairs(at) do
+		local q = at[i % #at + 1]
+		if math.abs(p[1] - q[1]) + math.abs(p[2] - q[2]) > 0.2 then out[#out + 1] = p[1]; out[#out + 1] = p[2] end -- (finer than the text)
+	end
+	return out
+end
+function Ring.plan_text(inset, p, open, clip)
+	if type(p) ~= "table" then return nil end
+	local holes = not open and p.holes or nil
+	if p.line and Ring.line(p.line, holes) then return Edge.lines_text(inset, { shape = p.shape, line = clip and #p.line % 2 == 0 and type(p.line[1]) == "number" and clipped(p.line, clip) or p.line, holes = holes, cam = p.cam, camera = p.camera }) end
+	return Edge.text(inset, p.edge, p.cam)
+end
+-- the camera's walls | nil. Two lines: low beside the room's own, over `from` so far out as the high one goes (Xaldin's bridge)
+local function cams(t)
+	if not t.camera then return t.cam and Ring.shape(t.cam) or nil end
+	local low, high = Ring.line(t.camera.low), Ring.line(t.camera.high)
+	if low and high then low.over, low.from = high, Units.khcm_to_u(t.camera.from) end
+	return low
+end
 local rooms, kept = {}, 0
 function Ring.room(ent)
 	local s = ent.GetRingEdge and ent:GetRingEdge() or ""
@@ -192,7 +258,10 @@ function Ring.room(ent)
 	local got = rooms[s]
 	if got == nil then
 		local t = Edge.read(s)
-		got = t and { inset = Units.khcm_to_u(t.inset), edge = Ring.shape(t.a), cam = t.b and Ring.shape(t.b) or nil } or false
+		if t and t.line then
+			local S = Ring.line(t.line, t.holes)
+			got = S and { inset = Units.khcm_to_u(t.inset), edge = S, cam = cams(t), shape = t.shape } or false
+		else got = t and { inset = Units.khcm_to_u(t.inset), edge = Ring.shape(t.a), cam = t.b and Ring.shape(t.b) or nil } or false end
 		if kept > 8 then rooms, kept = {}, 0 end
 		rooms[s], kept = got, kept + 1
 	end
@@ -202,7 +271,8 @@ function Ring.wear(ring)
 	local at = ring.ent and Ring.room(ring.ent)
 	if at then
 		Ring.dress(ring, at.edge, ring.ent.GetRingYaw and ring.ent:GetRingYaw() or 0, at.inset)
-		ring.cams = at.cam
+		ring.cams, ring.shape = at.cam, at.shape
+		if not ring.z and ring.ent.GetRingZ then ring.z = ring.ent:GetRingZ() end
 	end
 	return ring
 end
@@ -214,6 +284,7 @@ end
 
 function Ring.inside(ring, pos)
 	if pos.z and math.abs(pos.z - ring.z) > Ring.BAND then return false end
+	if ring.edge and ring.edge.line then return Edge.within(ring.edge, to_room(ring, pos.x, pos.y)) end -- (over a hole he is in the fight all the same)
 	if ring.edge then return flat_dist(ring, pos) <= Ring.reach_at(ring, pos.x, pos.y) end
 	return flat_dist(ring, pos) <= ring.r
 end
@@ -244,7 +315,12 @@ function Ring.hold(ring, from, to)
 	if ring.edge then
 		local inset = ring.inset or Ring.EDGE
 		if was > ring.edge.least - inset then inset = math.min(inset, Ring.depth(ring, from.x, from.y) + Ring.IN) end
-		return pull(ring, to.x, to.y, inset)
+		if not ring.edge.line then return pull(ring, to.x, to.y, inset) end
+		local ax, ay = to_room(ring, from.x, from.y)
+		local bx, by = to_room(ring, to.x, to.y)
+		local x, y = Edge.step(ring.edge, ax, ay, bx, by, inset)
+		if not x then return nil end
+		return from_room(ring, x, y)
 	end
 	local r = ring.r - Ring.EDGE
 	if ring.stop then r = math.max(math.min(ring.stop, ring.r) - Ring.EDGE, was - Ring.IN) end
@@ -272,9 +348,55 @@ end
 Ring.EYE = Units.khcm_to_u(5)
 function Ring.eye_scale(ring, S, x, y)
 	local a, b = to_room(ring, x, y)
-	return math.max(1, math.sqrt(a * a + b * b) / Edge.reach(S, a, b))
+	return math.max(1, math.sqrt(a * a + b * b) / math.max(Edge.reach(S, a, b), S.over and Edge.reach(S.over, a, b) or 0))
+end
+-- two lines: up to S.from over the floor the low one holds the eye; over that it may be inside either, and out there it does not go down again
+local function eye_over(ring, S, k, fx, fy, fz, tx, ty, tz)
+	local ax, ay = to_room(ring, fx, fy)
+	local bx, by = to_room(ring, tx, ty)
+	ax, ay, bx, by = ax / k, ay / k, bx / k, by / k
+	local H, floor = S.over, ring.z or 0
+	local least = floor + S.from
+	if not Edge.free(S, ax, ay) then -- (what it looks at is outside: straight in)
+		local r, lb = Edge.reach(S, bx, by), math.sqrt(bx * bx + by * by)
+		if lb <= r then return nil end
+		local x, y = from_room(ring, bx * (r * k - Ring.EYE) / lb, by * (r * k - Ring.EYE) / lb)
+		return x, y, tz
+	end
+	local function put(t, nx, ny)
+		local x, y = from_room(ring, (ax + (bx - ax) * t) * k + nx * Ring.EYE, (ay + (by - ay) * t) * k + ny * Ring.EYE)
+		return x, y, fz + (tz - fz) * t
+	end
+	local at = 0 -- how far along the way it is known to be free
+	for _ = 1, S.n + H.n do
+		local sx, sy = ax + (bx - ax) * at, ay + (by - ay) * at
+		local t, nx, ny = Edge.cross(S, sx, sy, bx, by)
+		if not t then return nil end
+		t = at + (1 - at) * t
+		local cx, cy = ax + (bx - ax) * t, ay + (by - ay) * t
+		-- out over the wall: to the high line, to where it comes back over the low one, or down to the wall's height. The high line is looked for from a hair before the low one: where both are the
+		-- same wall (beside the castle's door) a rounding would put the start behind it, and nothing would hold the eye
+		local from = math.max(at, t - 1e-4)
+		local u, hx, hy = Edge.cross(H, ax + (bx - ax) * from, ay + (by - ay) * from, bx, by)
+		u = u and from + (1 - from) * u or math.huge
+		if fz + (tz - fz) * t < least or not Edge.free(H, cx, cy) or u <= t + 1e-6 then return put(t, nx, ny) end
+		local down = tz < least and (least - fz) / (tz - fz) or math.huge
+		local home = math.huge
+		do
+			local v = Edge.cross(S, bx, by, cx + (bx - cx) * 1e-6, cy + (by - cy) * 1e-6) -- (from the eye back: it leaves the low line there, when the eye is inside it)
+			if v and Edge.free(S, bx, by) then home = 1 - (1 - t) * v end
+		end
+		if home <= math.min(u, down) then at = home + 1e-9
+		elseif down <= u and down <= 1 then
+			local x, y = from_room(ring, (ax + (bx - ax) * down) * k, (ay + (by - ay) * down) * k)
+			return x, y, least + Ring.EYE
+		elseif u <= 1 then return put(u, hx, hy)
+		else return nil end
+	end
+	return nil
 end
 function Ring.eye_in(ring, S, k, fx, fy, fz, tx, ty, tz)
+	if S.over then return eye_over(ring, S, k, fx, fy, fz, tx, ty, tz) end
 	local ax, ay = to_room(ring, fx, fy)
 	local bx, by = to_room(ring, tx, ty)
 	ax, ay, bx, by = ax / k, ay / k, bx / k, by / k
@@ -290,6 +412,127 @@ function Ring.eye_in(ring, S, k, fx, fy, fz, tx, ty, tz)
 	if not t then return nil end
 	local x, y = from_room(ring, (ax + (bx - ax) * t) * k + nx * Ring.EYE, (ay + (by - ay) * t) * k + ny * Ring.EYE)
 	return x, y, fz + (tz - fz) * t
+end
+
+-- what stands in the room by itself and holds the camera too (Xaldin's statues; builder/arena/xaldinroom.py bodies: cm, left and ahead): upright, convex, from the floor to its top.
+-- Ring.bodies(list) -> { { top, n, x1, y1, .. }, .. } in u | nil: not such a list
+-- Ring.eye_bodies(ring, B, from .. to) -> the eye's place, EYE before the first face the line from outside meets | nil (EXE: a line, faces met from their open side only)
+function Ring.bodies(list)
+	if type(list) ~= "table" or #list == 0 or #list > 32 then return nil end
+	local out = {}
+	for i, b in ipairs(list) do
+		if type(b) ~= "table" or #b < 7 or #b % 2 == 0 or #b > 65 then return nil end
+		for _, v in ipairs(b) do if type(v) ~= "number" or not (math.abs(v) < 1e5) then return nil end end
+		local o, m, size = { top = Units.khcm_to_u(b[1]) }, (#b - 1) / 2, 0
+		for c = 1, m do
+			local d = c % m + 1
+			size = size + b[2 * c + 1] * b[2 * d] - b[2 * c] * b[2 * d + 1]
+		end
+		if math.abs(size) < 1e-6 then return nil end
+		for c = 1, m do -- (as Edge.line: x = ahead, y = left, round to the left)
+			local d = size > 0 and c or m + 1 - c
+			o[2 * c - 1], o[2 * c] = Units.khcm_to_u(b[2 * d + 1]), Units.khcm_to_u(b[2 * d])
+		end
+		out[i] = o
+	end
+	return out
+end
+-- KH2's own faces for the camera, where the build has them (Xigbar's room, whose walls lean; builder/arena/xigbarroom.py mesh: { left, up, ahead, .. } in cm, three or four corners, counterclockwise from the open side)
+-- Ring.faces(list) -> { { nx, ny, nz, d, corners in u, .. }, .. } | nil: not such a list
+-- Ring.eye_faces(ring, { F, .. }, from .. to) -> the eye's place, EYE along the normal of the nearest face the line meets from its open side | nil (EXE)
+function Ring.faces(list)
+	if type(list) ~= "table" or #list == 0 or #list > 1000 then return nil end
+	local out = {}
+	for i, f in ipairs(list) do
+		if type(f) ~= "table" or #f ~= 9 and #f ~= 12 then return nil end
+		local o = { 0, 0, 0, 0 }
+		for c = 1, #f, 3 do
+			for k = c, c + 2 do if type(f[k]) ~= "number" or not (math.abs(f[k]) < 1e5) then return nil end end
+			local n = #o
+			o[n + 1], o[n + 2], o[n + 3] = Units.khcm_to_u(f[c + 2]), Units.khcm_to_u(f[c]), Units.khcm_to_u(f[c + 1]) -- (x = ahead, y = left, z = up)
+		end
+		local a, b, c, d = 5, 8, 11, #f == 12 and 14 or 5 -- the two ways across; of three corners: two sides
+		local x1, y1, z1 = o[c] - o[a], o[c + 1] - o[a + 1], o[c + 2] - o[a + 2]
+		local x2, y2, z2 = o[d] - o[b], o[d + 1] - o[b + 1], o[d + 2] - o[b + 2]
+		local x, y, z = y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2
+		local l = math.sqrt(x * x + y * y + z * z)
+		if l < 1e-6 then return nil end
+		o[1], o[2], o[3] = x / l, y / l, z / l
+		o[4] = o[1] * o[5] + o[2] * o[6] + o[3] * o[7]
+		out[i] = o
+	end
+	return out
+end
+local SEAM = 0.01 -- u: a line between two faces that share a side meets one of them
+local function on_face(f, x, y, z)
+	local nx, ny, nz, n = f[1], f[2], f[3], #f
+	for i = 5, n, 3 do
+		local j = i + 3 <= n and i + 3 or 5
+		local ex, ey, ez = f[j] - f[i], f[j + 1] - f[i + 1], f[j + 2] - f[i + 2]
+		local wx, wy, wz = x - f[i], y - f[i + 1], z - f[i + 2]
+		local s = (ey * wz - ez * wy) * nx + (ez * wx - ex * wz) * ny + (ex * wy - ey * wx) * nz
+		if s < 0 and s * s > SEAM * SEAM * (ex * ex + ey * ey + ez * ez) then return false end
+	end
+	return true
+end
+function Ring.eye_faces(ring, lists, fx, fy, fz, tx, ty, tz)
+	local floor = ring.z or 0
+	local ax, ay = to_room(ring, fx, fy)
+	local bx, by = to_room(ring, tx, ty)
+	local az = fz - floor
+	local dx, dy, dz = bx - ax, by - ay, tz - fz
+	local best, hit = math.huge, nil
+	for _, F in ipairs(lists) do
+		for _, f in ipairs(F) do
+			local down = f[1] * dx + f[2] * dy + f[3] * dz
+			if down < -1e-9 then
+				local t = (f[4] - f[1] * ax - f[2] * ay - f[3] * az) / down
+				if t >= 0 and t <= 1 and t < best and on_face(f, ax + dx * t, ay + dy * t, az + dz * t) then best, hit = t, f end
+			end
+		end
+	end
+	if not hit then return nil end
+	local x, y = from_room(ring, ax + dx * best + hit[1] * Ring.EYE, ay + dy * best + hit[2] * Ring.EYE)
+	return x, y, fz + dz * best + hit[3] * Ring.EYE
+end
+-- .. of a room's lists, as KH2Sora.ArenaMesh gives them (the room's, the shape's of now); each is made ready once
+local ready = setmetatable({}, { __mode = "k" })
+function Ring.meshes(room, shape)
+	local out
+	for _, list in ipairs({ room or false, shape or false }) do
+		if list then
+			if ready[list] == nil then ready[list] = Ring.faces(list) or false end
+			if ready[list] then out = out or {} out[#out + 1] = ready[list] end
+		end
+	end
+	return room and ready[room] and out or nil
+end
+function Ring.eye_bodies(ring, B, fx, fy, fz, tx, ty, tz)
+	local ax, ay = to_room(ring, fx, fy)
+	local bx, by = to_room(ring, tx, ty)
+	local dx, dy, dz = bx - ax, by - ay, tz - fz
+	local floor, best, nx, ny, nz = ring.z or 0, nil, 0, 0, 0
+	for _, b in ipairs(B) do
+		local t0, t1, mx, my, mz = 0, 1, nil, 0, 0 -- the part of the line that is inside; the face it came in by
+		local function half(d, v, x, y, z) -- d = how far outside this face the start is, v = by how much more the end
+			if v < 0 then
+				if -d / v > t0 then t0, mx, my, mz = -d / v, x, y, z end
+			elseif v > 0 then t1 = math.min(t1, -d / v)
+			elseif d > 0 then t1 = -1 end
+		end
+		half(fz - floor - b.top, dz, 0, 0, 1)
+		for i = 1, #b, 2 do
+			local x, y = b[i], b[i + 1]
+			local ex, ey = (b[i + 2] or b[1]) - x, (b[i + 3] or b[2]) - y
+			local l = math.sqrt(ex * ex + ey * ey)
+			local ux, uy = ey / l, -ex / l
+			half((ax - x) * ux + (ay - y) * uy, dx * ux + dy * uy, ux, uy, 0)
+		end
+		if mx and t0 < t1 and t0 < (best or 1) then best, nx, ny, nz = t0, mx, my, mz end
+	end
+	if not best then return nil end
+	local x, y = from_room(ring, ax + dx * best + nx * Ring.EYE, ay + dy * best + ny * Ring.EYE)
+	return x, y, fz + dz * best + nz * Ring.EYE
 end
 
 Ring.PUSH_DIRS = 16 -- (ours)
@@ -369,9 +612,29 @@ Ring.RISE, Ring.RISE_STEP = 2 * Units.u_to_khcm(Ring.FLAT), 20
 --   ground(x, y, z[, air]) -> y | nil       move(o, dx, dy, dz) -> x, y, z
 --   A ring with an edge: the room's walls stop his lines as the map's do, from inside only and up to WALL (his warps, his script's free places), and his body, r ring.self. KH2's walls are
 --   faces: where his script puts him beyond them (his meteors) he stays, as far as ring.leap. He touches one from behind: in he comes
-Ring.WALL = 1400 -- cm. DATA map/hb01.map type 6: so high most of its invisible walls are; the rock is higher, and behind the low ones of 90 and 100 cm stands one or the other
+Ring.WALL = 1400 -- cm (ring.wall: a room's own, Xigbar's unseen walls). DATA map/hb01.map type 6: so high most of its invisible walls are; the rock is higher, and behind the low ones of 90 and 100 cm stands one or the other
+-- the lid of KH2's unseen box round a floor (ring.lid, cm up. DATA map/eh10.map type 6, Xigbar's room: a flat face over the whole of each shape, 1000 cm up, where its walls end; it looks
+-- down and has not bit 0x80, so what flies as an attack does not meet it): where the line a -> b (boss space, y down) goes out through it -> t | nil
+local function lid_at(h, a, b)
+	if a.y <= -h or b.y >= -h then return nil end
+	return (a.y + h) / (a.y - b.y)
+end
+local function on_line(a, b, t) return { x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t } end
+-- the same box where the ring has not KH2's walls: a circle R cm wide -> place, normal | nil
+function Ring.box(R, h, a, b)
+	if a.x * a.x + a.z * a.z >= R * R then return nil end
+	local t = lid_at(h, a, b)
+	local dx, dz = b.x - a.x, b.z - a.z
+	local q, w = dx * dx + dz * dz, a.x * dx + a.z * dz
+	local s = q > 0 and (math.sqrt(w * w + q * (R * R - a.x * a.x - a.z * a.z)) - w) / q or 2
+	if s <= 1 and (not t or s < t) then
+		local p = on_line(a, b, s)
+		return p, { x = -p.x / R, y = 0, z = -p.z / R }
+	end
+	if t then return on_line(a, b, t), { x = 0, y = 1, z = 0 } end
+end
 function Ring.world(ring, trace)
-	local w = {}
+	local w = { edged = ring.edge ~= nil or nil }
 	local line
 	function w.line(a, b, world)
 		if not ring.edge or a.x == b.x and a.z == b.z then return line(a, b, world) end
@@ -380,10 +643,19 @@ function Ring.world(ring, trace)
 		local bx, by = Ring.to_gmod(ring, b.x, b.y, b.z)
 		local lx, ly = to_room(ring, ax, ay)
 		local t, nx, ny = Edge.cross(ring.edge, lx, ly, to_room(ring, bx, by))
-		if not t or lx * lx + ly * ly > Edge.reach(ring.edge, lx, ly) ^ 2 then return hit, p, n, solid end
+		if not t or not Edge.free(ring.edge, lx, ly) then return hit, p, n, solid end
 		local x, y, z = a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t
-		if y < -Ring.WALL or hit and (p.x - a.x) ^ 2 + (p.y - a.y) ^ 2 + (p.z - a.z) ^ 2 <= (x - a.x) ^ 2 + (y - a.y) ^ 2 + (z - a.z) ^ 2 then return hit, p, n, solid end
+		if y < -(ring.wall or Ring.WALL) or hit and (p.x - a.x) ^ 2 + (p.y - a.y) ^ 2 + (p.z - a.z) ^ 2 <= (x - a.x) ^ 2 + (y - a.y) ^ 2 + (z - a.z) ^ 2 then return hit, p, n, solid end
 		return true, { x = x, y = y, z = z }, dir_from_gmod(nx * ring.c - ny * ring.s, nx * ring.s + ny * ring.c, 0), false
+	end
+	function w.lid(a, b) -- (its walls: w.line)
+		local t = ring.edge and ring.lid and lid_at(ring.lid, a, b)
+		if not t then return nil end
+		local p = on_line(a, b, t)
+		local ax, ay = Ring.to_gmod(ring, a.x, a.y, a.z)
+		local px, py = Ring.to_gmod(ring, p.x, p.y, p.z)
+		ax, ay = to_room(ring, ax, ay); px, py = to_room(ring, px, py)
+		if Edge.free(ring.edge, ax, ay) and Edge.free(ring.edge, px, py) then return p, { x = 0, y = 1, z = 0 } end
 	end
 	-- for an attack: the map and ring.rock, the nearer one. DATA hb01.map: the walls over the cliffs' edge have not bit 0x80, which stops attacks (EXE mode 4), the rock has
 	function w.hit(a, b)
@@ -471,11 +743,11 @@ function Ring.world(ring, trace)
 	-- that without the flag (his script put him there) he comes in as he walks, not out (ours: KH2 may push him in at once, not traced)
 	local inner = {}
 	local function wall(o, fx, fy)
-		local fl = o.flags and o.flags[0] or 0
+		local free = o.flags and (o.flags[0] or 0) % 2 == 1 or o.beyond -- (o.beyond: his script has put him past the edge and means it, core/xigbar_snipe.lua)
 		if ring.edge then
 			local own = ring.self or 0
 			local d = Ring.depth(ring, fx, fy)
-			if d <= -math.max(own, 1) or fl % 2 == 1 then
+			if d <= -math.max(own, 1) or free then
 				inner.edge, inner.x, inner.y, inner.r = nil, ring.x, ring.y, math.max(ring.r, ring.leap or 0)
 				return inner
 			end
@@ -483,11 +755,11 @@ function Ring.world(ring, trace)
 			inner.inset = math.max(0, math.min(own, d))
 			return inner
 		end
-		if fl % 2 == 1 and ring.leap then
+		if free and ring.leap then
 			inner.x, inner.y, inner.r = ring.x, ring.y, math.max(ring.r, ring.leap)
 			return inner
 		end
-		if not ring.stop or ring.stop >= ring.r or fl % 2 == 1 then return ring end
+		if not ring.stop or ring.stop >= ring.r or free then return ring end
 		inner.x, inner.y, inner.r = ring.x, ring.y, math.min(ring.r, math.max(ring.stop, math.sqrt((fx - ring.x) ^ 2 + (fy - ring.y) ^ 2)))
 		return inner
 	end

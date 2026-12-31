@@ -96,6 +96,15 @@ check.run("refused: the line names the biggest smaller circle that would fit, an
 	boxes, said = { { -250, -250, -10, 250, 250, 0 } }, {}; check.eq(KH2Sora.RingFind(Vector(0, 0, 0), who(0, 0, 0), 275.6), nil); check.eq(said[1], "Not enough flat ground here. Try a more open place.", "Axel's")
 end)
 
+check.run("his own size, but the host's when that is smaller (Xaldin, Larxene): refused, the line names the circle that would fit; quiet: nothing", function()
+	local at, me = Vector(0, 0, 0), who(0, 0, 0)
+	boxes, said, logs = { { -300, -300, -10, 300, 300, 0 } }, {}, {}
+	check.eq(KH2Sora.RingFind(at, me, 334.6, false, true), nil); check.eq(#said, 1)
+	local n = tonumber(said[1]:match("A smaller circle %((%d+)%) would fit")); check.eq(n, 250, said[1])
+	check.eq(KH2Sora.RingFind(at, me, n) ~= nil, true, "and with it he comes")
+	said = {}; check.eq(KH2Sora.RingFind(at, me, 334.6, true, true), nil); check.eq(#said, 0)
+end)
+
 check.run("a host who is no Sora: near where he looks; nobody (the console): the same", function()
 	local ring = find(Vector(0, -900, -12288), who(0, -400, -12288, false), FLATGRASS); check.eq(ring ~= nil and off(ring, 0, -900) <= 438, true)
 	check.eq(find(Vector(0, -700, -12288), nil, FLATGRASS) ~= nil, true); check.eq(#said, 0)

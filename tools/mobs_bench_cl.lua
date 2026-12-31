@@ -110,6 +110,7 @@ function M:Remove() self.removed = true end
 local BM = {}
 BM.__index = BM
 function BM:GetTranslation() return self.at end
+function BM:GetField(r) return r == 1 and self.at.x or r == 2 and self.at.y or self.at.z end
 function M:GetBoneMatrix(i)
 	local m = self.mats[i]
 	if not m then m = setmetatable({ at = Vector() }, BM); self.mats[i] = m end

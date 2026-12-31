@@ -45,11 +45,12 @@ def model(rows):
     return bytes(0x90) + struct.pack("<5I2H2I", 2, 0, 0, 0, len(rows), 0, 0, 0, 0) + table + data
 
 
-def tim(images, scrolls=(), clamps=None, junk=b"", frames=(), sent=None, own=None, films=None):
+def tim(images, scrolls=(), clamps=None, junk=b"", frames=(), sent=None, own=None, films=None, loud=()):
     """[(128, 128, 3 or 4) uint8 with at most 256 colours] -> a texture part, 8 bit. clamps: {picture: its CLAMP_1 register}; junk: more bytes at the end;
     frames: the pictures that have frames, one after the other; sent: {picture: how many of its SIZE rows}; own: {pictuEXE | 0x14}: sent
     in its own format, not as 32 bit, so its rows lie plainly one after the other (0x14: 16 colours at most, two pixels a byte, the low half first)
     films: {picture: (x, y, [its frames, each as large as the others, in colours of that picture], [the script: (what, least, most, frame or how far to jump)])}"""
+    # loud: the pictures whose alpha is given as the file has it, 128 = once, up to 255
     from hud import disc
     n = len(images)
     order = np.asarray(disc._swizzle8(SIZE, SIZE))
@@ -65,7 +66,7 @@ def tim(images, scrolls=(), clamps=None, junk=b"", frames=(), sent=None, own=Non
         pal[:, 3] = 128
         pal[:len(cols), :3] = cols[:, :3]
         if im.shape[2] == 4:
-            pal[:len(cols), 3] = (cols[:, 3].astype(int) * 128 + 127) // 255
+            pal[:len(cols), 3] = cols[:, 3] if k in loud else (cols[:, 3].astype(int) * 128 + 127) // 255
         grid = np.zeros((256, 4), np.uint8)
         grid[csm] = pal
         grid = grid.reshape(16, 16, 4)

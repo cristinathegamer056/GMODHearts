@@ -135,3 +135,12 @@ check.run("his shadow: darkest under his body, gone at the net's rim, softer and
 	check.eq(at_of(h, b, 0, 0) < near * 0.5, true)
 	local _, none = F.shade(g, {}); check.eq(none, 0)
 end)
+
+check.run("D-BOSS-657: beaten by a boss in the air while others fight on: down to the arena's floor; nothing under him: he stays", function()
+	local function low(boxes, z, reach) return (F.place({ pos = { x = 0, y = 0, z = z }, yaw = 0, line = room(boxes), reach = reach })) end
+	check.near(low({ floor(0) }, 300, 364).z, F.HEIGHT, 1e-6); check.eq(low({ floor(0) }, 300).z, 300, "alone, as KH2: he hangs there")
+	check.near(low({ floor(-40) }, 300, 364).z, F.HEIGHT - 40, 1e-6, "uneven ground"); check.eq(low({ floor(-900) }, 300, 364).z, 300)
+	check.near(low({ floor(0) }, 0, 64).z, F.HEIGHT, 1e-6, "beaten on the floor: as ever")
+	check.eq(F.fall(0, F.HEIGHT), 0); check.near(F.fall(300 + F.HEIGHT, F.HEIGHT), F.FALL_MOST, 1e-6); check.near(F.fall(150, 0), 1, 1e-6); check.eq(F.fall(20, 0), F.RISE)
+	check.eq(F.ease(0, 2), 0); check.near(F.ease(1, 2), 0.5, 1e-9); check.eq(F.ease(2, 2), 1)
+end)

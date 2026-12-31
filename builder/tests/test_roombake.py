@@ -303,11 +303,16 @@ class Fans(Temp):
         self.assertTrue(any("WARNING arena" in x and "Axel" in x for x in lines))
 
 
+# the rooms that these made-up games never have: a line each, in the game's order
+GONE = [glassbake.TELL + "the file of %s's room was not found in your game, so the fight against %s takes place on the normal map" % (n, n)
+        for n in (x.capitalize() for x in glassbake.LANDS)]
+
+
 class BesideRoxas(Temp):
     def test_both(self):
         r, out, lines = both(self.root)
         self.assertEqual((r, sorted(entries(out))), ("ps2", ["axel", "roxas", "v"]))
-        self.assertEqual([x for x in lines if x.startswith(glassbake.TELL)], [])
+        self.assertEqual([x for x in lines if x.startswith(glassbake.TELL)], GONE)
         self.assertEqual([x for x in os.listdir(out) if os.path.isdir(os.path.join(out, x))], [])
 
     def test_the_pcs(self):
@@ -320,6 +325,8 @@ class BesideRoxas(Temp):
             with self.subTest(kw=list(kw)), tempfile.TemporaryDirectory() as root:
                 r, out, lines = both(root, **kw)
                 told = [x for x in lines if x.startswith(glassbake.TELL)]
+                self.assertEqual([x for x in told if x in GONE], GONE)
+                told = [x for x in told if x not in GONE]
                 self.assertEqual((r, sorted(entries(out))), ("ps2", sorted([there, "v"])))
                 self.assertEqual((len(told), "against %s takes place on the normal map" % name in told[0]), (1, True))
                 self.assertTrue(all(n == "arena.json" or n.startswith(there) for n in os.listdir(out)))

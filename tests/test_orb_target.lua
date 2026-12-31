@@ -31,7 +31,7 @@ check.run("candidates for the fighters of his fight, on both sides: a ball of r 
 		for i = 1, 2 do
 			local l, by = W.K.TargetCands(p[i], p[i].pos)
 			local c = has(l, 301); check.eq(c ~= nil, true); check.eq(by[301], o); check.eq(c.kind, "orb"); check.eq(c.r, 20); check.eq(c.h, 20); check.eq(c.alive, true)
-			check.near(c.y, 30 * 2.54, 1e-6); check.near(math.abs(c.x) + math.abs(c.z), (server and 60 or 70) * 2.54, 1e-6)
+			check.near(c.y, 30 * 2.54, 1e-6); check.eq(c.up, 0, "its place is its middle"); check.near(math.abs(c.x) + math.abs(c.z), (server and 60 or 70) * 2.54, 1e-6)
 			check.eq(has(l, b:EntIndex()) ~= nil, true, "and he himself"); check.eq(W.K.TargetRow(p[i], o).id, 301)
 		end
 		check.eq(has(W.K.TargetCands(p[3], p[3].pos), 301), nil); check.eq(W.K.TargetRow(p[3], o), nil)

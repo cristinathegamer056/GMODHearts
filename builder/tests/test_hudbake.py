@@ -158,6 +158,27 @@ class BakeTests(unittest.TestCase):
             h = json.load(f)
         self.assertEqual((h["sheets"]["mark"]["ps2w"], h["sheets"]["mark"]["scale"], h["seqs"]["mark"]["sheet"]), (32, 4, "mark"))
 
+    def test_the_gauge_of_saix_is_optional(self):
+        """org4 S1: the picture and sequences of his mission's gauge ('gage' IMGD + SEQD): with both files a sheet more, without them or unreadable the HUD is as before"""
+        self.assertIsNotNone(self.bake()[0])
+        f2d, ent, png = pieces.BERSERK
+        self.assertEqual(ent, "gage")
+        for rel in (f2d, png):
+            os.makedirs(os.path.dirname(os.path.join(self.kh2, rel)), exist_ok=True)
+        hudfix.png(os.path.join(self.kh2, png), 128, 128)
+        for data, want in ((hudfix.bar([(0x18, ent, hudfix.imgd(32, 32)), (0x19, ent, hudfix.seqd(**hudfix.GAUG))]), True), (b"BAR\1", False),
+                           (hudfix.bar([(0x18, ent, hudfix.imgd(32, 32)), (0x19, ent, b"SEQD")]), False)):
+            with open(os.path.join(self.kh2, f2d), "wb") as f:
+                f.write(data)
+            r, lines = self.bake()
+            self.assertIsNotNone(r, lines)
+            with open(os.path.join(self.out, "hud.json"), encoding="utf-8") as f:
+                h = json.load(f)
+            self.assertEqual(("berserk" in h["sheets"], "berserk" in h["seqs"], os.path.isfile(os.path.join(self.out, "sheets", "berserk.png"))), (want,) * 3)
+            self.assertEqual(sum(ln.startswith("hud: Saix's gauge left out: ") for ln in lines), 0 if want else 1, lines)
+            if want:
+                self.assertEqual((h["sheets"]["berserk"]["ps2w"], h["sheets"]["berserk"]["scale"], h["seqs"]["berserk"]["sheet"]), (32, 4, "berserk"))
+
     def test_no_recipe_no_icon_widths(self):
         r, _ = self.bake()
         with open(os.path.join(self.out, "hud.json"), encoding="utf-8") as f:
@@ -496,6 +517,19 @@ class DiscTests(unittest.TestCase):
                 with Image.open(os.path.join(self.out, "sheets", "mark.png")) as im:
                     self.assertEqual([im.getpixel(q) for q in ((3, 5), (200, 100))], [(9, 8, 7, 255)] * 2)
                     self.assertEqual(sum(a > 0 for a in im.getchannel("A").tobytes()), 2)
+
+    def test_the_gauge_of_saix_from_the_disc(self):
+        """org4 S1: the disc's mission calls the two entries 'gg_e' (DATA EH15_MS104.bar, both versions), the same sequences"""
+        p = os.path.join(self.kh2, pieces.BERSERK[0])
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        page = hudfix._disc_imgd(256, 128, 0x14, 7, bytes(256 * 128 // 2), bytes(64))
+        with open(p, "wb") as f:
+            f.write(hudfix.bar([(0x18, "gg_e", page), (0x19, "gg_e", hudfix.seqd(**hudfix.COMW))]))
+        r, lines = self.bake()
+        self.assertIsNotNone(r, lines)
+        self.assertNotIn("hud: Saix's gauge left out", " ".join(lines))
+        h = self.load()
+        self.assertEqual((h["sheets"]["berserk"]["w"], h["sheets"]["berserk"]["scale"], h["seqs"]["berserk"]["sheet"]), (256, 1, "berserk"), lines)
 
     def test_missing_file_is_one_line_skip(self):
         for rel in (pieces.DISC_FACE, pieces.DISC_FONT, pieces.SHEETS["camp"][0]):

@@ -193,6 +193,7 @@ end
 -- in (ours; KH2's camera is in the room from the start). The watch camera is tested as the others (KH2's mode 3, EXE case 3)
 local ROOM_EASE = 30 -- KH2 frames
 local Ring = include("kh2sora/core/ring.lua")
+local stand = {} -- the list of a room's bodies -> as Ring.eye_bodies wants it (KH2's mesh for the camera has them too: Xaldin's statues, D-BOSS-496)
 local function room(ply, n)
 	local ring = KH2Sora.BossRing and KH2Sora.BossRing(ply) or nil
 	if not (ring and ring.cam) then S.room = nil return end
@@ -209,9 +210,14 @@ local function room(ply, n)
 	local k = math.min(1, R.t / ROOM_EASE)
 	k = 1 - k * k * (3 - 2 * k)
 	R.ring, R.r = ring, ring.cam + math.max(0, R.from - ring.cam) * k
+	local list = R.wide and KH2Sora.ArenaBodies and KH2Sora.ArenaBodies(ring.ent) or nil
+	if list and stand.list ~= list then stand = { list = list, B = Ring.bodies(list) } end
+	R.bodies = list and stand.B or nil
+	R.mesh = nil
 	if not R.wide then return end
 	Ring.wear(ring)
 	R.k = ring.cams and 1 + (R.wide - 1) * k or nil
+	if R.k and R.k <= 1 and KH2Sora.ArenaMesh then R.mesh = Ring.meshes(KH2Sora.ArenaMesh(ring.ent, ring.shape)) end -- (while it closes in: the line)
 end
 
 -- KH2's own walls for the camera where the map has them (S.town: Twilight Town). EXE, for all of its cameras: a LINE from the look point to
@@ -268,8 +274,13 @@ local function makeCollide(margin)
 		if not R then return hit, at end
 		local gf, gt = toG(from), toG(hit and at or to)
 		local x, y, z
-		if R.k then x, y, z = Ring.eye_in(R.ring, R.ring.cams, R.k, gf.x, gf.y, gf.z, gt.x, gt.y, gt.z)
+		if R.mesh then x, y, z = Ring.eye_faces(R.ring, R.mesh, gf.x, gf.y, gf.z, gt.x, gt.y, gt.z)
+		elseif R.k then x, y, z = Ring.eye_in(R.ring, R.ring.cams, R.k, gf.x, gf.y, gf.z, gt.x, gt.y, gt.z)
 		else x, y, z = Ring.eye(R.ring, R.r, gf.x, gf.y, gf.z, gt.x, gt.y, gt.z) end
+		if R.bodies and not R.mesh then -- (KH2's own faces have them: D-BOSS-600)
+			local x2, y2, z2 = Ring.eye_bodies(R.ring, R.bodies, gf.x, gf.y, gf.z, x or gt.x, y or gt.y, z or gt.z)
+			if x2 then x, y, z = x2, y2, z2 end
+		end
 		if not x then return hit, at end
 		return true, toKH(Vector(x, y, z))
 	end
@@ -381,7 +392,8 @@ local function sampleInput(ply, pad, mdx, mdy)
 	S.lastFeet = feet
 	-- where he FACES (EXE: his direction, +0x60 / +0x68), not the way he moves: a roll's end goes back 1 cm (DATA A180), a hit
 	-- pushes him back, and the camera would begin to go round him. By his way only while Garry's Mod's movement has him (FaceYaw nil)
-	local face, vel = KH2Sora.FaceYaw and KH2Sora.FaceYaw(ply), ply:GetVelocity()
+	-- Held by a boss (FaceYaw nil, he has no speed) it stays as it was; but Saix's claymore lets him float by his stick, and KH2 asks for his direction there too (D-BOSS-609)
+	local face, vel = KH2Sora.FaceYaw and KH2Sora.FaceYaw(ply) or KH2Sora.BossFloatYaw and KH2Sora.BossFloatYaw(ply), ply:GetVelocity()
 	if face then S.face = MM.cam_yaw(face)
 	elseif vel:Length2DSqr() > 1 then S.face = MM.cam_yaw(math.deg(math.atan2(vel.y, vel.x))) end
 	local spotYaw = ply:GetNW2Float("kh2sora_camspot_yaw", 0)
@@ -500,6 +512,7 @@ local function update(ply)
 	if watch then lockOn, le = true, "watch" end -- (a target of its own for what follows)
 	room(ply, n)
 	if KH2Sora.BossCamReset and KH2Sora.BossCamReset() then S.camReset = true end -- (KH2: only the field camera asks for it, EXE)
+	if KH2Sora.BossCamWarp and KH2Sora.BossCamWarp() then S.camWarp = true; log("CAM warp by the boss") end -- (any mode, EXE)
 	if lockOn and (not S.lock or S.lockEnt ~= le) then
 		if not S.lock then
 			S.lock = LockCam.new()
@@ -531,11 +544,15 @@ local function update(ply)
 		local opts = {
 			p = watch and S.wp or S.lp, run = s.run, fovyDeg = FieldCam.fovy_deg(S.p), aspect = ScrW() / math.max(ScrH(), 1),
 			collide = S.lockCollide,
+			-- KH2 tests twice a frame (D-BOSS-505). Ours where it shows: a room with a low wall the eye may go over (Xaldin's, Saix's), or that has KH2's own faces (Xigbar's)
+			first = S.room and S.room.k and (S.room.mesh or S.room.ring.cams.over) and S.lockCollide or nil,
 		}
 		for i = 1, n do
 			if i == 2 then stick.mouse_dx, stick.reset = 0, false end
+			opts.warp, S.camWarp = S.camWarp, nil
 			local L = LockCam.step(S.lock, s.feet, tgt, stick, nil, opts)
 			S.cam.prevFovT = S.cam.fovT
+			if opts.warp then S.cam.fov, S.cur = S.cam.fovT, nil end
 			FieldCam.lens(S.cam, FieldCam.follow_k(s.run, S.p), S.p)
 			afterStep({ pos = L.view.pos, look = L.view.look, fov = S.cam.fov, roll = S.cam.roll, out = { eyeHit = L.out.eyeHit } }, true)
 			S.lockSteps = S.lockSteps + 1
@@ -557,7 +574,7 @@ local function update(ply)
 		log("CAM reset behind (shoulder off) face=%.1f", KH2Sora.DrawYaw and KH2Sora.DrawYaw(ply) or 0)
 	end
 	if S.camReset then
-		S.camReset, s.reset = nil, true
+		S.camReset, s.reset = nil, "cut"
 		if KH2Sora.DrawYaw then S.face = MM.cam_yaw(KH2Sora.DrawYaw(ply)); s.face_yaw = S.face end
 		log("CAM reset by the boss")
 	end
@@ -568,7 +585,10 @@ local function update(ply)
 			si.mouse_dx, si.mouse_dy, si.reset = 0, 0, false
 			s = si
 		end
-		afterStep(FieldCam.step(S.cam, si))
+		si.warp, S.camWarp = S.camWarp, nil
+		local r = FieldCam.step(S.cam, si)
+		if si.warp or si.reset == "cut" then S.cur = nil end -- (nothing is drawn between there and here)
+		afterStep(r)
 	end
 end
 

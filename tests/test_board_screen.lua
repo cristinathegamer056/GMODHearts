@@ -66,10 +66,12 @@ check.run("his name over his head goes up with a trick, not while he rolls", fun
 	check.eq(NameTag.board("board_grab") > NameTag.board("board_jump"), true)
 end)
 
-check.run("gen/board.lua is one of the tables a build can have", function()
-	local n = 0
-	for _, rel in ipairs(GenLoad.known_rels({})) do if rel == "kh2sora/gen/board.lua" then n = n + 1 end end
-	check.eq(n, 1)
+check.run("gen/board.lua and gen/gestures.lua are each one of the tables a build can have", function()
+	for _, k in ipairs({ "board", "gestures" }) do
+		local n = 0
+		for _, rel in ipairs(GenLoad.known_rels({})) do if rel == "kh2sora/gen/" .. k .. ".lua" then n = n + 1 end end
+		check.eq(n, 1, k)
+	end
 end)
 
 -- ---------------------------------------------------------------- the settings

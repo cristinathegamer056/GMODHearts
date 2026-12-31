@@ -10,9 +10,11 @@
 -- A full message of the largest op (hit: 182 bits) is 24 + 255 x 182 bits = 5805 bytes; GMod's limit is 64 KB.
 --
 -- A record is a table with named fields: { op, handle, t, and by op: id, x, y, z, ent, n, free, cue, prio, r, g, b, out, on }.
---   x, y, z: set_pos / start_pos / se = KH2 cm in ring space (y down); set_rot = radians; set_scale = factors.
+--   x, y, z: set_pos / start_pos / se = KH2 cm in ring space (y down); set_rot = radians; set_scale = factors; set_color = factors of red, green, blue and (w) alpha.
 --   hit (D-BOSS-46): what a struck fighter shows. id = the row's EffectOnHit (each client finds the element), ent = he, x, y, z = GMod units
 --     from his place, yaw = GMod's, 256 steps; the event = {"hit", effect, his handle, x, y, z, yaw deg | nil, off}; off = his invulnerable frames refused it
+--   hit_bg (D-BOSS-567): a shot of his met the map. id = the row's EffectOnHit, x, y, z = there, KH2 cm in ring space, rx, ry = the element's turn (256 steps a circle), floor or not;
+--     the event = {"hit_bg", effect, x, y, z, rx, ry (radians), floor}
 --   light (Data Axel plan Task 7): the map's colour r, g, b (a byte each, 128 = as it is) in n GFR; out = that light goes in n GFR. handle = which
 --     light (1, 2, ..), not an effect's. face: a picture script of his face, id = its number, on or off (handle 0)
 --   ent (bind_other): the other object's entity index, 0 = not known. n (fade): GFR. id: his PAX element id (se: sound id).
@@ -37,7 +39,7 @@ BossFxNet.LEFT = 60 -- GFR (ours)
 BossFxNet.MAX = 255 -- records in one message (UInt 8)
 BossFxNet.NAME = {
 	[0] = "start", "start_pos", "bind", "bind_other", "limit", "motion", "death", "set_pos", "set_rot", "set_scale",
-	"loop_end", "loop_end_kill", "kill", "fade", "unbind", "se", "voice", "hit", "light", "face",
+	"loop_end", "loop_end_kill", "kill", "fade", "unbind", "se", "voice", "hit", "light", "face", "set_color", "hit_bg",
 }
 BossFxNet.OP = {}
 for op = 0, #BossFxNet.NAME do BossFxNet.OP[BossFxNet.NAME[op]] = op end
@@ -48,9 +50,11 @@ local LAYOUT = {
 	start = { ID }, start_pos = { ID, X, Y, Z }, bind = { ID }, bind_other = { ID, { "ent", 16 } }, limit = { ID },
 	motion = { ID }, death = { ID },
 	set_pos = { X, Y, Z }, set_rot = { X, Y, Z }, set_scale = { X, Y, Z },
+	set_color = { X, Y, Z, { "w", "f" } },
 	loop_end = {}, loop_end_kill = {}, kill = {}, fade = { { "n", "f" }, { "free", "b" } }, unbind = {},
 	se = { { "id", 32 }, X, Y, Z }, voice = { { "cue", 16 }, { "prio", 8 } },
 	hit = { ID, { "ent", 16 }, X, Y, Z, { "yaw", 8 }, { "off", "b" } },
+	hit_bg = { ID, X, Y, Z, { "rx", 8 }, { "ry", 8 }, { "floor", "b" } },
 	light = { { "r", 8 }, { "g", 8 }, { "b", 8 }, { "n", "f" }, { "out", "b" } }, face = { { "id", 16 }, { "on", "b" } },
 }
 local PAYLOAD = {}
@@ -59,11 +63,12 @@ for name, l in pairs(LAYOUT) do PAYLOAD[BossFxNet.OP[name]] = l end
 -- BossObj's event names (core/bdxcall obj / world / battle, core/bossobj.lua) -> op name
 local KIND = {
 	fx = "start", fx_pos = "start_pos", fx_bind = "bind", fx_bind_other = "bind_other", fx_limit = "limit",
-	fx_motion = "motion", fx_death = "death", fx_set_pos = "set_pos", fx_set_rot = "set_rot", fx_set_scale = "set_scale",
+	fx_motion = "motion", fx_death = "death", fx_set_pos = "set_pos", fx_set_rot = "set_rot", fx_set_scale = "set_scale", fx_set_color = "set_color",
 	fx_loop_end = "loop_end", fx_loop_end_kill = "loop_end_kill", fx_kill = "kill", fx_fade = "fade", fx_unbind = "unbind",
-	se = "se", voice = "voice", hit = "hit", light = "light", face = "face",
+	se = "se", voice = "voice", hit = "hit", hit_bg = "hit_bg", light = "light", face = "face",
 }
 
+local function steps(a) return math.floor(a / (2 * math.pi) * 256 + 0.5) % 256 end
 function BossFxNet.record(e, t, fx0, ent_of)
 	local kind = KIND[e[1]]
 	if not kind then return nil end
@@ -80,6 +85,12 @@ function BossFxNet.record(e, t, fx0, ent_of)
 		if r.id < 1 or r.id > 255 then return nil end -- EffectOnHit 0: a hit that shows nothing
 		r.x, r.y, r.z, r.yaw = e[4], e[5], e[6], math.floor((e[7] or 0) % 360 * 256 / 360 + 0.5) % 256
 		r.off = e[8] == true
+		return r
+	end
+	if kind == "hit_bg" then
+		r.id = tonumber(e[2]) or 0
+		if r.id < 1 or r.id > 255 then return nil end
+		r.x, r.y, r.z, r.rx, r.ry, r.floor = e[3], e[4], e[5], steps(e[6]), steps(e[7]), e[8] == true
 		return r
 	end
 	if kind == "light" then
@@ -100,6 +111,8 @@ function BossFxNet.record(e, t, fx0, ent_of)
 	end
 	if kind == "start_pos" or kind == "set_pos" or kind == "set_rot" or kind == "set_scale" then
 		r.x, r.y, r.z = e[3], e[4], e[5]
+	elseif kind == "set_color" then
+		r.x, r.y, r.z, r.w = e[3], e[4], e[5], e[6]
 	elseif kind == "bind_other" then
 		r.ent = ent_of and ent_of(e[3]) or 0
 	elseif kind == "fade" then
@@ -110,7 +123,7 @@ end
 
 local STARTS, PUTS, ENDS = {}, {}, {}
 for op, name in pairs(BossFxNet.NAME) do
-	STARTS[op] = LAYOUT[name][1] == ID and name ~= "hit" or nil
+	STARTS[op] = LAYOUT[name][1] == ID and name ~= "hit" and name ~= "hit_bg" or nil
 	PUTS[op] = name:find("^set_") and true or name == "unbind" or nil
 	ENDS[op] = name:find("^loop_end") and true or name == "kill" or name == "fade" or nil
 end

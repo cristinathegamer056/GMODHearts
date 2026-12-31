@@ -257,7 +257,7 @@ check.run("unit_arg answers the spawn argument; a record with another handle is 
 end)
 
 check.run("every obj / sysobj / act call of Roxas is registered with a source tag", function()
-	check.eq(#BdxObj.DEFS, 98, "83 of Roxas + check_flag + obj_detach (plan 4 Task 4 fix 1) + hide, show, hide_shadow (his weapons) + Axel: disable_, reset_collision, add_hp, jump_direct, camera_start_global, texanm_start, _stop, sysobj_party + the Nobodies: obj_is_attach, pattern_reset")
+	check.eq(#BdxObj.DEFS, 109, "83 of Roxas + check_flag + obj_detach (plan 4 Task 4 fix 1) + hide, show, hide_shadow (his weapons) + Axel: disable_, reset_collision, add_hp, jump_direct, camera_start_global, texanm_start, _stop, sysobj_party + the Nobodies: obj_is_attach, pattern_reset + the four members: set_rot, enable_collision, hover, set_pos_trans, set_unit_arg, is_dead, is_sora + several bodies: obj_search_by_entry, _by_unit_arg, obj_get_entry_id, obj_count_entry")
 	for _, d in ipairs(BdxObj.DEFS) do
 		local r = BdxCall.get(d[1], d[2])
 		local name = BdxVM.CALLS[d[1]][d[2]].name
@@ -277,7 +277,9 @@ end)
 -- Task 0 item 4 (plan 3): two obj_hook threads at one entry get their own tags (step_all's result keys stay apart)
 check.run("obj_hook tags are serial", function()
 	local vm, o, ctx, L = setup()
+	-- two objects: each keeps its own (one object has one hook alone, the test below)
 	call(vm, ctx, "trap_obj_hook", { OBJ, L.cb2, 0 })
+	o.hook_th = nil -- (as another object's)
 	call(vm, ctx, "trap_obj_hook", { OBJ, L.cb2, 5 })
 	local n = #vm.threads
 	check.eq(vm.threads[n - 1].tag ~= vm.threads[n].tag, true, vm.threads[n].tag)
@@ -287,6 +289,21 @@ check.run("obj_hook tags are serial", function()
 	vm.max_ctx = vm.nctx - #vm.free -- full: refused quietly (one cap line from the VM)
 	call(vm, ctx, "trap_obj_hook", { OBJ, L.cb2, 0 })
 	check.eq(#vm.threads, n)
+end)
+
+-- org4 S: obj+0xD48 is one word; what stood there is ended before the new one goes in (EXE)
+check.run("obj_hook: the new hook of an object ends its old one; one that is refused leaves it alone", function()
+	local vm, o, ctx, L = setup()
+	local n0 = #vm.threads
+	call(vm, ctx, "trap_obj_hook", { OBJ, L.cb2, 0 })
+	local first = o.hook_th[2]
+	call(vm, ctx, "trap_obj_hook", { OBJ, L.cb2, 5 })
+	check.eq(first.pc, nil); check.eq(o.hook_th[2] ~= first, true)
+	BdxVM.step_all(vm, 100); check.eq(#vm.threads, n0 + 1)
+	vm.max_ctx = vm.nctx - #vm.free
+	local second = o.hook_th[2]
+	call(vm, ctx, "trap_obj_hook", { OBJ, L.cb2, 0 })
+	check.eq(o.hook_th[2], second); check.eq(second.pc ~= nil, true)
 end)
 
 -- Task 0 item 2: an act cannot start over the context cap: no error, the act stays as it was

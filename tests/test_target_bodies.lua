@@ -116,3 +116,80 @@ check.run("a Heartless: everybody's target, but not of who is held or in a boss'
 		check.eq(kinds(1), "mob boss"); check.eq(kinds(2), "boss boss"); check.eq(kinds(3), "")
 	end
 end)
+check.run("D-BOSS-548: only an aim at one of the four new bosses is marked for KH2's higher leap; not at an older boss, an NPC or a player", function()
+	for _, server in ipairs({ true, false }) do
+		for _, name in ipairs({ "saix", "xaldin", "xigbar", "larxene", "roxas", "axel", "sephiroth" }) do
+			local W, p = world(server)
+			local b = W:boss({ pos = { 60, 0, 0 } })
+			b.GetBossName = function() return name end; b.GetBodyBits = function() return 0 end
+			p[1].nw2.kh2sora_boss = b
+			W:tick()
+			local c = W.K.TargetCands(p[1], p[1].pos)[1]
+			check.eq(W.K.TargetAim(c, W.K.TargetSora(p[1].pos)).leap, name ~= "roxas" and name ~= "axel" and name ~= "sephiroth", name)
+		end
+		local W, p = world(server)
+		W:npc({ pos = { 60, 0, 0 } }); W:tick()
+		check.eq(W.K.TargetAim(W.K.TargetCands(p[1], p[1].pos)[1], W.K.TargetSora(p[1].pos)).leap, false, "an NPC")
+	end
+end)
+check.run("D-BOSS-547: who is held can aim at one of the four new bosses unless that one is attached to him; at an older boss not at all; the same on both sides", function()
+	for _, server in ipairs({ true, false }) do
+		for _, name in ipairs({ "saix", "xaldin", "xigbar", "larxene", "roxas", "axel", "sephiroth" }) do
+			local new = name == "saix" or name == "xaldin" or name == "xigbar" or name == "larxene"
+			local W, p = world(server)
+			local b = W:boss({ pos = { 60, 0, 0 } })
+			local bits = 0
+			b.GetBossName = function() return name end; b.GetBodyBits = function() return bits end
+			p[1].nw2.kh2sora_boss, p[2].nw2.kh2sora_boss = b, b
+			p[1].nw2.kh2sora_cap = 253
+			W:tick()
+			check.eq(#(W.K.TargetCands(p[1], p[1].pos)), new and 1 or 0, name .. ": held from afar")
+			check.eq(#(W.K.TargetCands(p[2], p[2].pos)), 1, name .. ": his friend")
+			bits = 32
+			check.eq(#(W.K.TargetCands(p[1], p[1].pos)), 0, name .. ": attached"); check.eq(#(W.K.TargetCands(p[2], p[2].pos)), 1, name)
+		end
+	end
+end)
+
+-- the whole mover, his real rows of tests/fixtures: one press of Attack on the floor under a boss whose middle is `up` cm high
+check.run("D-BOSS-548: the higher leap ends in no wall, no ceiling and not beyond the ring's edge, and comes down again; the older bosses: the leap as it was", function()
+	local fixture, cvars, U = require("fixtures.combat_ref"), {}, 1 / 2.54
+	for l in io.lines("addon/kh2sora/lua/autorun/kh2sora_init.lua") do local n, d = l:match('CreateConVar%("([%w_]+)", "([^"]*)"') if n then cvars[n] = tonumber(d) or d end end
+	local function leap(server, name, up, o)
+		o = o or {}
+		local c = {} for k, v in pairs(cvars) do c[k] = v end
+		local W = X.new({ server = server, cv = c, dt = X.f32(1 / 66), gen = { ["kh2sora/gen/combat.lua"] = { atkp = {}, ptya = fixture.ptya, motion = fixture.motion } } })
+		local p = W:player({ pos = { o.x or 0, 0, 0 } })
+		local b = W:boss({ pos = { (o.x or 0) + 100 * U, 0, up * U }, name = name })
+		p.nw2.kh2sora_boss = b
+		p:SetLockTarget(b) -- (KH2 too: rows of type 1 are for whom he has locked on to)
+		b.GetRingX, b.GetRingY, b.GetRingZ, b.GetRingR = function() return 0 end, function() return 0 end, function() return 0 end, function() return 700 end
+		W.boxes = o.boxes or {}
+		for _ = 1, 10 do W:cmd(p, {}); W:tick() end
+		local top, far, stuck = 0, 0, 0
+		for i = 1, 200 do
+			W:cmd(p, { keys = i < 4 and X.IN.ATTACK or 0 }); W:tick()
+			local q = p.pos
+			top, far = math.max(top, q.z), math.max(far, math.sqrt(q.x ^ 2 + q.y ^ 2))
+			local lo, hi = q + V(-16, -16, 0), q + V(16, 16, 72)
+			for _, w in ipairs(W.boxes) do if hi.x > w[1].x + 0.1 and lo.x < w[2].x - 0.1 and hi.y > w[1].y + 0.1 and lo.y < w[2].y - 0.1 and hi.z > w[1].z + 0.1 and lo.z < w[2].z - 0.1 then stuck = stuck + 1 end end
+		end
+		return top / U, far, stuck, p.pos.z
+	end
+	for _, server in ipairs({ true, false }) do
+		for _, up in ipairs({ 180, 200, 300 }) do
+			local old = leap(server, "axel", up)
+			for _, name in ipairs({ "saix", "xaldin", "xigbar", "larxene" }) do
+				local new, _, _, z = leap(server, name, up)
+				check.near(old, 117, 0.1, "Axel: the row's JumpMax alone"); check.eq(new > old + 80 and new < up + 130, true, name .. " " .. up .. ": " .. new); check.near(z, 0, 0.1, "on the floor again")
+			end
+		end
+		-- a ceiling 40 u over his head, a wall 20 u before him, the edge of the ring at his back foot's side
+		local top, _, stuck, z = leap(server, "xigbar", 300, { boxes = { { V(-900, -900, 112), V(900, 900, 200) } } })
+		check.eq(top * U <= 40.1, true, "under the ceiling: " .. top * U); check.eq(stuck, 0); check.near(z, 0, 0.1)
+		local _, far, stuck2, z2 = leap(server, "xigbar", 300, { boxes = { { V(36, -900, 0), V(60, 900, 900) } } })
+		check.eq(far <= 20.1, true, "before the wall: " .. far); check.eq(stuck2, 0); check.near(z2, 0, 0.1)
+		local t3, far3 = leap(server, "xigbar", 300, { x = 690 })
+		check.eq(far3 <= 700, true, "inside the ring: " .. far3); check.eq(t3 > 150, true)
+	end
+end)

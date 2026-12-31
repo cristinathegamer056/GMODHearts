@@ -388,3 +388,14 @@ check.run("an open list: a long name with a reason why it is grey is cut, so tha
 	end
 	draw.SimpleText, surface.SetFont, surface.GetTextSize, cvars.kh2sora_test_plainmenu = real, sf, gs, 0
 end)
+check.run("the gestures: chosen on his page, the menu goes; why not under the row; nothing is read while the host has them off", function()
+	local GM, LIST = require("kh2sora.core.gesturemenu"), require("kh2sora.core.gesture").LIST
+	local why, list = nil, LIST
+	K.GestureList, K.GestureWhy, K.GestureLast = function() return list end, function() return why end, function() return "hi" end
+	fresh(); open(); go("gesture"); S.paint(); S.clear(); press(PAD.circle); S.paint(); press(PAD.down); press(PAD.circle)
+	check.eq(ran[1], "kh2sora_gesture cheer"); check.eq(K.SetMenuOpen(), false)
+	why = "form"; fresh(); open(); go("gesture"); S.clear(); S.paint(); press(PAD.circle); check.eq(#ran, 0); check.eq(K.SetMenuEnv.gesture_no, GM.WHY.form); check.eq(K.SetMenuOpen(), true); why = nil
+	list = nil; fresh(); open(); go("gesture"); S.clear(); S.paint(); press(PAD.circle); check.eq(#ran, 0)
+	fresh(); cvars.kh2sora_feature_gestures = 0; K.GestureList = function() error("nothing is read while the host has it off") end; open(); S.paint()
+	K.GestureList, K.GestureWhy, K.GestureLast = nil, nil, nil; fresh(); open(); go("gesture"); S.paint()
+end)

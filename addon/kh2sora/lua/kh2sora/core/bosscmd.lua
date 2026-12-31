@@ -26,6 +26,13 @@
 --       searches / overrides every frame. GUESS (EXE, how long an override lasts, not read): an offer not
 --       renewed in the next frame goes (BossCmd.STALE frames).
 --       key: what goes on while it is offered (BossRun: his motion's start, the capture), for a late press
+--   BossCmd.offer(fight, who, cmd, BossCmd.ATTACK, nil, count)   a command in Attack's own row with its count (command_override's slot 0: EXE put it in place
+--       of the row whose icon is 1; DATA 03system cmd 1 Attack). why "count": none left, the row is Attack's again (ours: EXE dims only a command of Execute 3 at 0, and KH2's one
+--       script with a count does not ask at 0). It lives beside the others: its press takes nothing of theirs and theirs nothing of it. A late press does not count: it is there as long as
+--       the script says so, so what is gone was used up or lost
+--   BossCmd.offer(fight, who, cmd, 0, key, nil, ball)   ball = the attack of his that carries the command: its sign flies with it
+--   BossCmd.reaction(fight, who) -> { cmd, key, ball .. } | nil   what stands in his reaction slot now
+--   BossCmd.attack(fight, who) -> cmd, count   what stands in his Attack row (0, 0 = Attack)
 --   BossCmd.top(fight, who, ids[, key])   the four rows at once (command_override_top)
 --   BossCmd.take(fight, who, cmd, slot[, late, key]) -> ok, why   the fighter pressed it ("over" once HP is 0 or nobody is in, B8): ok only if exactly that command is offered
 --       to him in that slot now; why "out" | "none" (nothing there) | "cmd" (another command there) | "nothing" (a row
@@ -41,7 +48,7 @@
 --       LATE_MAX. An honest client never presses what is not on its screen (cl_bosshud.lua), so this limit is only for one that lies
 --   BossCmd.tick(fight)   once per KH2 frame, after the scripts ran: drops stale offers and every offer of an out fighter
 --   BossCmd.view(fight, who) -> rc, t1, t2, t3, t4   what his client shows (0 = nothing; t1..t4 all 0 = no override)
---   BossCmd.key(fight, who) -> string   the view as one string (the glue sends it when it changed)
+--   BossCmd.key(fight, who) -> string   the view as one string, and ",<cmd>x<count>" while Attack's row is taken (the glue sends it when it changed)
 --   BossCmd.hud_shows(o) -> bool   the boss HP bar (o = { feature, fighter = I was a fighter, in_fight = still in,
 --       state = the fight's "on" | ... }): fighters only (spec 4.4); a watcher never (an out fighter is a watcher)
 --   BossCmd.NAME[cmd]   the command's text where the bake has none (PUBLIC: KH2's English names; DATA sys.bar ids
@@ -92,6 +99,7 @@ end
 BossCmd.STALE = 1 -- frames an offer outlives its last renewal (GUESS, see the header)
 BossCmd.LATE_WAYS, BossCmd.LATE_SLACK, BossCmd.LATE_MAX = 3, 0.1, 0.7 -- pings, s, s (ours): 200 ms is the longest line that gets all of it
 BossCmd.RC = 0 -- the reaction slot
+BossCmd.ATTACK = 5 -- Attack's own row (KH2's slot 0)
 BossCmd.ROWS = 4 -- the command menu's top rows (EXE: four)
 BossCmd.NOTHING = { [104] = true } -- DATA 03system cmd 104: Execute 0
 -- the prompt on the target while a command is offered: groups of tt0field 'fiel' (DATA 03system cmd Mark: 675 = 5 -> EXE table EXE = 58; its going =
@@ -110,11 +118,41 @@ BossCmd.MARK = { [675] = { on = 58, off = 57, push = 77, button = 30, curve = tr
 	[300] = { on = 54, off = 53, curve = true }, [427] = { on = 54, off = 53, curve = true }, -- (Mark 3 both: DATA cmd)
 	-- Mark 7 and 8 (DATA cmd; EXE [7] = 62, [8] = 64; EXE: 62 has "PUSH!" 79, 64 has 80, both the button)
 	[36] = { on = 64, off = 63, push = 80, button = 30, curve = true }, [480] = { on = 62, off = 61, push = 79, button = 30, curve = true },
-	[285] = { on = 62, off = 61, push = 79, button = 30, curve = true }, [34] = { on = 52, off = 51, curve = true }, [69] = { on = 52, off = 51, curve = true }, [331] = { on = 52, off = 51, curve = true } }
+	[285] = { on = 62, off = 61, push = 79, button = 30, curve = true }, [34] = { on = 52, off = 51, curve = true }, [69] = { on = 52, off = 51, curve = true }, [331] = { on = 52, off = 51, curve = true },
+	-- Saix's, Xaldin's, Xigbar's and Larxene's (DATA 03system cmd Mark; EXE [6] = 60; EXE: 60 has "PUSH!" 78). Jump (647) stands in Attack's row: no sign
+	[493] = { on = 58, off = 57, push = 77, button = 30, curve = true }, [658] = { on = 60, off = 59, push = 78, button = 30, curve = true },
+	[659] = { on = 62, off = 61, push = 79, button = 30, curve = true }, [649] = { on = 52, off = 51, curve = true }, [682] = { on = 56, off = 55, curve = true },
+	[491] = { on = 64, off = 63, push = 80, button = 30, curve = true }, [492] = { on = 54, off = 53, curve = true },
+	[597] = { on = 62, off = 61, push = 79, button = 30, curve = true }, [598] = { on = 62, off = 61, push = 79, button = 30, curve = true } }
 BossCmd.GOES_ON = 427 -- Rising Sun's next dive: offered also when its first enemy is gone
 -- at: the sign's place, cm to his left, up, ahead: KH2 puts it on the type 3 collision row of the command's own group (EXE,
 -- EXE). Only group 21 has one (DATA B_EX110_LV99.mdlx row 38: 666, -430, -150, ph 120), and Sora is there by then (FOOTAGE,
 -- 57.68 s); else his lock-on part, group 0
+-- So Learn's sign is on Xaldin, not on the lance that is near (DATA B_EX130_LV99.mdlx: one type 3 row). A command on a ball that flies: on the ball (EXE). On
+-- another body than the one that leads, or on a ball, the server says where (BossRun.sign_at, net "kh2sora_boss_mark"):
+--   BossCmd.mark_push(list, t, whose, x, y, z)   one place of it, at server time t; whose = a number that is another one for another body or ball
+--   BossCmd.mark_at(list, t) -> x, y, z | nil   where it is drawn at t: between two places of the same one; nil: nothing heard of it for MARK_OLD s
+BossCmd.MARK_OLD, BossCmd.MARK_KEEP = 0.5, 32 -- s, places (ours)
+function BossCmd.mark_push(l, t, whose, x, y, z)
+	local n = #l
+	if n > 0 and t <= l[n].t then return end -- (they may overtake each other)
+	if n >= BossCmd.MARK_KEEP then table.remove(l, 1) end
+	l[#l + 1] = { t = t, whose = whose, x, y, z }
+end
+function BossCmd.mark_at(l, t)
+	local n = #l
+	if n == 0 or t - l[n].t > BossCmd.MARK_OLD then return nil end
+	local i = n
+	while i > 1 and l[i].t > t do i = i - 1 end
+	local a, b = l[i], l[i + 1]
+	if l[n].whose ~= a.whose then -- (it has gone over to another one: there at once)
+		repeat i = i + 1 until l[i].whose == l[n].whose
+		a, b = l[i], nil
+	end
+	local k = b and b.whose == a.whose and math.max(0, math.min((t - a.t) / (b.t - a.t), 1)) or 0
+	if k == 0 then return a[1], a[2], a[3] end
+	return a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k
+end
 -- "COMBO!" over the row: 03system cmd Flags bit 3 (EXE); of the bosses' commands only Clear Light has it (DATA)
 function BossCmd.combo(row) return row ~= nil and row.flags ~= nil and math.floor(row.flags / 8) % 2 == 1 end
 BossCmd.LIT = 1.03 -- s a used command stays in the slot (PUBLIC: measured twice, +-0.03; KH2's rule not traced)
@@ -122,11 +160,14 @@ BossCmd.LIT_OF = { [444] = 1.23, [443] = 3.2 } -- those that stay longer (FOOTAG
 -- .. and one that stays while Sora is in these motions of the boss's file, then goes with them, whatever time that is. Block: 252 waits for the blow, 253 stops it (FOOTAGE: five times,
 -- 82 to 84 GFR after the blow; DATA N_HB630.mset 253: 80)
 -- Duel Stance: while the duel waits (252); The End pressed (253): gone at once; not pressed: LIT_AFTER s more, past the blow (FOOTAGE W53: 47.42 to 49.03 s)
-BossCmd.LIT_HELD = { [664] = { [252] = true, [253] = true }, [301] = { [252] = true } }
+BossCmd.LIT_HELD = { [664] = { [252] = true, [253] = true }, [301] = { [252] = true }, [682] = { [252] = true }, -- (Merge: the whole hold, gone with the cut back: FOOTAGE Data Larxene, 213.9 to 219.2 s)
+	[493] = { [252] = true }, [658] = { [253] = true }, [659] = { [254] = true } } -- (Saix's claymore: each until the next one or the end of the hold: FOOTAGE Data Saix, 440 to 444.8 s)
 BossCmd.LIT_AFTER = { [301] = 1.6 }
 BossCmd.NAME = { [672] = "The End", [675] = "Reversal", [104] = "?", -- PUBLIC (header)
 	[444] = "Burst Frontier", [490] = "Overtaker", [443] = "Clear Light", -- Axel's, PUBLIC
 	[664] = "Block", -- Sephiroth's, PUBLIC
+	[649] = "Learn", [647] = "Jump", [493] = "Berserk", [658] = "Eclipse", [659] = "Magna Storm", [682] = "Merge", -- Xaldin's, Saix's, Larxene's (PUBLIC; DATA cmd MessageId in msg/us/sys.bar)
+	[491] = "Break", [492] = "Warp Snipe", [597] = "Warp Snipe", [598] = "Warp Snipe", -- Xigbar's, the same
 	-- Large Body, Hook Bat, Rapid Thruster, Samurai: those that follow another command have no row of their own on the enemy (PUBLIC; DATA msg/us/sys.bar 1182 .. 1184 for 35 to 37)
 	[35] = "Guard", [36] = "Kickback", [37] = "Full Swing", [480] = "Full Swing", [105] = "Bat Cry", [676] = "Bat Cry", [269] = "Speed Trap", [285] = "Aero Blade",
 	[301] = "Duel Stance", [302] = "The End" }
@@ -157,7 +198,7 @@ end
 
 -- an offer that is over, kept for a press that is still on its way
 local function over(s, who, slot, e)
-	if BossCmd.NOTHING[e.cmd] then return end
+	if BossCmd.NOTHING[e.cmd] or slot == BossCmd.ATTACK then return end
 	local p = s.past[who]
 	if not p then p = {}; s.past[who] = p end
 	p[slot] = e
@@ -167,15 +208,16 @@ function BossCmd.late_frames(ping)
 	return math.min(BossCmd.LATE_WAYS * math.max(ping, 0) + BossCmd.LATE_SLACK, BossCmd.LATE_MAX) * BossCmd.GFR_PER_SECOND
 end
 
-function BossCmd.offer(fight, who, cmd, slot, key)
+function BossCmd.offer(fight, who, cmd, slot, key, count, ball)
 	if not (who and BossFight.is_in(fight, who)) then return false, "out" end
 	if not cmd or cmd <= 0 then return false, "cmd" end
 	slot = slot or BossCmd.RC
-	if slot < 0 or slot > BossCmd.ROWS then return false, "slot" end
+	if slot < 0 or slot > BossCmd.ATTACK then return false, "slot" end
+	if slot == BossCmd.ATTACK and (count or 0) <= 0 then return false, "count" end
 	local s = state(fight)
 	local m = mine(s, who)
 	if m[slot] and m[slot].cmd ~= cmd then over(s, who, slot, m[slot]) end
-	m[slot] = { cmd = cmd, frame = s.frame, key = key }
+	m[slot] = { cmd = cmd, frame = s.frame, key = key, count = count, ball = ball }
 	return true
 end
 
@@ -205,8 +247,27 @@ function BossCmd.take(fight, who, cmd, slot, late, key, veto)
 	if BossCmd.NOTHING[cmd] then return false, "nothing" end
 	local no = veto and veto()
 	if no then return false, no end
-	s.by[who], s.past[who] = nil, nil
+	if slot == BossCmd.ATTACK then m[slot] = nil
+	else s.by[who], s.past[who] = m and m[BossCmd.ATTACK] and { [BossCmd.ATTACK] = m[BossCmd.ATTACK] } or nil, nil end
 	return true, math.max(by, 0)
+end
+
+-- the key of the offer that a press of cmd is for: what is on his screen, else the one that went last | nil (whose it is: core/bosskin.lua)
+local function entry(fight, who, cmd, slot) -- the offer that a press answers, a late one too
+	local s = state(fight)
+	slot = slot or BossCmd.RC
+	local e = s.by[who] and s.by[who][slot]
+	if not (live(s, e) and e.cmd == cmd) then e = s.past[who] and s.past[who][slot] end
+	return e and e.cmd == cmd and e or nil
+end
+function BossCmd.key_of(fight, who, cmd, slot)
+	local e = entry(fight, who, cmd, slot)
+	return e and e.key or nil
+end
+-- the attack it was offered on (core/bossrun.lua offer_ball) | nil: his body
+function BossCmd.ball_of(fight, who, cmd, slot)
+	local e = entry(fight, who, cmd, slot)
+	return e and e.ball or nil
 end
 
 function BossCmd.tick(fight)
@@ -218,7 +279,7 @@ function BossCmd.tick(fight)
 			s.by[who] = nil
 		else
 			local any = false
-			for slot = 0, BossCmd.ROWS do
+			for slot = 0, BossCmd.ATTACK do
 				if m[slot] and not live(s, m[slot]) then over(s, who, slot, m[slot]); m[slot] = nil end
 				if m[slot] then any = true end
 			end
@@ -237,8 +298,22 @@ function BossCmd.view(fight, who)
 	return c(0), t1, t2, t3, t4
 end
 
+function BossCmd.reaction(fight, who)
+	local s = state(fight)
+	local e = who and BossFight.is_in(fight, who) and s.by[who] and s.by[who][BossCmd.RC] or nil
+	return live(s, e) and e or nil
+end
+
+function BossCmd.attack(fight, who)
+	local s = state(fight)
+	local e = who and BossFight.is_in(fight, who) and s.by[who] and s.by[who][BossCmd.ATTACK]
+	if not live(s, e or nil) then return 0, 0 end
+	return e.cmd, e.count
+end
+
 function BossCmd.key(fight, who)
-	return table.concat({ BossCmd.view(fight, who) }, ",")
+	local cmd, n = BossCmd.attack(fight, who)
+	return table.concat({ BossCmd.view(fight, who) }, ",") .. (cmd ~= 0 and "," .. cmd .. "x" .. n or "")
 end
 
 function BossCmd.hud_shows(o)
@@ -253,7 +328,7 @@ function BossCmd.hold_sync(book, holds)
 	for id, h in pairs(holds) do
 		if h.slot and h.slot > 0 and book[id] ~= hold_key(h) then
 			book[id] = hold_key(h)
-			out[#out + 1] = { id = id, slot = h.slot, n = h.n or 0, t = h.t or 0, len = h.len or 0 }
+			out[#out + 1] = { id = id, slot = h.slot, n = h.n or 0, t = h.t or 0, len = h.len or 0, of = h.of }
 		end
 	end
 	for id in pairs(book) do
@@ -379,6 +454,26 @@ function BossCmd.free_spot(px, py, rp, blockers, yaw)
 		if not moved then break end
 	end
 	return px, py
+end
+---   BossCmd.free_in(px, py, rp, blockers, yaw, keep) -> x, y   the same, but he stays where his room lets him be (D-BOSS-686): keep(x, y) -> the nearest such place. Pushed into the wall he
+---     goes along it, to the side he is on already; shut in on all sides: the wall counts, not the others
+BossCmd.IN_PASSES, BossCmd.IN_STEP = 40, 1 -- (ours) times, u along the wall each time
+function BossCmd.free_in(px, py, rp, blockers, yaw, keep)
+	local x, y = BossCmd.free_spot(px, py, rp, blockers, yaw)
+	local kx, ky = keep(x, y)
+	local side
+	for _ = 1, BossCmd.IN_PASSES do
+		local wx, wy = x - kx, y - ky -- (into the wall)
+		local l = math.sqrt(wx * wx + wy * wy)
+		if l < 1e-6 then return kx, ky end
+		local tx, ty = -wy / l, wx / l
+		side = side or ((kx - px) * tx + (ky - py) * ty < 0 and -1 or 1)
+		x, y = BossCmd.free_spot(kx, ky, rp, blockers, yaw)
+		if math.abs(x - kx) + math.abs(y - ky) < 1e-3 then return kx, ky end -- (out of all of them)
+		x, y = BossCmd.free_spot(kx + tx * side * BossCmd.IN_STEP, ky + ty * side * BossCmd.IN_STEP, rp, blockers, yaw)
+		kx, ky = keep(x, y)
+	end
+	return kx, ky
 end
 function BossCmd.release_spot(px, py, bx, by, rp, rb, yaw)
 	local need = rp + rb + BossCmd.RELEASE_GAP

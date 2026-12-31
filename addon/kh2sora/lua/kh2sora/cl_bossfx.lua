@@ -126,6 +126,13 @@ local function index()
 				more[name .. "_" .. hand] = { pack = d.pack, el = el, tail = of("kbtail"), ribbon = of("kbribbon"), hit = of("kbhit") }
 			end
 		end
+		for name, d in pairs(idx and type(idx.boss) == "table" and idx.boss or {}) do -- what his script makes: a set like his, in his pack
+			for k, set in pairs(type(d.kin) == "table" and d.kin or {}) do
+				local own = { pack = d.pack }
+				for key, v in pairs(set) do own[key] = v end
+				more[name .. "_" .. k] = own
+			end
+		end
 		for n, d in pairs(more) do idx.boss[n] = d end
 	end
 	return idx or nil
@@ -201,15 +208,16 @@ end
 
 -- ---------------------------------------------------------------- one boss
 -- all a boss's effects are to be decoded
+local function packs_of(n, set) return type(idx.pack_of) == "table" and idx.pack_of[n] or set.pack end -- (D-BOSS-604: the cubes of the four are one element, in a pack of its own)
 local function wanted(fx, gen, set)
 	local ids, tails = {}, {}
 	for id, n in pairs(set.el) do
-		packOf[n] = set.pack
+		packOf[n] = packs_of(n, set)
 		ids[#ids + 1] = id
 	end
 	table.sort(ids)
 	for id, n in pairs(set.tail or {}) do
-		packOf[n] = set.pack
+		packOf[n] = packs_of(n, set)
 		tails[id] = { name = n, at = tonumber(string.match(n, "~(%d+)$")) or 0 }
 	end
 	-- the ones only his motions start: how early in one (GFR)
@@ -228,6 +236,11 @@ local function wanted(fx, gen, set)
 		Load.add(store, set.el[id], 0, (from[id] or 0) >= NOTICE)
 		local tl = tails[id]
 		if tl then Load.add(store, tl.name, tl.at) end
+		local bn = (set.born or {})[id]
+		if bn then
+			packOf[bn[1]] = set.pack
+			Load.add(store, bn[1], 0)
+		end
 	end
 end
 -- .. before he is there: the one this player has fought last (cl_fxready.lua boss), once until they are forgotten
@@ -272,11 +285,11 @@ local function setup(ent)
 	end
 	S = { q = Play.new(BOSS_CAP, BossGen.FEW[name], BossGen.lasting(name)), el = fx.el, names = set.el, tails = {}, ribbons = type(set.ribbon) == "table" and set.ribbon or {}, name = name, pre = tostring(set.pack) .. ".", index = ent:EntIndex(), cut = 0,
 		cap = type(set.cap) == "table" and set.cap or {}, layer = type(set.layer) == "table" and set.layer or nil }
-	S.motions, S.sets = gen.motions, gen.motion_sets
+	S.motions, S.sets, S.leaves = gen.motions, gen.motion_sets, gen.leave ~= nil
 	S.floor = BossGen.FLOOR[name] and BossGen.FLOOR[name].loops
 	local ids = {}
 	for id, n in pairs(set.el) do
-		packOf[n] = set.pack
+		packOf[n] = packs_of(n, set)
 		ids[#ids + 1] = id
 	end
 	table.sort(ids)
@@ -290,8 +303,14 @@ local function setup(ent)
 	end
 	if #none > 0 then once("elements " .. name, "FX boss no element boss=%s ids=%s", name, table.concat(none, ",")) end
 	for id, n in pairs(set.tail or {}) do
-		packOf[n] = set.pack
+		packOf[n] = packs_of(n, set)
 		S.tails[id] = { name = n, at = tonumber(string.match(n, "~(%d+)$")) or 0 }
+	end
+	S.born, S.turn = {}, type(set.turn) == "table" and set.turn or {}
+	for id, bn in pairs(set.born or {}) do -- (ended in the frame they start in)
+		packOf[bn[1]] = set.pack
+		S.born[id], S.q.born = { name = bn[1], at = 0 }, S.q.born or {}
+		S.q.born[id] = bn[2]
 	end
 	wanted(fx, gen, set)
 	per[ent] = S
@@ -331,7 +350,8 @@ local function death(q, inst, t)
 	if o.inst.over or o.inst.fade then return end
 	Play.step(o.inst.left or o.q, { op = BossFxNet.OP.fade, handle = o.inst.handle, n = Play.DEAD_FADE, t = t })
 end
-local heldBone, boneOf -- below
+local heldBone, boneOf, ringOf -- below
+local ringNow = {} -- used again
 local function apply(ent, S, rec)
 	-- (se / voice records, and the elements' own sounds: cl_bosssnd.lua, which keeps its own list)
 	local inst, what, old = Play.step(S.q, rec, S.el)
@@ -349,13 +369,26 @@ local function apply(ent, S, rec)
 		if ent.kh2sora_mob and inst.id == Play.DEATH and inst.tied then death(S.q, inst, rec.t) end
 		if KH2Sora.Smear and not S.who and (ent == LocalPlayer() or not ent:IsPlayer()) then -- his own passes over the picture, or those on the Sora he holds: his screen only
 			local free = Play.on_view(inst.row) and not inst.tied -- the heat over his burning floor: before the camera, for who is in the ring
-			KH2Sora.Smear(S.pre .. inst.id, UnPredictedCurTime() - (KH2Sora.BossDrawnTime() - inst.t0), function()
+			inst.glass = KH2Sora.Smear(S.pre .. inst.id, UnPredictedCurTime() - (KH2Sora.BossDrawnTime() - inst.t0), function()
 				if not IsValid(ent) or ent:IsDormant() then return nil end
 				if free then return eyeIn(ent) end
 				for _, l in ipairs(S.q.live) do
-					if l == inst then return (S.bone_of or boneOf)(ent, inst, KH2Sora.BossDrawnTime()) end
+					if l == inst then
+						local t = KH2Sora.BossDrawnTime()
+						if free or not (inst.glass and inst.glass.e.m) then return (S.bone_of or boneOf)(ent, inst, t) end
+						-- pieces of glass: where the element's own light stands, its offset too, not where the bone has gone since (D-BOSS-566)
+						if Play.wants_bone(inst, t, S.q.scene) then
+							local pos, basis = (S.bone_of or boneOf)(ent, inst, t)
+							if pos then Play.stand(inst, pos, basis) end
+						end
+						local x, y, z = Ring.of(ent)
+						ringNow.x, ringNow.y, ringNow.z = x, y, z
+						local pos, basis = Play.place(inst, x and ringNow or nil)
+						return pos, basis
+					end
 				end
 			end, free and inst.row.loop and function() return IsValid(ent) and not inst.over end or nil)
+			if inst.glass then inst.glass.hosted, inst.glass.born = true, inst.t0 end -- its glass is drawn among its own pictures
 		end
 		local n = S.names[inst.id]
 		if not n and not S.ribbons[inst.id] then once("element " .. S.name .. inst.id, "FX boss no element boss=%s ids=%d", S.name, inst.id) end
@@ -422,6 +455,7 @@ local function feathers(ent, S, t)
 	local id, t0 = KH2Sora.BossMoodFeathers(ent, t, S.q.scene)
 	if id then apply(ent, S, { op = BossFxNet.OP.bind, handle = FEATHERS, id = id, t = t0 }) end
 end
+local FAREWELL = need("kh2sora/core/bossfinish.lua").END / 60 -- s after the last blow: his farewell begins (D-BOSS-604)
 local function advance(ent, S, t)
 	if ent.kh2sora_mob then -- it stands still for a Samurai's duel (sv_mobrc.lua): so do its effects
 		local dt = t - (S.lastT or t)
@@ -442,6 +476,7 @@ local function advance(ent, S, t)
 		local p = x and IsValid(me) and me:GetPos()
 		gone(ent, S, Play.few(S.q, p and (y - p.y) * Units.KHCM_PER_UNIT or 0, p and (p.x - x) * Units.KHCM_PER_UNIT or 0))
 	end
+	if S.leaves and type(S.q.scene) == "number" and t >= S.q.scene + FAREWELL then Play.anew(S.q, S.q.scene + FAREWELL) end -- (D-BOSS-651)
 	floorFx(ent, S, t)
 	feathers(ent, S, t)
 	Play.sweep(S.q, t)
@@ -467,8 +502,12 @@ end
 local function holdOf(ply)
 	local h = KH2Sora.BossHold(ply)
 	local S = h and h.boss and IsValid(h.boss) and h.boss.kh2sora_boss and setup(h.boss) or nil
-	if not S or h.seq ~= BossCmd.hold_seq(S.name, h.slot) then return nil, nil, h end
-	return h.boss, S, h
+	if not S then return nil, nil, h end
+	if h.seq == BossCmd.hold_seq(S.name, h.slot) then return h.boss, S, h end
+	for ent, o in pairs(per) do -- another body of his holds him, in that one's motions
+		if o and IsValid(ent) and ent.GetBodyNo and ent:GetBodyNo() > 0 and h.seq == BossCmd.hold_seq(o.name, h.slot) then return ent, o, h end
+	end
+	return nil, nil, h
 end
 
 -- his next motion starts at t: the effects tied to the last one end as KH2 ends them
@@ -557,10 +596,24 @@ local function parryDue(t)
 	end
 end
 local BODY = 0x20000
+local TURN = 2 * math.pi / 256
 local function hitElements(ent, recs)
 	local map, out = nil, nil
 	for i, rec in ipairs(recs) do
-		if rec.op == BossFxNet.OP.hit then
+		if rec.op == BossFxNet.OP.hit_bg then -- (D-BOSS-567) his shot met the map: what his file has for a floor or a wall, at that place
+			local ix = index()
+			local set = ix and type(ix.boss) == "table" and ix.boss[ent:GetBossName()]
+			local ids = set and (rec.floor and set.hit_floor or not rec.floor and set.hit_wall)
+			local id = type(ids) == "table" and ids[rec.id]
+			if not out then
+				out = {}
+				for k = 1, i - 1 do out[k] = recs[k] end
+			end
+			if id then
+				hitN = hitN % 65536 + 1
+				out[#out + 1] = { op = BossFxNet.OP.start_pos, handle = -hitN, id = id, x = rec.x, y = rec.y, z = rec.z, rx = rec.rx * TURN, ry = rec.ry * TURN, t = rec.t }
+			end
+		elseif rec.op == BossFxNet.OP.hit then
 			if map == nil then
 				local ix = index()
 				local set = ix and type(ix.boss) == "table" and ix.boss[ent:GetBossName()]
@@ -726,15 +779,12 @@ local function rootOf(who) -- place, axes of a player or another object as drawn
 	local sora = who:IsPlayer() and KH2Sora.IsSora(who) and KH2Sora.DrawYaw
 	return KH2Sora.FX.place(who), FxBind.root(sora and sora(who) or who:GetAngles().y)
 end
--- the camera's axes as a tied element's recording has them, (x, -y, -z) of KH2's (EXE: x = right, y = down, z = ahead;
--- its up vector is (0, -1, 0))
-local function viewBasis()
+local function viewBasis(row)
 	local ang = EyeAngles()
-	local f = ang:Forward()
-	return { x = ang:Right(), y = ang:Up(), z = { x = -f.x, y = -f.y, z = -f.z } }
+	return Play.view_axes(row, ang:Right(), ang:Up(), ang:Forward())
 end
 function heldBone(ply, inst) -- a bone of the body drawn (cl_fx.lua: a Drive form's too), else his place
-	if Play.on_view(inst.row) then return EyePos(), viewBasis() end
+	if Play.on_view(inst.row) then return EyePos(), viewBasis(inst.row) end
 	local b = FxDrive.bone_name(inst.row.bone)
 	local p, basis
 	if b then p, basis = KH2Sora.FX.bone_at(ply, b, true) end
@@ -743,9 +793,24 @@ function heldBone(ply, inst) -- a bone of the body drawn (cl_fx.lua: a Drive for
 	return p or at, root
 end
 
-local BODY_BONE, BODY_UP = 0x4001, Units.khcm_to_u(Params.cureRingUp.value) -- his middle, the turn is his place's (EXE)
+-- a struck one's middle by the bone word, the turn is his place's (EXE): DATA P_EX100.mdlx collision rows of type 1 and 9, 85 and 105 over his root
+local BODY_UP = { [0x4001] = Units.khcm_to_u(Params.cureRingUp.value), [0x4009] = Units.khcm_to_u(Params.soraMiddleUp.value) }
 -- KH2's bone of an instance as drawn this frame -> place, the recording's axes there (cl_fx.lua bone_basis) | nil
-function boneOf(ent, inst, t)
+local function scoped(ent) return KH2Sora.XigbarOnView ~= nil and KH2Sora.XigbarOnView(ent) end -- (this screen is the one through his scope: what hangs on the camera there hangs on this one)
+-- .. or the one of whom he holds, for what is tied to one of his bodies (DATA: only Larxene's rays at the end of Merge, 55; all bodies of a fight have the same ring)
+local function onMine(ent, inst)
+	if scoped(ent) then return true end
+	local me = LocalPlayer()
+	local h = inst.row.bound and not ent:IsPlayer() and IsValid(me) and KH2Sora.BossHold and KH2Sora.BossHold(me) or nil
+	local b = h and h.boss
+	if not IsValid(b) then return false end
+	if b == ent then return true end
+	local x, y, z = Ring.of(b)
+	local x2, y2, z2 = Ring.of(ent)
+	return x ~= nil and x == x2 and y == y2 and z == z2
+end
+function boneOf(ent, inst, t, into) -- into: { x, y, z } to be filled again, no Vector (his effects stand anew every drawn frame; core/bossfxplay.lua stand copies it)
+	if Play.on_view(inst.row) and onMine(ent, inst) then return EyePos(), viewBasis(inst.row) end
 	local who = ent
 	if inst.other then who = Entity(inst.other) end
 	if who ~= ent then
@@ -759,21 +824,23 @@ function boneOf(ent, inst, t)
 			local p, basis = KH2Sora.FX.bone_at(who, b, true)
 			if p then return p, basis or root end
 		end
-		if b or inst.row.bone == BODY_BONE then at = Vector(at.x, at.y, at.z + BODY_UP) end
+		local up = BODY_UP[inst.row.bone] or b and BODY_UP[0x4001]
+		if up then at = Vector(at.x, at.y, at.z + up) end
 		return at, root
 	end
 	local b = FxDrive.bone_name(inst.row.bone)
 	local m = b and b:sub(1, 1) == "b" and KH2Sora.BossBone(ent, b)
 	if m then
 		inst.axes = inst.axes or { x = {}, y = {}, z = {} }
-		return m:GetTranslation(), KH2Sora.FX.bone_basis(m, nil, inst.axes)
+		if into then into.x, into.y, into.z = m:GetField(1, 4), m:GetField(2, 4), m:GetField(3, 4) end
+		return into or m:GetTranslation(), KH2Sora.FX.bone_basis(m, nil, inst.axes)
 	end
 	if b and debug() then once("bone " .. b, "FX boss no bone %s: at his origin", b) end
 	local pos, yaw = KH2Sora.BossPlace(ent, Play.stood(inst, t)) -- (a real bone's old place is not known; DATA: his start-only ones are all on 0x4000)
 	return pos, FxBind.root(yaw)
 end
 
-local function ringOf(ent)
+function ringOf(ent)
 	local x, y, z = Ring.of(ent)
 	return x and Vector(x, y, z) or nil
 end
@@ -804,7 +871,7 @@ local function ribbon(ent, S, inst, t, seen, row)
 		d = {}
 		bands[nBands] = d
 	end
-	d.row, d.v = row, BossRibbon.quads(inst.band, color, alpha)
+	d.row, d.v, d.at = row, BossRibbon.quads(inst.band, color, alpha), inst.ends[1]
 end
 
 -- a view that is not the screen's own: what hangs on the camera is not in it. Only targets known for that (as cl_parts.lua waterPass)
@@ -897,21 +964,22 @@ local function inSight(at)
 end
 
 -- t = the drawn time
+local BONE = {}
 local function show(ent, S, inst, t, seen, ring)
 	local row = S.ribbons[inst.id]
 	if row then ribbon(ent, S, inst, t, seen, row) end
 	local name = S.names[inst.id] -- (an effect of more than its ribbon has a recording too: the Dancer's 4, 5, 6)
 	local scene = S.q.scene
 	if not name then return end -- (no name: the recording has no picture of it)
-	if Play.on_view(inst.row) and (ent ~= LocalPlayer() or otherView()) then return end -- the held player's camera is not this one
+	if Play.on_view(inst.row) and (ent ~= LocalPlayer() and not onMine(ent, inst) or otherView()) then return end -- the held player's camera is not this one
 	if inst.other then seen = not hidden(ent, inst) end
 	if Play.wants_bone(inst, t, scene) then
 		if not seen then return end
-		local pos, basis = (S.bone_of or boneOf)(ent, inst, t)
+		local pos, basis = (S.bone_of or boneOf)(ent, inst, t, BONE)
 		if pos then Play.stand(inst, pos, basis) end
 	end
 	-- how long its recordings are; what there is of them may be less yet (core/bossfxload.lua)
-	local now, tl, n = CurTime(), S.tails[inst.id], Load.count(store, name)
+	local now, tl, n = CurTime(), inst.born and S.born and S.born[inst.id] or S.tails[inst.id], Load.count(store, name)
 	if inst.ended and tl and Load.get(store, tl.name) ~= false then
 		tl.frames = Load.count(store, tl.name)
 		if not tl.frames then Load.use(store, tl.name, tl.at, now) end
@@ -919,7 +987,7 @@ local function show(ent, S, inst, t, seen, ring)
 		tl = nil
 		if not n then Load.use(store, name, 0, now) end
 	end
-	local which, frame, alpha = Play.picture(inst, t, scene, n or 0, tl and tl.frames and tl or nil)
+	local which, frame, alpha = Play.picture(inst, t, scene, n or 0, tl and tl.frames and tl or nil, S.turn and S.turn[inst.id])
 	if not which then return end
 	if which == "tail" then name = tl.name end
 	Load.use(store, name, frame, now)
@@ -945,18 +1013,73 @@ local function show(ent, S, inst, t, seen, ring)
 		d = fxp.live[#fxp.live]
 		inst.drawn = d
 	end
-	d.e, d.pos, d.basis, d.scale = E, pos, basis, scale
+	d.e, d.pos, d.basis, d.scale, d.color = E, pos, basis, scale, inst.color
 	d.t0 = t - (frame + EPS) / 60 -- FX.frames shows this frame of E
 	d.fade0, d.fadeLen = alpha < 1 and t - (1 - alpha) or nil, 1
 	local f = ahead
 	d.scene = S.layer and S.layer[inst.id] and true or nil -- his sky: not the player's brightness (cl_fx.lua)
 	d.key = Play.draw_key(S.layer and S.layer[inst.id], view, (at.x - eye.x) * f.x + (at.y - eye.y) * f.y + (at.z - eye.z) * f.z)
 	d.over = E.over and (view or inSight(at)) or nil
+	d.glass, d.born = inst.glass, inst.t0
 	d.ord = #fxp.live
 end
 local function before(a, b) -- KH2's order; the same key: as they started
 	if a.key ~= b.key then return a.key > b.key end
 	return a.ord < b.ord
+end
+
+-- One list for all who are there (BossGen.ONE_LIST): two lists, one after the other, laid the light of a blow behind Xaldin's ball of glass over it, and the glass
+-- showed it again in the next step, brighter. The hooks of those lists come in no order, so whoever is first of them draws this one (BossFxFirst)
+local done, early = nil, false -- the picture in which his were drawn ; .. by another's hook, ours has still to come
+local all, mine = {}, {}
+local function oneList()
+	if render.GetRenderTarget() then return false end
+	for ent, S in pairs(per) do
+		if S and BossGen.ONE_LIST[S.name] and #S.q.live > 0 and IsValid(ent) then return true end
+	end
+	return false
+end
+local function nearer(a, b)
+	local i, k = a.inst, b.inst
+	if i.key ~= k.key then return i.key > k.key end
+	return a.ord < b.ord
+end
+local function together(rows) -- his rows, farthest first, with the others' among them
+	local n = 0
+	for _, who in ipairs({ "fx", "magic", "orbs" }) do
+		local give = KH2Sora.FxGives and KH2Sora.FxGives[who]
+		local ok, theirs = true, nil
+		if give then ok, theirs = pcall(give) end
+		if not ok then once("gives " .. who, "FX boss: the effects of %s could not be had: %s", who, tostring(theirs)) end
+		for _, f in ipairs(ok and theirs or {}) do
+			local p = f.pos
+			n = n + 1
+			f.inst.key = Play.draw_key(nil, f.inst.view, (p.x - eye.x) * ahead.x + (p.y - eye.y) * ahead.y + (p.z - eye.z) * ahead.z)
+			f.ord, mine[n] = n, f
+		end
+	end
+	for i = 1, nBands do -- his ribbons: effects as the others (D-BOSS-29)
+		local d = bands[i]
+		if #d.v > 0 then
+			local f = d.f or { elem = "ribbon", inst = {}, band = d }
+			n, d.f, f.pos = n + 1, f, d.at
+			f.inst.key = Play.draw_key(nil, nil, (d.at.x - eye.x) * ahead.x + (d.at.y - eye.y) * ahead.y + (d.at.z - eye.z) * ahead.z)
+			f.ord, mine[n] = n, f
+		end
+	end
+	nBands = 0
+	if n == 0 then return rows end
+	for i = #mine, n + 1, -1 do mine[i] = nil end
+	if n > 1 then table.sort(mine, nearer) end
+	local i, k = 1, 1
+	for o = 1, #rows + n do
+		local a, b = rows[i], mine[k]
+		local his = a and (not b or (a.inst.key or 0) >= b.inst.key) -- (the same: his first, ours)
+		if his then i = i + 1 else k = k + 1 end
+		all[o] = his and a or b
+	end
+	for o = #all, #rows + n + 1, -1 do all[o] = nil end
+	return all
 end
 
 local function away(e) return KH2Sora.TownArenaHides ~= nil and KH2Sora.TownArenaHides(e) end -- (he fights in Twilight Town's hidden arena, and I am not there; or the other way round)
@@ -982,10 +1105,13 @@ local function picture()
 	end
 	capAll() -- (the hold's NW2 vars may have changed since the Think)
 	for ply, C in pairs(caps) do
-		for _, inst in ipairs(away(ply) and {} or C.q.live) do show(ply, C, inst, t, not ply:IsDormant(), nil) end
+		for _, inst in ipairs((away(ply) or KH2Sora.BossAlone and KH2Sora.BossAlone(ply)) and {} or C.q.live) do show(ply, C, inst, t, not ply:IsDormant(), nil) end
 	end
 	if #fxp.live > 1 then table.sort(fxp.live, before) end
-	if #fxp.live > 0 then KH2Sora.FX.draw(FX.frames(fxp, t)) end
+	local rows = #fxp.live > 0 and FX.frames(fxp, t) or {}
+	if KH2Sora.GlassRows then KH2Sora.GlassRows(rows) end
+	if (#rows > 0 or nBands > 0) and oneList() then rows = together(rows) end
+	if #rows > 0 then KH2Sora.FX.draw(rows) end
 	local n = nBands
 	nBands = 0
 	for i = 1, n do
@@ -993,10 +1119,17 @@ local function picture()
 		if #d.v > 0 then KH2Sora.FX.draw_quads(d.row, d.v) end
 	end
 end
+function KH2Sora.BossFxFirst() -- before Sora's own are drawn (cl_fx.lua, cl_magic.lua)
+	if done == FrameNumber() or not was or not oneList() then return end
+	done, early = FrameNumber(), true
+	picture()
+end
 hook.Add("PostDrawTranslucentRenderables", "kh2sora_bossfx", function(depth, sky, sky3d)
 	if KH2Sora.TownOrder then KH2Sora.TownOrder.first(depth, sky, sky3d) end -- what Twilight Town still owes (cl_townorder.lua)
 	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
 	if depth or sky or sky3d then return end
-	picture()
+	local drawn = early and done == FrameNumber() and not render.GetRenderTarget()
+	if not render.GetRenderTarget() then done, early = FrameNumber(), false end
+	if not drawn then picture() end
 	if KH2Sora.BossWallNear then KH2Sora.BossWallNear() end -- who looks from outside: the wall's near side is before all of this (cl_bosswall.lua)
 end)

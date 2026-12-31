@@ -1,6 +1,8 @@
-# Merge: keep every slot of the live sora_hits.bin byte-for-byte, add slots 664/668/684/788 from a FBODY hitbake.
+# Merge: keep every slot of the live sora_hits.bin byte-for-byte, add slots 664/668/684/788 from a FBODY hitbake,
+# then every slot of each further file (a carved set's own hit bake: trinity). A slot that is there already stops the run.
 import struct, sys
 old_p, new_p, out_p = sys.argv[1:4]
+more = sys.argv[4:]
 ADD = [664, 668, 684, 788]
 def parse(p):
     d = open(p, 'rb').read(); assert d[:4] == b'SKRH'
@@ -13,6 +15,10 @@ a, b = parse(old_p), parse(new_p)
 for s in ADD:
     assert s not in a and s in b
     a[s] = b[s]
+for p in more:
+    for s, r in parse(p).items():
+        assert s not in a, 'slot %d of %s is there already' % (s, p)
+        a[s] = r
 slots = sorted(a); head = 16 + 16 * len(slots); body = bytearray(); dr = []
 for s in slots:
     w, g, nw, ns = a[s]; ow = head + len(body); body += w; os_ = head + len(body); body += g

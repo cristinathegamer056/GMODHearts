@@ -197,7 +197,8 @@ check.run("a thrown one is that fighter's hit on him, and shows on him; none whi
 		local function add(...) for _, c in ipairs({ ... }) do l[#l + 1] = c end end
 		if flag then add({ "push.wp", 0 }, { "push", 3 }, { "syscall", 1, 70 }) end
 		add(wait(5, "a")); add({ "push.wp", 32 }, { "push", 1636 }, { "push", -1 }, { "push", 0 }, { "syscall", 2, 10 }, { "pop.wp", 40 }, { "push.d.wp", 40 }, { "push.s", 50 }, { "push.s", 0 }, { "syscall", 2, 11 },
-			{ "push.wp", 0 }, { "syscall", 1, 88 }, { "memcpy.wp", 16, 48 }, { "push.d.wp", 40 }, { "push.wp", 48 }, { "syscall", 2, 12 })
+			{ "push.wp", 0 }, { "syscall", 1, 88 }, { "memcpy.wp", 16, 48 }, { "push.d.wp", 40 }, { "push.wp", 48 }, { "syscall", 2, 12 },
+			{ "push.d.wp", 40 }, { "push.wp", 0 }, { "syscall", 2, 22 }) -- (DATA N_HB630.bdx: attack_set_obj_pax with himself)
 		return l
 	end
 	for _, flag in ipairs({ false, true }) do
@@ -271,4 +272,36 @@ check.run("he visits who hides: only with the host's switch, read while the figh
 	check.eq(count("ERROR"), 0, has("ERROR")); over(b)
 	b = hide(true); run(b, 1500); check.eq(count("BOSS visit"), 0); over(b)
 	cv.kh2sora_boss_visit = "0"
+end)
+
+-- org4 B3 (these two hang on fight() above)
+check.run("range 27 of his motion: a hit is spent on him and does nothing (no HP, no line of a hit) but its karma; after it, it counts", function()
+	for _, n in ipairs({ 1, 4, 8 }) do
+		local start = { { "push.d.wp", 4 }, { "push", 5 }, { "push.s", 0 }, { "syscall", 1, 11 } }
+		local b, ps = fight(start, function(d) d.motions[5] = { len = 200, loop_top = 200, rg = { { 27, 5, 30, {} } } } end, n)
+		run(b, 12)
+		local hp = b.nw.BossHp
+		for _, p in ipairs(ps) do check.eq(KH2Sora.BossTakeHit(b, p, { power = 500, revenge = 9, react = 4 }, nil, 0), "safe", "heard, no spark") end
+		check.eq(has("^BOSS refused by=" .. ps[n].id .. " range 27 karma=" .. 9 * n) ~= nil, true, "each blow's karma (EXE)")
+		run(b, 1); check.eq(b.nw.BossHp, hp); check.eq(has("^BOSS hit"), nil)
+		run(b, 80)
+		KH2Sora.BossTakeHit(b, ps[n], { power = 500, revenge = 9, react = 0 }, nil, 0); run(b, 1)
+		check.eq(b.nw.BossHp < hp, true); check.eq(has("^BOSS ERROR"), nil); over(b)
+	end
+end)
+
+check.run("a command in Attack's row goes to his client with its number, to him alone; its press runs; cleared as the others", function()
+	local say = { "again", { "push", 0 }, { "push", 647 }, { "push.wp", 0 }, { "push", 3 }, { "syscall", 1, 165 }, { "halt" }, { "b", "again" } }
+	local b = fight(say, nil, 4)
+	run(b, 3)
+	local to = {}
+	for _, m in ipairs(sent) do if m.name == "kh2sora_boss_offer" then to[#to + 1] = m.to.id .. "=" .. table.concat(m.u, ",") .. " " .. tostring(m.w[6]) .. tostring(m.w[7]) end end
+	check.eq(#to, 1, "once, one fighter: " .. table.concat(to, " | "))
+	local id = tonumber(to[1]:match("^(%d+)=")); check.eq(to[1], id .. "=0,0,0,0,0,647,3 falsetrue")
+	inmsg = { 647, 5 }; recv.kh2sora_boss_cmd(nil, Player(id)); check.eq(has("^BOSS rc " .. id .. " cmd=647 slot=5") ~= nil, true, table.concat(logs, " | "))
+	inmsg = { 647, 5 }; recv.kh2sora_boss_cmd(nil, Player(id == 1 and 2 or 1)); check.eq(has("^BOSS press refused .* cmd=647 slot=5 why=none") ~= nil, true)
+	run(b, 2); sent = {}; cmds.kh2sora_dbg_boss_press_as(nil, nil, { "offered", "5" }); check.eq(has("^BOSS dbg press " .. id .. " slot=5 cmd=647") ~= nil, true, table.concat(logs, " | "))
+	run(b, 2); sent = {}; cmds.kh2sora_dbg_boss_end(nil)
+	local last; for _, m in ipairs(sent) do if m.name == "kh2sora_boss_offer" then last = m end end
+	check.eq(last.to.id .. "=" .. table.concat(last.u, ",") .. tostring(last.w[7]), id .. "=0,0,0,0,0false")
 end)

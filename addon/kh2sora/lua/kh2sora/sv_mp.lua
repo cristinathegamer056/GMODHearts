@@ -1,6 +1,7 @@
 -- The MP pool on the server, shared by Magic and Limit (magic task 1 = limit task 6). Rules with their tags: core/mp.lua.
 -- Off (no pool, no NW2 write, no log) unless KH2Sora.MPOn(): kh2sora_feature_magic 1, or kh2sora_feature_drive 1 and
 -- kh2sora_feature_limit 1 (a ConVar that does not exist yet = 0).
+--   (or kh2sora_feature_trinity 1: Trinity Limit costs all of it)
 --   Pool ply.kh2sora_mp: made on first use from kh2sora_mp_max (full), for a Sora only; kept across death, a running charge
 --     goes on (project decision 6, GUESS); full on a Drive Form's entry (sv_drive.lua -> MPFill "form"), kept at Revert. Not Sora
 --     (become 0 / a class change): the pool and its running charge stand still, the clients see none, and both come back with him
@@ -26,7 +27,7 @@ local function flag(name)
 end
 
 function KH2Sora.MPOn()
-	return flag("kh2sora_feature_magic") or (flag("kh2sora_feature_drive") and flag("kh2sora_feature_limit"))
+	return flag("kh2sora_feature_magic") or (flag("kh2sora_feature_drive") and flag("kh2sora_feature_limit")) or flag("kh2sora_feature_trinity")
 end
 
 local function publish(ply, m)

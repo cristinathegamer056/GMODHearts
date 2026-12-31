@@ -29,7 +29,7 @@ local function bind(calls, ctx, set, id, r)
 	local fn = r.fn
 	if r.tag ~= "GUESS" then return function(vm, args, th) return fn(vm, args, ctx, th) end end
 	return function(vm, args, th)
-		local key = ctx and ctx.fight or calls
+		local key = ctx and ctx.fight and (ctx.fight.whole or ctx.fight) or calls -- (whole: several bodies, one fight, core/bosskin.lua)
 		local seen = logged[key]
 		if not seen then seen = {}; logged[key] = seen end
 		local nm = name_of(set, id)

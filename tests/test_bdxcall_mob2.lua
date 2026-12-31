@@ -180,12 +180,13 @@ check.run("the duel's freeze: told once, with whose it is; and once that it is o
 	t.call(6, 46, { REC, 5, 0, REC2 }); check.eq(t.ev("freeze")[3].id, 2, "either way round")
 end)
 
-check.run("one row of the menu: told, and handed on when somebody takes it; the reaction is KH2's row 1, the menu's are 3 to 6", function()
+check.run("one row of the menu: told, and handed on as the script says it, with its count, when somebody takes it; the reaction is KH2's row 1, the menu's are 3 to 6, Attack's own 0", function()
 	local t, got = make(1), {}
 	local h = t.fighter(1)
 	t.call(1, 165, { 1, 372, REC, 1 }); check.eq(t.ev("cmd_over")[1][2], 0); check.eq(t.ev("cmd_over")[1][3], 372); check.eq(t.ev("cmd_over")[1][4], t.o.handle)
-	t.ctx.cmd = function(...) got = { ... } end
-	t.call(1, 165, { 4, 7, REC, 1 }, { hook_on = h }); check.eq(table.concat(got, " "), ("2 7 %d %d"):format(t.o.handle, h))
+	t.ctx.cmd = function(slot, cmd, count, who) got = { slot, cmd, count, who } end
+	t.call(1, 165, { 4, 7, REC, 1 }, { hook_on = h }); check.eq(table.concat(got, " "), ("4 7 1 %d"):format(h)); check.eq(t.ev("cmd_over")[2][2], 2)
+	t.call(1, 165, { 0, 9, REC, 6 }, { hook_on = h }); check.eq(table.concat(got, " "), ("0 9 6 %d"):format(h)); check.eq(t.ev("cmd_over")[3][2], 5); check.eq(t.ev("cmd_over")[3][5], 6)
 	got = {}; t.call(1, 165, { 2, 7, REC, 1 }); check.eq(#got, 0)
 end)
 

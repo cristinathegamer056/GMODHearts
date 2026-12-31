@@ -125,12 +125,11 @@ def captures(bake):
     for name in bosscap.BOSSES:
         p = os.path.join(bake, "out", "boss", name, name + ".json")
         if os.path.isfile(p):
-            with open(p, encoding="utf-8") as f:
-                caps = json.load(f).get("captures", {})
-            for slot, m in caps.items():
-                r = [(a, b, v[0]) for ty, a, b, v in m.get("rg", ()) if ty == R_FACE and len(v) == 1]
-                if r:
-                    out[bosscap.seq_name(name, slot)] = r
+            for who, caps, _pose in bosscap.halves(p, name):
+                for slot, m in caps.items():
+                    r = [(a, b, v[0]) for ty, a, b, v in m.get("rg", ()) if ty == R_FACE and len(v) == 1]
+                    if r:
+                        out[bosscap.seq_name(who, slot)] = r
     return out
 
 

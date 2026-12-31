@@ -189,6 +189,19 @@ check.run("a group that asks for it: KH2's own curve, by its row's two numbers; 
 	d = sign(1, 1); near((foot(d, 58, 16)), 175); HudSeq.exact(d, "mark", 58); near((foot(d, 58, 16)), 50 + 250 * 0.875, "asked for after a picture was drawn: no old one is kept")
 	HudSeq.exact(d, "mark", 999); HudSeq.exact(d, "nothing", 58); HudSeq.exact(nil, "mark", 58)
 end)
+check.run("ends: where one animation follows another, one of them is drawn, not both (EXE, flag 0x8000; D-BOSS-631)", function()
+	local function row(fl, a, b) return { fl, 0, a, b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0x80808080, 0x80808080 } end
+	local function art(fl)
+		return { v = 1, sheets = { mark = { file = "x", w = 64, h = 64 } }, seqs = { mark = { sprites = { [0] = { 0, 0, 8, 2, 0, 0, 0x80808080, 0x80808080, 0x80808080, 0x80808080 } },
+			parts = { [0] = { -4, -1, 4, 1, 0 } }, sgroups = { [0] = { 0, 1 } }, anims = { [0] = row(fl, 0, 15), [1] = row(fl, 15, 30), [2] = row(fl, 30, 45) }, agroups = { [10] = { 0, 3, 0, 0, 15, 0 } } } } }
+	end
+	local d = art(0x7001 + 0x8000)
+	check.eq(#HudSeq.quads(d, "mark", 10, 15), 2, "not asked for: as before")
+	HudSeq.ends(d, "mark", 10)
+	for f = 0, 45 do check.eq(#HudSeq.quads(d, "mark", 10, f), 1, "frame " .. f) end
+	d = art(0x7001); HudSeq.ends(d, "mark", 10); check.eq(#HudSeq.quads(d, "mark", 10, 15), 2, "a row without the flag")
+	HudSeq.ends(d, "mark", 99); HudSeq.ends(nil, "mark", 10)
+end)
 check.run("asked for in one file, drawn by another: Garry's Mod's include gives each its own copy of this module", function()
 	local name = "kh2sora.core.hudseq"
 	package.loaded[name] = nil

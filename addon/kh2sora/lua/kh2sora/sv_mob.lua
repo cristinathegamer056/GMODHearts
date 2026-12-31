@@ -59,7 +59,6 @@ local share = { mobs = mobs, L = L, debug = debug, plyOf = plyOf }
 KH2Sora.MobShare = share
 
 function KH2Sora.MobModules(m, need)
-	need("kh2sora/core/bdxcall/mob.lua").install(m.BdxCall)
 	m.MobRun = need("kh2sora/core/mobrun.lua")
 	m.MobWorld = need("kh2sora/core/mobworld.lua")
 	m.MobTalk = need("kh2sora/core/mobtalk.lua")

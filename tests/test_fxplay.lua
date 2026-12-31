@@ -576,8 +576,8 @@ check.run("fxplay_left_behind: an old point hangs where its owner stood then", f
 	end
 end)
 
--- the light a form keeps on: KH2 notes 30 places a second and lays a curve through them (EXE; the numbers here: builder/gmod/ppp.py spline / at)
-check.run("fxplay_left_behind: a lasting light bends where he darts round a corner, no hard edge; every other ribbon as it was", function()
+-- a ribbon: KH2 notes 30 places a second and lays a curve through them (EXE; the numbers here: builder/gmod/ppp.py spline / at)
+check.run("fxplay_left_behind: a ribbon bends where its owner darts round a corner, no hard edge: a form's lasting light and every other (D-BOSS-500)", function()
 	local ages, R, out = { 0, 1, 3, 4, 4.5, 5, 7, 9, 10 }, { x = 0, y = -1, z = 0 }, {}
 	local line = {}
 	for i in ipairs(ages) do line[i] = { 0, 0, 0 } end
@@ -597,9 +597,38 @@ check.run("fxplay_left_behind: a lasting light bends where he darts round a corn
 		out[n] = t
 	end
 	for j, w in ipairs({ { 0, 0 }, { 47.309, 2.691 }, { 158.074, -8.074 }, { 200, 0 }, { 207.626, 17.374 }, { 207.895, 42.105 }, { 197.847, 152.153 }, { 200.718, 249.282 }, { 200, 300 } }) do
-		for _, n in ipairs({ 1, 3 }) do check.near(out[n][j][1], w[1], 0.02, n .. ": line " .. j); check.near(out[n][j][2], w[2], 0.02, n .. ": line " .. j) end
+		for n = 1, 3 do check.near(out[n][j][1], w[1], 0.02, n .. ": line " .. j); check.near(out[n][j][2], w[2], 0.02, n .. ": line " .. j) end
 	end
-	check.near(out[2][2][1], 50, 1e-3, "not a lasting light"); check.near(out[2][5][2], 25, 1e-3); check.near(out[2][5][1], 200, 1e-3)
+end)
+
+-- D-BOSS-500: Xaldin's lances turn fast and their wind is up to 2 m from the bone. A line's point went with the axes of the note BEFORE its time: a comb
+check.run("fxplay_left_behind: a ribbon far out on a turning bone is one smooth curve, at every frame rate, by yaw or by axes", function()
+	local R, ages, line = { x = 0, y = -1, z = 0 }, {}, {}
+	for i = 0, 48 do ages[i + 1], line[i + 1] = i * 0.625, { 0, 0, 200 } end -- 16 places, 48 pieces; 200 cm out along the owner
+	for _, fps in ipairs({ 30, 60, 144 }) do
+		for _, smooth in ipairs({ false, true }) do
+			local inst, buf, b = {}, {}, ribbonOf(line, 0, ages)
+			if smooth then b.tk = 0 end
+			for i = 0, fps do -- 1.2 turns a second
+				local w = i / fps * 432
+				local f = { pos = { x = 0, y = 0, z = 0 }, yaw = w, alpha = 1, inst = inst, t = i / fps, u = 0, hz = 60 }
+				if smooth then
+					local c, s = math.cos(math.rad(w)), math.sin(math.rad(w))
+					f.yaw, inst.basis = 0, { x = { x = s, y = -c, z = 0 }, y = { x = 0, y = 0, z = 1 }, z = { x = c, y = s, z = 0 } }
+				end
+				FX.trace(f)
+				FX.draw_batch(buf, b, f, R, UP, smooth)
+			end
+			local far, most, least, x0, y0 = 200 / K, 0, 1e9, nil, nil
+			for j = 0, 47 do
+				local x, y = buf[j * 12 * 9 + 1], buf[j * 12 * 9 + 2]
+				check.near(math.sqrt(x * x + y * y), far, far * 0.03, fps .. " fps: line " .. j .. " as far out as it was")
+				if x0 then local l = math.sqrt((x - x0) ^ 2 + (y - y0) ^ 2) most, least = math.max(most, l), math.min(least, l) end
+				x0, y0 = x, y
+			end
+			check.eq(most < least * 1.35, true, ("%d fps: no steps in it: %.2f .. %.2f u a piece"):format(fps, least, most))
+		end
+	end
 end)
 
 check.run("fxplay_left_behind: a particle, the owner turned meanwhile, and no longer way back than there is", function()
@@ -840,4 +869,21 @@ check.run("fxplay_mask: a plain opaque ring (black over it, then its colour, no 
 	check.eq(FX.mask(bs, 1), "depth"); check.eq(FX.mask(bs, 2), "nothing"); check.eq(FX.mask(bs, 3), nil); check.eq(FX.mask(bs, 1), "depth", "asked again")
 	check.eq(FX.mask({ plain(1, BLACK) }, 1), nil, "a shadow alone"); check.eq(FX.mask({ plain(1, GREY), plain(0, GREY) }, 1), nil)
 	check.eq(FX.mask({ plain(1, BLACK), plain(0, GREY, ("\9\0\2\0\3\0\0\0\0\0"):rep(3)) }, 1), nil, "another shape"); check.eq(FX.mask({ plain(0, GREY) }, 1), nil)
+end)
+
+check.run("fxplay_colour: a colour of its own multiplies every corner (EXE), the ribbon's too", function()
+	local R = { x = 0, y = -1, z = 0 }
+	for _, wide in ipairs({ true, false }) do
+		local b = ribbonOf({ { 0, 0, 0 }, { 0, 50, 0 }, { 0, 100, 0 } }, 10)
+		if not wide then b.flags = 0 end
+		local f, one, two = { pos = { x = 0, y = 0, z = 0 }, yaw = 0, alpha = 1, inst = {} }, {}, {}
+		local n = FX.draw_batch(one, b, f, R, UP)
+		f.inst.color = { 0.5, 0, 9, 0.25 }
+		check.eq(FX.draw_batch(two, b, f, R, UP), n)
+		for v = 0, n - 1 do
+			for k = 1, 5 do check.eq(two[v * 9 + k], one[v * 9 + k]) end
+			check.near(two[v * 9 + 6], one[v * 9 + 6] * 0.5, 0.51); check.eq(two[v * 9 + 7], 0)
+			check.eq(two[v * 9 + 8], math.min(255, one[v * 9 + 8] * 9)); check.near(two[v * 9 + 9], one[v * 9 + 9] * 0.25, 0.51)
+		end
+	end
 end)

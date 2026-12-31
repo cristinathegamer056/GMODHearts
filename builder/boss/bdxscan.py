@@ -174,6 +174,16 @@ def _targets(code):
     return t
 
 
+def _starts_function(prog, v):
+    """may the number v be the address of a function: it stores an argument first and stands straight behind the end of another one. DATA the scripts of Roxas, Axel,
+    Sephiroth, the twelve enemies, Saix and his claymore, Xaldin, Xigbar, Larxene: so does every act, hook and thread entry and every helper but the script's first
+    one. Its first `pop.sp` is 0, or 4 (B_EX130_LV99's Jump hook, 2988). Of all other numbers they push, five read as a `pop.sp` too (B_EX140_LV99's 16385, a bone,
+    inside an instruction not reached before), none of them behind an end"""
+    d = prog.decode(v)
+    ends = (prog.decode(v - k) for k in (1, 2))
+    return bool(d and d[1] == "pop.sp" and any(x and x[1] in STOPS and x[0] + x[2] == v for x in ends))
+
+
 class Code(dict):
     """{entry: instruction} reached, plus .targets (branch / call targets) and .entries (code entries found in calls)"""
 
@@ -195,16 +205,12 @@ def reach(prog, calls, extra=()):
                     if v and first <= v < prog.words and v not in code and prog.decode(v):
                         new.add(v)
         # a code address handed on through the script's own helpers (`push L139; ...; jal32` -> a helper that calls
-        # obj_hook / thread_start with it): a plain `push v` whose v starts a function. Every function the script's
-        # callbacks start at begins with `pop.sp 0` (it stores its first argument; DATA B_EX390: 330 of 1687 labels,
-        # every act / hook / thread entry of the -r -b decode), GUESS that no number pushed for another reason lands on one
+        # obj_hook / thread_start with it): a plain `push v` whose v starts a function (_starts_function)
         covered = {e + k for e, ins in code.items() for k in range(ins[2])}   # never the inside of a reached instruction
         for ins in list(code.values()):
             v = ins[3][0] if ins[1] == "push" else None
-            if v and first <= v < prog.words and v not in covered:
-                d = prog.decode(v)
-                if d and d[1] == "pop.sp" and d[3][0] == 0:
-                    new.add(v)
+            if v and first <= v < prog.words and v not in covered and _starts_function(prog, v):
+                new.add(v)
         entries |= new
         if not new:
             break

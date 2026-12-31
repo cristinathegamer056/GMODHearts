@@ -11,7 +11,7 @@ local M = {}
 local C = 0x80808080
 
 -- adds an animation group of one sprite group with one part (made-up art: sprite 1 of the fixture) to t.seqs.gauge
--- o = { rect = {l, t, r, b}, f0, f1, tx, ty, flags, c0, c1, noloop, loop0, loop1, text_x, col4 = {tl, tr, bl, br} }
+-- o = { rect = {l, t, r, b}, f0, f1, tx, tx1, ty, flags, c0, c1, noloop, loop0, loop1, text_x, col4 = {tl, tr, bl, br} }
 function M.add_ag(t, ag, o)
 	local q = t.seqs.gauge
 	local r = o.rect or { 0, 0, 10, 10 }
@@ -24,7 +24,7 @@ function M.add_ag(t, ag, o)
 	local s = push(q.sprites, { 4, 0, 12, 8, 0, 0, c[1], c[2], c[3], c[4] })
 	local p = push(q.parts, { r[1], r[2], r[3], r[4], s })
 	local g = push(q.sgroups, { p, 1 })
-	local a = push(q.anims, { o.flags or 0x7031, g, o.f0 or 0, o.f1 or 9, o.tx or 0, o.tx or 0, o.ty or 0, o.ty or 0, 0, 0, 0, 0,
+	local a = push(q.anims, { o.flags or 0x7031, g, o.f0 or 0, o.f1 or 9, o.tx or 0, o.tx1 or o.tx or 0, o.ty or 0, o.ty or 0, 0, 0, 0, 0,
 		0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, o.c0 or C, o.c1 or o.c0 or C })
 	q.agroups[ag] = { a, 1, o.noloop or 0, 0, o.loop0 or 0, o.loop1 or 0, 0, 0, 0, 0, o.text_x or 0 }
 end

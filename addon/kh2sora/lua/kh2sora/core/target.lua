@@ -2,11 +2,14 @@
 -- consumes. Ported from Dusklight Hearts core\autoface.hpp + lockon.{hpp,cpp} (read-only); the KH2 numbers are Params rows.
 -- Under GMod: local Target = include("kh2sora/core/target.lua").
 --   candidate c = { id, x, y, z (part centre, KH cm, y up), r (radius), h (half height), alive, kind, ent? }
+--     up = how high that centre is over the object's own place (bosses and orbs; nil = h, a box that stands on it: core/trinity.lua)
 --     noauto = only the lock-on button takes it, never the auto target (a boss's script: EXE)
+--     afar = no distance is too far for the lock-on: neither lockRange nor lockRelease is asked (EXE: +0x6C8 bit 10, every boss of KH2; D-BOSS-672)
 --     kind "prop" is never a target. alive == false, a nil / non-table row or a c.ent that is not valid is skipped (a gone
 --     target never errors). `sora` = { x, y, z } at the FEET. face / yaw = atan2(x, z) (core/loco.lua); right = INcreasing yaw
 --     (core/movemath.lua: +x is the right of +z; Dusklight's TP frame is the mirror, where right is decreasing: task 11
 --     measured the Dusklight sign live in GMod: a flick right picked the target on the screen's LEFT).
+--   Target.usable(c) -> bool                    such a row: neither a prop nor dead nor gone
 --   Target.surface(c, sora)                      |centre - Sora's point| - r; Sora's point = feet + soraPartUp (EXE)
 --   Target.auto(cands, sora, face, prev_id, hold, window, gfr, range, time, down) -> id | nil, hold   (EXE, hold EXE)
 --     hold = GFR left (0 = none); window = a turn window ran last step: refills it to autoTime; while it runs (-gfr per
@@ -43,6 +46,8 @@ local function ok(c)
 	if e ~= nil and e.IsValid and not e:IsValid() then return false end
 	return true
 end
+
+Target.usable = ok -- (core/trinity.lua)
 
 local function find(cands, id)
 	if id == nil then return nil end
@@ -106,17 +111,18 @@ function Target.auto(cands, sora, face, prev_id, hold, window, gfr, range, time,
 	return search_auto(cands, sora, face, range, down), 0
 end
 
-local function nearest(cands, sora, range)
+local function nearest(cands, sora, range, only) -- only(c): just those
 	local best, bd
 	for i = 1, #cands do
 		local c = cands[i]
-		if ok(c) then
+		if ok(c) and (not only or only(c)) then
 			local d = Target.surface(c, sora)
-			if d <= (range or P("lockRange")) and (best == nil or d < bd) then best, bd = c.id, d end
+			if (c.afar or d <= (range or P("lockRange"))) and (best == nil or d < bd) then best, bd = c.id, d end
 		end
 	end
 	return best
 end
+Target.nearest = nearest
 
 function Target.lock_toggle(state, cands, auto_id, sora, range)
 	if state.id ~= nil then
@@ -133,7 +139,7 @@ end
 
 function Target.keep(state, cands, sora, release)
 	local c = find(cands, state.id)
-	return c ~= nil and Target.surface(c, sora) <= (release or P("lockRelease"))
+	return c ~= nil and (c.afar or Target.surface(c, sora) <= (release or P("lockRelease")))
 end
 
 local function yaw_of(c, sora)
@@ -147,7 +153,7 @@ function Target.switch(cands, cur, dir, sora, range)
 	local best, ba
 	for i = 1, #cands do
 		local c = cands[i]
-		if ok(c) and c.id ~= cur and Target.surface(c, sora) <= (range or P("lockRange")) then
+		if ok(c) and c.id ~= cur and (c.afar or Target.surface(c, sora) <= (range or P("lockRange"))) then
 			local y = yaw_of(c, sora)
 			local a = wrap(dir > 0 and y - base or base - y) -- right = increasing yaw (this frame, task 11 live)
 			if a > 0 and (best == nil or a < ba) then best, ba = c.id, a end

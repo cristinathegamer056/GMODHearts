@@ -12,6 +12,8 @@ small program that plays one clip. Entry types: 1 = all rows at once; 12 = KH2's
 Commands (names PUBLIC, VFXEditor's reading of SCD tracks; u16 number, then):
   1 volume, 2 pitch {value, ms}: there at once, or in a line over so long (the line: GUESS)      3 wait {ms}        5 release {ms}
   7 key on     0xC key off: the clip goes out over the release (a line: GUESS)      9 random pitch {highest, lowest factor} (even dice: GUESS)
+  8 random volume {highest, lowest} (se266 64, 1 to 0.97; even dice: GUESS)      0x24 the clip stops at once (se322 29, where the key off stands in all others, its
+      volume gone down to nothing: GUESS)
   0xD .. 0xE a loop without an end: the clip goes round between its own two loop points      0 the end
   6, 0x21 pan: the middle, or -2 = the speakers behind (GUESS from what follows): the late, quiet copy in se000 19 and 23, se393 34, 36 and 38. Such a track is
       left out beside another one: in the sound of the HD version in stereo it is not there (FOOTAGE: three recordings, all five sounds), nor on the disc. 0x1D, 0x2F, 0x3F: the same bytes in every track, left out
@@ -33,12 +35,12 @@ RATE = 48000
 PITCH_TAKES = 4        # of a sound whose only dice are its pitch (as many as the PS2 build makes, ps2/render.py VARIANT_TAKES)
 GOLDEN = 0.6180339887  # spreads the takes' pitches evenly, the same in every build
 LOBES = 8
-ARGS = {0: "", 1: "fi", 2: "fi", 3: "i", 5: "i", 6: "fi", 7: "", 9: "ff", 0xC: "", 0xD: "ii", 0x1D: "i", 0x21: "fi", 0x2F: "H", 0x3F: "3H"}
+ARGS = {0: "", 1: "fi", 2: "fi", 3: "i", 5: "i", 6: "fi", 7: "", 8: "ff", 9: "ff", 0xC: "", 0xD: "ii", 0x1D: "i", 0x21: "fi", 0x24: "", 0x2F: "H", 0x3F: "3H"}
 
 
 def _program(d, o):
-    """a track -> {"on", "off" (ms, None = endless), "release", "dice" (highest, lowest), 1: [(ms, ms, value)], 2: the same}"""
-    p, t = {"on": None, "off": None, "release": 0, "dice": None, "back": False, 1: [], 2: []}, 0
+    """a track -> {"on", "off" (ms, None = endless), "release", "dice" (highest, lowest) pitch, "loud" the same of its volume, 1: [(ms, ms, value)], 2: the same}"""
+    p, t = {"on": None, "off": None, "release": 0, "dice": None, "loud": None, "back": False, 1: [], 2: []}, 0
     while True:
         n, = struct.unpack_from("<H", d, o)
         if n not in ARGS:
@@ -57,9 +59,13 @@ def _program(d, o):
             p["on"] = t
         elif n == 9:
             p["dice"] = a
-        elif n == 0xC and p["off"] is None:
+        elif n == 8:
+            p["loud"] = a
+        elif n in (0xC, 0x24) and p["off"] is None:
             p["off"] = t
-        if n in (0, 0xC, 0xD):
+            if n == 0x24:
+                p["release"] = 0
+        if n in (0, 0xC, 0xD, 0x24):
             if p["on"] is None:
                 raise ValueError("a sound track without a key on")
             return p
@@ -145,18 +151,27 @@ def needs(d, sound):
     p = prog[rows[0][0]]
     if any(q["off"] is None for q in prog.values()):
         return False
-    if len(rows) > 1 or p["on"] or p["dice"] or any(v != 1 for k in (1, 2) for _a, _b, v in p[k]):
+    if len(rows) > 1 or p["on"] or p["dice"] or p["loud"] or any(v != 1 for k in (1, 2) for _a, _b, v in p[k]):
         return True
     ch, rate, ba, _c, data = mkextra.scd_stream(None, rows[0][1], d)
     frames = len(data) // ba * ((ba - 7 * ch) * 2 // ch + 2)
     return p["off"] < frames * 1000 / rate - 2      # (KH2 writes a clip's length in whole ms)
 
 
+def around(d, sound):
+    """an endless sound -> how long its clip is (s), one round of it in GMod; any other: 0"""
+    _kind, rows, prog = _entry(d, sound)
+    if all(q["off"] is not None for q in prog.values()):
+        return 0
+    ch, rate, ba, _c, data = mkextra.scd_stream(None, rows[0][1], d)
+    return len(data) // ba * ((ba - 7 * ch) * 2 // ch + 2) / rate
+
+
 def takes(d, sound, seconds=0):
     kind, rows, prog = _entry(d, sound)
     if any(p["off"] is None for p in prog.values()) != bool(seconds):
         raise ValueError("sound %d is %s" % (sound, "not endless" if seconds else "endless: how many seconds?"))
-    dice = any(p["dice"] for p in prog.values())
+    dice = any(p["dice"] or p["loud"] for p in prog.values())
     if kind == 1:
         plays = [rows] * (PITCH_TAKES if dice else 1)
     else:
@@ -169,16 +184,16 @@ def takes(d, sound, seconds=0):
             share[s], last = (ends[s] - last, ends[s]) if kind == 12 else (1, 0)
         g = reduce(gcd, share.values())
         plays = [slots[s] for s in sorted(slots) for _ in range(share[s] // g)]
-    clips = {i: _clip(d, i, seconds) for i in {r[1] for r in rows}}
+    fastest = max([1.0] + [p["dice"][0] for p in prog.values() if p["dice"]])       # (a higher pitch reads more of it)
+    clips = {i: _clip(d, i, seconds * fastest) for i in {r[1] for r in rows}}
     out = []
     for k, mine in enumerate(plays):
         parts = []
         for j, r in enumerate(mine):
-            p, f = prog[r[0]], 1.0
-            if p["dice"]:
-                hi, lo = p["dice"]
-                f = lo + (hi - lo) * (((k + 0.5) * GOLDEN + j * 0.5) % 1)
-            parts.append(_track(p, clips[r[1]], f, seconds))
+            p, at = prog[r[0]], ((k + 0.5) * GOLDEN + j * 0.5) % 1
+            (hi, lo), (loud, soft) = p["dice"] or (1.0, 1.0), p["loud"] or (1.0, 1.0)
+            a, y = _track(p, clips[r[1]], lo + (hi - lo) * at, seconds)
+            parts.append((a, y * (soft + (loud - soft) * at) if p["loud"] else y))
         ch, size = max(y.shape[1] for _, y in parts), max(a + len(y) for a, y in parts)
         mix = np.zeros((size, ch))
         for a, y in parts:

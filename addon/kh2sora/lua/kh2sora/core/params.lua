@@ -322,6 +322,9 @@ local Params = {
 	-- aircombo2 task 4: group 6 (Aerial Finish's windows); core/blade.lua gives its spheres only with kh2sora_feature_airfinish 1
 	bladeG6R = { value = 120, unit = "cm", src = "DATA W_EX010.mdlx collision type-6 row 15" },
 	bladeG6D = { value = { -80 }, unit = "cm", src = "DATA W_EX010.mdlx collision type-6 row 15" },
+	-- group 7 (Trinity Limit's ten hits): for a host with kh2sora_feature_keyblades 0; else gen/kbreach.lua's rows, the same for every Keyblade
+	bladeG7R = { value = 130, unit = "cm", src = "DATA W_EX010.mdlx collision type-6 rows, group 7" },
+	bladeG7D = { value = { -42 }, unit = "cm", src = "DATA W_EX010.mdlx collision type-6 rows, group 7" },
 	-- abilities_a task 4: group 5 (Guard Break's 28..42 window); core/blade.lua gives its spheres only with ga
 	-- (kh2sora_feature_abilities_a 1). Two spheres with their own radii: R is a list, sphere i gets R[i].
 	bladeG5D = { value = { -80, -190 }, unit = "cm", src = "DATA W_EX010.mdlx collision type-6 rows, group 5 (two spheres; read 2026-12-14 with builder/gmod/kbreach.spheres: (5, 80, 120), (5, 190, 80))" },
@@ -703,6 +706,12 @@ local Params = {
 	cmenuLimit = { value = { { title = 52, sel = 53, mid = 55, last = 54 } }, unit = "comw anim groups",
 		src = "DATA 03system cmd 707, comw ag 52 = the LIMIT title; EXE (Epic build) page table EXE, read by EXE: row 12 = 52 / 53 / 55 / 54" },
 	cmenuLimitIcon = { value = 40, unit = "comw anim group", src = "DATA 03system cmd 707 CmdIcon 7; EXE (Epic build) EXE: 7 -> group 40" },
+	-- the second page (Trinity plan T5): its rows' pictures by the row's id, the title while the page turns, the Limit list
+	cmenuSecondIcons = { value = { { gestures = 38, limits = 40 } }, unit = "comw anim groups",
+		src = "EXE: CmdIcon 6 -> 38, 7 -> 40; DATA 03system cmd 73 (Party, whose place Gestures has) CmdIcon 6, cmd 81 CmdIcon 7" },
+	cmenuTurn = { value = 19, unit = "comw anim group", src = "EXE (table EXE): the title from page 0 to 6 or back, once; then the usual one" },
+	cmenuLimits = { value = { { title = 56, sel = 53, mid = 55, last = 54 } }, unit = "comw anim groups",
+		src = "DATA 03system cmd 81 SubMenu 9; EXE, table EXE row 9 = 56 / 53 / 55 / 54; FOOTAGE: its title reads COMBINATION" },
 	-- HUD plan H3 task 19 (core/ehud.lua, cl_ehud.lua): KH2's enemy HP bar for the locked target
 	ehudBarHp = { value = 200, unit = "health per bar", src = "EXE (KH2 HP); read as GMod health 1 to 1: user 2026-12-15" },
 	ehudFull = { value = 200, unit = "HUD units", src = "EXE; DATA es0field 'gaug' ag 42 (sg 69)" },

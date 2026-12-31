@@ -222,6 +222,14 @@ check.run("I1, I2: an enemy that holds a player by the bosses' own functions; re
 	check.eq((p1.nw2.kh2sora_capwon or 0) > 0, true, "the screen is white")
 	local f = KH2Sora.MobFight(e)
 	local x = S.heldStep(f, 1, 0, 0, 0, 10, 0, 0); check.near(x, 10, 1, "his step")
+	-- D-BOSS-602: in the air too he stays 90 cm off the wall of a room that says so (Saix's Eclipse, Xaldin's Jump); elsewhere only the map's walls hold him there
+	local Units, room = require("kh2sora.core.units"), f.room
+	f.room = { x = f.ring.x, y = f.ring.y, z = f.ring.z, r = Units.khcm_to_u(300) }
+	local function air(id) local a, b, c = S.heldStep(f, id, 0, 100, 0, 1000, 100, 0, true) return math.sqrt(a * a + c * c) end
+	local was2 = f.ply[2]
+	f.ply[2] = p2
+	for id = 1, 2 do check.near(air(id), 1000, 2, "no such room"); f.def.walled = true; check.eq(air(id) <= 300, true, "held: " .. air(id)); f.def.walled = nil end
+	f.room, f.ply[2] = room, was2
 	KH2Sora.MobRemove(e, "now")
 	check.eq(p1.nw2.kh2sora_cap, 0); check.eq(p1.nw2.kh2sora_capwon, 0); check.eq(p1.nw2.kh2sora_capwo, 0)
 	check.eq(p1.pos:DistToSqr(Vector(0, 0, 0)) > 30 * 30, true, "out of its body"); check.eq(KH2Sora.BossHolding(p1), false)

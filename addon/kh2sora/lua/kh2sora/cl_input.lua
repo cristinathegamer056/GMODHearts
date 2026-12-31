@@ -118,6 +118,8 @@ local scL, scSt = Shortcut.new(), {}
 local function pickDrop() -- a spell / an item picked where no command can carry it
 	if KH2Sora.TakeCast then KH2Sora.TakeCast() end
 	if KH2Sora.ItemPickDrop then KH2Sora.ItemPickDrop() end
+	if KH2Sora.TakeGesture then KH2Sora.TakeGesture() end
+	if KH2Sora.TakeTrinity then KH2Sora.TakeTrinity() end
 end
 local function rides(ply) return KH2Sora.BoardMode ~= nil and KH2Sora.BoardMode(ply) ~= nil end
 local function castIdle()
@@ -160,9 +162,12 @@ local pickSend = PressHold.new()
 local function sendPick(cmd)
 	local id = KH2Sora.TakeCast and KH2Sora.TakeCast() or 0
 	local pick = id ~= 0 and KH2Sora.MagicImpulse(id) or KH2Sora.TakeItem and KH2Sora.TakeItem() or 0
+	if pick == 0 and KH2Sora.TakeGesture then pick = KH2Sora.TakeGesture() end -- sh_gesture.lua
+	if pick == 0 and KH2Sora.TakeTrinity then pick = KH2Sora.TakeTrinity() end -- sh_trinity.lua
 	local val, phase = PressHold.send(pickSend, pick, cmd:CommandNumber(), cmd:GetImpulse() ~= 0)
 	if val == 0 then return end
 	cmd:SetImpulse(PressHold.impulse(val, phase))
+	if val > 300 or val == 239 or val == 240 then return end -- (a gesture: sh_gesture.lua logs what comes of it)
 	if cvDebugMove0 and cvDebugMove0:GetBool() then KH2Sora.Log("%s=%d n=%d phase=%d", val > 240 and "CASTCMD sent id" or "ITEMCMD sent slot", val > 240 and val - 240 or val - 230, cmd:CommandNumber(), phase) end
 end
 
@@ -174,12 +179,15 @@ assert(Limit, "kh2sora: core/limit.lua did not load")
 local REACT_TRI = 0x0008 -- Pad.BTN.TRIANGLE (Xbox Y; the same bit in the live file)
 local reactL = {}
 local function reactInput(cmd, ply, lp)
-	if not reactL.hold and (ply.GetKS_form and ply:GetKS_form() or 0) ~= Limit.FORM then -- (a button kept from the Limit is still hidden)
+	local trin = KH2Sora.TrinityRuns ~= nil and KH2Sora.TrinityRuns() -- Trinity Limit's Break is asked for the same way
+	if not reactL.hold and not trin and (ply.GetKS_form and ply:GetKS_form() or 0) ~= Limit.FORM then -- (a button kept from the Limit is still hidden)
 		reactL.tri, reactL.e, reactL.left = nil, nil, 0
 		return
 	end
 	local AP = KH2Sora.AnimPick
-	local run = AP ~= nil and ply.GetMode ~= nil and Limit.takes_react(AP.mode_name(ply:GetMode()))
+	local lim = trin or AP ~= nil and ply.GetMode ~= nil and Limit.takes_react(AP.mode_name(ply:GetMode()))
+	local e = KH2Sora.ReactionSlot and KH2Sora.ReactionSlot.top()
+	local run = lim and not (e and e.action == "boss" and not e.dim) -- (a boss's command stands in the slot, before the Limit's: the button is what is shown, D-BOSS-471)
 	local held = 0
 	local live = KH2Sora.GetLiveInput and KH2Sora.GetLiveInput()
 	if live then
@@ -195,10 +203,11 @@ local function reactInput(cmd, ply, lp)
 		cmd:RemoveKey(IN_USE)
 		scHide = bor(scHide, REACT_TRI)
 	end
-	if not run then reactL.left = 0 end -- the press ends with the Limit
+	if not lim then reactL.left = 0 end -- the press ends with the Limit
 	local key = cmd:CommandNumber() ~= 0 and Limit.react_send(reactL, press, cmd:CommandNumber()) or 0
 	if key ~= 0 then cmd:SetButtons(bor(cmd:GetButtons(), key == 1 and IN_GRENADE1 or IN_GRENADE2)) end
 	if press and KH2Sora.LimitPrompt and KH2Sora.LimitPrompt() and KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed(); KH2Sora.LimitPressed() end -- KH2's slot flashes, its row stays lit
+	if press and trin and KH2Sora.TrinityBreak() and KH2Sora.CMenuRcUsed then KH2Sora.CMenuRcUsed() end
 end
 
 -- D-BOSS-32: any action button ends the boss fight's intro camera (cl_boss.lua); read before anything takes it, changed by nobody
@@ -220,6 +229,22 @@ local function introInput(cmd, ply, lp)
 		held = pad and pad.buttons or 0
 	end
 	if BossIntro.tap(introTap, cmd:GetButtons(), held, lp, INTRO_KEYS) then KH2Sora.BossIntroPress() end
+end
+
+-- while the HUD comes in after a start scene (cl_hud.lua HudCut): KH2 ends that with any button that goes down; the moving keys are its stick
+local HUD_KEYS = bor(INTRO_KEYS, IN_DUCK, IN_WALK, IN_BULLRUSH)
+local hudTap = {}
+local function hudInput(cmd, lp)
+	if not (KH2Sora.HudComes and KH2Sora.HudComes()) then hudTap.keys = nil return end
+	if cmd:CommandNumber() == 0 then return end
+	local live, held = KH2Sora.GetLiveInput and KH2Sora.GetLiveInput(), 0
+	if live then
+		held = live.buttons or 0
+	elseif not cvNoPad:GetBool() and KH2Sora.Pad then
+		local pad = KH2Sora.Pad.Read()
+		held = pad and pad.buttons or 0
+	end
+	if BossIntro.tap(hudTap, cmd:GetButtons(), held, lp, HUD_KEYS, 0xFFFF) then KH2Sora.HudPress() end
 end
 
 local lastSrc = nil
@@ -487,6 +512,19 @@ local function stickKeys(cmd)
 	if off ~= 0 then cmd:SetButtons(band(cmd:GetButtons(), bnot(off))) end
 end
 
+-- his controls are taken: what he holds down meanwhile is no new press for the menu or the Reaction slot when they come back (GUESS-light: KH2 counts a press by its edge)
+local function heldOff(cmd)
+	if cmd:CommandNumber() == 0 then return end
+	local live, held = KH2Sora.GetLiveInput and KH2Sora.GetLiveInput(), 0
+	if live then held = live.buttons or 0
+	elseif not cvNoPad:GetBool() and KH2Sora.Pad then
+		local pad = KH2Sora.Pad.Read()
+		held = pad and pad.buttons or 0
+	end
+	cmHeld.pad, cmHeld.atk, cmHeld.jump = held, cmd:KeyDown(IN_ATTACK), cmd:KeyDown(IN_JUMP)
+	duelLast.e, duelLast.r, duelLast.tri, duelLast.down = cmd:KeyDown(IN_USE), cmd:KeyDown(IN_RELOAD), band(held, DUEL_TRI) ~= 0, band(held, DUEL_DOWN) ~= 0
+end
+
 hook.Add("CreateMove", "kh2sora_input", function(cmd)
 	local ply = LocalPlayer()
 	if not IsValid(ply) or not KH2Sora.IsSora(ply) then
@@ -500,11 +538,13 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 	local lp = 0
 	if cmd:CommandNumber() ~= 0 and KH2Sora.TakeLivePress then lp = KH2Sora.TakeLivePress() end
 	introInput(cmd, ply, lp)
-	if KH2Sora.BossIntroHolds and KH2Sora.BossIntroHolds() then -- KH2's start scene: an idle command (a press that skips it, just above, is not held any more)
-		castIdle(); Limit.react_off(reactL)
+	if KH2Sora.BossIntroHolds and KH2Sora.BossIntroHolds() or KH2Sora.BossNoControl and KH2Sora.BossNoControl() then -- KH2's start scene: an idle command (a press that skips it, just above, is not held any more); or his script has the controls
+		castIdle(); heldOff(cmd); Limit.react_off(reactL)
+		hudTap.keys = nil -- (what goes down now is no press later)
 		cmd:ClearMovement(); cmd:ClearButtons(); cmd:SetImpulse(0)
 		return
 	end
+	hudInput(cmd, lp)
 	if KH2Sora.AbilMenuOpen and KH2Sora.AbilMenuOpen() then -- HUD H4: the ability screen is open: an idle command
 		castIdle(); Limit.react_off(reactL)
 		cmd:ClearMovement()
@@ -615,7 +655,8 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 			lockFlick = {}
 		end
 		-- weapons task 8 (W5): another weapon with the feature on gets the pad / live attack, secondary and reload roles
-		if KH2Sora.WeaponKind and KH2Sora.WeaponKind(ply) ~= nil then
+		local gest = KH2Sora.GestureOf ~= nil and KH2Sora.GestureOf(ply) ~= nil -- (WeaponKind is nil then, and his attack has to end it: sh_gesture.lua GestureLatch)
+		if KH2Sora.WeaponKind and KH2Sora.WeaponKind(ply) ~= nil or gest and KH2Sora.WeaponsOn() then
 			local b = cmd:GetButtons()
 			-- our notes (crowbar): a combo melee weapon gets the press as IN_BULLRUSH here too (sh_weapons.lua's remap),
 			-- so the command never carries IN_ATTACK whatever order the client runs StartCommand / CreateMove in; with
@@ -626,6 +667,8 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 			if l1 or (cmd:CommandNumber() ~= 0 and band(lp, PAD_L1) ~= 0) then b = bor(b, IN_RELOAD) end
 			if gunLock then b = lockButtons(cmd, b) end -- task 10
 			cmd:SetButtons(b)
+		elseif gest and atk then
+			cmd:SetButtons(bor(cmd:GetButtons(), IN_BULLRUSH)) -- weapons 0: the pad fires no other weapon, so never IN_ATTACK
 		end
 	end
 	if rides(ply) then
@@ -659,7 +702,7 @@ hook.Add("CreateMove", "kh2sora_input", function(cmd)
 	local f, s = M.encode_stick(x, y)
 	cmd:SetForwardMove(f)
 	cmd:SetSideMove(s)
-	cmd:SetUpMove(0)
+	cmd:SetUpMove(KH2Sora.TrinitySeen and KH2Sora.TrinitySeen() or 0) -- (nothing else reads it: sh_trinity.lua)
 	if jump then
 		cmd:SetButtons(bor(cmd:GetButtons(), IN_JUMP))
 	else

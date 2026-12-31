@@ -304,7 +304,7 @@ check.run("a boss without such threads: one for the player, as ever; the tables 
 	local t = setup(circle(4, 500), { watch = true, edit = function(d) d.each = nil end })
 	local l, each = t.watch(ROW.column)
 	t.step(55, each); check.eq(#l, 2)
-	for _, name in ipairs(BossGen.LIST) do check.eq(BossGen.EACH[name] ~= nil, name ~= "roxas"); check.eq(BossGen.MAX_CTX[name] ~= nil, name ~= "roxas") end
+	for _, name in ipairs({ "roxas", "axel", "sephiroth" }) do check.eq(BossGen.EACH[name] ~= nil, name ~= "roxas"); check.eq(BossGen.MAX_CTX[name] ~= nil, name ~= "roxas") end
 	local E = BossGen.EACH.axel
 	check.eq(E[13653].size, 76); check.eq(E[13653].own, nil); check.eq(E[1964].size, 68); check.eq(E[1964].own, true); check.eq(BossGen.MAX_CTX.axel, 160)
 	local g = { v = 1, ai = "x", motions = {}, fx = { el = {} } }

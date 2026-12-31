@@ -182,6 +182,15 @@ class WdProofTests(unittest.TestCase):
     def test_no_sounds_no_problem(self):
         self.assertEqual(bankmap.wd_proof({}, {}), [])
 
+    def test_a_named_sound_without_a_wd_is_as_an_empty_slot(self):
+        """se266 37 (DATA B_EX130_LV99.a.fm): the one sound of the bank that names another object's WD; only what NO_WD names is let off"""
+        self.assertEqual(bankmap.NO_WD, {"se/se266.win32.scd": {37: 256}})
+        wds = {36: 266, 37: 256, 38: 266}
+        self.assertEqual(bankmap.no_wd("se/se266.win32.scd", wds, {266: 266}), [37])
+        self.assertEqual(bankmap.no_wd("se/se322.win32.scd", wds, {266: 266}), [])
+        self.assertEqual(bankmap.no_wd("se/se266.win32.scd", wds, {266: 266, 256: 256}), [], "it is there after all")
+        self.assertEqual(bankmap.no_wd("se/se266.win32.scd", {37: 255}, {266: 266}), [], "another one than named here")
+
 
 class SlotWdProofTests(unittest.TestCase):
     """project decision: wave0000.wd / wave0001.wd (driver slots 2 / 3, program_slot 0x21) are part of the bank proof"""

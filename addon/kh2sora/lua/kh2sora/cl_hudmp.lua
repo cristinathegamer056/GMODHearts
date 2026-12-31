@@ -59,7 +59,7 @@ end
 
 local function inForm(me) return me.GetKS_form ~= nil and me:GetKS_form() ~= 0 end
 
-function HudMP.draw(me, ox, oy, unit, dt)
+function HudMP.draw(me, ox, oy, unit, dt, cut) -- cut: its coming in ends now (cl_hud.lua HudAnew; EXE: ag 0x75 / 0x6F)
 	if not KH2Sora.HudDrawsMP() then
 		HudMP.reset()
 		return
@@ -82,7 +82,7 @@ function HudMP.draw(me, ox, oy, unit, dt)
 	HudSeq.advance(label, dt)
 	HudSeq.advance(fill, dt)
 	local f = HudSeq.frame(d, SEQ, label)
-	if label.ag == g.intro and label.done then
+	if label.ag == g.intro and (cut or label.done) then
 		HudSeq.restart(label, g.label)
 		f = HudSeq.frame(d, SEQ, label)
 	end

@@ -1068,7 +1068,7 @@ end
 -- (DATA): base Sora's swings from GFR 8 to the end (most), his reactions and the Guard; in Valor only a304 / a332 / a333 (from
 -- 65 / 46 / 89); no Master swing has one, so a Master swing takes a Revert from its range 11 (combo) / 50 (finisher) on
 local function command_free(s)
-	if DRIVE[s.mode] or s.mode == "leap" or s.mode == "leapon" or Board.is(s.mode) then return false end
+	if DRIVE[s.mode] or s.mode == "leap" or s.mode == "leapon" or s.mode == "trinity" or Board.is(s.mode) then return false end
 	local name, f = cur_motion(s), s.form or 0
 	local own_f = Loco.own_form(f, rootOn) -- formroot: the second finisher window takes it too (rootOn: the switch of the last step)
 	if Combo.motion_info(name, s.gfr, f, own_f).allow_rc then return true end
@@ -1147,6 +1147,7 @@ end
 -- items task 3 (Loco header "Items"): may an item be used now? -> on the ground, busy
 function Loco.item_state(s)
 	if Board.is(s.mode) then return Board.MOTION[s.mode].at == "ground", true end
+	if s.mode == "trinity" then return false, true end
 	local grounded = not (airborne(s) or s.takeoff > 0 or s.roll_air or s.mode == "blow" or s.mode == "jump")
 	return grounded, not Roll.free(s) or s.cmd_lock > 0
 end
@@ -1163,17 +1164,28 @@ end
 
 
 function Loco.drive_state(s)
-	local grounded = not (airborne(s) or s.takeoff > 0 or s.roll_air or s.mode == "blow" or s.mode == "jump" or s.mode == "leap" or s.mode == "leapon")
+	local grounded = not (airborne(s) or s.takeoff > 0 or s.roll_air or s.mode == "blow" or s.mode == "jump" or s.mode == "leap" or s.mode == "leapon" or s.mode == "trinity")
 	if Board.is(s.mode) then grounded = Board.MOTION[s.mode].at == "ground" end
 	local m = s.mode
 	local free = grounded and (m == "idle" or m == "walk" or m == "run" or m == "land")
 	return { grounded = grounded, free = free, cmd = command_free(s) }
 end
 
+-- Forms.jump with input.hjump_off (HUD H4: the player switched High Jump off on the ability screen) = level 0 in the base
+-- form; a form keeps its own growth (GUESS)
+local function hj(s, input)
+	return Forms.jump(s.form, input.form_lv, input.drive_on and not (input.hjump_off and (s.form or 0) == 0))
+end
+-- Combo ctx.jumpHeight: the jump height now (feature off: nil = Params, main)
+local function jump_h(s, input)
+	if not input.drive_on then return nil end
+	return (hj(s, input))
+end
+
 -- an air swing's start; out of a ground mode it starts the airtime from a ground ACTION (master task 4: adodge_ok)
-local function swing_air(s, entry, aim)
+local function swing_air(s, entry, aim, jh)
 	if not airborne(s) then s.adodge_ok = true end
-	return Attack.start_air(s, entry, aim)
+	return Attack.start_air(s, entry, aim, jh)
 end
 
 -- the attack limits (R6): in a form its own, whatever input.aircombo is; base = main's path
@@ -1209,14 +1221,14 @@ local function start_c(s, input, c, entry, via, own_row)
 	if not entry.air then
 		Attack.start_ground(s, entry, keeps_at(entry.name, 0))
 	elseif via == "blow" then
-		Attack.start_air(s, entry, c.aim)
+		Attack.start_air(s, entry, c.aim, jump_h(s, input))
 		if formP == 0 and Attack.carry(s, c.aim, 2) and c.aim.dx * c.aim.dx + c.aim.dz * c.aim.dz >= 1e-6 then -- (ours: he faces whom he is carried to)
 			s.yaw = atan2(c.aim.dx, c.aim.dz)
 			s.want_yaw = s.yaw
 		end
 		s.push.v, s.blow_air, s.adodge_ok = 0, false, false -- an airtime out of a blow: no Aerial Dodge (as A212, EXE)
 	else
-		swing_air(s, entry, c.aim)
+		swing_air(s, entry, c.aim, jump_h(s, input))
 	end
 	snap_start(s, input, c)
 	s.ev.pick, s.ev.cabil = entry.idx, not own_row and { via = via } or nil
@@ -1292,16 +1304,6 @@ local PRE = {
 	square_c = square_c, square_form = square_form, retaliate_form = retaliate_form, retaliate_c = retaliate_c, reflect_c = reflect_c, cabil_of = cabil_of, cswing = cswing,
 }
 
--- Forms.jump with input.hjump_off (HUD H4: the player switched High Jump off on the ability screen) = level 0 in the base
--- form; a form keeps its own growth (GUESS)
-local function hj(s, input)
-	return Forms.jump(s.form, input.form_lv, input.drive_on and not (input.hjump_off and (s.form or 0) == 0))
-end
--- Combo ctx.jumpHeight: the jump height now (feature off: nil = Params, main)
-local function jump_h(s, input)
-	if not input.drive_on then return nil end
-	return (hj(s, input))
-end
 
 -- ---------------------------------------------------------------- Magic (magic task 7, Loco header "Magic")
 -- the motion clock went from a to s.gfr: the cast frame in (a, gfr] sends the spell
@@ -1463,7 +1465,7 @@ local function pre(s, input, fresh, floor)
 				swung = true
 				PRE.spin_rewind(s)
 				if s.mode == "cast" then s.ev.cast_end = "chain" end
-				PRE.swing_air(s, entry, c.aim)
+				PRE.swing_air(s, entry, c.aim, jump_h(s, input))
 				PRE.snap_start(s, input, c)
 				s.ev.pick = entry.idx
 			elseif entry and not entry.air then
@@ -1670,7 +1672,7 @@ local function pre(s, input, fresh, floor)
 				swung = true
 				PRE.spin_rewind(s)
 				if entry.air then
-					PRE.swing_air(s, entry, c.aim)
+					PRE.swing_air(s, entry, c.aim, jump_h(s, input))
 				else
 					Attack.start_ground(s, entry, keeps_at(entry.name, 0))
 				end
@@ -1730,7 +1732,7 @@ local function pre(s, input, fresh, floor)
 			PRE.spin_rewind(s) -- a new swing cuts a SPIN swing: its root yaw goes (final review fix 4)
 			if s.mode == "cast" then s.ev.cast_end = "chain" end
 			if entry.air then
-				PRE.swing_air(s, entry, c.aim)
+				PRE.swing_air(s, entry, c.aim, jump_h(s, input))
 			else
 				Attack.start_ground(s, entry, keeps_at(entry.name, 0))
 			end
@@ -2473,6 +2475,7 @@ local function in_air(s)
 	-- blow action (flags 0x1c1, bit 0 set, Ref 8.9) and the roll's air state
 	-- (formroot: GUESS, high up in Valor's A303 a hit is an air flinch too: a ground one would be cut by the fall at once)
 	if Board.is(s.mode) then return Board.MOTION[s.mode].at ~= "ground" end
+	if s.mode == "trinity" then return true end
 	return airborne(s) or s.mode == "blow" or s.roll_air or lifted(s) or (s.mode == "leap" or s.mode == "leapon") and s.takeoff <= 0
 end
 Loco.in_air = in_air -- (sh_move.lua KH2Sora.InAir)
@@ -2691,6 +2694,41 @@ do
 		return req
 	end
 	Loco.Board = Board
+end
+
+-- ---------------------------------------------------------------- the gestures (core/gesture.lua), round all of it. Neither one nor asked for one: nothing
+do
+	local step0, Gesture = Loco.step, nil
+	if include then
+		Gesture = include("kh2sora/core/gesture.lua")
+		assert(Gesture, "kh2sora: gesture.lua failed to load")
+	else
+		Gesture = require("kh2sora.core.gesture")
+	end
+	function Loco.step(s, input, world)
+		if not s.gest and not (input and input.gesture) then return step0(s, input, world) end
+		return Gesture.step(step0, s, input, world)
+	end
+	Loco.Gesture = Gesture
+end
+
+-- ---------------------------------------------------------------- Trinity Limit (core/trinmove.lua), round all of it. Neither in it nor asked for it: nothing
+do
+	local step0, TrinMove = Loco.step, nil
+	if include then
+		TrinMove = include("kh2sora/core/trinmove.lua")
+		assert(TrinMove, "kh2sora: trinmove.lua failed to load")
+	else
+		TrinMove = require("kh2sora.core.trinmove")
+	end
+	TrinMove.L = { P = P, set_mode = set_mode, arc_start = arc_start, arc_at = Loco.arc_at, next_seq = Loco.next_seq, step_root = Attack.step_root, root_rise = Attack.root_rise,
+		root = root_of, GROUND = NO_WORLD, LIMIT_REQ = Limit.REQ,
+		free = function(s) return s.takeoff <= 0 and not Ledge.MODES[s.mode] and not LIMIT[s.mode] and (s.form or 0) == 0 and command_free(s) end }
+	function Loco.step(s, input, world)
+		if s.mode ~= TrinMove.MODE and not (input and input.trinity) then return step0(s, input, world) end
+		return TrinMove.step(step0, s, input, world)
+	end
+	Loco.TrinMove = TrinMove
 end
 
 return Loco

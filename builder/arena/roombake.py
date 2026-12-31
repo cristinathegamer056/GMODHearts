@@ -27,7 +27,7 @@ from collections import OrderedDict
 import numpy as np
 from PIL import Image, ImageFilter
 
-from arena import bgobj, kh2map
+from arena import bgobj, kh2map, shine
 
 MAP = "kh2_fifth/original/map/tt20.map"
 HD = "kh2_fifth/remastered/map/tt20.map/-%d.dds"
@@ -87,25 +87,26 @@ def _covers(rows):
     return there.mean() >= 1 - HOLES
 
 
-def layers(data):
+def layers(data, glows=()):
+    """glows: the numbers of the pieces that do (shine.py)"""
     tim, by = _part(data, 7), OrderedDict()
     areas, move = kh2map.areas(tim), kh2map.scrolls(tim)
-    for c in kh2map.chunks(_part(data, 4)):
+    for i, c in enumerate(kh2map.chunks(_part(data, 4))):
         for high, m in enumerate(_takes(c.pos)):
             if m.any():
                 if c.sub or c.alpha and not c.add or c.scroll and c.scroll - 1 not in move:
                     raise ValueError("a layer of an unknown kind")
-                by.setdefault((c.add, c.order, bool(high), c.tex, c.scroll), []).append((c.pos[m], c.uv[m], c.rgba[m]))
+                by.setdefault((c.add, c.order, bool(high), c.tex, c.scroll, i in glows), []).append((c.pos[m], c.uv[m], c.rgba[m]))
     if {k[2] for k in by} != {False, True}:
         raise ValueError("no floor or no ceiling in the room")
     out = []
-    for (add, _, high, tex, scroll), got in sorted(by.items(), key=lambda q: q[0][:2]):   # added light last; else in the file's order
+    for (add, _, high, tex, scroll, glow), got in sorted(by.items(), key=lambda q: q[0][:2]):   # added light last; else in the file's order
         pos, uv, rgba = (np.concatenate(x).astype(np.float64) for x in zip(*got))
         a = areas[tex]
         rgba[..., 3] = np.minimum(rgba[..., 3] * 255 / 128, 255) if add else 255
         u, v = (x if a.turn[i] else 0 for i, x in enumerate(move[scroll - 1] if scroll else (0, 0)))
         out.append({"pic": tex, "solid": not add, "add": add, "high": high, "u": round(u, 7), "v": round(v, 7),
-                    "tris": _rows(pos, (uv - a.at) / a.size, rgba)})
+                    "tris": _rows(pos, (uv - a.at) / a.size, rgba), **({"shine": True} if glow else {})})
     if not _covers([l for l in out if l["solid"] and not l["high"]]):
         raise ValueError("the room's floor has holes")
     return out
@@ -225,7 +226,7 @@ def _back(data, pics):
 def bake(kh2, out, ps2=False, log=print):
     with open(os.path.join(kh2, *MAP.split("/")), "rb") as f:
         data = f.read()
-    rows, tim = layers(data), _part(data, 7)
+    rows, tim = layers(data, shine.room(kh2, MAP, data, log)), _part(data, 7)
     areas, low, ready = kh2map.areas(tim), kh2map.pictures(tim), {}
 
     def picture(k):

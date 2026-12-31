@@ -212,3 +212,12 @@ check.run("cl_limit_dims_the_map", function()
 	for _ = 1, 14 do Dim.step(d, nil, 1) end; check.eq(Dim.colour(d) ~= nil, true); Dim.step(d, nil, 1); check.eq(Dim.colour(d), nil)
 	for _ = 1, 20 do Dim.step(d, 1, 1) end; for _ = 1, 29 do Dim.step(d, nil, 1) end; check.eq(Dim.colour(d) ~= nil, true); Dim.step(d, nil, 1); check.eq(Dim.colour(d), nil)
 end)
+
+check.run("Trinity Limit's light: only on the screen of who does it, there in 30 GFR, away in 30 (DATA trinity_zz.bar)", function()
+	fresh()
+	_G.CreateClientConVar = function() return { GetBool = function() return true end } end; fresh()
+	local on = false; S.TrinityRuns = function() return on end
+	local function go(n) for _ = 1, n do now = now + 1 / 60; hooks["Think/kh2sora_limit"]() end return S.MapDim() end
+	check.eq(go(5), nil); on = true; local r, g, b = go(15); check.eq(r, 1); check.near(g, 1 - 0.25 / 2, 0.02); r, g, b = go(20); check.eq(g, 0.75); check.eq(b, 0.75)
+	on = false; r, g = go(15); check.near(g, 1 - 0.25 / 2, 0.02); check.eq(go(20), nil); S.TrinityRuns = nil
+end)

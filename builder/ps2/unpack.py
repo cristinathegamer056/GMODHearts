@@ -10,6 +10,8 @@ folders `jp`/`fm`, the PC extract names them `us`):
   msn/jp/      -> msn/us/       (DATA: 000eh/msn/jp/EH21_MS101.bar = the PC file, byte for byte)
   menu/fm/     -> menu/us/       (DATA cmp_all.json: menu/fm/camp.2ld = PC menu/us/camp.2ld)
   field2d/jp/  -> field2d/us/    (DATA cmp_all.json: 000es, 000tt sub-IDX)
+  ard/         -> ard/us/        (DATA the rooms of the four members of D-BOSS-604)
+  anm/         -> anm/fm/        (DATA the same bytes)
   `KH2/` or `000xx/` (the sub-IDX) -> `kh2_<pkg>/original/`, pkg taken from the PC row.
 """
 import argparse
@@ -30,6 +32,8 @@ RENAMES = [
     ("prefix", "msn/jp/", "msn/us/"),
     ("prefix", "menu/fm/", "menu/us/"),
     ("prefix", "field2d/jp/", "field2d/us/"),
+    ("prefix", "ard/", "ard/us/"),
+    ("prefix", "anm/", "anm/fm/"),
 ]
 
 

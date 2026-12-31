@@ -81,7 +81,7 @@ check.run("Roxas' reaction-command slots and The End reach his def; Axel and any
 end)
 
 check.run("Axel's own numbers: name, song, the stopped slice, only Data, his ring; Roxas has both fights and the host's ring", function()
-	check.eq(table.concat(BossGen.LIST, " "), "roxas axel sephiroth")
+	check.eq(table.concat(BossGen.LIST, " "), "roxas axel sephiroth saix xaldin xigbar larxene")
 	check.eq(BossGen.FEATURE.axel, "kh2sora_feature_axel"); check.eq(BossGen.FEATURE.roxas, nil)
 	local a, r = assert(BossGen.def("axel", gen())), assert(BossGen.def("roxas", gen()))
 	check.eq(a.label, "Axel"); check.eq(BossGen.SONGS.axel, "151")
@@ -96,6 +96,31 @@ end)
 check.run("no_hurting: only a Roxas build from before his weapons, whose script never hears of a hurt motion of ours", function()
 	local new = gen(); new.ally = { light = { ai = "x", motions = {} } }
 	check.eq(BossGen.def("roxas", gen()).no_hurting, true); check.eq(BossGen.def("roxas", new).no_hurting, nil); check.eq(BossGen.def("axel", gen()).no_hurting, nil)
+end)
+
+check.run("an object of his with a script of its own (gen kin: Saix's claymore) reaches def.kin by the number his script makes it with, and stands in the fight", function()
+	local F = require("lib.bosskin_fix")
+	check.eq(BossGen.def("axel", gen()).kin, nil)
+	local t = gen()
+	t.kin = { claymore = { id = F.GEAR, model = "B_TOOL", ai = F.OWN, motions = { [0] = { len = 10, loop_top = 0 } }, captures = { [253] = { len = 20, loop_top = -1 } },
+		reactions = { { group = 4, cmd = 493, shape = 3, bone = 16384, x = 0, y = 0, z = 0, ph = 0, r = 300, h = 300 } }, hurt = {}, groups0 = 17, el = { [2] = { loop = true, total = 9, tail = 1 } } } }
+	local kin = BossGen.def("saix", t).kin
+	check.eq(kin[F.GEAR].name, "saix_claymore"); check.eq(kin[F.GEAR].sheet, "own", "never he")
+	local f = F.fight({ edit = function(d) d.kin[F.GEAR] = kin[F.GEAR] end })
+	local h = f.add(0, F.GEAR); f.step(2)
+	local V = f.view(h)
+	check.eq(V.full, false); check.eq(V.name_of, "saix_claymore"); check.eq(V.reactions[1].cmd, 493); check.eq(V.captures[253].len, 20)
+	check.eq(require("kh2sora.core.bossobj").group_on(V.boss, 4), true, "its own groups"); check.eq(V.boss.def.fx.el[2].total, 9)
+	-- its script hides the parts of the looks it has not (B_EX220_LV99: obj_hide_part 0 to 2): only those go, not the whole (seen in the game: Sora swung nothing)
+	local BossDraw = require("kh2sora.core.bossdraw")
+	t.kin.claymore.scaleparts = { parts = { [0] = {}, [1] = {}, [2] = {} } }
+	kin = BossGen.def("saix", t).kin
+	f = F.fight({ edit = function(d) d.kin[F.GEAR] = kin[F.GEAR] end })
+	h = f.add(0, F.GEAR); f.step(2)
+	local o = f.view(h).boss
+	require("kh2sora.core.bossobj").motion_start(o, 0)
+	o.parts_hidden[1] = true
+	check.eq(BossDraw.now(o).hide, 4, "one part's bit, not 1 = all of it")
 end)
 
 -- Data Axel plan Task 12b
@@ -122,6 +147,14 @@ check.run("Data Axel plan Task 20: the start scene and KH2's two places reach th
 	end
 	local t = gen(); t.start = require("lib.startcam")()
 	check.eq(BossGen.def("other", t).start_at, nil)
+end)
+
+check.run("D-BOSS-604: his arrival and farewell reach the def, whole ones only, and only with the start scene they lead to", function()
+	local make, t = require("lib.endcam"), gen()
+	t.start, t.arrive, t.leave = require("lib.startcam")(), make("arrive"), make("leave")
+	local d = BossGen.def("saix", t); check.eq(d.arrive, t.arrive); check.eq(d.leave, t.leave)
+	t.leave.fx = nil; d = BossGen.def("saix", t); check.eq(d.arrive, t.arrive); check.eq(d.leave, nil)
+	t.start = nil; check.eq(BossGen.def("saix", t).arrive, nil)
 end)
 
 -- Sephiroth plan Task 2

@@ -223,7 +223,7 @@ hook.Add("PostDrawTranslucentRenderables", "kh2sora_shots", function(depth, sky,
 	if KH2Sora.ArenaDraw then KH2Sora.ArenaDraw(depth, sky, sky3d) end -- then the glass platform, over all of the map (cl_arena.lua)
 	if #live == 0 or depth or sky then return end
 	for _, b in ipairs(live) do
-		if not b.fx then
+		if not b.fx and not (KH2Sora.BossAlone and KH2Sora.BossAlone(b.ply)) then
 			mat = mat or Material("sprites/light_glow02_add") -- GMod's own
 			render.SetMaterial(mat)
 			local a = Shots.alpha(b)

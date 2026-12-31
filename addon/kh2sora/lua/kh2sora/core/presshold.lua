@@ -18,7 +18,9 @@
 --   PH.pack(sw, mem) -> Int ; PH.unpack(v) -> sw, mem     the switch latch and the memory in one netvar (KS_sw_latch); 0 = nothing
 -- Presses in the command's impulse: spells 241..250 (core/magic.lua Magic.impulse) and items 231..238 (core/items.lua), one sender
 -- and one memory for both: numbers 231..250 with phase 0, the same - 20 with phase 1 (the engine's own impulses end at 203).
--- The memory lives in KS_cast_latch = the waiting spell id + 16 x mem (mem up to 501).
+-- Gestures (core/gesture.lua): 239 and 240, and 301..311 = the impulses 204..210 and 252..255.
+-- 312 = the impulse 251 (free since the numbers above are 231..250): the row of a Limit in the command menu (sh_trinity.lua): it begins, or it is "Stop".
+-- The memory lives in KS_cast_latch = the waiting spell id + 16 x mem (mem up to 624) + 16384 x the waiting gesture (0..14, sh_gesture.lua) + 262144 x the waiting Limit row.
 --   PH.impulse(n, phase) -> impulse ; PH.from_impulse(impulse) -> n | 0 (no impulse) | nil (somebody else's: busy), phase
 local PH = {}
 
@@ -76,13 +78,17 @@ function PH.unpack(v)
 end
 
 local IMP, ODD = 231, 20
-function PH.impulse(n, phase) return n - phase * ODD end
+-- a gesture (core/gesture.lua Gesture.press) 301 .. 311: one free number each, without a phase
+local ONE, OF = { 204, 205, 206, 207, 208, 209, 210, 252, 253, 254, 255, 251 }, {}
+for i, v in ipairs(ONE) do OF[v] = 300 + i end
+PH.TRINITY = 312
+function PH.impulse(n, phase) return n > 300 and ONE[n - 300] or n - phase * ODD end
 function PH.from_impulse(i)
 	i = i or 0
 	if i == 0 then return 0, 0 end
 	if i >= IMP and i < IMP + ODD then return i, 0 end
 	if i >= IMP - ODD and i < IMP then return i + ODD, 1 end
-	return nil, 0
+	return OF[i], 0
 end
 
 return PH

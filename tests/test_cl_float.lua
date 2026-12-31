@@ -328,3 +328,93 @@ check.run("Roxas: hair and clothes by KH2's own Game Over motion of him, his fac
 	for _, c in ipairs(models) do check.eq(c.removed, true, "no parts listed: nothing is left behind, " .. c.model) end
 	look = was
 end)
+
+check.run("D-BOSS-657: he comes down from where he was beaten, in the motion from the first picture on; and no body where a scene shows one Sora", function()
+	local e = scene({ Cut = true, From = Vector(0, 0, 318), Fall = 2 }); KH2Sora.FloatDraw(e); check.eq(models[1].seq, 7); check.eq(models[1].pos.z > 300, true)
+	step(1); KH2Sora.FloatDraw(e); check.near(models[1].pos.z, 168, 5); step(1.1); KH2Sora.FloatDraw(e); check.eq(models[1].pos.z, 18); KH2Sora.FloatGone(e)
+end)
+
+check.run("D-BOSS-688: the arena is gone: from there down to the map's ground in half a second, his shadow with him; before: as he was", function()
+	net = { dark = 0, z = {} }; local e = scene({ Cut = true, RestBy = 17.5, Rest = 0 }); KH2Sora.FloatDraw(e); check.eq(models[1].pos.z, 18)
+	local t = CurTime(); e.GetRest = function() return t end; local high = net.dark; net = { dark = 0, z = {} }; KH2Sora.FloatDraw(e); check.eq(models[1].pos.z, 18); step(0.25); KH2Sora.FloatDraw(e); check.near(models[1].pos.z, 18 - 8.75, 0.5)
+	step(0.3); KH2Sora.FloatDraw(e); check.near(models[1].pos.z, 0.5, 1e-6); check.eq(high > 0 and net.dark > high, true, "his shadow darker: " .. high .. ", " .. net.dark); step(9); KH2Sora.FloatDraw(e); check.near(models[1].pos.z, 0.5, 1e-6); KH2Sora.FloatGone(e)
+end)
+
+-- ------------------------------------------------------------------ cl_follow.lua (D-BOSS-689)
+local follow = { all = {}, boss = nil, drawn = {}, scene = nil, z = nil }
+local function followOn()
+	_G.player = { GetAll = function() return follow.all end }
+	_G.input, _G.gui = { LookupBinding = function() return "SPACE" end }, nil
+	_G.ScrW, _G.ScrH = function() return 1920 end, function() return 1080 end
+	_G.surface = setmetatable({ GetTextSize = function(s) return #s * 9, 18 end, DrawText = function(s) follow.drawn[#follow.drawn + 1] = s end }, { __index = function() return function() end end })
+	gm.IsSandboxDerived = true
+	KH2Sora.BossFallen = function(p) return p == me and follow.boss and not follow.boss.removed and follow.boss or nil end
+	KH2Sora.BossBody = function(p, b) return p.fights == b end
+	KH2Sora.BossScene = function(p) return p == follow.scene and 10 or nil end
+	KH2Sora.DownT0 = function(p) return p.down or 0 end
+	KH2Sora.BossPlace = function(b) return b.pos, 0 end
+	KH2Sora.BossRoomEye = function(b, look, eye) check.eq(b, follow.boss); return Vector(math.max(-900, math.min(900, eye.x)), math.max(-900, math.min(900, eye.y)), eye.z) end
+	local before = {}
+	for k in pairs(hooks) do before[k] = true end
+	assert(loadfile("addon/kh2sora/lua/kh2sora/cl_follow.lua"))()
+	for k in pairs(hooks) do check.eq(before[k] or k == "HUDPaint/kh2sora_follow", true, "a hook of his keys or his command: " .. k) end
+end
+local function friend(x, y)
+	local p = player()
+	p.at = Vector(x, y, 0)
+	function p:GetPos() return self.at end
+	function p:IsDormant() return self.dormant == true end
+	p.fights = follow.boss
+	follow.all[#follow.all + 1] = p
+	return p
+end
+local function line() follow.drawn = {}; hooks["HUDPaint/kh2sora_follow"](); return follow.drawn[1] end
+local function watch(o) -- he has been beaten: his body comes down in 1 s
+	follow.boss, follow.all, follow.scene = { pos = Vector(0, 0, 0) }, {}, nil
+	local e = scene(o or { Cut = true, From = Vector(0, 0, 118), Fall = 1 })
+	function me:GetPos() return Vector(0, 0, 0) end
+	follow.all[1] = me
+	return e
+end
+local function go(s) local v; for _ = 1, math.floor(s * 60 + 0.5) do step(); v = calc() end return v end
+local function apart(a, b) return math.sqrt(a:DistToSqr(b)) end
+
+check.run("D-BOSS-689: his body comes down, then his view goes softly behind a friend who fights, the boss before him; with the line how to go back; alive again: nothing of it in the same picture", function()
+	followOn()
+	local e = watch(); friend(700, 0)
+	local v = go(1.3); check.near(apart(v.origin, Vector(0, 0, 35)), 165, 2, "his own view at first"); check.eq(line(), nil)
+	local last = v
+	for _ = 1, 150 do step(); v = calc(); check.eq(apart(v.origin, last.origin) < 25, true, "no jump"); last = v end
+	check.eq(v.origin.x > 850 and v.origin.x <= 900, true, "behind him, inside the room: " .. v.origin.x); check.near(math.abs(v.angles.y % 360), 180, 1); check.eq(v.drawviewer, false)
+	check.eq(calc().origin.x, v.origin.x, "asked twice in a picture")
+	KH2Sora.InputDevice = "pad"; check.eq(line(), "Watching the fight. Press any button to go back."); KH2Sora.InputDevice = "keyboard"; check.eq(line(), "Watching the fight. Click or press Space to go back.")
+	KH2Sora.OwnCovered = function() return true end; check.eq(line(), nil, "a menu"); KH2Sora.OwnCovered = nil
+	KH2Sora.BossIntroHides = function() return true end; check.eq(line(), nil, "a scene on this screen"); KH2Sora.BossIntroHides = nil
+	gm.IsSandboxDerived = nil; check.eq(line(), nil, "rounds: he cannot go back"); gm.IsSandboxDerived = true
+	check.eq(line() ~= nil, true)
+	me.alive = true; check.eq(calc().origin.x, 1); check.eq(line(), nil); check.eq(hooks["InputMouseApply/kh2sora_float"](nil, 5, 5), nil); KH2Sora.FloatGone(e)
+end)
+
+check.run("D-BOSS-689: that friend is beaten or leaves: softly to the next; the last one too: it stands still while the boss is there, without the line; the boss gone: his own view", function()
+	local e = watch(); local a, b = friend(300, 0), friend(-600, 0)
+	local v = go(4); check.eq(v.origin.x > 400, true, "the nearest")
+	a.down = CurTime(); local last = v
+	for _ = 1, 150 do step(); v = calc(); check.eq(apart(v.origin, last.origin) < 40, true); last = v end
+	check.eq(v.origin.x < -700, true, "the next"); check.eq(line() ~= nil, true)
+	b.alive = false; v = go(1); check.eq(apart(v.origin, last.origin) < 1, true, "nobody left"); check.eq(line(), nil)
+	follow.boss.removed = true; v = go(0.1); check.near(apart(v.origin, Vector(0, 0, 35)), 165, 2); check.eq(line(), nil); KH2Sora.FloatGone(e)
+end)
+
+check.run("D-BOSS-689: they have won: he still looks at that friend, no line over the scene; one who is no fighter, or out of this client's sight: not followed", function()
+	local e = watch(); local a = friend(300, 0); go(4); check.eq(line() ~= nil, true)
+	a.fights, follow.scene = nil, a; local v = go(0.5); check.eq(v.origin.x > 400, true); check.eq(line(), nil); KH2Sora.FloatGone(e)
+	e = watch(); friend(300, 0).fights = nil; friend(200, 0).dormant = true; v = go(4); check.near(apart(v.origin, Vector(0, 0, 35)), 165, 2); check.eq(line(), nil); KH2Sora.FloatGone(e)
+end)
+
+check.run("D-BOSS-689: a ragdoll by his own choice looks on too; spectating or a camera tool wins; a boss of before, or alone: as it was", function()
+	local e = watch(); KH2Sora.FloatGone(e); e.removed = true; friend(300, 0)
+	local v = go(4); check.eq(v.origin.x > 400, true); check.eq(line() ~= nil, true)
+	me.mode = 6; step(); check.eq(calc().origin.x, 1); step(); step(); step(); check.eq(line(), nil); me.mode = OBS_MODE_NONE
+	me.eye = thing("camera"); step(); check.eq(calc().origin.x, 1); me.eye = nil
+	e = watch(); friend(300, 0); follow.boss = nil; v = go(4); check.near(apart(v.origin, Vector(0, 0, 35)), 165, 2); check.eq(line(), nil); KH2Sora.FloatGone(e)
+end)

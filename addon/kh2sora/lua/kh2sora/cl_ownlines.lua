@@ -4,10 +4,10 @@ KH2Sora = KH2Sora or {}
 -- hiding it (HUDShouldDraw "CHudChat") would take everybody's chat. Other people's messages stay there, untouched.
 --   KH2Sora.OwnLine(text[, about, mark])     THE way for a message of ours on this client; the server's come by net "kh2sora_line" (sv_ownlines.lua KH2Sora.Say). No other file
 --                             writes into the chat (tests/test_ownlines.lua). Every one is in the console too: "kh2sora: MESSAGE <text>"
---                             about, mark: core/ownlines.lua (a duel invite must be answered within 15 s: not kept behind a menu). KH2Sora.OwnLineOver(about)
+--                             about, mark: core/ownlines.lua (a duel invite must be answered within 15 s: not kept behind a menu). KH2Sora.OwnLineOver(about[, all]): all = also one that is on the screen
 --   KH2Sora.OwnCovered() -> bool     a menu or the white lies over the box and the command menu
 -- Where the box cannot be seen a message goes into the chat instead, once: the client's own kh2sora_chat_up 0; no KH2 HUD (not Sora, dead, switched off, a build
--- without the menu); no HUDPaint (the Camera tool, an addon or a map that hides every HUD). Behind what goes by it waits: a menu, a boss's start scene, the white
+-- without the menu); no HUDPaint (the Camera tool, an addon or a map that hides every HUD). In a boss's start scene the box shows what must be read now (mark SOON_MARK), the rest waits. Behind what goes by it waits: a menu, the white
 -- of his hold, joining (not what must be answered at once, and not for somebody without a box). (cl_drawhud 0 does not stop HUDPaint, seen live: cl_menu.lua. The KH2 HUD and the box stay, the chat goes.)
 local OwnLines = include("kh2sora/core/ownlines.lua")
 local HudLayout = include("kh2sora/core/hudlayout.lua")
@@ -15,6 +15,8 @@ local NetEnd = include("kh2sora/core/netend.lua")
 local cv = CreateClientConVar("kh2sora_chat_up", "1", true, false, "1 = GMODHearts' own messages are shown in a box above KH2's command menu, 0 = in the chat (this client only)", 0, 1)
 -- px at 1080 lines (ours)
 local FONT, SIZE, GAP, WIDTH, PAD, TOP = "kh2sora_ownline", 22, 12, 620, 8, 40
+-- in a boss fight the box ends under his HP bar and Saix's gauge (KH2's 416 lines; seen live: its claymore ends at 64)
+local FIGHT_TOP = 72
 local st = OwnLines.new()
 local fontPx
 local painted = false -- HUDPaint came since the last Think
@@ -30,7 +32,7 @@ function KH2Sora.OwnLine(text, about, mark)
 	local over = OwnLines.add(st, text, about, mark)
 	if over then toChat(over) end
 end
-function KH2Sora.OwnLineOver(about) OwnLines.drop(st, about) end
+function KH2Sora.OwnLineOver(about, all) OwnLines.drop(st, about, all) end
 net.Receive("kh2sora_line", function()
 	local text, about = net.ReadString(), net.ReadString()
 	KH2Sora.OwnLine(text, about, net.ReadUInt(2))
@@ -67,14 +69,8 @@ end)
 
 local function measure(s) return (surface.GetTextSize(s)) end
 
--- (Background: what stands in the world and KH2's prompts are drawn over it)
-hook.Add("HUDPaintBackground", "kh2sora_ownlines", function()
-	-- the names over the players' heads first: with a hook of their own they came over the box and its words (seen live; GMod does not promise the order of two hooks)
-	if KH2Sora.NameTagsPaint then
-		local ok, err = pcall(KH2Sora.NameTagsPaint)
-		if not ok then ErrorNoHalt("kh2sora: NAMETAG " .. tostring(err) .. "\n") end
-	end
-	painted = true
+-- scene = a boss's start scene has the screen: only what must be read now, at the place where it stands afterwards
+local function box(scene)
 	if #st == 0 or not cv:GetBool() or covered() then return end
 	local top = menuTop()
 	if not top then return end
@@ -95,9 +91,10 @@ hook.Add("HUDPaintBackground", "kh2sora_ownlines", function()
 		return #l.rows * rowH + pad + 2
 	end
 	local low = math.floor(top - GAP * k)
-	local room = low - TOP * k
-	OwnLines.step(st, FrameTime(), room, height)
-	for _, e in ipairs(OwnLines.stack(st, room, height)) do
+	local fight = scene or KH2Sora.BossBar and KH2Sora.BossBar()
+	local room = low - (fight and FIGHT_TOP * L.unit + L.top * L.unit or TOP * k)
+	OwnLines.step(st, FrameTime(), room, height, scene)
+	for _, e in ipairs(OwnLines.stack(st, room, height, scene)) do
 		local y, w = low + e.y, 0
 		for _, r in ipairs(e.line.rows) do w = math.max(w, measure(r)) end
 		surface.SetDrawColor(8, 16, 48, 190 * e.a)
@@ -114,4 +111,25 @@ hook.Add("HUDPaintBackground", "kh2sora_ownlines", function()
 			surface.DrawText(r)
 		end
 	end
+end
+
+-- (Background: what stands in the world and KH2's prompts are drawn over it)
+hook.Add("HUDPaintBackground", "kh2sora_ownlines", function()
+	-- the names over the players' heads first: with a hook of their own they came over the box and its words (seen live; GMod does not promise the order of two hooks)
+	if KH2Sora.NameTagsPaint then
+		local ok, err = pcall(KH2Sora.NameTagsPaint)
+		if not ok then ErrorNoHalt("kh2sora: NAMETAG " .. tostring(err) .. "\n") end
+	end
+	painted = true
+	box(false)
+end)
+-- KH2's start scene takes every Lua HUD away. A line that must be read now would go into the chat, whose place is over the command menu (seen live, PC and disc build):
+-- it is shown here instead. (PostDrawHUD comes all the same: cl_white.lua)
+hook.Add("PostDrawHUD", "kh2sora_ownlines", function()
+	if #st == 0 or not (KH2Sora.BossIntroHides and KH2Sora.BossIntroHides()) then return end
+	painted = true
+	cam.Start2D() -- (this hook promises no 2D space)
+	local ok, err = pcall(box, true)
+	cam.End2D()
+	if not ok then ErrorNoHalt("kh2sora: OWNLINE " .. tostring(err) .. "\n") end
 end)

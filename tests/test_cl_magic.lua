@@ -90,7 +90,10 @@ local S = KH2Sora
 local function load()
 	dofile("addon/kh2sora/lua/kh2sora/cl_magic.lua")
 end
+local pictures = 0
+_G.FrameNumber = function() return pictures end
 local function frame(dt)
+	pictures = pictures + 1
 	now = now + (dt or 1 / 60)
 	hooks["Think/kh2sora_magic"]()
 	drawn, sprites = {}, 0
@@ -127,6 +130,17 @@ local function names()
 	table.sort(t)
 	return table.concat(t, " ")
 end
+
+check.run("cl_magic_gives: his spells in a boss's list are not drawn again in that picture, in the next one they are (D-BOSS-570)", function()
+	fresh() local seen_ = 0 S.FX.sight = function() seen_ = seen_ + 1 end
+	check.eq(S.FxGives.magic(), nil, "none runs")
+	cast(me, "fire") for _ = 1, 6 do frame() end
+	local n = #drawn check.eq(n > 0, true)
+	local first = 0 S.BossFxFirst = function() first = first + 1 end
+	pictures, drawn = pictures + 1, {} check.eq(#S.FxGives.magic(), n) check.eq(seen_, 1) check.eq(S.FxGives.magic(), nil, "once")
+	hooks["PostDrawTranslucentRenderables/kh2sora_magic"](false, false, false) check.eq(#drawn, 0) check.eq(first, 1)
+	frame() check.eq(#drawn, n) S.BossFxFirst, S.FX.sight = nil, nil
+end)
 
 check.run("cl_magic_press", function()
 	fresh()
@@ -570,4 +584,15 @@ check.run("cl_magic_ready: in his boss fight what he can cast is decoded before;
 	held = false; for _ = 1, 70 do frame(1) end
 	check.eq(S.MagicDecoded().n, 0, "60 s after the fight they go, as ever")
 	S.FxReady, S.FX.small, FxPack.element = nil, nil, elem0
+end)
+
+check.run("D-BOSS-651: a boss's farewell: the spells of those in it are gone from the picture, not begun again", function()
+	fresh(); cast(me, "fire"); for _ = 1, 6 do frame() end
+	check.eq(#drawn > 0, true); S.FxAnew.magic(function(p) return p ~= me end); frame(); check.eq(#drawn > 0, true, "another's")
+	S.FxAnew.magic(function(p) return p == me end); frame(); check.eq(#drawn, 0); frame(); check.eq(#drawn, 0)
+end)
+
+check.run("D-BOSS-656: in a scene that shows one Sora the others' spells are not drawn, and are there again after it", function()
+	fresh(); cast(me, "fire"); for _ = 1, 6 do frame() end
+	check.eq(#drawn > 0, true); S.BossAlone = function(p) return p == me end; frame(); check.eq(#drawn, 0); S.BossAlone = nil; frame(); check.eq(#drawn > 0, true, "it went on meanwhile")
 end)

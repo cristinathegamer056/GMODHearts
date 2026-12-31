@@ -53,6 +53,7 @@ local DS = include("kh2sora/core/drawsmooth.lua")
 assert(DS, "kh2sora: drawsmooth.lua failed to load")
 local Clock = include("kh2sora/core/clock.lua")
 local Units = include("kh2sora/core/units.lua")
+local Intro = include("kh2sora/core/bossintro.lua")
 local DO = include("kh2sora/core/draworigin.lua") -- combofix drawn-origin fix (b) / (c)
 assert(DO, "kh2sora: draworigin.lua failed to load")
 assert(Clock, "kh2sora: clock.lua failed to load")
@@ -151,6 +152,26 @@ local function hasBattle(ply)
 		end
 	end
 	return v
+end
+
+-- D-BOSS-473: KH2's start scene begins with Sora's battle idle at its frame 0 (FOOTAGE, all six of re_13: at 118 to 156 he is seen from the side and begins to turn his head, at 200 to
+-- 242 he looks past the camera, DATA P_EX100.mset slot 0: 300 GFR, his head turned 60 degrees and back), in battle mode from the first picture on. So a fighter KH2's scene has
+-- on its place stands in it on the scene's own time, and goes on from there until he does something else (same mode start mseq). -> that time (GFR) | nil
+local function sceneIdle(ply, st, mseq, battle)
+	local t0, s = ply.GetNW2Float and ply:GetNW2Float("kh2sora_introt", 0) or 0, st.scene
+	local now = CLIENT and KH2Sora.BossDrawnTime and KH2Sora.BossDrawnTime() or CurTime()
+	if t0 > 0 and now >= t0 then
+		local text = ply:GetNW2String("kh2sora_intro", "")
+		if not s or s.t0 ~= t0 or s.text ~= text then
+			local m = Intro.read(text, t0)
+			s = { t0 = t0, text = text, ends = m.at and t0 + m.len or 0 }
+			st.scene = s
+		end
+		if now < s.ends then s.mseq, s.on = mseq, true return (now - t0) * 60 end
+	end
+	if s and s.on and battle and s.mseq == mseq and now >= s.t0 then return (now - s.t0) * 60 end
+	if s then s.on = false end
+	return nil
 end
 
 -- the empty-hand walk / run (nwalk / nrun)? A build before 2026-12-16 does not: he keeps the Keyblade's
@@ -276,6 +297,7 @@ local function heldPick(ply, st)
 		at = (at or ply:GetPos()) + Vector(Units.khcm_to_u(a * cs - l * sn), Units.khcm_to_u(a * sn + l * cs), Units.khcm_to_u(u))
 		turned = yaw + math.deg(w)
 	end
+	if not turned and face and KH2Sora.BossHandsFull and KH2Sora.BossHandsFull(ply) then turned = face end -- (he turns by his stick: his body on the clock of his place and of what he carries, D-BOSS-550)
 	if not st.held then -- the motion after it starts fresh (a cut)
 		st.tr, st.ds, st.held = AnimPick.new(), nil, true
 	end
@@ -299,6 +321,39 @@ local function downPick(ply, st)
 	local p = AnimPick.track(st.tr, "blow", f, g - f, SoraDown.ANIM, false, false)
 	p.mode, p.t, p.raw_t = "blow", g, g
 	return p
+end
+
+-- a gesture (sh_gesture.lua), the drawn motion's clock t ; a model without it (a build from before): nil, he stands, one log line. The motion after it starts fresh, a standing
+-- one with KH2's soft change blend_out, for as long as that motion plays (another name would be another change)
+local gestMissing = {}
+local function gesturePick(ply, st, anim, t)
+	local seq, base, cycle, frame, blend, out = KH2Sora.GesturePick(anim, t)
+	if not seq or (ply:LookupSequence(base) or -1) < 0 then
+		local k = (base or anim) .. "@" .. tostring(ply:GetModel())
+		if not gestMissing[k] then
+			gestMissing[k] = true
+			KH2Sora.Log("ANIM no gesture %s in %s: he stands (run Setup again)", base or tostring(anim), tostring(ply:GetModel()))
+		end
+		return nil
+	end
+	st.tr, st.gestOut, st.gestTo = AnimPick.new(), out, nil
+	return { seq = seq, base = base, cycle = cycle, frame = frame, blend_gfr = blend, gesture = true, src = "DATA gen/gestures.lua" }
+end
+-- D-BOSS-604: his own motions in a boss's arrival and farewell (core/bossending.lua; the Keyblade stays in his hand). A model without them, a Drive form: his battle idle, as in
+-- the start scene
+local function endingPick(ply, st, form)
+	local p = CLIENT and not form and KH2Sora.BossEndingPose and KH2Sora.BossEndingPose(ply) or nil
+	if not p or (ply:LookupSequence(p.base) or -1) < 0 then return nil end
+	st.tr = AnimPick.new()
+	return { seq = KH2Sora.GestureVariant and KH2Sora.GestureVariant(p.base, p.blend) or p.base, base = p.base, cycle = p.frame / p.len, frame = p.frame, blend_gfr = p.blend, src = "DATA P_EX100" }
+end
+local function gestureOut(st)
+	local p = st.pick
+	if not st.gestOut or p.gesture then return end
+	st.gestTo = st.gestTo or p.base
+	if p.base ~= st.gestTo or p.base ~= "idle" and p.base ~= "bidle" then st.gestOut = nil return end
+	p.blend_gfr = st.gestOut
+	p.seq = KH2Sora.GestureVariant(p.base, st.gestOut)
 end
 
 -- once per frame (client) / tick (server) per player
@@ -353,17 +408,20 @@ function KH2Sora.Anim(ply)
 	local drive = cvDrive ~= nil and cvDrive:GetBool() or false
 	local form = drive and name ~= nil and ply.GetKS_form and ply:GetKS_form() or nil
 	if form == 0 then form = nil end
+	if name == "trinity" and KH2Sora.TrinityPose and KH2Sora.TrinityPose(ply) then name = KH2Sora.TrinityPose(ply) end -- its motion is over, the Limit is not (sh_trinity.lua)
 	if name then
 		st.t0 = nil
 		gfr, frac = ply:GetModeGFR(), ply:GetClockFrac()
 		-- Phase 2: the hurt modes' motion name (flinch_f, blow_b_land...) from the hit side / height NetworkVars,
 		-- as core/loco.lua sets state.anim (Hurt.anim); roll plays by its mode name
-		if (name == "attack" or name == "airattack" or name == "cast" or name == "limit" or name == "airlimit") and ply.GetKS_atk then -- cast: magic task 7
+		if (name == "attack" or name == "airattack" or name == "cast" or name == "limit" or name == "airlimit" or name == "trinity") and ply.GetKS_atk then -- cast: magic task 7
 			-- phase 3: the swing = KS_atk (KH2 motion number, core/loco_pack.lua) as its name; frame = ModeGFR (the
 			-- swing's own GFR, 0 at each swing start), so no drift against the hits (sv_combat sweeps the same GFR)
 			anim = Attack.motion_name(ply:GetKS_atk())
 		elseif name == "jump" and drive and ply.GetKS_hjump and ply:GetKS_hjump() then
 			anim = "hjump" -- drive task 9: the High Jump's motion (B003 / slot 806, core/animpick.lua)
+		elseif name == "idle" and KH2Sora.GestureAnim and KH2Sora.GestureAnim(ply) then
+			anim = KH2Sora.GestureAnim(ply) -- a gesture (sh_gesture.lua), which one as a number below 0
 		elseif ply.GetKS_hfront then
 			anim = Hurt.anim(name, ply:GetKS_hfront(), ply:GetKS_hlow())
 		end
@@ -479,7 +537,13 @@ function KH2Sora.Anim(ply)
 	end
 	-- recovery work (kh2sora_feature_recovery): KH2's A010 between the battle and field variants (EXE)
 	local recovery = name ~= nil and cvRecovery ~= nil and cvRecovery:GetBool() and hasA010(ply) or false
-	st.pick = AnimPick.track(st.tr, look or name, gfr, frac, anim, battle, recovery, mseq, form, empty)
+	local scene = name == "idle" and not look and anim == nil and not empty and cvBattle and cvBattle:GetBool() and hasBattle(ply) and sceneIdle(ply, st, mseq, battle) or nil
+	if scene then gfr, frac, battle, recovery = math.floor(scene), scene - math.floor(scene), true, false
+	elseif st.scene then st.scene.on = false end
+	st.pick = name == "idle" and not look and anim == nil and endingPick(ply, st, form)
+		or name == "idle" and not look and type(anim) == "number" and gesturePick(ply, st, anim, gfr + frac)
+		or AnimPick.track(st.tr, look or name, gfr, frac, type(anim) ~= "number" and anim or nil, battle, recovery, mseq, form, empty)
+	gestureOut(st)
 	st.pick.form = form -- drive task 9: the form drawn (nil = base; cl_parts.lua draws the form body for it)
 	st.pick.mode = name or "none"
 	st.pick.swim = way == "water" or nil -- (cl_swim.lua)
@@ -619,7 +683,7 @@ function KH2Sora.AnimSeq(ent, pick)
 			end
 		end
 	end
-	if (not id or id < 0) and (pick.base == "item" or cvDrive ~= nil and cvDrive:GetBool()) then id = ent:LookupSequence("idle") end -- "item": a build from before the items
+	if (not id or id < 0) and (pick.base == "item" or pick.gesture or cvDrive ~= nil and cvDrive:GetBool()) then id = ent:LookupSequence("idle") end -- "item": a build from before the items
 	return id or -1
 end
 

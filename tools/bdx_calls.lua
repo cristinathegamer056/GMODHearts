@@ -11,6 +11,8 @@ require("kh2sora.core.bdxcall.obj")
 require("kh2sora.core.bdxcall.battle")
 require("kh2sora.core.bdxcall.world")
 require("kh2sora.core.bdxcall.seph")
+require("kh2sora.core.bdxcall.org")
+require("kh2sora.core.bdxcall.xigbar")
 require("kh2sora.core.bdxcall.mob")
 local path = arg[1]
 if not path then io.stderr:write("usage: luajit tools/bdx_calls.lua <file.bdx>\n"); os.exit(2) end

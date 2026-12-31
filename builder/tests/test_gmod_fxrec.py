@@ -64,6 +64,10 @@ class FxRecTests(unittest.TestCase):
     MOBS = {"M_EX020.a.us": [2, 3, 4], "M_EX990.a.us": list(range(18)), "M_EX010.a.us": list(range(11)), "M_EX420.a.us": list(range(2, 14)),
             "M_EX050.a.us": list(range(17)), "M_EX520.a.us": list(range(12)), "M_EX780.a.us": list(range(13)), "M_EX660.a.us": list(range(8)),
             "M_EX760.a.us": list(range(19)), "M_EX880.a.us": list(range(9)), "M_EX910.a.us": list(range(18)), "M_EX930.a.us": list(range(18))}
+    # Saix, Xaldin, Xigbar, Larxene (test_boss_org4.py): every element of theirs too
+    ORG4 = {"B_EX160_LV99.a.us": list(range(26)), "B_EX220_LV99.a.us": [1, *range(5, 13)], "B_EX130_LV99.a.us": list(range(143)),
+            "B_EX140_LV99.a.us": [0, *range(17, 26), *range(34, 64), *range(66, 75), *range(79, 89), *range(90, 108)], "B_EX400.a.us": list(range(56))}
+    ORG4_PRE = ["bex160", "bex220", "bex130", "bex140", "bex400"]
     EIGHT = ["mex050", "mex520", "mex780", "mex660", "mex760", "mex880", "mex910", "mex930"]
 
     def test_keep_list(self):
@@ -78,7 +82,7 @@ class FxRecTests(unittest.TestCase):
         want = dict(base, **{"P_EX100.a.us": sora, "P_EX100_BTLF.a.us": valor, "P_EX100_MAGF.a.us": wisdom,
                              "P_EX100_ULTF.a.us": final, "P_EX100_TRIF.a.us": master, "P_EX100_KH1F.a.us": limit,
                              "P_EX100_HTLF.a.us": anti, "B_EX390.a.us": self.ROXAS, "W_EX010_ROXAS_LIGHT.a.us": self.KB_LIGHT,
-                             "W_EX010_ROXAS_DARK.a.us": self.KB_DARK, "B_EX110_LV99.a.us": self.AXEL, "N_HB630.a.us": list(range(64)), **self.MOBS}, **{f: [0, 1, 2, 3, 10] for f in KB_FILES})
+                             "W_EX010_ROXAS_DARK.a.us": self.KB_DARK, "B_EX110_LV99.a.us": self.AXEL, "N_HB630.a.us": list(range(64)), **self.MOBS, **self.ORG4}, **{f: [0, 1, 2, 3, 10] for f in KB_FILES})
         self.assertEqual({k: v for k, v in fxrec.keep_list().items() if not k.endswith(".mag")}, want)
         k = fxrec.keep_list()
         k["W_EX010.a.us"].append(99)   # a copy: callers cannot change the list
@@ -88,7 +92,8 @@ class FxRecTests(unittest.TestCase):
                          {"w_ex010": [0, 1, 2, 3, 10], "system": [0, 1, 2, 3, 4, 11, 12, 13], "sora": sora, "valor": valor, "wisdom": wisdom, "final": final,
                           "master": master, "limit": limit, "anti": anti, "bex390": self.ROXAS, "rxkbl": self.KB_LIGHT,
                           "rxkbd": self.KB_DARK, "bex110": self.AXEL, "nhb630": list(range(64)), "mex020": [2, 3, 4], "mex990": list(range(18)), "mex010": list(range(11)), "mex420": list(range(2, 14)),
-                          **{"mex" + f[4:7]: v for f, v in self.MOBS.items() if "mex" + f[4:7] in self.EIGHT}})
+                          **{"mex" + f[4:7]: v for f, v in self.MOBS.items() if "mex" + f[4:7] in self.EIGHT},
+                          **dict(zip(self.ORG4_PRE, self.ORG4.values()))})
 
     # plan 5 Task 3: Roxas the boss and his two Keyblades. The ids his motions and script name (DATA roxas.json fx.ids), the
     # death burst 0, the script's L1761 ranges and his capture motions' effects
@@ -151,7 +156,7 @@ class FxRecTests(unittest.TestCase):
     def test_a_keyblade_that_cannot_be_recorded_costs_only_itself(self):
         """its file is left out of the recording with a warning (the addon shows the Kingdom Key's then); any other file's failure stops it"""
         optional = fxrec.keep_json()["optional"]
-        self.assertEqual(optional, ["w_ex010_" + st for st, _i, _n in forms.KEYBLADES if st != "00"] + ["bex390", "rxkbl", "rxkbd", "bex110", "nhb630", "mex020", "mex990", "mex010", "mex420"] + self.EIGHT)   # and the bosses'
+        self.assertEqual(optional, ["w_ex010_" + st for st, _i, _n in forms.KEYBLADES if st != "00"] + ["bex390", "rxkbl", "rxkbd", "bex110", "nhb630", "mex020", "mex990", "mex010", "mex420"] + self.EIGHT + self.ORG4_PRE)   # and the bosses'
         rows = [("obj/a", "sora", "ok", 1), ("obj/n", "w_ex010_n0", "RUN FAILED (see x)", 1), ("obj/b", "w_ex010_10", "skipped (done)", 0)]
         self.assertEqual(recordall.sort_out(rows, optional), (0, {"w_ex010_n0"}))
         self.assertEqual(recordall.sort_out(rows, []), (1, set()))
@@ -177,7 +182,8 @@ class FxRecTests(unittest.TestCase):
         self.assertEqual(new[len(old):].split("\n"), ["obj/B_EX390.a.us bex390", "obj/W_EX010_ROXAS_LIGHT.a.us rxkbl",
                                                       "obj/W_EX010_ROXAS_DARK.a.us rxkbd", "obj/B_EX110_LV99.a.us bex110", "obj/N_HB630.a.us nhb630",
                                                       "obj/M_EX020.a.us mex020", "obj/M_EX990.a.us mex990", "obj/M_EX010.a.us mex010", "obj/M_EX420.a.us mex420",
-                                                      *("obj/M_EX%s.a.us %s" % (m[3:], m) for m in self.EIGHT), ""],
+                                                      *("obj/M_EX%s.a.us %s" % (m[3:], m) for m in self.EIGHT),
+                                                      *("obj/%s %s" % x for x in zip(self.ORG4, self.ORG4_PRE)), ""],
                          "behind Roxas' and Axel's, whose pictures keep their numbers")
 
     # magic task 3: the 18 spell effect files, every element of each file's PAX table (DATA PAX), cast-glow tails
@@ -208,9 +214,10 @@ class FxRecTests(unittest.TestCase):
     def test_keep_magic_tails(self):
         kj = fxrec.keep_json()
         want = {"%s_%d.0" % (sp, lv): ats for sp, ats in self.MAG_TAILS.items() for lv in (1, 2, 3)}
-        self.assertEqual({k: v for k, v in kj["tails"].items() if not k.startswith(("bex390.", "rxkb", "bex110.", "nhb630.", "mex"))}, want)
+        self.assertEqual({k: v for k, v in kj["tails"].items() if not k.startswith(("bex390.", "rxkb", "bex110.", "nhb630.", "mex", "bex160.", "bex220.", "bex130.", "bex140.", "bex400."))}, want)
         for k in [k for k in kj["tails"] if not k.startswith("rxkb")]:   # (Roxas' own: test_keep_roxas_tails)
-            self.assertIn(0, kj["elements"][k.split(".")[0]])
+            self.assertIn(int(k.split(".")[1]) if k.startswith("bex220.") else 0, kj["elements"][k.split(".")[0]], k)   # (DATA the claymore's file has no element 0)
+        self.assertEqual({k: v for k, v in kj["tails"].items() if k.startswith("bex220.")}, {"bex220.9": [60], "bex220.11": [60]})
 
     def test_keep_list_has_no_duplicates_and_is_sorted(self):
         for k, v in fxrec.keep_list().items():
@@ -237,7 +244,9 @@ class FxRecTests(unittest.TestCase):
             self.assertEqual({n for n in names if n.startswith(d) and n.endswith(".dds")}, {"%s-%d.dds" % (d, i) for i in range(c)})
         # plan 5 Task 3: Roxas and his Keyblades, exactly the pages the packages have (DATA kh2pick probe: -46 / -6 / -8 are not there)
         for d, c in (("kh2_fifth/remastered/obj/B_EX390.a.us", 46), ("kh2_sixth/remastered/obj/W_EX010_ROXAS_LIGHT.a.us", 6),
-                     ("kh2_sixth/remastered/obj/W_EX010_ROXAS_DARK.a.us", 8), ("kh2_fifth/remastered/obj/B_EX110_LV99.a.us", 21)):
+                     ("kh2_sixth/remastered/obj/W_EX010_ROXAS_DARK.a.us", 8), ("kh2_fifth/remastered/obj/B_EX110_LV99.a.us", 21),
+                     ("kh2_fifth/remastered/obj/B_EX160_LV99.a.us", 17), ("kh2_fifth/remastered/obj/B_EX220_LV99.a.us", 9), ("kh2_fifth/remastered/obj/B_EX130_LV99.a.us", 17),
+                     ("kh2_fifth/remastered/obj/B_EX140_LV99.a.us", 21), ("kh2_fifth/remastered/obj/B_EX400.a.us", 20)):
             self.assertEqual({n for n in bosses if n.startswith(d + "/")}, {"%s/-%d.dds" % (d, i) for i in range(c)})
 
     def test_kit_list_header_matches_its_files(self):
@@ -282,10 +291,10 @@ class FxRecTests(unittest.TestCase):
         # only the kept files of the list match the --only filter
         names = [ln.split()[0] for ln in fxrec.record_list().splitlines() if ln.strip() and not ln.startswith("#")]
         self.assertEqual(sorted(n for n in names if re.search(c[c.index("--only") + 1], n) and not n.startswith("magic/")),
-                         sorted(["obj/" + f for f in KB_FILES] + ["00effect.bar", "obj/B_EX110_LV99.a.us", "obj/B_EX390.a.us", *["obj/" + f for f in self.MOBS], *("obj/M_EX%s.a.us" % n for n in ("050", "760", "910", "990")), "obj/N_HB630.a.us", "obj/P_EX100.a.us", "obj/P_EX100_BTLF.a.us", "obj/P_EX100_HTLF.a.us", "obj/P_EX100_KH1F.a.us",
+                         sorted(["obj/" + f for f in KB_FILES] + ["00effect.bar", "obj/B_EX110_LV99.a.us", "obj/B_EX390.a.us", *["obj/" + f for f in (*self.MOBS, *self.ORG4)], *("obj/M_EX%s.a.us" % n for n in ("050", "760", "910", "990")), "obj/N_HB630.a.us", "obj/P_EX100.a.us", "obj/P_EX100_BTLF.a.us", "obj/P_EX100_HTLF.a.us", "obj/P_EX100_KH1F.a.us",
                           "obj/P_EX100_MAGF.a.us", "obj/P_EX100_TRIF.a.us", "obj/P_EX100_ULTF.a.us",
                           "obj/W_EX010_ROXAS_DARK.a.us", "obj/W_EX010_ROXAS_LIGHT.a.us"]))
-        self.assertEqual(len([n for n in names if re.search(c[c.index("--only") + 1], n)]), 32 + 23 + 5 + 8 + 3)   # (M_EX990, 050, 760 and 910 are in files82.txt too, under names nobody keeps)
+        self.assertEqual(len([n for n in names if re.search(c[c.index("--only") + 1], n)]), 32 + 23 + 5 + 8 + 3 + 5)   # (M_EX990, 050, 760 and 910 are in files82.txt too, under names nobody keeps)
 
     def test_a_linux_kit_starts_it_with_wine(self):
         with tempfile.TemporaryDirectory() as t:

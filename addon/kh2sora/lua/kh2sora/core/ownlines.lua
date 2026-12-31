@@ -6,14 +6,15 @@
 --       about the same comes: gone then, if nobody has seen it) + SOON_MARK (to be answered or acted on within seconds: chat after SOON s behind a menu too,
 --       and a full box makes room at once). A line that is there already starts anew at the bottom, it is not shown twice (nor does it blink); a text comes
 --       back when too many wait: the oldest of them, for the chat
---   OwnLines.drop(st, about)                  what passes and is about that is over: gone, if nobody has seen it
+--   OwnLines.drop(st, about[, all])           what passes and is about that is over: gone, if nobody has seen it. all: whatever is about that, seen or not
 --   OwnLines.think(st, dt, how) -> { text .. } | nil      once a picture; back come the lines for the chat. how = "box": it is on the screen; "wait": a menu, a
 --       scene or the white is over it: they wait, WAIT s at most; "none": it cannot be shown: chat after SOON s (the HUD may be on its way); "off": chat at once.
 --       A line that has been on the screen is not for the chat any more: it goes on afterwards, or is dropped GONE s later
---   OwnLines.step(st, dt, room, heightOf)     once for each picture they are drawn in: only that time counts. Lets waiting lines in, the oldest first: MAX at
+--   OwnLines.step(st, dt, room, heightOf[, only])     once for each picture they are drawn in: only that time counts. Lets waiting lines in, the oldest first: MAX at
 --       most, as many as fit into room px (one always). No place: the oldest goes as soon as half its time is over
+--       only = true: a boss's start scene has the screen, nothing but SOON_MARK lines is shown (stack too); the others neither come nor grow older
 --   OwnLines.wrap(text, width, measure) -> { row .. }     measure(s) -> px; a word wider than a row is cut
---   OwnLines.stack(st, room, heightOf) -> { { line, y, a } .. }   newest at the bottom (y = its top, up from 0 = the lowest edge, negative), a = 0..1;
+--   OwnLines.stack(st, room, heightOf[, only]) -> { { line, y, a } .. }   newest at the bottom (y = its top, up from 0 = the lowest edge, negative), a = 0..1;
 --       what does not fit into room px is left out, the oldest first
 local OwnLines = { MAX = 4, QUEUE = 8, SOON = 1.5, WAIT = 60, GONE = 30, FADE = 0.4, STAY = 5, PER_CHAR = 0.05, LONGEST = 14, SEEN = 1, PASSES = 1, SOON_MARK = 2 }
 local STALL = 0.1 -- s, a longer picture counts as this: his game stood still, nobody has read and nothing is late by it
@@ -22,9 +23,9 @@ function OwnLines.new() return {} end
 
 local function life(text) return math.min(OwnLines.LONGEST, OwnLines.STAY + #text * OwnLines.PER_CHAR) end
 
-function OwnLines.drop(st, about)
+function OwnLines.drop(st, about, all)
 	if not about then return end
-	for i = #st, 1, -1 do if st[i].passes and not st[i].on and st[i].about == about then table.remove(st, i) end end
+	for i = #st, 1, -1 do if (all or st[i].passes and not st[i].on) and st[i].about == about then table.remove(st, i) end end
 end
 
 function OwnLines.add(st, text, about, mark)
@@ -68,17 +69,17 @@ function OwnLines.think(st, dt, how)
 	return out
 end
 
-function OwnLines.step(st, dt, room, heightOf)
+function OwnLines.step(st, dt, room, heightOf, only)
 	dt = math.max(0, math.min(dt, STALL))
 	local n, sum, oldest = 0, 0, nil
 	for i = #st, 1, -1 do
 		local l = st[i]
-		if l.on then
+		if l.on and (l.soon or not only) then
 			l.age = l.age + dt
 			if l.age >= l.life then table.remove(st, i) else n, sum, oldest = n + 1, sum + heightOf(l), l end
 		end
 	end
-	for turn = 1, 2 do -- (those for now first)
+	for turn = 1, only and 1 or 2 do -- (those for now first)
 		for _, l in ipairs(st) do
 			if not l.on and (turn == 2 or l.soon) then
 				local h = heightOf(l)
@@ -127,11 +128,11 @@ function OwnLines.wrap(text, width, measure)
 	return rows
 end
 
-function OwnLines.stack(st, room, heightOf)
+function OwnLines.stack(st, room, heightOf, only)
 	local out, y = {}, 0
 	for i = #st, 1, -1 do
 		local l = st[i]
-		if l.on then
+		if l.on and (l.soon or not only) then
 			local h = heightOf(l)
 			if y + h > room and #out > 0 then break end
 			y = y + h

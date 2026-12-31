@@ -40,7 +40,7 @@ EngMove.CLIMB = { 20, 30 } -- GFR of A101 (30 long): before 20 he turns a somers
 EngMove.FREE = { idle = true, walk = true, run = true, jump = true, fall = true, land = true, qrun = true, glide = true, hover = true }
 
 -- his modes that rise in the air by his own doing (a blow, a flinch, the Glide: the water takes him)
-local RISES = { fall = true, adodge = true, airattack = true, cast = true, airlimit = true }
+local RISES = { fall = true, adodge = true, airattack = true, cast = true, airlimit = true, trinity = true }
 
 function EngMove.depth(wet, top)
 	top = top or EngMove.EYES

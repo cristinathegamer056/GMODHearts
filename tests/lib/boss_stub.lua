@@ -27,6 +27,7 @@ function B.new(Vector, o)
 		GetOwner = none, GetParent = none, GetPhysicsObject = none, GetGroundEntity = none,
 		GetRingX = function(s) return s.ring and s.ring.x or 0 end, GetRingY = function(s) return s.ring and s.ring.y or 0 end, -- sv_boss.lua: the ring's centre, radius
 		GetRingZ = function(s) return s.ring and s.ring.z or 0 end, GetRingR = function(s) return s.ringr or 0 end,
+		GetBodyNo = function(s) return s.no or 0 end, -- sv_bosskin.lua: 0 = the one who leads
 		GetNW2Vector = function(_, _, d) return d end, GetNW2Float = function(_, _, d) return d or 0 end,
 		GetNW2Bool = function(_, _, d) return d end, GetNW2Int = function(_, _, d) return d end, GetVelocity = function() return Vector(0, 0, 0) end,
 		GetBossName = function(s) return s.name end, GetBodyBits = function(s) return s.bits end,

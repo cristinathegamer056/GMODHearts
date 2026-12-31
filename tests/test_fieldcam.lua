@@ -171,6 +171,30 @@ check.run("fieldcam: R3 reset with the left stick held snaps", function()
 	check.near(c.look.y, 170, 0.01)
 end)
 
+check.run("fieldcam: a script's camera_reset (reset = \"cut\") is there at once, without the left stick and without control too (EXE)", function()
+	for _, ok in ipairs({ true, false }) do
+		local c = settled(p, V(), 0)
+		c.dist = 300
+		local o = FieldCam.frame(c, { reset = "cut", stickOk = ok }, p)
+		check.eq(o.snapped, true) check.eq(o.reset, true)
+		check.near(math.abs(c.yaw), PI, 1e-3)
+		check.near(c.eye.z, -420, 0.01) check.near(c.eye.y, 251.2, 0.01) check.near(c.look.y, 170, 0.01)
+	end
+end)
+
+check.run("fieldcam: warp: there at once, whatever way it goes round to (EXE)", function()
+	local c = settled(p, V(), 0)
+	local yaw = c.yaw
+	local o = FieldCam.frame(c, { warp = true, feet = V(0, 0, 3000) }, p)
+	check.eq(o.snapped, false) check.near(c.yaw, yaw, 1e-6, "its side stays")
+	check.near(c.eye.z, 3420, 0.01) check.near(c.look.z, 3000, 0.01)
+	FieldCam.frame(c, { feet = V(0, 0, 3000) }, p)
+	check.near(c.eye.z, 3420, 0.01, "nothing left to catch up")
+	FieldCam.frame(c, { warp = true, reset = true, feet = V() }, p)
+	check.near(math.abs(math.abs(c.yaw) - math.abs(yaw)), 10 * DEG, 1e-3, "with a reset: one step round, then as ever")
+	check.near(c.eye.x, math.sin(c.yaw) * c.dist, 0.01)
+end)
+
 check.run("fieldcam: collision stops target and eye at the wall, eyeT follows the eye, dist unchanged", function()
 	local d = settled(p, V(), 0) -- camera at +z, a wall at z = 200
 	local o

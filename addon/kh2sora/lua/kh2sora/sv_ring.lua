@@ -2,7 +2,7 @@
 -- traces. Everything that can be tested lives in core/ring.lua; this file only asks the map. Loaded by sv_boss.lua
 -- (plan 2 Task 7) on the first boss spawn, behind kh2sora_feature_bosses.
 --   KH2Sora.RingRadius() -> u                     the host's kh2sora_boss_ring (default Ring.RADIUS, GUESS)
---   KH2Sora.RingFind(pos, ply[, r[, quiet]]) -> ring | nil, why      (quiet: the caller of this says it to him) on spawn: a flat open area around pos (a Vector), else the nearest one that still has the
+--   KH2Sora.RingFind(pos, ply[, r[, quiet[, host]]]) -> ring | nil, why      (quiet: the caller of this says it to him; host: a smaller setting would make r smaller, so the refusal may name one) on spawn: a flat open area around pos (a Vector), else the nearest one that still has the
 --       spawner in it (log: moved=<u>; gm_flatgrass: its spawn platform ends 448 u from the spawn points), else nil and ONE
 --       chat line to ply (the spawner) + a log line "kh2sora: BOSS ring refused <why> pos=x,y,z r=<u>". A floor of props is refused ("props").
 --       r = the boss's own radius (u; none: the setting). A spawner who will fight gets the ring nearer, on his own floor: a boss's own never
@@ -14,10 +14,14 @@
 --       Ring.push_spots where his own hull fits, with a floor as high as the ring's (Ring.FLAT) and a clear way from where he is; is
 --       there none (walls all round), one with such a floor; none -> he stays and a log line "kh2sora: BOSS ring push stuck <ent>"
 --       (once per entity and ring; tried again every STUCK s). toward (a place): on that side, a duel's two stay together
---   KH2Sora.RingRoom(ring, ent, name) -> room | nil    a boss whose room is not round (BossGen.EDGE): his ring gets the edge of this server's own gen/arena_<boss>.lua, his entity (RingYaw set) the
+--   KH2Sora.RingRoom(ring, ent, name[, n[, open]]) -> room | nil    a boss whose room is not round (BossGen.EDGE): his ring gets the edge of this server's own gen/arena_<boss>.lua, his entity (RingYaw set) the
 --       text of it for every client; room = the same ring for a held fighter's steps, a body's width before the edge. nil = a circle, as ever. Log: "BOSS ring edge=<least>..<most>" | "no edge"
 --       ring.rock = what stops his attacks there; it stays here, and counts while a fighter of his sees KH2's arena (his own kh2sora_boss_arena, or the town's hidden arena; not when his build could not show it: kh2sora_boss_room 0):
 --       on the normal map nothing bursts in the open air
+--       n = the shape of a room that has several (Xigbar; default 0, the plain floor): asked again in the fight it changes walls, rock and, by the same text, every client's picture (cl_arena.lua),
+--       camera and own steps in one go; the new room is the return value, ring is changed itself. open = its size alone, no holes. A shape that is not in this build: nil, nothing is changed
+--       ring.clip (cm, the caller's) = the ring is smaller than his room: of each shape as much as lies in a circle so big
+--   KH2Sora.RingPlan(name[, n]) -> P | nil      what this build knows of that shape of his room (core/ring.lua Ring.plans). The first question for a boss reads his file
 --   KH2Sora.RingStand(ring, ent, x, y) -> Vector | nil   where that body stands on the ring's floor at x, y (u): inside it, a floor as high as its own
 --       (Ring.FLAT), his whole hull free of map and props (players, NPCs and the boss are none: they move or he goes through them)
 if not SERVER then return end
@@ -81,7 +85,7 @@ local function tryAt(pos, r)
 	return ring, why
 end
 
-function KH2Sora.RingFind(pos, ply, r, quiet)
+function KH2Sora.RingFind(pos, ply, r, quiet, host)
 	local own = r ~= nil
 	r = r or KH2Sora.RingRadius()
 	-- a Sora who spawns him will fight him: a ring that is moved has him in it, with a clear way to its centre. Anybody else (a host): a clear way
@@ -105,7 +109,7 @@ function KH2Sora.RingFind(pos, ply, r, quiet)
 		KH2Sora.Log("BOSS ring at %.0f,%.0f,%.0f r=%.0f%s", ring.x, ring.y, ring.z, ring.r, moved > 0 and string.format(" moved=%.0f", moved) or "")
 		return ring
 	end
-	local less = not own and not quiet and Ring.smaller(r, function(n) return seek(n) ~= nil end) or nil -- (the way out: the host's setting)
+	local less = (not own or host) and not quiet and Ring.smaller(r, function(n) return seek(n) ~= nil end) or nil -- (the way out: the host's setting)
 	KH2Sora.Log("BOSS ring refused %s pos=%.0f,%.0f,%.0f r=%.0f%s", why, pos.x, pos.y, pos.z, r, less and " fits=" .. less or "")
 	if not quiet and IsValid(ply) and ply:IsPlayer() then
 		KH2Sora.Say(ply, Ring.refuse_line(why, less)) -- (sv_ownlines.lua)
@@ -174,26 +178,28 @@ local function seen(ent) -- does a fighter of his see the room? Asked once a tic
 		return yes
 	end
 end
-local edges = {} -- boss -> { edge, cam, rock } | false
-function KH2Sora.RingRoom(ring, ent, name)
+local plans = {} -- boss -> Ring.plans
+function KH2Sora.RingPlan(name, n)
+	if plans[name] == nil then
+		local t = KH2Sora.GenLoad and KH2Sora.GenLoad:read(ArenaData.file(name), { once = true })
+		plans[name] = Ring.plans(type(t) == "table" and t.v == 1 and t[name])
+	end
+	return plans[name][n or 0]
+end
+function KH2Sora.RingRoom(ring, ent, name, n, open)
 	local body = BossGen.EDGE[name]
 	if not body then return nil end
-	if edges[name] == nil then
-		local t = KH2Sora.GenLoad and KH2Sora.GenLoad:read(ArenaData.file(name), { once = true })
-		local e = type(t) == "table" and t.v == 1 and t[name]
-		edges[name] = type(e) == "table" and { e.edge, e.cam, Ring.rock(e.rock), e.rock ~= nil and (type(e.rock) ~= "table" or #e.rock > 0) } or false
-	end
-	local e = edges[name]
-	local text = e and Ring.edge_text(body.fighter, e[1], e[2])
+	local p = KH2Sora.RingPlan(name, n)
+	local text = Ring.plan_text(body.fighter, p, open, ring.clip)
 	if not text then
-		KH2Sora.Log("BOSS ring no edge for %s in this build (run Setup again): a circle", name)
+		KH2Sora.Log("BOSS ring no edge for %s in this build (run Setup again): %s", name, (n or 0) == 0 and "a circle" or "shape " .. n .. " is not there")
 		return nil
 	end
 	ent:SetRingEdge(text)
 	local at, yaw = Ring.room(ent), ent:GetRingYaw()
 	Ring.dress(ring, at.edge, yaw)
-	ring.rock, ring.rocky = e[3], seen(ent)
-	if e[4] and not e[3] then KH2Sora.Log("BOSS ring the rock of %s's room does not read: his attacks fly through it", name) end
+	ring.rock, ring.rocky, ring.wall, ring.lid = p.rock, seen(ent), p.high, p.high -- (its walls have a lid: core/ring.lua)
+	if p.bad then KH2Sora.Log("BOSS ring the rock of %s's room does not read: his attacks fly through it", name) end
 	ring.self, ring.stop = Units.khcm_to_u(body.self), nil
 	KH2Sora.Log("BOSS ring edge=%.0f..%.0f cm", Units.u_to_khcm(at.edge.least), Units.u_to_khcm(at.edge.most))
 	return Ring.dress({ x = ring.x, y = ring.y, z = ring.z, r = ring.r }, at.edge, yaw, at.inset)

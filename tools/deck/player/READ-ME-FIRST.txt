@@ -7,8 +7,8 @@ What you need
 - Garry's Mod, installed from Steam and started once
 - Your own Kingdom Hearts II Final Mix: the PC version (HD 1.5+2.5 ReMIX, Epic or Steam), or an .iso of your own Japanese PS2 disc
 - Proton: Steam installs it with the first Windows game you start
-- Free space while Setup works: about 19 GB with the PC version, 8 GB with the PS2 disc
-- Time: about an hour on our PC. A Steam Deck needs longer. Plug it in, and do not press its power button
+- Free space while Setup works: about 29 GB with the PC version, 11 GB with the PS2 disc
+- Time: one and a half to two hours on our PC. A Steam Deck may need longer. Plug it in, and do not press its power button
 
 How it works
 1. Hold the Steam Deck's power button and choose "Switch to Desktop".

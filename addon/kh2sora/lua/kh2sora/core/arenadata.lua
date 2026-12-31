@@ -11,6 +11,13 @@
 --     .. or a land with a sky (Sephiroth's, builder/arena/depthsbake.py): such a room with land = true, in each layer part = "sky" | "far" | "floor" | "near" and shade (shadows lie on it), and
 --       cogs = { mat, tris, n, at = { { at = { x, up, z }, size, turn }, .. } } | nil, light = { colours = { { r, g, b, dark }, .. }, faces = { { number from 0, x, y, z, .. }, .. } } | nil
 --       (GMod's axes, cm: core/townsky.lua faces); lacks = one plain line for each of the two that does not read
+--     .. and those of Saix, Xaldin, Xigbar and Larxene (builder/arena/<boss>room.py): lands too, with places, moon, scope, dragon, haze as they are in the table (cm: left, up, ahead), where the
+--       room has them and every number of them is one. Xigbar's has shapes = { [n] = { n, name, layers } }, 0 = the plain floor: the parts "floor" and "near" that are there only in that shape,
+--       in the room's own layers there is no floor then. A damaged shape: a line in lacks, the others stay; the plain one: nil, why. story = { its layers, all "near" }: the bridges of his two scenes (D-BOSS-683) | nil. The walls of a room: core/ring.lua plans, the server's
+--     bodies = camera.bodies of the table: what stands there and holds the camera (core/ring.lua Ring.bodies)
+--     mesh = the camera's own walls, face by face (Xigbar's; core/ring.lua Ring.faces), a shape's own in shapes[n].mesh; damaged or an older build: nil, then the line of the room holds the camera
+--     A layer of things that KH2 lets one see Sora through (Larxene's pillars) has spots = { { left, ahead, low, high }, .. } in cm, one for each thing in it; nil = none, or damaged
+--     A layer that does KH2's glow has shine = true, Roxas' glass and tower together E.shine (builder/arena/shine.py; D-BOSS-478)
 --     A sky or a wall that does not read costs only itself ({}), and so does the glow (nil).
 --   ArenaData.scale(E, ring) -> GMod units per cm of the glass: its rim OVER units past the ring, whose edge holds a fighter's middle
 --                                                a room of layers: KH2's own size, whatever the ring is
@@ -27,8 +34,8 @@ ArenaData.OVER = 10 -- u, ours: KH2 holds Sora's body inside a wall 20 cm past i
 ArenaData.VERT = 7 -- numbers a corner: x, up, z, u, v, light, alpha
 ArenaData.ROOM_VERT = 9 -- of a room of layers: x, up, z, u, v, r, g, b (128 = the picture as it is), alpha
 
-local OWN = { sephiroth = "kh2sora/gen/arena_sephiroth.lua" } -- (builder/gmod/arenadata.py OWN)
-function ArenaData.file(boss) return OWN[boss] or "kh2sora/gen/arena.lua" end
+local OWN = { sephiroth = true, saix = true, xaldin = true, xigbar = true, larxene = true } -- (builder/gmod/arenadata.py OWN)
+function ArenaData.file(boss) return OWN[boss] and "kh2sora/gen/arena_" .. boss .. ".lua" or "kh2sora/gen/arena.lua" end
 
 local function num(x, lo, hi) return type(x) == "number" and x == x and x >= lo and x <= hi end
 local function layer(l)
@@ -50,6 +57,17 @@ local function layers(t)
 	return out
 end
 
+local function spots(t)
+	if type(t) ~= "table" or #t == 0 or #t > 16 then return nil end
+	local out = {}
+	for i, s in ipairs(t) do
+		if type(s) ~= "table" then return nil end
+		for k = 1, 4 do if not num(s[k], -1e5, 1e5) then return nil end end
+		if s[3] > s[4] then return nil end
+		out[i] = { s[1], s[2], s[3], s[4] }
+	end
+	return out
+end
 local function roomLayer(l)
 	local w = ArenaData.ROOM_VERT
 	local t = type(l) == "table" and l.tris
@@ -60,7 +78,7 @@ local function roomLayer(l)
 		if not num(t[k], c > 5 and 0 or -1e6, c > 5 and 255 or 1e6) then return nil end
 		if c == 2 then low = math.min(low, t[k]) end
 	end
-	return { mat = l.mat, solid = l.solid == true, add = l.add == true, u = l.u, v = l.v, tris = t, n = #t / (3 * w), low = low, part = l.part, shade = l.shade == true or nil }
+	return { mat = l.mat, solid = l.solid == true, add = l.add == true, u = l.u, v = l.v, tris = t, n = #t / (3 * w), low = low, part = l.part, shade = l.shade == true or nil, spots = spots(l.spots), shine = l.shine == true or nil }
 end
 
 local PARTS = { sky = true, far = true, floor = true, near = true }
@@ -107,6 +125,40 @@ local function fans(f)
 	return { mat = l.mat, tris = l.tris, n = l.n, at = at, turn = f.turn }
 end
 
+local MORE = { "places", "moon", "scope", "dragon", "haze", "mesh" }
+local function sound(t, deep) -- are all numbers in it numbers?
+	if type(t) == "number" then return num(t, -1e7, 1e7) end
+	if type(t) ~= "table" then return type(t) == "string" end
+	if deep > 4 then return false end
+	for _, v in pairs(t) do if not sound(v, deep + 1) then return false end end
+	return true
+end
+local AT_FLOOR = { floor = true, near = true }
+local function story(list) -- | nil: damaged
+	local out = {}
+	for i, l in ipairs(list) do
+		out[i] = roomLayer(l)
+		if not out[i] or out[i].part ~= "near" then return nil end
+	end
+	return out[1] and out or nil
+end
+local function shapes(list, lacks) -- nil: not even the plain floor
+	local out = {}
+	for _, s in ipairs(type(list) == "table" and list or {}) do
+		local got, floor = {}, false
+		local good = type(s) == "table" and num(s.n, 0, 63) and s.n % 1 == 0 and type(s.layers) == "table"
+		for i, l in ipairs(good and s.layers or {}) do
+			got[i] = roomLayer(l)
+			if not got[i] or not AT_FLOOR[got[i].part] then good = false break end
+			floor = floor or got[i].part == "floor"
+		end
+		if good and floor then out[s.n] = { n = s.n, name = tostring(s.name), layers = got, mesh = type(s.mesh) == "table" and sound(s.mesh, 1) and s.mesh or nil,
+			floor = type(s.floor) == "table" and sound(s.floor, 1) and s.floor or nil }
+		else lacks[#lacks + 1] = "the shape " .. tostring(type(s) == "table" and s.name) .. " of this room is damaged in this build (run Setup again): it looks like the plain floor" end
+	end
+	return out[0] and out or nil
+end
+
 local function room(e)
 	local b, out = e.back, {}
 	if type(e.layers) ~= "table" or #e.layers == 0 or type(b) ~= "table" or not num(e.r, 1, 1e5) then return nil end
@@ -119,7 +171,19 @@ local function room(e)
 		local c, l, lacks = cogs(e.cogs), light(e.light), {}
 		if e.cogs ~= nil and not c then lacks[#lacks + 1] = "the cogs of the castle in this build are damaged (run Setup again): the room without them" end
 		if e.light ~= nil and not l then lacks[#lacks + 1] = "the light for the figures in this build is damaged (run Setup again): they are drawn as their pictures are" end
-		return { land = true, layers = out, back = { b[1], b[2], b[3] }, r = e.r, source = e.source, cogs = c, light = l, lacks = lacks }
+		local got = { land = true, layers = out, back = { b[1], b[2], b[3] }, r = e.r, source = e.source, cogs = c, light = l, lacks = lacks }
+		if e.shapes ~= nil then
+			got.shapes = shapes(e.shapes, lacks)
+			if not got.shapes then return nil end
+		end
+		if type(e.story) == "table" then
+			got.story = story(e.story)
+			if not got.story then lacks[#lacks + 1] = "the bridges of this room are damaged in this build (run Setup again): its scenes are without them" end
+		end
+		for _, k in ipairs(MORE) do if type(e[k]) == "table" and sound(e[k], 1) then got[k] = e[k] end end
+		local c = type(e.camera) == "table" and e.camera.bodies
+		if type(c) == "table" and sound(c, 1) then got.bodies = c end
+		return got
 	end
 	local f = fans(e.fans)
 	return { layers = out, back = { b[1], b[2], b[3] }, r = e.r, source = e.source, fans = f, fansWhy = e.fans ~= nil and not f and "the fans in this build are damaged (run Setup again): the room without them" or nil }
@@ -139,7 +203,7 @@ function ArenaData.entry(t, boss)
 	end
 	local g = e.glow
 	g = type(g) == "table" and type(g.mat) == "string" and num(g.r, e.r, 1e5) and num(g.strength, 0, 4) and { mat = g.mat, r = g.r, strength = g.strength } or nil
-	return { glass = e.glass, r = e.r, source = e.source, glow = g, clouds = layers(e.clouds), wall = layers(e.wall) }
+	return { glass = e.glass, r = e.r, source = e.source, glow = g, clouds = layers(e.clouds), wall = layers(e.wall), shine = e.shine == true or nil }
 end
 
 function ArenaData.scale(e, ring) return e.layers and Units.khcm_to_u(1) or (ring + ArenaData.OVER) / e.r end
@@ -149,6 +213,8 @@ function ArenaData.mats(e)
 	if e.glow then out[#out + 1] = e.glow.mat end
 	for _, l in ipairs(e.layers or e.clouds) do out[#out + 1] = l.mat end
 	for _, l in ipairs(e.wall or {}) do out[#out + 1] = l.mat end
+	for n = 0, e.shapes and 63 or -1 do for _, l in ipairs(e.shapes[n] and e.shapes[n].layers or {}) do out[#out + 1] = l.mat end end
+	for _, l in ipairs(e.story or {}) do out[#out + 1] = l.mat end
 	if e.fans then out[#out + 1] = e.fans.mat end
 	if e.cogs then out[#out + 1] = e.cogs.mat end
 	return out

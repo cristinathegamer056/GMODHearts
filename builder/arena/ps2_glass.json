@@ -2,5 +2,9 @@
  "files": [
   ["kh2_fifth/original/map/eh21.map", "000eh/map/jp/eh21.map", 1653484, "50a426809f4f806c1f61ff4dfe0843d7a88bf574def441dc38ce257deef91aed"],
   ["kh2_fifth/original/map/tt20.map", "000tt/map/jp/tt20.map", 1647244, "63e56413c1d5c8597b9e12e362db03290818b0e568493fe698b4790889b4ab27"],
-  ["kh2_fifth/original/map/hb01.map", "000hb/map/jp/hb01.map", 2397004, "3e1c5fbbdb2fd82187dc7f9ecdc6b28ce023a6f9fa5d1289b81848bb6523472d"]
+  ["kh2_fifth/original/map/hb01.map", "000hb/map/jp/hb01.map", 2397004, "3e1c5fbbdb2fd82187dc7f9ecdc6b28ce023a6f9fa5d1289b81848bb6523472d"],
+  ["kh2_fifth/original/map/eh15.map", "000eh/map/jp/eh15.map", 3213900, "a7546570659623d14afe7a5bcd261916edc394616a7cdf8eeccf170aeb215ade"],
+  ["kh2_fifth/original/map/bb15.map", "000bb/map/jp/bb15.map", 2488224, "9e68096d100a20b9f962cd1b63b44de826745a7272fc83e84dae46b80c644c76"],
+  ["kh2_fifth/original/map/eh10.map", "000eh/map/jp/eh10.map", 4080756, "c0d9b11d33a5d970ad926f5c27646afb841a2d72ddf13478f71bae04e8d9a204"],
+  ["kh2_fifth/original/map/hb33.map", "000hb/map/jp/hb33.map", 1133380, "8f8fe0961646f54599abfbbf7b37ef0600584fadd3c4fcc4d5ec2808a9bf8c0d"]
  ]}

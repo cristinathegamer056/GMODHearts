@@ -15,20 +15,25 @@
 --   (all of them, and the starts, also have .handle and .id = the element: core/bossfx.lua)
 --   { "light", r, g, b, frames, n = }  { "light", "fade", frames, n = }  the map's colour, 128 = as it is; n = which light (1, 2, ..)
 --   { "camera_watch", handle }  { "camera_reset" }  (whose screen: core/bossrun.lua holds .watch, cam_resets)
+--   { "camera_warp", player's handle }  the camera is at its new place in this frame, without its smoothing
+--   { "camera_shake", frames, period, period2, size, size2, step, step2, player's handle }
+--   { "fx_set_color", h, r, g, b, a }  (1 = as it is)
 --   { "screen", "whiteout" | "whitein", frames }  { "camera_cancel", flag }  { "cmd_top", id1, id2, id3, id4, handle }
-local BdxVM, BdxMath, BossObj, BossFight, BossFx
+local BdxVM, BdxMath, BossObj, BossFight, BossFx, Ring
 if include then
 	BdxVM = include("kh2sora/core/bdxvm.lua")
 	BdxMath = include("kh2sora/core/bdxcall/math.lua")
 	BossObj = include("kh2sora/core/bossobj.lua")
 	BossFx = include("kh2sora/core/bossfx.lua")
 	BossFight = include("kh2sora/core/bossfight.lua")
+	Ring = include("kh2sora/core/ring.lua")
 else
 	BdxVM = require("kh2sora.core.bdxvm")
 	BdxMath = require("kh2sora.core.bdxcall.math")
 	BossObj = require("kh2sora.core.bossobj")
 	BossFx = require("kh2sora.core.bossfx")
 	BossFight = require("kh2sora.core.bossfight")
+	Ring = require("kh2sora.core.ring")
 end
 local bit = bit or require("bit")
 local band = bit.band
@@ -39,6 +44,8 @@ local M = {}
 local PI = 3.1415927410125732 -- EXE
 local QUARTER = 0.7853981852531433 -- pi / 4 (EXE)
 local LIGHT0 = BdxVM.SCRATCH + 0x600000 -- the lights we hand out (KH2: a pointer to one of 0x28 bytes)
+local FACE = BdxVM.SCRATCH + 0x360000 + 0x40 -- where bg_get_normal answers (EXE)
+local FACES = 256 -- (ours) how many faces a script's lines have met are kept
 local TH0 = BdxVM.SCRATCH + 0x500000 -- thread handles we hand out (KH2: a pointer to the thread record)
 -- the world id trap_area_world answers: 0x12 = The World That Never Was, where eh21 (Roxas' stained glass platform)
 -- is (PUBLIC: OpenKH's world list). Data Roxas: DATA ard/us/eh21.ard program 0x63 (b_80) spawns him in eh21 too (the
@@ -72,6 +79,15 @@ local function down(ctx, ax, ay, az, bx, by, bz)
 	local w = ctx and ctx.world
 	if not (w and w.floor) or ax ~= bx or az ~= bz or by <= ay then return line(ctx, ax, ay, az, bx, by, bz) end
 	return w.floor({ x = ax, y = ay, z = az }, { x = bx, y = by, z = bz })
+end
+-- KH2 has one screen: ours, the player the calling hook or thread is about, else the one the boss holds, else the one he aims at -> handle
+local function screen_of(ctx, th)
+	local fight = ctx and ctx.fight
+	if not (fight and fight.f) then return 0 end
+	local h = th and th.hook_on
+	if h and BossFight.id_of(fight, h) then return h end
+	local id = not (th and th.fighter) and ctx.holding and ctx.holding() or nil
+	return id and BossFight.handle(fight, id) or BossFight.player(fight, ctx, th)
 end
 -- 32-bit unsigned product (the random-pos generator), exact in doubles through 16-bit halves
 local function mul32(a, k)
@@ -129,7 +145,8 @@ local function random_pos(vm, ctx, cx, cy, cz, rmin, rmax)
 			-- EXE: 20 cm past the spot
 			local qx, qz = cx + sx * (r + 20), cz + sz * (r + 20)
 			-- EXE: 100 cm above its floor
-			if not line(ctx, cx, cy, cz, qx, g.y - 100, qz) then return g.x, g.y, g.z end
+			local out = ctx.walls and qx * qx + qz * qz > ctx.walls * ctx.walls -- (a circle in place of KH2's room: its walls stand there. def.walls, core/bossrun.lua)
+			if not out and not line(ctx, cx, cy, cz, qx, g.y - 100, qz) then return g.x, g.y, g.z end
 		end
 		-- EXE: the radius shrinks by 100 cm
 		if k > 7 then r, k = r - 100, 0 end
@@ -171,6 +188,15 @@ local DEFS = {
 		poke(vm, a[1] + 0x14, -1)
 		poke(vm, a[1] + 0x18, 0); poke(vm, a[1] + 0x1C, 0)
 		local hit, p, n = down(ctx, ax, ay, az, bx, by, bz)
+		-- Xigbar's room has a lid (core/ring.lua lid, D-BOSS-549), where its walls' line is not there a circle with one (def.walls, def.lid)
+		if ctx and ctx.lid and ctx.world and band(a[4] or 0, 65536) == 0 then
+			local from, to = { x = ax, y = ay, z = az }, { x = bx, y = by, z = bz }
+			local q, m
+			if ctx.world.lid then q, m = ctx.world.lid(from, to) end
+			if not q and ctx.walls then q, m = Ring.box(ctx.walls, ctx.lid, from, to) end
+			local function far(v) return (v.x - ax) ^ 2 + (v.y - ay) ^ 2 + (v.z - az) ^ 2 end
+			if q and not (hit and far(p) <= far(q)) then hit, p, n = true, q, m end
+		end
 		if not hit then hits(vm)[a[1]] = nil; return { 0 } end
 		setv(vm, a[1], p.x, p.y, p.z, 1)
 		poke(vm, a[1] + 0x14, 0) -- our one face
@@ -206,6 +232,25 @@ local DEFS = {
 		local hit, p = down(ctx, x, y, z, x, y + h, z)
 		if hit then setv(vm, a[2], p.x, p.y, p.z, 1) else setv(vm, a[2], x, y, z, w) end
 		return { b(hit) }
+	end },
+	-- bg_cross_pos(a, b, out, mask) -> the face the line a -> b meets, -1 = none; out = where, only when it meets one (EXE, as bghit_check_line).
+	-- bg_get_normal(face) -> its normal. Ours: a map has no faces with numbers, so each line met gets the next one
+	{ 1, 135, "EXE", function(vm, a, ctx)
+		clean(vm, a[3])
+		local bx, by, bz = clean(vm, a[2])
+		local ax, ay, az = clean(vm, a[1])
+		local hit, p, n = down(ctx, ax, ay, az, bx, by, bz)
+		if not hit then return { -1 } end
+		setv(vm, a[3], p.x, p.y, p.z, 1)
+		vm.bdx_faces = vm.bdx_faces or {}
+		vm.bdx_face_n = ((vm.bdx_face_n or -1) + 1) % FACES
+		vm.bdx_faces[vm.bdx_face_n] = n or { x = 0, y = -1, z = 0 }
+		return { vm.bdx_face_n }
+	end },
+	{ 1, 137, "EXE", function(vm, a)
+		local n = vm.bdx_faces and vm.bdx_faces[a[1]] or { x = 0, y = 0, z = 0 }
+		setv(vm, FACE, n.x, n.y, n.z, 0) -- (w: not read by a script of ours)
+		return { FACE }
 	end },
 	{ 1, 247, "EXE", function(vm, a, ctx) -- bg_get_random_pos(center, rmin, rmax) -> EXE (above)
 		local x, y, z = clean(vm, a[1])
@@ -252,6 +297,20 @@ local DEFS = {
 	{ 0, 50, "EXE", function(vm, a, ctx)
 		local _, r = fx(ctx, a[1])
 		return { b(BossFx.active(r)) }
+	end },
+	-- effect_is_alive(fx): bit 16 of its +0xC is off (EXE). KH2 sets that bit in the moment it takes the render part away (EXE), so
+	-- it is effect_is_active's answer
+	{ 0, 49, "EXE", function(vm, a, ctx)
+		local _, r = fx(ctx, a[1])
+		return { b(BossFx.active(r)) }
+	end },
+	-- effect_set_color(fx, v): the colour its render part is multiplied with (EXE: part +0x30; its w is the alpha a fade goes on, EXE)
+	{ 0, 67, "EXE", function(vm, a, ctx)
+		local x, y, z, w = clean(vm, a[2])
+		local o, r = fx(ctx, a[1])
+		if not r then return end
+		r.color = { x, y, z, w }
+		BossObj.event(o, { "fx_set_color", a[1], x, y, z, w, handle = a[1], id = r.id })
 	end },
 	{ 0, 51, "EXE", function(vm, a, ctx) -- effect_kill(fx): gone at once (EXE)
 		local o, r = fx(ctx, a[1])
@@ -300,6 +359,15 @@ local DEFS = {
 	-- moves by himself again (EXE). camera_reset(): the camera behind Sora, as R3 (EXE). KH2 has one player: ours, the one he holds
 	{ 1, 207, "EXE", function(vm, a, ctx) ev(ctx, { "camera_watch", peek(vm, a[1] + 4) }) end },
 	{ 1, 295, "EXE", function(vm, a, ctx) ev(ctx, { "camera_reset" }) end },
+	{ 1, 193, "EXE", function(vm, a, ctx, th) ev(ctx, { "camera_warp", screen_of(ctx, th) }) end }, -- camera_warp() (EXE: its +0x40 = 1)
+	-- camera_shake(frames, period, period2, size, size2, step, step2) (EXE keeps them, EXE works them off): two swings, each with its period; each frame
+	-- a size grows by its step
+	{ 6, 0, "EXE", function(vm, a, ctx, th)
+		local e = { "camera_shake" }
+		for i = 1, 7 do e[i + 1] = b2f(a[i]) end
+		e[9] = screen_of(ctx, th)
+		ev(ctx, e)
+	end },
 	------------------------------------------------------------------ the map's light (set 1; EXE, the frame EXE)
 	-- light_create(kind) -> light (kind 0 only: the map's colour). Shown only with flag 1; the colour comes in over `frames` (EXE: from 0 to
 	-- the whole of it, EXE) and goes from where it is (EXE); at 0 the light is gone
@@ -340,7 +408,7 @@ local DEFS = {
 	end },
 	------------------------------------------------------------------ area / event / tutorial (set 1)
 	{ 1, 23, "EXE", function() return { M.WORLD } end }, -- area_world(): the world id byte (EXE)
-	{ 1, 34, "EXE", function() return { 0 } end }, -- event_is_exec(): an event runs (EXE); none here
+	{ 1, 34, "EXE", function(vm, a, ctx) return { b(ctx and ctx.event and ctx.event()) } end }, -- event_is_exec(): an event runs (EXE): KH2's start scene (core/bossrun.lua ctx.event)
 	{ 1, 301, "EXE", function() return { 0 } end }, -- tutorial_is_open(): byte EXE; none here
 	------------------------------------------------------------------ command (set 1)
 	-- command_override_top(id1, id2, id3, id4, obj): the player's command menu (player+0xDD0, EXE) gets these
@@ -396,7 +464,7 @@ local DEFS = {
 
 local GROUP = {
 	["6,51"] = "bghit", ["6,52"] = "bghit", ["6,53"] = "bghit", ["6,54"] = "bghit", ["6,55"] = "bghit",
-	["1,141"] = "bg", ["1,247"] = "bg",
+	["1,141"] = "bg", ["1,247"] = "bg", ["1,135"] = "bg", ["1,137"] = "bg", ["1,193"] = "camera", ["6,0"] = "camera",
 	["0,31"] = "screen", ["0,32"] = "screen", ["1,223"] = "camera", ["1,207"] = "camera", ["1,295"] = "camera",
 	["1,181"] = "light", ["1,182"] = "light", ["1,183"] = "light", ["1,184"] = "light", ["1,171"] = "status", ["1,206"] = "status",
 	["1,23"] = "area", ["1,34"] = "event", ["1,301"] = "tutorial", ["1,237"] = "command", ["6,2"] = "player",

@@ -367,3 +367,13 @@ check.run("the map's darkness counts for the wall: every layer's colour, the fla
 	KH2Sora.MapDim, cv.kh2sora_fx_bright = function() end, 100
 	frame() for i = 1, 3 do check.near(drawn[i].light, G, 1e-4) end check.eq(fire[1].alpha, 1)
 end)
+
+check.run("a boss of several bodies has one wall, of the one who leads; another leads: it stays", function()
+	up() check.eq(frame(), 3)
+	local a = KH2Sora.BossList()[1]
+	local b = setmetatable({ GetBodyNo = function() return 1 end }, { __index = a })
+	table.insert(bosses, b) think(1) frame() now = now + 5 check.eq(frame(), 3)
+	a.GetBodyNo, b.GetBodyNo = function() return 1 end, function() return 0 end
+	think(1) check.eq(frame(), 3) check.eq(drawn[1].alpha, 1, "it does not come up again") check.eq(made, 3)
+	a.GetBodyNo = nil
+end)

@@ -15,6 +15,7 @@ local hooks, cmds, logs, sounds, picks = {}, {}, {}, {}, {}
 local polys, texts, rects = 0, {}, 0
 local badMat = nil
 _G.CLIENT = true
+_G.IN_ATTACK, _G.IN_JUMP = 1, 2
 _G.GetConVar = cv
 _G.CreateClientConVar = cv
 _G.hook = { Add = function(ev, name, fn) hooks[ev .. "/" .. name] = fn end }
@@ -31,7 +32,7 @@ local function lookSrc(key)
 	local dir = os.getenv("KH2SORA_HUD_GEN") and FAKE:match("^(.*)[/\\]")
 	if dir then local f = assert(io.open(dir .. "/looks/" .. key .. ".lua", "rb")); local s = f:read("*a"); f:close(); return s end
 	return 'local t = dofile("tests/fixtures/hud_fake.lua"); local s = t.sheets.command; '
-		.. 'for _, id in ipairs({ 37, 39, 40, 41, 44, 48, 49, 50, 51, 52, 53, 54, 55, 57, 58, 59, 60, 65, 66, 67, 68, 69, 74, 75, 76, 77 }) do t.seqs.command.agroups[id] = t.seqs.command.agroups[0] end s.mat = "kh2sora/hud/look_' .. key
+		.. 'for _, id in ipairs({ 19, 37, 39, 40, 41, 44, 48, 49, 50, 51, 52, 53, 54, 55, 57, 58, 59, 60, 65, 66, 67, 68, 69, 74, 75, 76, 77 }) do t.seqs.command.agroups[id] = t.seqs.command.agroups[0] end s.mat = "kh2sora/hud/look_' .. key
 		.. '" return { v = 1, key = "' .. key .. '", seqs = { command = t.seqs.command }, sheets = { command = s } }'
 end
 _G.file = { Read = function(p)
@@ -39,6 +40,7 @@ _G.file = { Read = function(p)
 	if look then reads[#reads + 1] = look; return lookSrc(look) end
 	if p ~= "lua/kh2sora/gen/hud.lua" then return nil end
 	local f = assert(io.open(FAKE, "rb")); local s = f:read("*a"); f:close()
+	if FAKE:find("hud_fake", 1, true) then s = s:gsub("return T%s*$", "local g = T.seqs.command.agroups g[19] = g[1] g[7] = { 0, 1, 1, 0, 4, 0, 52, -2, 0, 0, 0 } g[17] = g[7] return T") end -- the title of a turning page; the menu's opening
 	return s
 end, Exists = function() return true end }
 -- the gen file runs with an empty environment in game; the fixture needs pairs
@@ -86,7 +88,7 @@ local function seen(s)
 	return false
 end
 local function fresh()
-	m.page, m.cur, m.sub = "top", 1, 1
+	m.page, m.cur, m.sub, m.second, m.key = "top", 1, 1, false, nil
 	logs, sounds, picks, texts = {}, {}, {}, {}
 	me.form, me.alive, me.mode, me.kb, me.engine = 0, true, "idle", true, false
 	_G.SLOT, _G.PICK_OK = nil, nil
@@ -890,8 +892,42 @@ check.run("test_cl_cmenu_anew", function() -- after a boss's start scene (cl_bos
 	local function frame() n = 0; hooks["HUDPaint/kh2sora_cmenu"](); return n end
 	HS.restart = function(...) n = n + 1; return restart0(...) end
 	frame(); m.cur = 3; frame(); check.eq(frame(), 0, "it runs on")
-	S.CMenuAnew(); check.eq(frame() >= 3, true, "back, title, cursor: " .. n); check.eq(m.cur, 3); check.eq(frame(), 0, "once")
+	S.HudCut = function() return true end
+	S.CMenuAnew(); frame(); local n1 = n; check.eq(n1 + frame() >= 3, true, "back, title, cursor: " .. n); check.eq(m.cur, 3); check.eq(frame(), 0, "once")
 	HS.restart = restart0
+end)
+
+-- EXE, table EXE: made anew, the menu's frame builds itself up (DATA comw ag 7, once) and nothing else of the menu is there, until that is over, or all that comes
+-- is cut short (cl_hud.lua HudCut: tests/test_cl_hudmesh.lua); then the frame's own group and the title's coming (ag 17), then the title as always
+check.run("test_cl_cmenu_opening", function()
+	fresh()
+	local D, bake = S.HudDraw, S.HudBake("command")
+	local P = S.Hud.data.pieces.cmenu
+	local run, slot0 = D.run, _G.SLOT
+	local HS = require("kh2sora.core.hudseq")
+	local n7, n17 = HS.length(bake, "command", 7), HS.length(bake, "command", 17)
+	local seen, cut, asked = {}, false, nil
+	D.run = function(seq, ag, ...) if seq == "command" then seen[#seen + 1] = ag end return run(seq, ag, ...) end
+	S.HudCut = function(page) asked = page return cut or page end
+	local function frame() seen = {}; now = now + 1 / 60; hooks["HUDPaint/kh2sora_cmenu"](); return table.concat(seen, " ") end
+	local function has(ag) for _, a in ipairs(seen) do if a == ag then return true end end return false end
+	local function menu(why) frame(); check.eq(has(7), false, why); check.eq(has(P.ag_back) and has(17), true, why .. ": the title comes"); if P.ag_title ~= P.ag_back then check.eq(has(P.ag_title), false, why) end end
+	_G.SLOT = nil
+	for _ = 1, n17 + 2 do frame() end
+	frame(); check.eq(has(P.ag_back) and has(P.ag_title), true, "as always")
+	S.CMenuAnew(); local n = 0
+	repeat n = n + 1; local s = frame() until s ~= "7" or n > 400
+	check.eq(math.abs(n - n7) <= 2, true, "to its end: " .. n .. " of " .. n7); check.eq(has(P.ag_back) and has(17), true, table.concat(seen, " "))
+	for _ = 1, n17 + 2 do frame() end
+	check.eq(has(17), false); check.eq(has(P.ag_title), true, "then the title as always")
+	S.CMenuAnew(); cut = true; check.eq(frame(), "7", "its first picture is always there"); menu("cut short"); cut = false
+	S.CMenuAnew(); frame(); if n7 > 3 then check.eq(frame(), "7"); check.eq(asked, false) end
+	m.page = "drive"; frame(); check.eq(has(7), false, "a page is open"); check.eq(asked, true); m.page = "top"
+	if not os.getenv("KH2SORA_HUD_GEN") then -- (the fixture's looks have no such groups)
+		cvars.kh2sora_cmd_style = "zz0"; think(); S.CMenuAnew(); frame(); check.eq(has(P.ag_back) and has(P.ag_title) and not has(7), true, "a build without it: as before")
+		cvars.kh2sora_cmd_style = nil; think()
+	end
+	D.run, S.HudCut, _G.SLOT = run, nil, slot0
 end)
 
 check.run("test_cl_cmenu_drive_rows_fresh", function() -- the rows as cl_drive.lua makes them (core/drivemenu.lua): what they hang on changes, and the menu shows it
@@ -946,4 +982,154 @@ check.run("on the skateboard: KH2's three commands with the buttons, no input to
 	check.eq(S.CMenuDrive("cmd"), true); check.eq(m.page, "top"); check.eq(seen("refused src=cmd why=board"), true)
 	ride = nil; now = now + 0.02; hooks["HUDPaint/kh2sora_cmenu"](); check.eq(#got, 4); check.eq(S.CMenuTakes(), true)
 	CM.rows, S.BoardMode, S.InputDevice = rows0, real, nil
+end)
+
+check.run("the gestures' page: D-pad Left, drawn with KH2's own rows, a pick, a refusal with its reason, a hit closes it whole; off: as before", function()
+	fresh()
+	local CM, GM = require("kh2sora.core.cmenu"), require("kh2sora.core.gesturemenu")
+	local LIST, v = require("kh2sora.core.gesture").LIST, GM.new()
+	local built, picked, told, no = { wave = true, hi = true, sit = true }, {}, {}, nil
+	S.CMenuPress({ left = true }, "pad"); check.eq(m.page, "top"); check.eq(#sounds, 0, "without gestures: nothing")
+	S.GestureRows = function() return GM.fill(v, LIST, built, no, nil) end
+	S.GestureChoose = function(id, src) picked[#picked + 1] = id .. " " .. src return no == nil, no end
+	S.GestureTell = function(w) told[#told + 1] = w end
+	local n, seq0, P = 0, S.HudDraw.seq, S.Hud.data.pieces.cmenu
+	local title0 = P.ag_title
+	local function paint() polys = 0; now = now + 0.02; hooks["HUDPaint/kh2sora_cmenu"](); check.eq(polys > 0, true) end
+	S.CMenuPress({ left = true }, "pad"); check.eq(m.second, true); paint(); check.eq(sounds[1], "page"); m.cur = 3
+	S.CMenuPress({ confirm = true }, "pad"); check.eq(m.page, "gestures"); paint(); check.eq(sounds[2], "submenu")
+	P.ag_title = "title" -- (the fixture has one number for all; the top page's own runs already)
+	S.HudDraw.seq = function(s, ag, ...) if ag == "title" then n = n + 1 return nil end return seq0(s, ag, ...) end
+	S.CMenuPress({ confirm = true }, "pad"); check.eq(m.page, "gestgroup"); paint()
+	S.HudDraw.seq, P.ag_title = seq0, title0
+	check.eq(n, 1, "the menu's own title over the page: KH2 has none for it")
+	S.CMenuPress({ down = true }, "pad"); S.CMenuPress({ attack_key = true }, "key"); check.eq(picked[1], "hi key"); check.eq(m.page, "top"); check.eq(#picks, 0, "not the Drive menu's")
+	check.eq(seen("CMENU pick hi ok=1 why=- src=key"), true); paint()
+	no = "air"; check.eq(m.second, true, "it stays"); m.cur = 3; S.CMenuPress({ confirm = true }, "pad"); S.CMenuPress({ confirm = true }, "pad"); S.CMenuPress({ confirm = true }, "pad")
+	check.eq(told[1], "air", "the reason once"); check.eq(#told, 1); check.eq(#picked, 1); check.eq(m.page, "gestgroup"); check.eq(sounds[#sounds], "error"); paint()
+	me.mode = "flinch"; hooks["Think/kh2sora_cmenu"](); check.eq(m.page, "top"); check.eq(seen("CMENU reset why=hit"), true); me.mode = "idle"; hooks["Think/kh2sora_cmenu"]()
+	CM.first(m); check.eq(S.CMenuGestures("cmd"), true); check.eq(m.page, "gestures"); check.eq(S.CMenuGestures("cmd"), true); check.eq(m.page, "top")
+	built = {}; S.CMenuGestures("cmd"); check.eq(told[#told], "nobuild"); check.eq(m.page, "top")
+	me.engine, no = true, "water"; S.GestureWhy = function() return no end
+	check.eq(S.CMenuGestures("cmd"), true); check.eq(told[#told], "water", "in the water: why"); check.eq(m.page, "top"); me.engine = false
+	me.kb = false; check.eq(S.CMenuGestures("cmd"), false, "the menu is off")
+	S.GestureRows, S.GestureChoose, S.GestureTell, S.GestureWhy = nil, nil, nil, nil
+	fresh()
+end)
+
+check.run("the gestures' rows are asked for at a press and while their page is open, not on every picture", function()
+	fresh()
+	local n = 0
+	S.GestureRows = function() n = n + 1 return { { id = "Greetings", label = "Greetings", state = 0, rows = { { id = "wave", label = "Wave", state = 0 } } } } end
+	for _ = 1, 5 do now = now + 0.02; hooks["HUDPaint/kh2sora_cmenu"]() end
+	check.eq(n, 0); S.CMenuPress({ left = true }, "pad"); check.eq(n, 1); hooks["HUDPaint/kh2sora_cmenu"](); check.eq(n, 2)
+	S.GestureRows = nil
+	fresh()
+end)
+
+check.run("Limit on the second page: its list, a pick calls Trinity once, a grey row says why, without the glue one log line; no key press leaks", function()
+	fresh()
+	local TM, HD = require("kh2sora.core.trinmenu"), S.HudDraw
+	local v, no, picked, told, drawn, seq0 = TM.new(), nil, 0, {}, {}, HD.seq
+	S.TrinityRows = function() return TM.fill(v, no, false) end
+	S.TrinityChoose = function() picked = picked + 1 return true end
+	S.TrinityTell = function(w) told[#told + 1] = w end
+	HD.seq = function(s, ag, ...) drawn[ag] = (drawn[ag] or 0) + 1 return seq0(s, ag, ...) end
+	local function paint(dt) drawn = {}; frame = dt or 1 / 60; now = now + frame; hooks["HUDPaint/kh2sora_cmenu"](); frame = 1 / 60 end
+	S.CMenuPress({ left = true }, "pad"); m.cur = 2; paint(); check.eq(drawn[38], nil); check.eq(drawn[40], nil, "the empty row: no picture")
+	m.cur = 4; paint(); check.eq(drawn[40], 1, "Limit's own")
+	S.CMenuPress({ confirm = true }, "pad"); check.eq(m.page, "limits"); paint(); check.eq(drawn[56], 1); check.eq(drawn[53], 1)
+	S.CMenuPress({ attack_key = true }, "key"); check.eq(picked, 1); check.eq(m.page .. m.cur, "top1"); check.eq(m.second, true); check.eq(seen("CMENU pick trinity ok=1 why=- src=key"), true); check.eq(#picks, 0); paint()
+	no = "duel"; m.cur = 4; S.CMenuPress({ right = true }, "pad"); S.CMenuPress({ confirm = true }, "pad"); check.eq(told[1], "duel"); check.eq(picked, 1); check.eq(sounds[#sounds], "error")
+	check.eq(S.CMenuLimits("cmd"), true); check.eq(m.page, "top")
+	no = "ability"; S.CMenuLimits("cmd"); check.eq(told[2], "ability"); check.eq(m.page, "top")
+	no, logs = nil, {}; S.TrinityChoose = function() return false, "noask" end; S.CMenuLimits("cmd"); logs = {}; S.CMenuPress({ confirm = true }, "pad")
+	check.eq(#logs, 1); check.eq(logs[1], "CMENU pick trinity ok=0 why=noask src=pad")
+	me.engine = true; hooks["Think/kh2sora_cmenu"](); S.TrinityWhy = function() return "battle" end; S.CMenuLimits("cmd"); check.eq(told[#told], "battle"); me.engine = false
+	me.kb = false; check.eq(S.CMenuLimits("cmd"), false)
+	HD.seq = seq0; S.TrinityRows, S.TrinityChoose, S.TrinityTell, S.TrinityWhy = nil, nil, nil, nil
+	fresh()
+end)
+
+check.run("Trinity Limit runs: the wide Stop in Limit's place, chosen once, the cursor then on Attack; at time 0 the usual row", function()
+	fresh()
+	local HD, stops, n, drawn, seq0 = S.HudDraw, true, 0, {}, S.HudDraw.seq
+	S.TrinityRows = function() return {}, "limit" end
+	S.TrinityStops, S.TrinityStop = function() return stops end, function() n = n + 1 return true end
+	HD.seq = function(s, ag, ...) drawn[ag] = (drawn[ag] or 0) + 1 return seq0(s, ag, ...) end
+	local function paint() drawn = {}; now = now + frame; hooks["HUDPaint/kh2sora_cmenu"]() end
+	S.CMenuPress({ left = true }, "pad"); paint(); check.eq(drawn[54], 1, "the long row"); check.eq(drawn[53], nil)
+	m.cur = 4; paint(); check.eq(drawn[53], 1); check.eq(drawn[54], nil); check.eq(drawn[40], nil, "no picture of Limit's")
+	S.CMenuPress({ confirm = true }, "pad"); check.eq(n, 1); check.eq(m.cur, 1); check.eq(m.second, true); check.eq(sounds[#sounds], "decide"); check.eq(seen("CMENU pick trinstop ok=1"), true)
+	stops = false; paint(); check.eq(drawn[54], nil); m.cur = 4; S.CMenuPress({ confirm = true }, "pad"); check.eq(n, 1); check.eq(sounds[#sounds], "error")
+	HD.seq = seq0; S.TrinityRows, S.TrinityStops, S.TrinityStop = nil, nil, nil
+	fresh()
+end)
+
+check.run("the title runs once when the page turns, then the usual one; a look without that group keeps the usual one", function()
+	fresh()
+	local HD, P, D = S.HudDraw, S.Hud.data.pieces.cmenu, require("kh2sora.core.huddata")
+	local seq0, title0, has0, ags = HD.seq, P.ag_title, D.has, {}
+	P.ag_title = 1
+	S.TrinityRows = function() return { { id = "trinity", label = "Trinity", state = 0 } } end
+	local run0 = HD.run -- (in the real data the title scrolls: HudDraw.run)
+	local function saw(s, ag) if s == "command" and (ag == 1 or ag == 19) then ags[#ags + 1] = ag end end
+	HD.seq = function(s, ag, ...) saw(s, ag) return seq0(s, ag, ...) end
+	HD.run = function(s, ag, ...) saw(s, ag) return run0(s, ag, ...) end
+	local function paint(dt) ags = {}; frame = dt; now = now + dt; hooks["HUDPaint/kh2sora_cmenu"](); frame = 1 / 60; return ags[1] end
+	local function long() for _ = 1, 160 do paint(1 / 60) end end
+	me.kb = false; paint(1 / 60); me.kb = true
+	check.eq(paint(1 / 60), 1); S.CMenuPress({ left = true }, "pad"); check.eq(paint(1 / 60), 19); check.eq(paint(1 / 60), 19, "it runs"); long(); check.eq(paint(1 / 60), 1)
+	S.CMenuPress({ left = true }, "pad"); check.eq(paint(1 / 60), 19, "and back")
+	long(); D.has = function() return false end; S.CMenuPress({ left = true }, "pad"); check.eq(paint(1 / 60), 1)
+	HD.seq, HD.run, P.ag_title, D.has, S.TrinityRows = seq0, run0, title0, has0, nil
+	me.kb = false; hooks["HUDPaint/kh2sora_cmenu"](); fresh()
+end)
+
+check.run("the host switches them off while the page is open: it closes with KH2's sound; the second page goes; he dies: the first page", function()
+	fresh()
+	local on = true
+	S.GestureRows = function() if on then return { { id = "Greetings", label = "Greetings", state = 0, rows = { { id = "wave", label = "Wave", state = 0 } } } } end end
+	S.CMenuPress({ left = true }, "pad"); m.cur = 3; S.CMenuPress({ confirm = true }, "pad"); hooks["Think/kh2sora_cmenu"](); check.eq(m.page, "gestures")
+	on = false; hooks["Think/kh2sora_cmenu"](); check.eq(m.page .. m.cur, "top1"); check.eq(sounds[#sounds], "cancel"); check.eq(seen("CMENU reset why=empty"), true)
+	hooks["HUDPaint/kh2sora_cmenu"](); check.eq(m.second, false)
+	on = true; S.CMenuPress({ left = true }, "pad"); me.alive = false; hooks["Think/kh2sora_cmenu"](); check.eq(m.second, false)
+	S.GestureRows = nil; fresh()
+end)
+
+check.run("test_cl_cmenu_attack_row_taken", function() -- org4 B3, FOOTAGE (Xaldin): "Jump" and its number in Attack's row, the cursor before it, no icon; one: no number
+	fresh()
+	local P = S.Hud.data.pieces.cmenu
+	local was = { P.ag_cursor, P.ag_icon_frame }
+	P.ag_cursor, P.ag_icon_frame = "cursor", "frame"
+	local function look()
+		local t, seq0, rows0, CM, rows = {}, S.HudDraw.seq, nil, require("kh2sora.core.cmenu"), nil
+		rows0 = CM.rows; CM.rows = function(...) rows = rows0(...) return rows end
+		S.HudDraw.seq = function(s, ag, ...) t[ag] = true; return seq0(s, ag, ...) end
+		texts = {}; hooks["HUDPaint/kh2sora_cmenu"](); S.HudDraw.seq, CM.rows = seq0, rows0
+		return t, rows[1]
+	end
+	S.BossAttack = function() return { 647, 3, "Jump" } end
+	local t, r = look(); check.eq(t.cursor, true); check.eq(t.frame, nil); check.eq(r.label .. r.count, "Jump3")
+	S.BossAttack = nil
+	t, r = look(); check.eq(t.cursor and t.frame, true); check.eq(r.id, "attack")
+	P.ag_cursor, P.ag_icon_frame = was[1], was[2]
+end)
+
+check.run("each group of the menu, its rows and the settings' preview tell what scrolls how long they have been there, past their loops (D-BOSS-521)", function()
+	fresh()
+	local D, seen0, run = S.HudDraw, {}, S.HudDraw.run
+	local data = S.HudBake("command")
+	local HudSeq = require("kh2sora.core.hudseq")
+	D.run = function(seq, ag, f, clock, ...) -- the clock of a group with a loop, at its latest
+		check.eq(f <= math.floor(clock), true, "its picture's frame is never ahead of it")
+		if HudSeq.length(data, seq, ag) > 0 then seen0[ag] = math.max(seen0[ag] or 0, clock) end
+		return run(seq, ag, f, clock, ...)
+	end
+	for _ = 1, 1100 do now = now + frame; hooks["HUDPaint/kh2sora_cmenu"]() end -- (the real title turns once first, 97 frames)
+	local P = S.Hud.data.pieces.cmenu
+	for _, k in ipairs({ "ag_back", "ag_title", "ag_row_sel", "ag_row" }) do check.eq((seen0[P[k]] or 0) > 850, true, k .. " " .. tostring(seen0[P[k]])) end
+	seen0 = {}
+	check.eq(S.CMenuPreview(300, 300), true) check.eq((seen0[P.ag_back] or 0) > 850, true, "the preview")
+	D.run = run
 end)

@@ -490,7 +490,7 @@ $tailAll = 0; try { foreach ($m in [regex]::Matches([IO.File]::ReadAllText("$PSS
 $tailAll = [Math]::Max(1, $tailAll)
 function Tell-Done([int]$N, [int]$Of, [string]$Name) {   # "[progress] 5/19 sora_base": of step 1 the first 19 parts are about a fifth, the forms, bosses and enemies after them the rest (measured 2026-12-25)
     $what = switch -regex ($Name) { '^(form|boss|mob)_' { $script:tails++ } '^boss_sephiroth$' { 'Sephiroth'; break } '^mob_(\w+)$' { "$($Matches[1].Substring(0, 1).ToUpperInvariant())$($Matches[1].Substring(1))"; break } '^form_roxas$' { 'Roxas'; break } '^form_(\w+)$' { "$($Matches[1].Substring(0, 1).ToUpperInvariant())$($Matches[1].Substring(1)) Form"; break } '^boss_(\w+)$' { "Data $($Matches[1].Substring(0, 1).ToUpperInvariant())$($Matches[1].Substring(1))"; break }
-        '^costume_' { 'the costumes'; break } '^board$' { 'the skateboard'; break } '^sounds_build$' { 'the sounds'; break } '^chest$|^sora_|^knock' { 'Sora''s moves'; break } }
+        '^costume_' { 'the costumes'; break } '^board$' { 'the skateboard'; break } '^gestures$' { 'the gestures'; break } '^sounds_build$' { 'the sounds'; break } '^chest$|^sora_|^knock' { 'Sora''s moves'; break } }
     $f = if ($Of -gt 1) { 0.2 * $N / $Of } else { 0.2 + 0.6 * [Math]::Min($tailAll, $script:tails) / $tailAll + $(if ($Name -notmatch '^(form|boss|mob)_') { 0.02 }) }
     Tell-Part 0 $f $(if ($what) { "$(@($what)[-1]) ready" })
 }
@@ -782,7 +782,7 @@ $noBoss = @(); $noLook = @(); $noArm = @(); $noLight = @(); $asked = $true
 $noMob = @(); $noMobLook = @(); $noMobLight = @()   # the Heartless and Nobodies (roster.MOBS), the same way
 $banks = @()   # who is there, and his sound files (boss\pickboss.py MORE)
 try {
-    $query = 'import sys; sys.path.insert(0, sys.argv[1]); from boss import pickboss, roster; [print(''boss'' if n in roster.names() else ''mob'', n, '',''.join(b.hands) or ''-'', '',''.join(m for m in pickboss.MORE.get(n, ()) if m.endswith(''.scd'')) or ''-'', *((b.fx, *b.fx_hands.values()) if b.keep else ())) for n, b in roster.BOSSES.items()]'
+    $query = 'import sys; sys.path.insert(0, sys.argv[1]); from boss import pickboss, roster; [print(''boss'' if n in roster.names() else ''mob'', n, '',''.join((*b.hands, *b.kin)) or ''-'', '',''.join(m for m in pickboss.MORE.get(n, ()) if m.endswith(''.scd'')) or ''-'', *((b.fx, *b.fx_hands.values(), *(roster.KIN[o].fx for o in b.kin.values())) if b.keep else ())) for n, b in roster.BOSSES.items()]'
     $rows = @(& (Join-Path $Kit 'python\python.exe') -I -B -c $query (Join-Path $Repo 'builder') 2>$null | Where-Object { $_ -match '^(boss|mob) \w' })
     if (-not $rows.Count) { throw 'no answer' }
     $lights = if (Test-Path -LiteralPath "$gen\fxdrive.lua") { [IO.File]::ReadAllText("$gen\fxdrive.lua") } else { '' }
@@ -820,8 +820,8 @@ if ($heard) {
 # the bosses' arenas: one file, an entry for each that could be made (builder\gmod\arenadata.py)
 $arenas = if (Test-Path -LiteralPath "$gen\arena.lua") { Read-Made "$gen\arena.lua" } else { '' }
 $noArena = @(@('roxas', 'glass platform', 'Roxas'), @('axel', 'room', 'Axel') | Where-Object { $null -ne $arenas -and $arenas -notmatch "[{,]$($_[0])=\{" })
-# .. and Sephiroth's, large, in one of its own; only a build that has him can miss it
-if ((Test-Path -LiteralPath "$gen\boss_sephiroth.lua") -and -not (Test-Path -LiteralPath "$gen\arena_sephiroth.lua")) { $noArena += , @('sephiroth', 'room', 'Sephiroth') }
+# .. and the large ones, each in one of its own (builder\gmod\arenadata.py OWN); only a build that has the boss can miss his
+foreach ($n in 'sephiroth', 'saix', 'xaldin', 'xigbar', 'larxene') { if ((Test-Path -LiteralPath "$gen\boss_$n.lua") -and -not (Test-Path -LiteralPath "$gen\arena_$n.lua")) { $noArena += , @($n, 'room', ($n.Substring(0, 1).ToUpperInvariant() + $n.Substring(1))) } }
 # Twilight Town, by the builder's own list of areas (builder\town\areas.py): '' = whole or not all known, else what is missing, in one line for the player
 $townGone = ''
 $townHas = @(Get-ChildItem -LiteralPath $gen -File -Filter 'town_*.lua' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*_pic*.lua' }).Count

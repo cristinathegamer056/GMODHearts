@@ -25,7 +25,7 @@ end
 local function nw2(p)
 	p.nw2 = {}
 	p.GetNW2Int = function(s, k, d) local v = s.nw2[k] if v == nil then return d end return v end
-	p.GetNW2Float, p.GetNW2String = p.GetNW2Int, p.GetNW2Int
+	p.GetNW2Float, p.GetNW2String, p.GetNW2Bool = p.GetNW2Int, p.GetNW2Int, p.GetNW2Int
 	p.SetNW2Int = function(s, k, v) s.nw2[k] = v end
 	p.SetNW2Float, p.SetNW2String = p.SetNW2Int, p.SetNW2Int
 end
@@ -243,6 +243,13 @@ check.run("a hold drops the held fighter's lock, whatever the boss's switches sa
 			ps[1].nw2.kh2sora_cap = 252
 			for _ = 1, 10 do W.tick(none) end
 			check.eq(ps[1]:GetLockTarget(), b, tag .. ": held from afar: locked")
+			-- FOUND Xal1: held by his command's Jump while he takes off (flag 5): no lock any more
+			bits = 7; W.tick(none); check.eq(ps[1]:GetLockTarget(), NULL, tag .. ": he is away: no lock"); check.eq(ps[1]:GetAutoTarget(), NULL)
+			bits, ps[1].nw2.kh2sora_cap = 0, 0
+			for _ = 1, 20 do W.tick(none) end
+			W.tick(press); for _ = 1, 4 do W.tick(none) end
+			for _, p in ipairs(ps) do if p:GetLockTarget() ~= b then W.tick({ [p] = press[p] }); for _ = 1, 4 do W.tick(none) end end end
+			check.eq(ps[1]:GetLockTarget(), b, tag .. ": pressed: locked"); for _, p in ipairs(ps) do check.eq(p:GetLockTarget(), b) end
 			ps[1].nw2.kh2sora_cap, bits = 253, 32
 			W.tick(none)
 			check.eq(ps[1]:GetLockTarget(), NULL, tag .. ": he hangs on him: no lock"); check.eq(ps[1]:GetAutoTarget(), NULL)
@@ -253,7 +260,90 @@ check.run("a hold drops the held fighter's lock, whatever the boss's switches sa
 			for i = 2, n do check.eq(ps[i]:GetLockTarget(), b, tag .. ": another fighter keeps his") end
 			W.tick({ [ps[1]] = press[ps[1]] }); for _ = 1, 4 do W.tick(none) end
 			check.eq(ps[1]:GetLockTarget(), b, tag .. ": pressed again")
-			if server then check.eq(W.count("LOCK off reason=held"), 1, "said once") end
+			if server then check.eq(W.count("LOCK off reason=held"), 2, "said once each") end
+		end
+	end
+end)
+
+check.run("D-BOSS-547: held by one of the four new bosses who is not attached to him: KH2 goes on aiming (EXE): the auto target follows, the lock-on press counts once; attached to him: none; an older boss: as before", function()
+	for _, server in ipairs({ true, false }) do
+		for _, name in ipairs({ "xaldin", "axel" }) do
+			local new, tag = name == "xaldin", name .. (server and " server" or " client")
+			local W = world(server)
+			W.KH.BossHolding = function(q) return (q.nw2.kh2sora_cap or 0) > 0 end
+			local b = W.box({ pos = V(4000, 0, 0) })
+			local bits = 0
+			b.kh2sora_boss = true; b.GetBossName = function() return name end; b.GetBodyBits = function() return bits end
+			local p = W.player({ id = 1, pos = V(0, 0, 0) }); nw2(p)
+			W.KH.BossOf = function() return b end
+			local cands = W.KH.TargetCands -- (attached: no candidate, sh_target.lua kindOf)
+			W.KH.TargetCands = function(...) if bits == 32 then return {}, {} end return cands(...) end
+			local press, none = { [p] = { down = { [IN_ALT1] = true } } }, { [p] = {} }
+			for _ = 1, 5 do W.tick(none) end
+			check.eq(p:GetAutoTarget(), NULL, tag .. ": too far off")
+			p.nw2.kh2sora_cap = 252
+			W.tick(none); b.pos = V(60, 0, 0)
+			for _ = 1, 3 do W.tick(none) end
+			check.eq(p:GetAutoTarget(), new and b or NULL, tag .. ": he comes near while Sora is held")
+			for _ = 1, 6 do W.tick(press) end
+			check.eq(p:GetLockTarget(), new and b or NULL, tag .. ": the press, held for six commands, once")
+			for _ = 1, 4 do W.tick(none) end
+			for _ = 1, 3 do W.tick(press) end
+			check.eq(p:GetLockTarget(), NULL, tag .. ": a second press lets go")
+			for _ = 1, 4 do W.tick(none) end
+			for _ = 1, 3 do W.tick(press) end
+			bits = 32; for _ = 1, 3 do W.tick(none) end
+			check.eq(p:GetLockTarget(), NULL, tag .. ": attached: no lock"); check.eq(p:GetAutoTarget(), NULL, tag)
+		end
+	end
+end)
+
+-- after his own Jump there is no lock (flag 5; EXE: nothing takes it anew but the button), and Sora's Jumps have carried him far up (seen: 1196 units over him)
+check.run("D-BOSS-672: the lock-on press works at once while a Jump holds him, from 3000 units over Xaldin too, and the lock lasts; Axel: as before", function()
+	for _, server in ipairs({ true, false }) do
+		for _, name in ipairs({ "xaldin", "axel" }) do
+			local W = world(server)
+			W.KH.BossHolding = function(q) return (q.nw2.kh2sora_cap or 0) > 0 end
+			local b = W.box({ pos = V(0, 0, -3000) })
+			b.kh2sora_boss = true; b.GetBossName = function() return name end; b.GetBodyBits = function() return 0 end
+			local p = W.player({ id = 1, pos = V(0, 0, 0) }); nw2(p); p.nw2.kh2sora_cap = 253
+			W.KH.BossOf = function() return b end
+			local cands = W.KH.TargetCands -- (.afar as sh_target.lua says it: tests/test_bosstarget.lua)
+			W.KH.TargetCands = function(...) local c, by = cands(...); for _, r in ipairs(c) do r.afar = name == "xaldin" or nil end return c, by end
+			local press, none = { [p] = { down = { [IN_ALT1] = true } } }, { [p] = {} }
+			for _ = 1, 20 do W.tick(none) end
+			check.eq(p:GetLockTarget(), NULL, "not by itself")
+			for _ = 1, 2 do W.tick(press) end
+			for _ = 1, 30 do W.tick(none) end
+			check.eq(p:GetLockTarget(), name == "xaldin" and b or NULL, name .. (server and " server" or " client"))
+		end
+	end
+end)
+
+-- Xigbar's room change: he stands beside Sora in the white, his flag 5 is off, the controls are not back (seen: the mark and the bar in the white)
+check.run("D-BOSS-673: while the script has the controls no new target is taken, one he has stays; free and in a hold; Axel: as before", function()
+	for _, server in ipairs({ true, false }) do
+		for _, name in ipairs({ "xigbar", "axel" }) do
+			for _, cap in ipairs({ 0, 253 }) do
+				local W = world(server)
+				local tag = name .. " " .. cap .. (server and " server" or " client")
+				W.KH.BossHolding = function(q) return (q.nw2.kh2sora_cap or 0) > 0 end
+				local b = W.box({ pos = V(60, 0, 0) })
+				b.kh2sora_boss = true; b.GetBossName = function() return name end; b.GetBodyBits = function() return 0 end
+				local p = W.player({ id = 1, pos = V(0, 0, 0) }); nw2(p); p.nw2.kh2sora_cap = cap
+				W.KH.BossOf = function() return b end
+				local new = name == "xigbar"
+				p.nw2.kh2sora_nocontrol = true
+				for _ = 1, 20 do W.tick({ [p] = {} }) end
+				if new then check.eq(p:GetAutoTarget(), NULL, tag .. ": the script has the controls") end
+				p.nw2.kh2sora_nocontrol = false
+				for _ = 1, 4 do W.tick({ [p] = {} }) end
+				local want = (new or cap == 0) and b or NULL
+				check.eq(p:GetAutoTarget(), want, tag .. ": his own again")
+				p.nw2.kh2sora_nocontrol = true
+				for _ = 1, 4 do W.tick({ [p] = {} }) end
+				check.eq(p:GetAutoTarget(), want, tag .. ": what he has stays")
+			end
 		end
 	end
 end)

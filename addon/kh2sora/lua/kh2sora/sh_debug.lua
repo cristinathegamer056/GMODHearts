@@ -111,6 +111,7 @@
 --                                         ("debug: cmd_as <nick> +<key>|-<key>")
 --   kh2sora_dbg_sheath_as <who>           (mixmp) L3 on <who>'s own client: his Keyblade away / out
 --   kh2sora_dbg_cmenu_as <who> up|down|confirm|back   (hud2) a KH2 command menu command on <who>'s client
+--   kh2sora_dbg_page2_as <who> limit|<gesture>   (next1) kh2sora_limit / kh2sora_gesture <gesture> on <who>'s client
 --   kh2sora_dbg_mash_as <who> <n> [attack|attack2|r1|flick|both] [1..12]   (hud2) <n> mouse-1 (attack2: mouse-2 = lock; r1: the
 --                                         pad's R1; flick: R2 + flick right, left, ..; both: R1 and between them a flick) presses, 12 (or
 --                                         that many) a second, timed on <who>'s own client (client command
@@ -1932,6 +1933,15 @@ concommand.Add("kh2sora_dbg_cmenu_as", function(ply, _, args)
 	end
 	p:ConCommand("kh2sora_cmenu_" .. op)
 	KH2Sora.Log("debug: cmenu_as %s %s", p:Nick(), op)
+end)
+
+-- (next1) the menu's second page on <who>'s own client: Limit's list opened / closed, or one gesture
+concommand.Add("kh2sora_dbg_page2_as", function(ply, _, args)
+	if not testAllowed(ply, "kh2sora_dbg_page2_as") then return end
+	local p, op = who(args[1]), args[2] or ""
+	if not IsValid(p) or p:IsBot() or not op:match("^%l+$") then return KH2Sora.Log("debug: ERROR usage: kh2sora_dbg_page2_as <userid|host|humanN> limit|<gesture>") end
+	p:ConCommand(op == "limit" and "kh2sora_limit" or "kh2sora_gesture " .. op)
+	KH2Sora.Log("debug: page2_as %s %s", p:Nick(), op)
 end)
 
 -- HUD H4 (hud_abil_mp.live): kh2sora_dbg_abil_client <who> screen | apmax = kh2sora_abilities / kh2sora_set_ap_max 999 run on

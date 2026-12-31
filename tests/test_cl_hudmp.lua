@@ -52,6 +52,16 @@ check.run("test_hudmp_pool", function()
 	S.cv.kh2sora_feature_hud = 1; S.sora = false; check.eq(S.K.HudDrawsMP(), false, "not Sora"); S.sora = true; S.me.alive = false; check.eq(S.K.HudDrawsMP(), false, "dead")
 end)
 
+check.run("made anew after a start scene it slides in again, and one press has it there (D-BOSS-581)", function()
+	for _, ch in ipairs({ 0, 1e6 }) do
+		local S = rig()
+		S.mp(100, 100, ch); S.draw(90)
+		local stands = S.ags()
+		S.K.HudAnew(); S.draw(2); check.eq(S.ags():match("^%d+"), ch > 0 and "110" or "116", "it slides in")
+		S.K.HudPress(); S.draw(); check.eq(S.ags(), stands, "there")
+	end
+end)
+
 check.run("test_hudmp_pieces", function()
 	local S = rig()
 	S.mp(37, 120); S.draw(90)

@@ -22,7 +22,8 @@ local NAMES = { "aircomboplus", "finishingplus", "negativecombo", "combomaster",
 	"explosion", "vicinitybreak", -- abilities_b task 1 (Abil.STAGE_B)
 	"upperslash", "finishingleap", "horizontalslash", "counterguard", "retaliatingslash", "magnetburst", -- abilities_c task 1 (Abil.STAGE_C)
 	"secondchance", "oncemore", "damagecontrol", "comboboost", "aircomboboost", "defender", -- support_a task 3 (Abil.SUPPORT_A)
-	"itemboost" } -- items plan (sv_items.lua)
+	"itemboost", -- items plan (sv_items.lua)
+	"trinitylimit", "combinationboost" } -- sh_trinity.lua (with its switch 0 nobody asks for them)
 for _, name in ipairs(Abil.STAGE_MP) do NAMES[#NAMES + 1] = name end -- magic 2
 local cvs = {}
 local cvAbilA, cvAbilB, cvAbilC, cvSupport, cvMp

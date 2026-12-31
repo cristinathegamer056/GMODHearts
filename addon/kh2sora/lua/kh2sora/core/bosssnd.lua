@@ -104,6 +104,32 @@ function BossSnd.enemy(vol, d, stays)
 	local want, most = vol * k, BossSnd.source(BossSnd.ENEMY_LEVEL, d)
 	return BossSnd.ENEMY_LEVEL, math.min(1, want / most), math.max(0, want - most)
 end
+-- The same rule for the four bosses of the four-boss update, their lines too: KH2 has only the one (EXE is called for effects by EXE, for lines by EXE). FOOTAGE:
+-- with Source's own 75 dB their lines were 6 to 7 dB lower against the song than in KH2, that is PLACED; what sounds on Sora himself (no place) was right. Not Roxas, Axel, Sephiroth: approved as they are.
+-- ALWAYS: bit 4 of the entry's attributes, as FIXED (DATA se322, se266, se320, se392, n_sniper; the other lines' banks have none, n_berserker 59)
+BossSnd.KH2 = { saix = true, xaldin = true, xigbar = true, larxene = true }
+BossSnd.ALWAYS = {
+	["se/se322.win32.scd"] = set({ 24, 29 }), ["se/se266.win32.scd"] = set({ 22, 23, 54, 63 }),
+	["se/se320.win32.scd"] = set({ 39, 40, 42, 50, 51, 52, 56, 57, 58, 59 }), ["se/se392.win32.scd"] = set({ 44, 45, 50, 51, 52, 54 }),
+	["voice/us/battle/n_berserker.win32.scd"] = set({ 59 }), ["voice/us/battle/n_sniper.win32.scd"] = set({ 36, 39, 40, 41 }),
+}
+function BossSnd.ruled(name) return BossSnd.KH2[name] == true or BossSnd.KH2[string.match(name or "", "^(.+)_%a+$") or ""] == true end -- (his weapons: by his name)
+-- which take of a sound of theirs: from its key and the time it was due (both the same on every client), so all players hear one pitch, as they
+-- would hear one game. t in s, to the sixtieth -> dice(n) = 1..n
+function BossSnd.dice(key, t)
+	return function(n)
+		local M = 2147483647
+		local v = (math.floor(t * 60 + 0.5) * 7919 + (tonumber(string.match(key or "", "#(%d+)$")) or 0) * 104729) % M
+		v = ((v % 65521) ^ 2 + math.floor(v / 65521)) * 48271 % M
+		return math.floor(v / M * n) + 1
+	end
+end
+-- as BossSnd.enemy, for a clip of theirs. near: he fights, or stands at the ring
+function BossSnd.foe(key, vol, d, stays, near)
+	local bank, n = string.match(key or "", "^(.-)#(%d+)$")
+	if near and bank and BossSnd.ALWAYS[bank] and BossSnd.ALWAYS[bank][tonumber(n)] then return BossSnd.ENEMY_LEVEL, 0, vol end
+	return BossSnd.enemy(vol, d, stays)
+end
 BossSnd.VOICE_GAP = 3 -- GFR (FOOTAGE: 10 comes 1.5 after 17's clip and is lost, twice 2.3 to 2.9 after it on a slow PC and is heard)
 local START = SndTrig.RESUME_START -- GFR: a start is seen this late at most when the frame says so
 local RECS = 8 -- as cl_boss.lua
@@ -113,11 +139,13 @@ local JOIN = 1 / 60 -- s (ours): said in the KH2 frame that started the motion =
 
 local EFFECT = 1 -- frame trigger 1 [element] (EXE)
 function BossSnd.motions(sec, boss, captures)
+	-- a loop's seam fires only what comes after the loop's start (EXE: from < F <= to). Only a motion with a sound on that very frame can tell: Xigbar's 231,
+	-- Xaldin's 18 and 21, Axel's 208
 	local M = {}
 	for name, rows in pairs(sec.trig or NONE) do
 		local l = (sec.len or NONE)[name]
 		if l then
-			local m = { len = l[1], loop_from = l[2] < l[1] and l[2] or nil, trig = {} }
+			local m = { len = l[1], loop_from = l[2] < l[1] and l[2] or nil, trig = {}, after = true }
 			for i, r in ipairs(rows) do m.trig[i] = { f = r[1], kind = r[2], id = r[3], prio = r[4] } end
 			M[name] = m
 		end
@@ -137,6 +165,7 @@ end
 function BossSnd.track()
 	local st = { recs = {}, trig = SndTrig.new(), inst = 0 }
 	BossSnd.away(st)
+	st.born = true
 	return st
 end
 
@@ -164,8 +193,25 @@ end
 local function ago(e, r, m, t, now)
 	if r.speed <= 0 then return now - r.start end
 	local g = r.f0 + (t - r.start) * 60 * r.speed - e.f
-	if m.loop_from and e.f >= m.loop_from then g = (g + EPS) % (m.len - m.loop_from) end -- its newest round
+	if m.loop_from and (e.f > m.loop_from or e.f == m.loop_from and not m.after) then g = (g + EPS) % (m.len - m.loop_from) end -- its newest round
 	return math.max(0, g) / (60 * r.speed) + now - t
+end
+
+-- how often r's motion has passed its end by t (Clock.frame's own test, KH2's: EXE); nil: it has no loop
+local function passed(r, m, t)
+	if not m or not m.loop_from then return nil end
+	local g = r.f0 + math.max(0, t - r.start) * 60 * r.speed
+	return g < m.len and 0 or 1 + math.floor((g - m.len) / (m.len - m.loop_from))
+end
+-- a record that corrects c counts from its own start: the rounds before it. In the loop a correction may lie over the seam: the shorter way, as BossDraw.anchor measures it
+local function rounds(st, c, r, m)
+	local n = passed(c, m, r.start)
+	if not n then return 0 end
+	n = n + (st.rounds or 0)
+	local old = Clock.frame(r.start, c.start, m.len, m.loop_from, c.speed, c.f0)
+	if old < m.loop_from or r.f0 < m.loop_from then return n end
+	local d, span = r.f0 - old, m.len - m.loop_from
+	return d > span / 2 and math.max(0, n - 1) or d < -span / 2 and n + 1 or n
 end
 
 local function put(out, e, at)
@@ -179,6 +225,7 @@ local function run(st, boss, r, t, now, M, out)
 	local new = false
 	if r ~= st.cur then
 		new = starts(st.cur, r, m)
+		st.rounds = not new and st.cur and rounds(st, st.cur, r, m) or 0
 		st.cur = r
 		if new then
 			put(out, BossSnd.CUT, r.start)
@@ -188,13 +235,15 @@ local function run(st, boss, r, t, now, M, out)
 		end
 		if new and not st.blending then
 			st.inst = st.inst + 1
-			if r.start >= st.since then SndTrig.reset(st.trig) end -- it began before our eyes
+			-- it began before our eyes. His very first one too when it is young: a new body is drawn some frames late (3 to 7 GFR in our recordings), KH2's from the first. The four new
+			-- bosses alone: no other's first motion has a sound that early, so the rest would only make up for sounds that were over when they came into sight (D-BOSS-497)
+			if r.start >= st.since or st.born and BossSnd.ruled(boss) and t - r.start <= BossSnd.LATE then SndTrig.reset(st.trig) end
 		end
 	end
 	if st.blending then return end
 	local frame = m and Clock.frame(t, r.start, m.len, m.loop_from, r.speed, r.f0) or 0
 	local last = st.trig.t -- (nil: a new start, or not seen before)
-	local fired = SndTrig.advance(st.trig, name, st.inst, frame, m, t)
+	local fired = SndTrig.advance(st.trig, name, st.inst, frame, m, t, m and m.loop_from and passed(r, m, t) + st.rounds or nil)
 	-- a hitch in the running motion: SndTrig fires nothing and goes on from here. What is young enough was passed in the hitch, as that is
 	-- longer than LATE
 	if not new and m and last and t - last > SndTrig.RESUME_GAP and r.speed > 0 then
@@ -224,6 +273,7 @@ function BossSnd.motion(st, boss, rec, t, M)
 		table.remove(q, 1)
 	end
 	run(st, boss, q[1], t, t, M, out)
+	st.born = nil
 	return out
 end
 

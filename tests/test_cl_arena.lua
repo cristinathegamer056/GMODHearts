@@ -685,3 +685,267 @@ check.run("each fight reads its own file, once: Sephiroth's large one is never r
 	tbl = nil load() call() check.eq(frame(), MAP) check.eq(KH2Sora.ArenaLoads(), false) asMap("this build") check.eq(files(), "arena_sephiroth")
 	who = "roxas" tbl = full() boss.removed, bosses = true, {} frame() call() check.eq(KH2Sora.ArenaLoads(), true, "Roxas' is not read yet") check.eq(frame(), GLASS) check.eq(files(), "arena_sephiroth arena")
 end)
+
+check.run("another of his bodies leads now: the same platform, nothing made anew; then it is gone: the map", function()
+	who = "roxas" tbl = full() load() call() check.eq(frame(), GLASS)
+	local a, n, r = boss, made, reads
+	call() check.eq(frame(), GLASS) check.eq(made, n) check.eq(reads, r) check.eq(dead, 0)
+	a.removed = true check.eq(frame(), GLASS) check.eq(dead, 0)
+	boss.removed, bosses = true, {} check.eq(frame(), "me on the map effects") check.eq(made, dead)
+end)
+
+-- the rooms of Saix (thin see-through sheets on the floor) and Xigbar (shapes)
+local function four()
+	local tri = axels().axel.layers[1].tris
+	local function l(mat, part, solid, shade) return { mat = mat, part = part, solid = solid ~= false, add = false, shade = shade, u = 0, v = 0, tris = tri } end
+	local function e(...) return { r = 1500, back = { 0, 0, 0 }, source = "pc", layers = { l("dome", "sky"), ... } } end
+	local t = { v = 1, saix = e(l("deep", "floor", true, false), l("stone", "floor", true, true), l("sheet", "floor", false, true), l("pipe", "near"), l("glass", "near", false)), xigbar = e(l("hall", "near"), l("grate", "near", false)) }
+	t.xigbar.shapes = { { n = 0, name = "plain", layers = { l("wood", "floor", true, true), l("side", "near") } }, { n = 1, name = "holes", layers = { l("ring", "floor", true, true), l("pit", "near"), l("mist", "near", false) } } }
+	return t
+end
+-- FOUND Lar1: what the net brings comes after Think, so a new leader is there for a picture before this file's Think has heard of him
+check.run("another of his bodies leads since the last Think: that picture has the fighters too, the camera its walls; a boss of another ring is not ours", function()
+	local B = { { 620, 200, -150, 400, -150, 400, 150 } }
+	who = "saix" tbl = four() tbl.saix.camera = { from = 160, bodies = B } load()
+	local function ringed(x) boss.GetRingX, boss.GetRingY, boss.GetRingZ, boss.GetRingR = function() return x end, function() return 0 end, function() return 0 end, function() return 500 end end
+	call() ringed(0) local all = frame() check.eq(all:find("me weapon boss", 1, true) ~= nil, true, all)
+	local a = boss
+	call() ringed(0)
+	hooks["Think/kh2sora_arena"] = function() end
+	check.eq(frame(), all) check.eq(KH2Sora.ArenaHides(me), false) check.eq(KH2Sora.ArenaBodies(boss), B) check.eq(KH2Sora.ArenaBodies(a), B)
+	ringed(9000) check.eq(KH2Sora.ArenaHides(me), true) check.eq(KH2Sora.ArenaBodies(boss), nil)
+	who = "roxas" tbl = full()
+end)
+check.run("Saix: all that is solid, then the sheets on the floor, then the shadows, then what is see-through", function()
+	who = "saix" tbl = four() load() call()
+	check.eq(frame(), "clear dome depth deep stone pipe sheet glass me weapon boss effects")
+	check.eq(drawn(), "dome! deep stone pipe sheet kh2sora_arenashadow_d! glass", "the shadows lie on the sheets") check.eq(put_back(), true) check.eq(#logs, 1)
+	local Shadow, on = KH2Sora.ArenaShadow, {} local mark = Shadow.mark
+	Shadow.mark = function(v) on[#on + 1] = v and "yes" or "no" return mark(v) end frame() Shadow.mark = mark
+	check.eq(table.concat(on, " "), "no yes no yes no yes", "deep, stone, the pipes, the sheet, what follows: who takes a shadow; the last: the shadows themselves")
+end)
+check.run("Xigbar, D-BOSS-683: the bridges are there while his arrival or his farewell has the screen, not in the fight", function()
+	who = "xigbar" tbl = four() tbl.xigbar.story = { { mat = "bridge", part = "near", solid = true, add = false, u = 0, v = 0, tris = tbl.xigbar.shapes[1].layers[1].tris } } load() call()
+	local stage, was = false, KH2Sora.BossStage
+	KH2Sora.BossStage = function() return stage end
+	local plain = "clear dome depth wood hall side %sgrate me weapon boss effects"
+	check.eq(frame(), plain:format("")) stage = true check.eq(frame(), plain:format("bridge ")) stage = false check.eq(frame(), plain:format(""))
+	-- D-BOSS-684: his shadow is laid once for each shape that has floor there
+	for _, s in ipairs(tbl.xigbar.shapes) do s.floor = { { -9000, -9000, 9000, -9000, 9000, 9000, -9000, 9000 } } end
+	load() call()
+	local function corners() laid = {} frame() return #laid end
+	local one = corners() check.eq(one > 0, true) stage = true check.eq(corners(), 2 * one, "two shapes") stage = false check.eq(corners(), one)
+	KH2Sora.BossStage = was
+end)
+check.run("Xigbar: the shape whose number is on his entity, from one picture to the next; all are built", function()
+	local Ring = require("kh2sora.core.ring")
+	local function text(n) return Ring.plan_text(60, { shape = n, line = { 1600, 700, 1600, -700, -1600, -700, -1600, 700 } }) end
+	local function want(a, b, c) return ("clear dome depth %s hall %s grate %sme weapon boss effects"):format(a, b, c or "") end
+	who = "xigbar" tbl = four() tbl.xigbar.mesh, tbl.xigbar.shapes[2].mesh = { { 1, 2, 3 } }, { { 4, 5, 6 } } local X = tbl.xigbar load() call()
+	local s = "" boss.GetRingEdge = function() return s end
+	check.eq(frame(), want("wood", "side"), "no edge: the plain floor") check.eq(made, 8)
+	check.eq(KH2Sora.ArenaMesh(boss, 0), X.mesh, "what holds the camera (D-BOSS-515)") check.eq(select(2, KH2Sora.ArenaMesh(boss, 1)), X.shapes[2].mesh) check.eq(select(2, KH2Sora.ArenaMesh(boss, 0)), nil) check.eq(KH2Sora.ArenaMesh({}), nil)
+	s = text(1) check.eq(frame(), want("ring", "pit", "mist ")) s = text(0) check.eq(frame(), want("wood", "side")) s = text(3) check.eq(frame(), want("wood", "side"), "not in this build") s = text(1) frame()
+	check.eq(made, 8) check.eq(put_back(), true) check.eq(#logs, 2, "the room is on, later: every shape")
+	boss.removed, bosses = true, {} check.eq(frame(), "me on the map effects") asMap("boss gone") check.eq(dead, 8)
+	who = "roxas" tbl = full()
+end)
+check.run("Xigbar: his room is there with the shape of now; the others come later, at once if one is needed", function()
+	local Ring = require("kh2sora.core.ring")
+	local sys, t = _G.SysTime, 0
+	_G.SysTime = function() t = t + 0.03 return t end -- every look at the clock: 30 ms are gone, so a frame does little
+	who = "xigbar" tbl = four() load() call()
+	local s = "" boss.GetRingEdge = function() return s end
+	local n = 0
+	while not KH2Sora.ArenaDraw and n < 200 do n = n + 1 once() end
+	check.eq(made, 5, "dome, hall, grate, the plain floor and its side") check.eq(KH2Sora.ArenaLoads(), false, "the start scene waits no longer")
+	s = Ring.plan_text(60, { shape = 1, line = { 1600, 700, 1600, -700, -1600, -700, -1600, 700 } })
+	check.eq(frame(false, true), "clear dome depth wood hall side grate me weapon boss effects", "not whole yet: the plain floor")
+	for _ = 1, 200 do once() end
+	check.eq(made, 8) check.eq(frame(), "clear dome depth ring hall pit grate mist me weapon boss effects")
+	_G.SysTime = sys who = "roxas" tbl = full()
+end)
+
+-- a long bridge on uneven ground: the ground beside it is not the room's, and the room is longer than the ring
+local function bridge(shape)
+	local t = four()
+	local function v(l, a) return l, 0, a, 0, 0, 128, 128, 128, 255 end
+	local floor = {} for _, q in ipairs({ { 100, 2000 }, { 100, -2000 }, { -100, -2000 }, { 100, 2000 }, { -100, -2000 }, { -100, 2000 } }) do for _, x in ipairs({ v(q[1], q[2]) }) do floor[#floor + 1] = x end end
+	t.xaldin = { r = 2003, back = { 0, 0, 0 }, source = "pc", layers = { t.saix.layers[1], { mat = "bridge", part = "floor", solid = true, add = false, shade = true, u = 0, v = 0, tris = floor } } }
+	t.xaldin.camera = { from = 160, bodies = { { 620, 200, -150, 400, -150, 400, 150 } } }
+	who = "xaldin" tbl = t load() call()
+	check.eq(KH2Sora.ArenaBodies(boss), nil, "his room is not on the screen yet")
+	local text = require("kh2sora.core.ring").plan_text(60, { shape = shape, line = { 100, 2000, 100, -2000, -100, -2000, -100, 2000 } })
+	boss.GetRingEdge = function() return text end
+	local mesh_, trace, far, low, high = _G.Mesh, _G.util.TraceLine, 0, 1e9, -1e9
+	_G.util.TraceLine = function(a) return { Hit = true, HitPos = Vector(0, 0, math.abs(a.start.y) > 40 and 9 or a.start.x > 0 and 3 or 0) } end
+	_G.Mesh = function(m) local o = mesh_(m) local was = o.BuildFromTriangles
+		o.BuildFromTriangles = function(s, l) if m.n == "bridge" then for _, c in ipairs(l) do far, low, high = math.max(far, math.abs(c.pos.x)), math.min(low, c.pos.z), math.max(high, c.pos.z) end end was(s, l) end return o end
+	frame() _G.Mesh, _G.util.TraceLine = mesh_, trace
+	check.eq(KH2Sora.ArenaBodies(boss), t.xaldin.camera.bodies, "what holds the camera in it (D-BOSS-496)") check.eq(KH2Sora.ArenaBodies({}), nil)
+	who = "roxas" tbl = full()
+	return far, low, high
+end
+check.run("a bridge longer than the ring, on uneven ground: its whole floor is there, and the ground beside it does not lift it", function()
+	local far, low, high = bridge(0)
+	check.near(far, 2000 / 2.54, 0.01) check.near(low, 0, 0.01) check.near(high, 3, 0.01)
+end)
+check.run("who comes when another shape is there: the ground is taken as far as the ring, not only inside that shape", function()
+	local far, _, high = bridge(3)
+	check.near(far, 2000 / 2.54, 0.01) check.eq(high > 3.5, true)
+end)
+
+-- (black255 = the fill that only makes the screen's alpha whole before its copy)
+-- Larxene's pillars (D-BOSS-388): one that stands before Sora comes after all effects, with KH2's see-through spot in it
+local function pillars(noSpots)
+	local t = four()
+	local all = {}
+	for _, a in ipairs({ 500, 900 }) do for _, c in ipairs({ { 0, 0 }, { 10, 0 }, { 0, 600 } }) do for _, v in ipairs({ c[1], c[2], a, 0, 0, 128, 128, 128, 255 }) do all[#all + 1] = v end end end
+	local spots = not noSpots and { { 0, 500, 0, 600 }, { 0, 900, 0, 600 } } or nil
+	local function l(mat, solid, s) return { mat = mat, part = "near", solid = solid, add = false, u = 0, v = 0, tris = all, spots = s } end
+	t.larxene = { r = 849, back = { 0, 0, 0 }, source = "pc", layers = { t.saix.layers[1], t.saix.layers[2], l("column", true, spots), l("shaft", true), l("shine", false, spots) } }
+	return t
+end
+local function lateframe(no) -- one picture, to its end
+	frame()
+	local fn = hooks["PreDrawEffects/kh2sora_arena"]
+	if fn and not no then fn() end
+	return table.concat(order, " ")
+end
+local function late(fn)
+	local wasV, wasMesh, wasMat = _G.Vector, _G.mesh, _G.CreateMaterial
+	local R, kept = _G.render, {}
+	for _, k in ipairs({ "SetMaterial", "CopyRenderTargetToTexture", "GetScreenEffectTexture", "SetStencilCompareFunction" }) do kept[k] = rawget(R, k) end
+	_G.Vector = function(x, y, z) local v = wasV(x, y, z) v.ToScreen = function(s) return { x = 640 + s.y, y = 360 - s.z, visible = true } end return v end
+	_G.EyeAngles = function() return { Forward = function() return { x = 1, y = 0, z = 0 } end } end
+	_G.STENCIL_NOTEQUAL, _G.CreateMaterial = 11, function(n) return { n = n, SetTexture = function() end, IsError = function() return false end } end
+	local corners = {}
+	_G.mesh = setmetatable({ Begin = function() did("spot") end, Color = function(_, _, _, a) corners[#corners + 1] = a end }, { __index = function() return function() end end })
+	R.CopyRenderTargetToTexture = function() did("copy") end
+	R.GetScreenEffectTexture = function() return { GetName = function() return "screen" end } end
+	who = "larxene" tbl = pillars() load() shade = false call()
+	local ok, err = pcall(fn, corners)
+	_G.Vector, _G.mesh, _G.CreateMaterial, shade = wasV, wasMesh, wasMat, true
+	for _, k in ipairs({ "SetMaterial", "CopyRenderTargetToTexture", "GetScreenEffectTexture", "SetStencilCompareFunction" }) do R[k] = kept[k] end
+	who = "roxas" tbl = full()
+	if not ok then error(err, 0) end
+end
+local WHOLE, HELD = "clear dome depth deep column column shaft shine shine me weapon boss effects", "clear dome depth deep column shaft shine me weapon boss effects black255 copy column shine spot"
+check.run("a pillar before Sora is drawn after all effects, then the picture without it shines through its spot; one behind him is drawn as ever", function()
+	late(function(corners)
+		me.px = 100 check.eq(lateframe(), WHOLE, "he is before both") check.eq(#corners, 0)
+		me.px = 300 check.eq(lateframe(), HELD) check.eq(put_back(), true) check.eq(tone, 7) check.eq(fog, 1)
+		check.eq(math.max(unpack(corners, 1, 200)), 127, "at most half of it") check.eq(math.min(unpack(corners, 1, 200)), 0)
+		check.eq(lateframe(), HELD, "and the next picture") check.eq(#logs, 1)
+		me.px = 400 check.eq(lateframe(), "clear dome depth deep shaft me weapon boss effects black255 copy column column shine shine spot", "both before him")
+		me.px = 100 check.eq(lateframe(), WHOLE)
+	end)
+end)
+check.run("another picture asks for its effects, or nothing is held back: nothing is drawn there", function()
+	late(function()
+		me.px = 300 frame() local fn = hooks["PreDrawEffects/kh2sora_arena"]
+		order, rt = {}, {} fn() check.eq(#order, 0) rt = nil fn() check.eq(#order > 0, true) order = {} fn() check.eq(#order, 0, "once a picture")
+	end)
+end)
+check.run("somebody stops the hook after the effects, or it breaks: the pillars are there as ever, one line, the fight's room stays", function()
+	late(function()
+		me.px = 300 for _ = 1, 6 do lateframe(true) end
+		check.eq(lateframe(), WHOLE) check.eq(#logs, 2)
+	end)
+	late(function()
+		me.px = 300 _G.render.CopyRenderTargetToTexture = function() error("boom") end
+		lateframe() check.eq(put_back(), true) check.eq(lateframe(), WHOLE) check.eq(#logs, 2) check.eq(logs[2]:find("boom", 1, true) ~= nil, true) check.eq(KH2Sora.ArenaDraw ~= nil, true)
+	end)
+end)
+check.run("a build from before the spot: the pillars as ever", function()
+	late(function() tbl = pillars(true) load() call() me.px = 300 check.eq(lateframe(), "clear dome depth deep column shaft shine me weapon boss effects") end)
+end)
+
+-- D-BOSS-478: cl_bosstrail.lua asks what of the room glows; it has the stencil and the blending ready
+local function shines() order = {} local r = KH2Sora.ArenaShine and KH2Sora.ArenaShine() return tostring(r) .. " " .. table.concat(order, " ") end
+check.run("what glows: only the layers the build names, at their own place and depth, what is far behind all else; nothing without a word in the build, or on the map", function()
+	who = "saix" tbl = four() load() call() frame()
+	check.eq(shines(), "false ")
+	tbl = four() for _, l in ipairs(tbl.saix.layers) do l.shine = l.mat == "stone" or l.mat == "pipe" or nil end
+	table.insert(tbl.saix.layers, 2, { mat = "heart", part = "far", solid = true, add = false, u = 0, v = 0, tris = tbl.saix.layers[1].tris, shine = true })
+	KH2Sora.ArenaShine = nil load() check.eq(shines(), "nil ", "no room") call() check.eq(shines(), "nil ", "not built yet") frame()
+	local ranges, was = {}, rawget(render, "DepthRange")
+	render.DepthRange = function(a, b) did("range" .. a .. "-" .. b) end
+	check.eq(shines(), "true range1-1 heart range0-1 stone pipe") check.eq(put_back(), true) render.DepthRange = was
+	cvar = false frame() check.eq(shines(), "nil ", "the map is there again") cvar = true
+	who = "xigbar" tbl = four() tbl.xigbar.shapes[2].layers[1].shine = true load() call()
+	local Ring = require("kh2sora.core.ring")
+	boss.GetRingEdge = function() return Ring.plan_text(60, { shape = 0, line = { 1600, 700, 1600, -700, -1600, -700, -1600, 700 } }) end
+	frame() check.eq(shines(), "false ", "another shape's")
+	boss.GetRingEdge = function() return Ring.plan_text(60, { shape = 1, line = { 1600, 700, 1600, -700, -1600, -700, -1600, 700 } }) end
+	frame() check.eq(shines(), "true ring")
+	who = "axel" tbl = axels() tbl.axel.layers[1].shine = true load() call() frame() check.eq(shines(), "true floor")
+	who = "roxas" wall = true tbl = full() tbl.roxas.shine = true load() call() frame() check.eq(shines(), "true wall glass") wall = nil
+	tbl = full() load() call() frame() check.eq(shines(), "false ")
+end)
+
+-- D-BOSS-504: KH2's glow for the whole fight, at the end of each picture (cl_townglow.lua GlowRoom)
+check.run("Saix, Xigbar: what glows does so in the whole fight, once a picture, after all effects; not in a mirror, not in rooms that have it painted on", function()
+	local asked_ = 0
+	local function glow() local f = hooks["PostDrawEffects/kh2sora_arena"] if f then f() end return asked_ end
+	local function begin(name, t) who, tbl = name, t load() asked_ = 0 KH2Sora.GlowRoom = function(mark) asked_ = asked_ + 1 order = {} return mark() end call() frame() end
+	local function lit(name) local t = four() for _, l in ipairs(t[name].layers) do l.shine = l.part == "near" and l.solid or nil end return t end
+	for _, name in ipairs({ "saix", "xigbar" }) do
+		begin(name, lit(name)) check.eq(glow(), 1, name) check.eq(order[1], name == "saix" and "pipe" or "hall") check.eq(glow(), 1, "once a picture") frame() rt = {} check.eq(glow(), 1, "a mirror's end is not ours") rt = nil check.eq(glow(), 2)
+		cvar = false frame() check.eq(hooks["PostDrawEffects/kh2sora_arena"], nil, "the map again") cvar = true
+	end
+	begin("saix", four()) check.eq(glow(), 0, "a build without a word of it")
+	local t = axels() t.axel.layers[1].shine = true begin("axel", t) check.eq(glow(), 0, "painted on: D-TOWN-13")
+	wall = true t = full() t.roxas.shine = true begin("roxas", t) check.eq(glow(), 0, "painted on: glassbake.py GLOW") wall = nil
+	t = four() t.xigbar.shapes[1].layers[1].shine = true begin("xigbar", t) check.eq(glow(), 1, "only a shape's own: ArenaShine says what is there")
+	local figs, on_ = 0, {} -- (D-BOSS-508: his own parts with the room's, whether it has some or not; and he hears whether it is made)
+	KH2Sora.BossMarks = function() figs = figs + 1 return true end KH2Sora.BossGlow = function(v) on_[#on_ + 1] = tostring(v) end
+	begin("saix", lit("saix")) glow() check.eq(figs, 1) check.eq(table.concat(on_, " "):match("%S+$"), "true")
+	KH2Sora.ArenaShine = function() return false end frame() KH2Sora.ArenaShine = function() return false end KH2Sora.GlowRoom = function(m) check.eq(m(), true) return false end glow() check.eq(figs, 2) check.eq(on_[#on_], "false")
+	KH2Sora.GlowRoom = function(m) return true end frame() glow() check.eq(on_[#on_], "true") cvar = false frame() check.eq(on_[#on_], "false", "the map again") cvar = true
+	begin("saix", four()) glow() check.eq(figs, 2, "a room without it") KH2Sora.BossMarks, KH2Sora.BossGlow = nil, nil begin("saix", lit("saix"))
+	KH2Sora.GlowRoom = nil frame() local ok = pcall(hooks["PostDrawEffects/kh2sora_arena"]) check.eq(ok, true)
+end)
+check.run("the engine's glow is taken off Larxene's room, not off the older bosses' nor Xigbar's, and it ends with the fight (D-BOSS-640)", function()
+	local function there() return hooks["PreDrawEffects/kh2sora_arenaclean"] ~= nil and hooks["RenderScreenspaceEffects/kh2sora_arenaclean"] ~= nil and KH2Sora.ArenaBack ~= nil end
+	for _, on in ipairs({ true, false }) do -- (with a pillar that is held back, and in a build from before that)
+		late(function()
+			tbl = pillars(on) load() call() frame() check.eq(there(), true)
+			local more = 0
+			KH2Sora.ArenaMore = function() more = more + 1 end
+			me.px = 300 lateframe() check.eq(more, on and 0 or 1, "a pillar drawn after the effects is kept with the rest")
+			me.fights, boss.removed, bosses = false, true, {} for _ = 1, 3 do now = now + 10 once() end
+			check.eq(KH2Sora.ArenaDraw, nil) check.eq(there(), false) check.eq(KH2Sora.ArenaBack, nil)
+		end)
+	end
+	for _, b in ipairs({ "roxas", "axel", "sephiroth", "saix", "xigbar" }) do
+		late(function()
+			who = b tbl = four() tbl[b] = tbl[b] or full().roxas load() call() frame()
+			check.eq(KH2Sora.ArenaDraw ~= nil, true, b) check.eq(there(), false, b)
+		end)
+	end
+end)
+
+check.run("D-BOSS-657: beaten while others still fight him: he goes on seeing the arena, his own body in it, until his new life or the boss is gone; nobody left: the map, as ever", function()
+	local lies, alive
+	local rag = ent({ DrawModel = function() did("his body") end })
+	KH2Sora.BossFallen = function(p) return p == me and lies or nil end
+	local function begin() load() me.Alive = function() return alive end me.GetRagdollEntity = function() return rag end lies, alive = nil, true call() frame() end
+	begin() me.fights, down, lies = false, 90, boss check.eq(frame(), GLASS) down = 0 check.eq(frame(), GLASS, "his death is told in pieces") alive = false
+	check.eq(frame(true), "clear cloud glass glow boss his body effects") check.eq(#logs, 1, "never off between")
+	local other = ent({ player = true }) other.fights = true check.eq(KH2Sora.ArenaHides(other), false, "who fights on is seen")
+	alive, lies = true, nil frame() check.eq(frame(), MAP) asMap("why=not fighting")
+	begin() me.fights, down, lies, alive = false, 0, boss, false frame() boss.removed, bosses, lies = true, {}, nil frame() asMap("why=boss gone")
+	begin() me.fights, down, alive = false, 90, true frame() down, alive = 0, false check.eq(frame(true), "boss on the map effects", "alone") asMap("why=not fighting")
+	KH2Sora.BossFallen, me.Alive, me.GetRagdollEntity = nil, nil, nil
+end)
+
+check.run("D-BOSS-656: in a scene that shows one Sora the other fighters are not on the glass, nor their shadows; the picture after it has them", function()
+	load() call() frame()
+	local on, other = true, ent({ player = true }) other.fights = true
+	KH2Sora.BossAlone = function(p) return on and p == other end
+	local function pic() order = {} hooks["PreDrawOpaqueRenderables/kh2sora_arena"](false, false, false) check.eq(KH2Sora.ArenaSkip(other, function() did("other") end), true) check.eq(KH2Sora.ArenaSkip(me, me.DrawModel, me), true) KH2Sora.ArenaDraw(false, false, false) return table.concat(order, " ") end
+	other.GetActiveWeapon = function() return nil end
+	check.eq(pic():find("other"), nil) check.eq(pic():find("me") ~= nil, true) on = false check.eq(pic():find("other") ~= nil, true)
+	KH2Sora.BossAlone = nil
+end)

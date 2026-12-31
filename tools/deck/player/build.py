@@ -46,7 +46,7 @@ FORM_BINS = ("valor_model.bin", "valor_pose.bin", "valor_motion.bin", "valor_hit
 OPT_FORMS = lacks.FORMS
 OPT_KINDS = {"wisdom": ("model", "pose", "motion"), "limit": ("model", "pose", "motion", "hits"), "final": ("model", "pose", "motion", "hits_r", "hits_l"),
              "anti": ("model", "pose", "motion", "bodyvol.json"), "roxas": ("model", "pose")}
-BOSSES = ("roxas", "axel", "sephiroth")
+BOSSES = ("roxas", "axel", "sephiroth", "saix", "xaldin", "xigbar", "larxene")
 MOBS = ("shadow", "dusk", "soldier", "neoshadow", "largebody", "hookbat", "knocker", "thruster", "knight", "creeper", "samurai", "dancer")
 OPT_STEPS = ("floating",)
 COSTUMES, COSTUME_KB, COSTUME_VOICE = ("nm", "xm", "tr", "wi"), ("nm", "tr", "wi"), lacks.COSTUME_VOICE
@@ -61,9 +61,12 @@ STOP_S, QUIET_S = 6.0, 15.0      # a stop: so long for a clean end, then it is k
 # seconds of each step (disc, pc), measured in WSL 2026-12-28: only the shares of the progress bar. Not named = 1
 SECS = {"wine": (9, 9), "studiomdl": (2, 2), "unpack": (7, 0), "sora_model": (180, 170), "form_wisdom": (27, 28), "form_limit": (52, 52), "form_final": (73, 74),
         "form_anti": (25, 24), "form_roxas": (27, 27), "boss_roxas": (67, 68), "boss_axel": (96, 95), "boss_sephiroth": (79, 77), "mob_shadow": (9, 9),
+        # the four later bosses are not measured yet: as Axel (GUESS)
+        **{"boss_" + n: (96, 95) for n in ("saix", "xaldin", "xigbar", "larxene")},
         "mob_dusk": (17, 18), "mob_soldier": (14, 14), "mob_neoshadow": (14, 15),
+        # glassbake: on Windows, 2026-12-29, with the rooms of Saix, Xaldin, Xigbar and Larxene
         # the eight later ones are not measured yet: as the Dusk (GUESS)
-        **{"mob_" + n: (17, 18) for n in ("largebody", "hookbat", "knocker", "thruster", "knight", "creeper", "samurai", "dancer")}, "floating": (6, 6), "hudbake": (3, 2), "glassbake": (2, 20), "wallfx": (5, 7),
+        **{"mob_" + n: (17, 18) for n in ("largebody", "hookbat", "knocker", "thruster", "knight", "creeper", "samurai", "dancer")}, "floating": (6, 6), "hudbake": (3, 2), "glassbake": (14, 39), "wallfx": (5, 7),
         "board": (36, 36), "picktown": (6, 9), "town": (146, 158), "conposes": (72, 0), "music": (477, 21), "kh2mot": (0, 5), "fxrec": (49, 474), "compile": (1590, 1800)}
 
 
@@ -629,6 +632,12 @@ class Build:
             self.cptree(J(out, "board"), J(T, "out", "board"))
         else:
             self.warn("board: its bake failed: no skateboard in this build")
+
+        self.run("pickgestures", "Making Sora's moves", ["-I", "-B", self.b("gesture", "pickgestures.py"), "--work", W, *self.src])
+        if self.sb("gestures", "Making Sora's moves", ["gestures"]) == 0 and self.have(out, "gestures", "pose.bin"):
+            self.cptree(J(out, "gestures"), J(T, "out", "gestures"))
+        else:
+            self.warn("gestures: their bake failed: none in this build")
 
         town = J(W, "town")
         if not self.kept("town", "town/made.json"):

@@ -15,6 +15,7 @@ K.ItemsOn = function() return itemsOn end
 net.Receive = function(n, f) recv[n] = f end
 net.ReadUInt = function() return table.remove(msg, 1) end
 net.ReadBool, net.ReadFloat, net.ReadString, net.ReadEntity = net.ReadUInt, net.ReadUInt, net.ReadUInt, net.ReadUInt
+_G.Vector = _G.Vector or function(x, y, z) return { x = x, y = y, z = z } end
 for _, f in ipairs({ "cl_live", "cl_items" }) do dofile("addon/kh2sora/lua/kh2sora/" .. f .. ".lua") end
 
 local CREATE, OPTIONS, CROSS, DOWN = 0x200, 0x100, 1, 0x2000 -- jp: Cross cancels

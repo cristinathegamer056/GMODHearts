@@ -482,6 +482,50 @@ check.run("takes_away", function()
 	_G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh = old[1], old[2], old[3], old[4]
 end)
 
+-- D-BOSS-528: pieces of glass lie between the pictures of their element (cl_smear.lua draws them)
+check.run("glass_between", function()
+	local FxPlay = require("kh2sora.core.fxplay")
+	local function u(v) v = v % 65536; return string.char(v % 256, math.floor(v / 256)) end
+	local function b(tex, n) return { tex = tex, blend = 0, flags = 0, n = n, p = string.rep(u(5), 5 * n), c = string.rep("\9", 8 * n), q = { 1, 1, 1 / 1024 } } end
+	local V = setmetatable({}, { __index = function() return function() end end })
+	local old = { _G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh, KH2Sora.GlassAt }
+	_G.EyeAngles = function() return { Right = function() return { x = 0, y = -1, z = 0 } end, Up = function() return { x = 0, y = 0, z = 1 } end } end
+	_G.CreateMaterial = function(n) return n end
+	local said = {}
+	_G.render = { SetMaterial = function(m) said[#said + 1] = m:match("fx%d+") end }
+	_G.mesh, _G.MATERIAL_TRIANGLES = V, 2
+	KH2Sora.GlassAt = function(l, to) said[#said + 1] = l .. to end
+	cv.kh2sora_fx_smooth = 0
+	local p = FxPlay.new({ frameHz = 60, elements = {} })
+	FxPlay.spawn(p, "t", { x = 0, y = 0, z = 0 }, 0, 0, nil, { e = { frames = { { batches = { b("fx71", 6), b("fx72", 12) } } } } })
+	KH2Sora.FX.draw(FxPlay.frames(p, 0)); check.eq(table.concat(said, " "), "fx71 fx72", "none"); said = {}
+	p.live[1].glass = "g"
+	KH2Sora.FX.draw(FxPlay.frames(p, 0)); check.eq(table.concat(said, " "), "g3 fx71 g12 fx72 g" .. tostring(math.huge))
+	_G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh, KH2Sora.GlassAt = old[1], old[2], old[3], old[4], old[5]
+end)
+
+-- a part KH2 only writes into the depth (pack blend 4: the tubes in the holes of Data Xigbar's rain): no colour of it, its depth yes, and nothing stays switched
+check.run("depth_alone", function()
+	local FxPlay = require("kh2sora.core.fxplay")
+	local function u(v) v = v % 65536; return string.char(v % 256, math.floor(v / 256)) end
+	local function b(blend, tex) return { tex = tex, blend = blend, flags = 0, n = 3, p = string.rep(u(5), 15), c = string.rep("\9", 24), q = { 1, 1, 1 / 1024 } } end
+	local V = setmetatable({}, { __index = function() return function() end end })
+	local old = { _G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh }
+	_G.EyeAngles = function() return { Right = function() return { x = 0, y = -1, z = 0 } end, Up = function() return { x = 0, y = 0, z = 1 } end } end
+	local kinds = {}
+	_G.CreateMaterial = function(n, _, kv) kinds[n] = kv return n end
+	local said, colour, depth = {}, true, false
+	_G.render = { SetMaterial = function(m) said[#said + 1] = tostring(colour) .. " " .. tostring(depth); if not colour then check.eq(kinds[m]["$additive"], nil, "a solid one") end end,
+		OverrideColorWriteEnable = function(on, w) colour = not on or w end, OverrideDepthEnable = function(on, w) depth = on and w or false end }
+	_G.mesh, _G.MATERIAL_TRIANGLES = V, 2
+	cv.kh2sora_fx_smooth = 0
+	local p = FxPlay.new({ frameHz = 60, elements = {} })
+	FxPlay.spawn(p, "t", { x = 0, y = 0, z = 0 }, 0, 0, nil, { e = { frames = { { batches = { b(0, "fx9"), b(4), b(1, "fx9") } } } } })
+	KH2Sora.FX.draw(FxPlay.frames(p, 0))
+	check.eq(table.concat(said, " | "), "true false | false true | true false"); check.eq(colour, true); check.eq(depth, false)
+	_G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh = old[1], old[2], old[3], old[4]
+end)
+
 -- one effect that fails takes nothing with it: the others are drawn, it is dropped and said once
 check.run("a_bad_one_alone", function()
 	local FxPlay = require("kh2sora.core.fxplay")
@@ -722,6 +766,33 @@ check.run("kh2_look", function()
 	check.eq(draw(nil, b(0, 1)), "kh2sora_fx_fx7_0"); check.eq(reds[1], 200)
 	cv.kh2sora_test_fxlook = nil
 	_G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh = old[1], old[2], old[3], old[4]
+end)
+
+-- D-BOSS-663: a ribbon in the middle of a boss's list. In the game Get goes on naming the map's exposure after our Set (measured), so the ribbon's own look at it put the map's
+-- back, and all that was nearer was drawn with it: 2 times too bright in Saix's room, 3 to 6 in Xigbar's and Larxene's
+check.run("no_exposure_after_a_ribbon", function()
+	local FxPlay = require("kh2sora.core.fxplay")
+	local function u(v) v = v % 65536; return string.char(v % 256, math.floor(v / 256)) end
+	local b = { tex = "fx7", blend = 0, flags = 1, n = 3, p = string.rep(u(5), 15), c = string.rep("\200", 24), q = { 1, 1, 1 / 1024 } }
+	local V = setmetatable({}, { __index = function() return function() end end })
+	local old = { _G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh }
+	_G.EyeAngles = function() return { Right = function() return { x = 0, y = -1, z = 0 } end, Up = function() return { x = 0, y = 0, z = 1 } end } end
+	_G.string.SetVector = function() end
+	_G.CreateMaterial = function(n) return n end
+	local MAP, real, during = { x = 5.9, y = 5.9, z = 5.9 }, 5.9, {}
+	_G.render = { SetMaterial = function() during[#during + 1] = real end, GetToneMappingScaleLinear = function() return MAP end, SetToneMappingScaleLinear = function(v) real = v.x or 1 end,
+		OverrideBlend = function() end }
+	_G.mesh, _G.MATERIAL_TRIANGLES, _G.MATERIAL_QUADS = V, 2, 7
+	cv.kh2sora_fx_smooth, cv.kh2sora_test_fxlook = 0, 1
+	local p = FxPlay.new({ frameHz = 60, elements = {} })
+	for _ = 1, 2 do FxPlay.spawn(p, "t", { x = 0, y = 0, z = 0 }, 0, 0, nil, { e = { half = true, frames = { { batches = { b } } } } }) end
+	local rows, v = FxPlay.frames(p, 0), {}
+	for i = 1, 36 do v[i] = i end
+	table.insert(rows, 2, { elem = "ribbon", inst = {}, pos = { x = 0, y = 0, z = 0 }, band = { row = { tex = "fx7", blend = 0, half = true }, v = v } })
+	local ok, err = pcall(KH2Sora.FX.draw, rows)
+	_G.EyeAngles, _G.CreateMaterial, _G.render, _G.mesh = old[1], old[2], old[3], old[4]
+	cv.kh2sora_test_fxlook = nil
+	check.eq(ok, true, tostring(err)) check.eq(table.concat(during, " "), "1 1 1", "effect, ribbon, the nearer effect") check.eq(real, 5.9, "the map's at the end")
 end)
 
 -- D-FX-21: the player's slider: added light only, its factor in the materials; 100 = KH2, exactly
@@ -1080,6 +1151,22 @@ check.run("ready_for_a_boss_fight", function() -- D-FX-26
 	players = {}; run(400)
 end)
 
+-- D-BOSS-570: in a new boss's fight cl_bossfx.lua draws them among his
+check.run("given_to_a_boss's_list", function()
+	local pass, drew, hook_ = KH2Sora.FX.draw, 0, hooks["PostDrawTranslucentRenderables/kh2sora_fx"]
+	KH2Sora.FX.draw = function() drew = drew + 1 end
+	local first = 0 KH2Sora.BossFxFirst = function() first = first + 1 end
+	frameNo = frameNo + 1 check.eq(type(KH2Sora.FxGives.fx()), "table") check.eq(drew, 0) check.eq(KH2Sora.FxGives.fx(), nil, "once")
+	hook_(false, false, false) check.eq(drew, 0, "drawn there") check.eq(first, 1)
+	frameNo = frameNo + 1 hook_(false, false, false) check.eq(drew, 1, "the next picture: by itself")
+	-- D-BOSS-651: a boss's farewell begins: those of who is in it go
+	local FxPlay, seen_ = require("kh2sora.core.fxplay"), nil
+	local drop = FxPlay.drop FxPlay.drop = function(_, gone) seen_ = gone return 0 end
+	KH2Sora.FxAnew.fx(function(p) return p == 1 end) FxPlay.drop = drop
+	check.eq(seen_({ owner = 1 }), true) check.eq(seen_({ follow = 1 }), true) check.eq(seen_({ owner = 2 }), false) check.eq(seen_({}), false)
+	KH2Sora.FX.draw, KH2Sora.BossFxFirst = pass, nil
+end)
+
 check.run("not_in_the_water_in_a_boss_fight", function()
 	local asked, dry = {}, true
 	KH2Sora.BossDry = function(who, live) asked[#asked + 1] = who; check.eq(type(live), "table"); return dry end
@@ -1313,7 +1400,7 @@ check.run("grey_knows_whose", function()
 	_G.mesh = { Begin = function(x) into = type(x) == "table" and x or nil end, End = nop, Position = nop, TexCoord = nop, AdvanceVertex = nop,
 		Color = function(r, g, b) local c = " " .. r .. "," .. g .. "," .. b; if into then into.c = c else said[#said] = said[#said]:gsub(" .*", "") .. c end end }
 	Trail.new = function() return setmetatable({}, { __index = function(_, k) return k == "active" or nil end, __newindex = nop }) end
-	Trail.strip = function() return {} end
+	Trail.strip = function() return { { inner = { x = 1, y = 2, z = 3 }, outer = { x = 4, y = 5, z = 6 }, alpha = 1, u = 0 } } end -- (as the real one: core/trail.lua)
 	Pick.trail_quads = function() local v = {}; for i = 1, 4 do for _, x in ipairs({ i, i, i, 0, 0, 100, 60, 20, 255 }) do v[#v + 1] = x end end return v end
 	El.kiseki = { tex = "fx9", blend = 0, segs = 4 }
 	dofile("addon/kh2sora/lua/kh2sora/cl_fx.lua")
@@ -1321,6 +1408,9 @@ check.run("grey_knows_whose", function()
 	a.Alive, a.LookupBone = function() return true end, function() return nil end
 	local function ribbon() said = {}; frameNo = frameNo + 1; hooks["PostPlayerDraw/kh2sora_fx"](a); hooks["PostDrawTranslucentRenderables/kh2sora_fx"](false, false, false); return table.concat(said, " | ") end
 	think(); a.wears = "none"; check.eq(ribbon(), "fx9 100,60,20"); a.wears = "wi"; check.eq(ribbon(), "fx9_g 65,65,65", "his ribbon")
+	-- D-BOSS-570: his ribbon is an effect as the others: in a new boss's list it is drawn at its turn, by the one hook, and not again
+	said, frameNo = {}, frameNo + 1; hooks["PostPlayerDraw/kh2sora_fx"](a); local r = KH2Sora.FxGives.fx(); check.eq(#said, 0); check.eq(r[#r].elem, "kiseki"); check.eq(r[#r].pos.x, 1, "D-BOSS-650: its place is the inner point of the newest edge")
+	KH2Sora.FX.draw({ r[#r] }); check.eq(table.concat(said, " | "), "fx9_g 65,65,65"); hooks["PostDrawTranslucentRenderables/kh2sora_fx"](false, false, false); check.eq(#said, 1, "once"); check.eq(ribbon(), "fx9_g 65,65,65")
 	-- kept
 	local function u(v) v = v % 65536; return string.char(v % 256, math.floor(v / 256)) end
 	local q = {}; for i = 1, 60 do q[i] = u(i) .. u(i % 7) .. u(i % 5) .. u(0) .. u(0) end
@@ -1379,4 +1469,18 @@ check.run("orb_element_and_glow", function()
 	for _, i in ipairs(KH2Sora.FX.live()) do if i.owner == p then n = n + 1 end end
 	check.eq(n, 0, "the rest of the picture goes on")
 	KH2Sora.DrawOrbs = nil; E.orb, E.orbglow = nil, nil
+end)
+
+check.run("one_sora_scene", function() -- D-BOSS-656
+	local FxPlay, frames, pass, got = require("kh2sora.core.fxplay"), nil, KH2Sora.FX.draw, nil
+	frames = FxPlay.frames
+	local a, b = {}, {}
+	FxPlay.frames = function() return { { inst = { owner = a } }, { inst = { by = a } }, { inst = { follow = a } }, { inst = { owner = b, follow = a } }, { inst = {} } } end
+	KH2Sora.FX.draw = function(live) got = #live end
+	local asked = KH2Sora.BossAlone
+	KH2Sora.BossAlone = function(p) return p == a end
+	hooks["PostDrawTranslucentRenderables/kh2sora_fx"](false, false, false); check.eq(got, 2, "his own and nobody's")
+	KH2Sora.BossAlone = asked
+	hooks["PostDrawTranslucentRenderables/kh2sora_fx"](false, false, false); check.eq(got, 5)
+	FxPlay.frames, KH2Sora.FX.draw = frames, pass
 end)

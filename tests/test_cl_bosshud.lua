@@ -81,6 +81,85 @@ check.run("held with him attached: no bar for that fighter, not even another tar
 	bits, cap = 40, 253; S.me.nw.kh2sora_boss = nil; check.eq(S.K.BossGrip(), false, "out")
 end)
 
+-- FOUND Xal1, Xig7, Lar11: EXE: his script's flag 5 (he has vanished, he is up in his Jump) takes the target and with it the gauge
+check.run("he cannot be locked on to: no bar; back at once for who has him as a target or hits him, else a moment later: short warps in a row are one absence (D-BOSS-582)", function()
+	local S = rig()
+	local b, bits, lock, auto = bossEnt(1300, 1750), 1, NULL, NULL
+	b.GetBodyBits = function() return bits end b.kh2sora_boss = true
+	for _, n in ipairs({ "saix", "xaldin", "xigbar", "larxene" }) do check.eq(require("kh2sora.core.bossgen").BAR_GOES[n], true, n) end
+	b.GetBossName = function() return "xigbar" end
+	S.me.nw.kh2sora_boss = b
+	S.me.GetLockTarget, S.me.GetAutoTarget = function() return lock end, function() return auto end
+	local function bar() return S.K.BossBar() ~= nil end
+	local function wait(t) S.now = S.now + t end
+	check.eq(bar(), false, "the fight begins"); bits = 0; check.eq(bar(), true, "and there he is: at once")
+	bits = 7; check.eq(bar(), false, "vanished"); wait(9); check.eq(bar(), false)
+	bits, auto = 0, b; check.eq(bar(), true, "near"); auto = NULL; check.eq(bar(), true, "and it stays, near or far")
+	bits = 7; bar(); bits, lock = 0, b; check.eq(bar(), true, "locked"); lock = NULL
+	bits = 7; bar(); bits = 0; check.eq(bar(), false, "far"); b.hp = 1290; check.eq(bar(), true, "he is hit")
+	for _ = 1, 4 do bits = 79; check.eq(bar(), false); wait(0.1); bar(); bits = 0; check.eq(bar(), false); wait(1.15); check.eq(bar(), false, "the storm: no flicker") end
+	wait(0.1); check.eq(bar(), true, "he stays: it is there, without a target")
+	-- Xigbar's room change (D-BOSS-673): he can be locked on to from the first frame of the new room, the controls come back 30 frames later, and no target before (EXE)
+	bits = 7; bar(); bits = 0; local off = true; S.K.BossNoControl = function() return off end
+	b.hp = 1280; check.eq(bar(), false, "still white, though he lost HP"); auto = b; check.eq(bar(), false, "a target from before"); off = false; check.eq(bar(), true, "his own again"); auto = NULL
+	off = true; check.eq(bar(), true, "it was there: it stays"); off = false
+	bits, b.hp = 7, 0; check.eq(bar(), true, "beaten: his end scene's matter")
+	-- several bodies: one that can be locked on to is enough; another one leads: the same absence
+	local c, cbits = bossEnt(1290, 1750), 0
+	c.GetBossName = function() return "larxene" end
+	b.hp, c.kh2sora_boss, c.GetBodyBits = 1290, true, function() return cbits end
+	for _, e in ipairs({ b, c }) do e.GetBodyNo = function(x) return x == S.me.nw.kh2sora_boss and 0 or 1 end end
+	S.K.Bodies, S.K.BossBody = function() return {}, { b, c } end, function() return true end
+	bits = 7; check.eq(bar(), true, "her other body"); cbits = 7; check.eq(bar(), false); S.me.nw.kh2sora_boss = c; check.eq(bar(), false)
+	cbits = 0; check.eq(bar(), false, "just back"); auto = c; check.eq(bar(), true)
+end)
+
+-- D-BOSS-527: of two bodies the one that holds him can leave before the hold is over, and the other is "the boss" from then on (sv_bosskin.lua): seen in the game, her bar came
+-- three pictures before the shot was over. FOOTAGE lx_ap 219.2 to 219.37: none until after it
+check.run("the body that holds him goes and the other one is the boss: no bar until the hold is over", function()
+	local S = rig()
+	local a, b, bits, cap = bossEnt(1300, 1750), bossEnt(0, 1750), 0, 0
+	a.GetBodyBits, b.GetBodyBits = function() return bits end, function() return 0 end
+	S.me.nw.kh2sora_boss = a
+	S.me.GetNW2Int = function(_, k, d) return k == "kh2sora_cap" and cap or d end
+	check.eq(S.paint() > 0, true)
+	bits, cap = 40, 252; check.eq(S.paint(), 0)
+	S.me.nw.kh2sora_boss = b; check.eq(S.paint(), 0, "the other one, still held"); check.eq(S.paint(), 0)
+	cap = 0; check.eq(S.paint() > 0, true, "free")
+	cap = 252; check.eq(S.paint() > 0, true, "a hold of its own, not attached: as before")
+	-- the shot lies on the drawn time and goes on for a few pictures after the server has let him go (measured: "hold free", then "camera end")
+	local view, hv = true, KH2Sora.BossHoldView
+	KH2Sora.BossHoldView = function() return view end
+	S.me.nw.kh2sora_boss, cap = a, 0; check.eq(S.paint() > 0, true, "a shot without a hold before it hides nothing")
+	cap = 252; check.eq(S.paint(), 0); cap = 0; check.eq(S.paint(), 0, "free, but the shot is still on"); view = false; check.eq(S.paint() > 0, true, "the shot is over")
+	view = true; check.eq(S.paint() > 0, true, "once over it stays over")
+	cap = 252; check.eq(S.paint(), 0); cap = 0; check.eq(S.paint(), 0); local rt = RealTime; RealTime = function() return rt() + 0.6 end; check.eq(S.paint() > 0, true, "never for long"); RealTime = rt
+	KH2Sora.BossHoldView = hv
+end)
+
+-- D-BOSS-584: the hold took his target too (EXE), so the gauge comes back with the next one. FOOTAGE, three Merges: 0.2, 0.5 and 0.7 s after the cut
+check.run("a hold with him attached is an absence too: the bar is not there in the picture of the cut, it comes with a target or a hit, else a moment later (D-BOSS-584)", function()
+	local S = rig()
+	local a, b, bits, cap, lock = bossEnt(1300, 1750), bossEnt(1300, 1750), 0, 0, NULL
+	a.GetBodyBits, b.GetBodyBits = function() return bits end, function() return 0 end
+	local name = "larxene"
+	for _, e in ipairs({ a, b }) do e.kh2sora_boss, e.GetBossName = true, function() return name end end
+	S.me.nw.kh2sora_boss = a
+	S.me.GetNW2Int = function(_, k, d) return k == "kh2sora_cap" and cap or d end
+	S.me.GetLockTarget, S.me.GetAutoTarget = function() return lock end, function() return NULL end
+	local function bar() return S.paint() > 0 end
+	local function hold() S.me.nw.kh2sora_boss, a.gone, bits, cap, lock = a, nil, 40, 252, NULL; check.eq(bar(), false, "held"); S.now = S.now + 5; check.eq(bar(), false) end
+	local function free() bits, cap = 0, 0 end
+	check.eq(bar(), true)
+	hold() free() check.eq(bar(), false, "the picture of the cut") S.now = S.now + 0.7 check.eq(bar(), false) lock = a check.eq(bar(), true, "locked on") lock = NULL check.eq(bar(), true, "and it stays")
+	hold() free() check.eq(bar(), false) a.hp = 1290 check.eq(bar(), true, "he is hit")
+	hold() free() check.eq(bar(), false) S.now = S.now + 1.25 check.eq(bar(), true, "without a target: a moment later")
+	b.hp = 1290
+	hold() S.me.nw.kh2sora_boss, a.gone = b, true check.eq(bar(), false, "the other body leads, still held") free() check.eq(bar(), false, "the same absence") lock = b check.eq(bar(), true)
+	bits, cap, lock, S.me.nw.kh2sora_boss, a.gone = 40, 0, NULL, a, nil check.eq(bar(), true, "he holds another fighter: this one's bar stays")
+	name = "roxas" hold() free() check.eq(bar(), true, "Roxas, Axel, Sephiroth: at once, as decided")
+end)
+
 check.run("his reaction command goes into the Reaction slot; a press sends it", function()
 	local S = rig()
 	S.me.nw.kh2sora_boss = bossEnt(100, 100)
@@ -214,6 +293,33 @@ check.run("Reversal's green triangle on him: comes with the offer, goes with the
 	HudSeq.frame = frame
 end)
 
+check.run("a sign on another body of his or on a ball: where the server says, at the time he is drawn in; it goes where it was; the next one on him again", function()
+	local S = rig()
+	S.me.nw.kh2sora_boss = bossEnt(100, 100)
+	local HudSeq = require("kh2sora.core.hudseq")
+	local frame, exact = HudSeq.frame, HudSeq.exact
+	HudSeq.frame = function(_, _, st) if st.ag == 53 and st.t >= 9 then st.done = true end return math.floor(st.t) end
+	HudSeq.exact = function() end
+	S.K.Hud.mark = true
+	local got
+	S.K.HudDraw.part = function(_, ag, _, x) got[#got + 1] = ag .. "@" .. math.floor(x + 0.5) end
+	S.K.CMenuRcGlyph = function() end
+	_G.Vector = function(x, y, z) return { ToScreen = function() return { x = x, y = y + z, visible = true } end } end
+	S.K.BossMarkPos = function() return Vector(7, 0, 0) end
+	local drawn = 1
+	S.K.BossDrawnTime = function() return drawn end
+	local read = net.ReadFloat
+	net.ReadFloat = function() return table.remove(S.msg, 1) end
+	local function paint() got = {}; S.hooks["HUDPaint/kh2sora_boss_rcmark"](); return table.concat(got, " ") end
+	local function offer(rc, far) S.msg = { rc, 0, 0, 0, 0, false, false, far }; S.nets.kh2sora_boss_offer(); S.tick() end
+	local function place(t, x) S.msg = { 9, t, x, 0, 0 }; S.nets.kh2sora_boss_mark() end
+	offer(492, true); check.eq(paint(), "", "not heard yet: nowhere, and not on him")
+	place(1, 100); place(1.1, 200); check.eq(paint(), "54@100"); drawn = 1.05; check.eq(paint(), "54@150")
+	offer(0, false); check.eq(paint(), "53@150", "gone: from where it was"); for _ = 1, 40 do paint() end
+	offer(682, false); check.eq(paint(), "56@7", "on him")
+	net.ReadFloat, HudSeq.frame, HudSeq.exact = read, frame, exact
+end)
+
 -- FOOTAGE (Data Axel on PS4, press to the row's going, three times each): Burst Frontier 1.23 s, Overtaker 1.03, Clear Light 3.2: to the end of the white
 check.run("a used command stays in the slot as long as KH2's: Axel's own times, else 1.03 s", function()
 	for cmd, t in pairs({ [675] = 1.03, [444] = 1.23, [490] = 1.03, [443] = 3.2 }) do
@@ -253,6 +359,50 @@ check.run("a used Block stays until Sora is through with it: from the press over
 	local S = rig(); S.me.nw.kh2sora_boss = bossEnt(100, 100); S.K.BossHold = function() return { slot = 254 } end
 	S.offer(664, 0, 0, 0, 0); S.tick(); S.K.BossCmdPress(664, 0, "pad"); S.offer(0, 0, 0, 0, 0)
 	S.now = S.now + 1; S.tick(); check.eq(S.entries.boss_rc ~= nil, true); S.now = S.now + 0.05; S.tick(); check.eq(S.entries.boss_rc, nil)
+end)
+
+-- FOOTAGE (Data Larxene, 213.9 to 219.2 s): "Merge" stands over the menu for the whole hold and fades with the cut back
+check.run("a used Merge stays until Sora is let go", function()
+	local S = rig(); S.me.nw.kh2sora_boss = bossEnt(100, 100)
+	local hold; S.K.BossHold = function() return hold end
+	S.offer(682, 0, 0, 0, 0); S.tick(); check.eq(S.entries.boss_rc.text, "Merge")
+	S.K.BossCmdPress(682, 0, "pad"); S.offer(0, 0, 0, 0, 0)
+	local t0, last = S.now, nil
+	for _ = 1, 700 do
+		S.now = S.now + 0.01; local t = S.now - t0
+		hold = t > 0.08 and t < 5.3 and { slot = 252 } or nil
+		S.tick()
+		if S.entries.boss_rc then last = t end
+	end
+	check.near(last or 0, 5.3, 0.021)
+end)
+
+-- FOOTAGE (Data Saix, 440 to 444.8 s): each of the claymore's commands stands until the next one is used, the last until it flies off
+check.run("Berserk, Eclipse and Magna Storm stay as long as Sora is in the motion each has put him in", function()
+	for cmd, slot in pairs({ [493] = 252, [658] = 253, [659] = 254 }) do
+		local S = rig(); S.me.nw.kh2sora_boss = bossEnt(100, 100)
+		local hold; S.K.BossHold = function() return hold end
+		S.offer(cmd, 0, 0, 0, 0); S.tick()
+		S.K.BossCmdPress(cmd, 0, "pad"); S.offer(0, 0, 0, 0, 0)
+		local t0, last = S.now, nil
+		for _ = 1, 400 do
+			S.now = S.now + 0.01; local t = S.now - t0
+			hold = t > 0.08 and t < 2 and { slot = slot } or nil
+			S.tick()
+			if S.entries.boss_rc then last = t end
+		end
+		check.near(last or 0, 2, 0.021, "command " .. cmd)
+	end
+	-- one after the other: the hold is still the last command's (253) when Magna Storm is pressed (seen in the game: it went at once)
+	local S = rig(); S.me.nw.kh2sora_boss = bossEnt(100, 100)
+	local hold = { slot = 253 }; S.K.BossHold = function() return hold end
+	S.offer(658, 0, 0, 0, 0); S.tick(); S.K.BossCmdPress(658, 0, "pad"); S.offer(0, 0, 0, 0, 0); S.tick()
+	S.offer(659, 0, 0, 0, 0); S.tick(); S.K.BossCmdPress(659, 0, "pad"); S.offer(0, 0, 0, 0, 0)
+	for i = 1, 200 do
+		S.now = S.now + 0.01; if i == 8 then hold = { slot = 254 } end
+		S.tick(); check.eq(S.entries.boss_rc and S.entries.boss_rc.text, "Magna Storm", i)
+	end
+	hold = nil; S.tick(); S.tick(); check.eq(S.entries.boss_rc, nil)
 end)
 
 check.run("the Samurai's duel: \"Duel Stance\" stays above the menu until The End is pressed, or 1.6 s after the lost blow (D-MOB-302)", function()
@@ -383,4 +533,32 @@ check.run("the big triangle that closes round an ordinary enemy: comes with its 
 		for _ = 1, 14 do S.tick(); paint() end; check.eq(got, nil, "gone")
 	end
 	HudSeq.frame, HudSeq.exact = frame, wasExact
+end)
+
+-- org4 B3: Attack's own row
+check.run("a command in Attack's row: with KH2's menu it is the menu's, without it the Reaction slot's; its press says slot 5; it goes as the others do", function()
+	local S = rig()
+	local K = S.K
+	S.me.nw.kh2sora_boss = bossEnt(10, 10); S.menu = true
+	local function offer(rc, cmd, n) S.msg = { rc, 0, 0, 0, 0, false, cmd > 0, cmd > 0 and cmd or nil, n }; S.nets.kh2sora_boss_offer() end
+	offer(0, 0); check.eq(K.BossAttack(), nil)
+	offer(0, 647, 9); S.tick()
+	local a = K.BossAttack(); check.eq(table.concat(a, " "), "647 9 Jump"); check.eq(S.entries.boss_rc, nil); check.eq(K.BossTop(), nil)
+	offer(0, 647, 8); check.eq(K.BossAttack()[2], 8, "another number is there at once")
+	offer(649, 647, 8); S.tick(); check.eq(S.entries.boss_rc.text, "Learn"); check.eq(S.entries.boss_rc.slot, 0)
+	check.eq(K.BossCmdPress(647, 5, "menu"), true); check.eq(table.concat(S.sent[#S.sent], " "), "kh2sora_boss_cmd 647 16 5 3")
+	offer(0, 647, 8); S.tick()
+	S.menu = false; S.tick(); check.eq(S.entries.boss_rc.text .. S.entries.boss_rc.slot, "Jump5", "no menu drawn: there")
+	offer(0, 0); check.eq(K.BossAttack() ~= nil, true, "his press on that picture is still to come"); S.tick(); check.eq(K.BossAttack(), nil)
+	offer(0, 647, 2); S.tick(); S.me.nw.kh2sora_boss = _G.NULL; S.tick(); check.eq(K.BossAttack(), nil); S.me.nw.kh2sora_boss = bossEnt(1, 1); check.eq(K.BossAttack(), nil, "out: nothing stays")
+end)
+
+check.run("through Xigbar's scope: no bar of his on that screen; the others keep it (1, 4, 8 fighters)", function()
+	for _, n in ipairs({ 1, 4, 8 }) do for id = 1, n do
+		local S = rig()
+		local b, looks = bossEnt(100, 100), id == n
+		S.me.nw.kh2sora_boss = b
+		S.K.XigbarNoBar = function(e) return looks and e == b end
+		check.eq(S.K.BossBar(), id ~= n and b or nil); looks = false; check.eq(S.K.BossBar(), b)
+	end end
 end)

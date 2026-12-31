@@ -52,7 +52,7 @@ import devpaths  # noqa: E402
 
 from arena import dxt, wallfx  # noqa: E402
 from boss import roster  # noqa: E402
-from . import actor, arenadata, board, bosscap, bossdata, combatdata, costumes, face, floating, forms, fxdata, fxgrey, hdtex, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, leap, magicdata, msetraw, musicdata, phys, plainvtf, qc, rootmotion, roxas, roxasforms, scalekeys, skel, skrg, skrp, smd, soralevel, sounddata, soundfiles, split, textures
+from . import actor, arenadata, board, bosscap, bossdata, combatdata, costumes, face, floating, forms, fxdata, fxgrey, gestures, hdtex, huddata, kbreach, kbshared, kbsounds, kbtrail, keyblades, kh2mot, leap, magicdata, msetraw, musicdata, phys, plainvtf, qc, rootmotion, roxas, roxasforms, scalekeys, skel, skrg, skrp, smd, soralevel, sounddata, soundfiles, split, textures
 from . import prizefx  # noqa: E402
 from . import towndata  # noqa: E402
 
@@ -440,12 +440,13 @@ BOSSES = roster.BOSSES   # plan 3: the bosses a bake can carry (Build-KH2 step b
 def write_bosses(args, scaleparts=None):
     """gen/boss_<name>.lua per boss (builder/gmod/bossdata.py; plan 3 Task 1). Optional: a bake without the boss = one line;
     a failure is one `WARNING boss <name>: ...` line and costs only that boss -> {name: "ok" | "none" | "failed"}.
-    scaleparts = {name: prepare_bosses' table} (plan 3 Task 2): written as the gen's `scaleparts`"""
+    scaleparts = {name: prepare_bosses' table} (plan 3 Task 2): written as the gen's `scaleparts`; what his script makes: its own in kin.<kin>"""
     out = {}
     for name in BOSSES:
         try:
             sp = (scaleparts or {}).get(name)
-            out[name] = bossdata.build(args.bake, args.out, name, log=log, extra={"scaleparts": sp} if sp else None)
+            out[name] = bossdata.build(args.bake, args.out, name, log=log, extra={"scaleparts": sp} if sp else None,
+                                       kin={k: (scaleparts or {}).get(f"{name}_{k}") for k in BOSSES[name].kin})
         except (Exception, SystemExit) as e:
             bossdata.clear_output(args.out, name)
             log(f"WARNING boss {name}: {e or type(e).__name__}: this convert has no {name} boss")
@@ -490,25 +491,32 @@ def prepare_bosses(args):
             remove_boss_models(os.path.join(args.out, "models", "kh2sora"), name)
     for name in BOSSES:
         for hand in BOSSES[name].hands:   # D-BOSS-55: out/boss/<name>/ally_<hand>_* -> models/kh2sora/boss/<name>_<hand>.mdl
-            jobs += prepare_ally(args, name, hand)
+            jobs += prepare_own(args, name, hand, "ally", roster.ALLY_FILES)[0]
+        for k in BOSSES[name].kin:   # what his script makes (Saix's claymore): out/boss/<name>/kin_<kin>_* -> models/kh2sora/boss/<name>_<kin>.mdl
+            job, sp = prepare_own(args, name, k, "kin", ["model.bin", "pose.bin", "motion.bin", "skel.txt"])
+            jobs += job
+            if sp:
+                sps[f"{name}_{k}"] = sp
     return jobs, sps
 
 
-def prepare_ally(args, name, hand):
-    """[the job of one of a boss's own weapons], a model of its own (D-BOSS-55); none / failed = [], its old files go"""
-    own, src = f"{name}_{hand}", bossdata.bake_dir(args.bake, name)
-    files = [(os.path.join(src, f"ally_{hand}_{f}"), f) for f in roster.ALLY_FILES]
+def prepare_own(args, name, thing, kind, need):
+    """([the job of a thing of a boss's: one of his own weapons (D-BOSS-55) or what his script makes], its scaleparts), a model of its own; none / failed = [], None, its old
+    files go"""
+    own, src = f"{name}_{thing}", bossdata.bake_dir(args.bake, name)
+    files = [(os.path.join(src, f"{kind}_{thing}_{f}"), f) for f in need]
     try:
         if os.path.isfile(files[0][0]):
-            d = os.path.join(args.work, "ally", own)
+            d = os.path.join(args.work, kind, own)
             os.makedirs(d, exist_ok=True)
             for p, f in files:
                 shutil.copyfile(p, os.path.join(d, f))
-            return [actor.prepare(args, d, own, log=log)[0]]
+            job, sp = actor.prepare(args, d, own, log=log)
+            return [job], sp
     except (Exception, SystemExit) as e:
         log(f"WARNING boss {own}: model: {e or type(e).__name__}: this convert has no {own} model")
     remove_boss_models(os.path.join(args.out, "models", "kh2sora"), own)
-    return []
+    return [], None
 
 
 def scale_keys(slot_frames, slots, counts, ref_k, tag):
@@ -823,7 +831,7 @@ def prepare_models(args, tag, mdl, sk, parents, ref_k, seq_s, kbs=(), extra=None
         qcp = os.path.join(work, f"{mname}.qc")
         with open(qcp, "w", encoding="ascii", newline="\n") as f:
             f.write(qc.text(f"kh2sora/{mname}.mdl", f"{mname}.smd", seqs, keep=names_x, phys=block,
-                            attachments=attach, quick=tuple(own)))
+                            attachments=attach, quick=tuple(n for n in own if n in board.QUICK)))
         qcs.append(qcp)
         log(f"{mname}: {len(names_x)} bones, {len(tris)} tris, {len(seqs)} sequences -> {qcp}")
 
@@ -1517,6 +1525,7 @@ def build(args):
     args.leaps = leap.sequences(bake, pose.n_bones, log=log)   # D-TOWN-22: onto the tram (build_form adds them too)
     bosscap.add(seq_s, args.leaps, lambda fr: source_mats(fr, scale))
     args.board = board.sequences(bake, pose.n_bones, log=log)   # KH2's skateboard: his body alone, no Keyblade and no form
+    gest, gest_table = gestures.load(bake, pose.n_bones, log=log)   # the gestures, the same
 
     if args.kb_spike:   # keyblades task 2: the two ways to share the Keyblade animation, into <dir> only, then stop
         args.out = args.kb_spike
@@ -1528,6 +1537,7 @@ def build(args):
     counts = np.bincount(mdl.infl["b"], minlength=mdl.n_bones)
     keys = scale_keys(slot_frames, slots, counts, ref_k, "sora")
     keys.update(scale_keys(lambda n, _s: args.board[n], dict.fromkeys(args.board), counts, ref_k, "board"))
+    keys.update(scale_keys(lambda n, _s: gest[n], dict.fromkeys(gest), counts, ref_k, "gestures"))
     gen = os.path.join(args.out, "lua", "kh2sora", "gen")
     os.makedirs(gen, exist_ok=True)
     with open(os.path.join(gen, "scalekeys.lua"), "w", encoding="ascii", newline="\n") as f:
@@ -1549,6 +1559,7 @@ def build(args):
                          "name -> win {start, stop, atkp, group, power}, seg[gfr] = {grip xyz, tip xyz} KH cm (Sora frame +x left, +y up, +z forward)")
     log(f"combat: {len(cb['ptya'])} ptya, {len(cb['atkp'])} atkp, {len(cb['motion'])} motions -> {gen}\\combat.lua; "
         f"blade {sorted(bl)} -> {gen}\\blade.lua")
+    gestures.write(gest_table, gen, log=log)
     magicdata.write(bake, gen, log=log)   # magic task 4: gen/magic.lua (no magi.json in the bake: none)
     bv = combatdata.write_bodyvol(bake, gen, pose=pose, frames=slot_frames)   # ground abilities stage B (core/bodyvol.lua)
     log(f"body volumes: {sorted(bv['motion'])} groups {sorted(bv['shape'])} "
@@ -1557,7 +1568,7 @@ def build(args):
     # aircombo2 task 3: the existing motions the generic range 3 / air trigger 16 / repeat-hit rules change (each one is a
     # our notes row; no line = nothing existing changes)
     gr = combatdata.generic_report(cb, bl, new=combatdata.NEW_MOTIONS + combatdata.DRIVE_MOTIONS + combatdata.ABIL_A_MOTIONS
-                                   + combatdata.ABIL_B_MOTIONS + combatdata.ABIL_C_MOTIONS)
+                                   + combatdata.ABIL_B_MOTIONS + combatdata.ABIL_C_MOTIONS + combatdata.TRINITY_MOTIONS)
     for ln in gr:
         log(f"generic {ln}")
     log(f"generic: {len(gr)} existing motion change(s)")
@@ -1573,7 +1584,8 @@ def build(args):
     boss_jobs, boss_sp = prepare_bosses(args)   # plan 3 Task 2: models + scaleparts, before the gen table that carries them
     write_bosses(args, boss_sp)
 
-    jobs = [prepare_models(args, "sora", mdl, sk, parents, ref_k, seq_s, kbs=[BASE_KB], extra={n: source_mats(fr, scale) for n, fr in args.board.items()})]   # extra=args.board
+    alone = {**args.board, **{n: gestures.halved(fr) for n, fr in gest.items()}}
+    jobs = [prepare_models(args, "sora", mdl, sk, parents, ref_k, seq_s, kbs=[BASE_KB], extra={n: source_mats(fr, scale) for n, fr in alone.items()})]   # extra=args.board
     # keyblades task 4: every Keyblade as a mesh on one animation model (keyblade_kingdomkey stays: kh2sora_feature_keyblades 0)
     anims, meshes = kbshared.base_plans()
     jobs.append(prepare_blades(args, mdl, parents, ref_k, seq_s, anims, meshes))

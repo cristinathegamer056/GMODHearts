@@ -4,6 +4,8 @@
 -- room sets another), laid on every piece of the room whose flag does not say no (DATA map/*.map: Roxas' whole glass; Axel's floor but for its lines).
 --   Shadow.strength(h, dist, dark) -> 0 .. STRONG     how much of the floor's light it takes, h = u over the floor, dist = u from the eye, dark = the fourth number of
 --                                               the area's colour under his feet, of 128 (EXE; the arenas: 1)
+--   Shadow.floors(shapes, left, ahead) -> 1 .. how many of a room's shapes (core/arenadata.lua) have floor there. In the two scenes round Xigbar's fight every shape of his room is there at once,
+--                                               and KH2 lays a shadow on each piece: five floors at one height, five times as much taken from the light (D-BOSS-684)
 --   Shadow.lift(feet, hips, floor) -> h         his feet's height; held high by a capture his feet's place stays below, so his hips count too
 --   Shadow.px(kind) -> pixels                   the side of his silhouette's picture, 2 HALF wide: a boss's name, "weapon", else a fighter
 --   Shadow.box(kind, flying) -> dx, dy, half    what his picture must show, from his hips on: him, and what flies off him: flying = { { x, y }, .. }, places
@@ -39,6 +41,21 @@ Shadow.PX = { fighter = 128, axel = 64, weapon = 64, dusk = 64, soldier = 64 } -
 Shadow.SOFT, Shadow.STEP = { 16, 64, 95, 64, 16 }, 1.5
 Shadow.NONE = { anti = true } -- forms without one: DATA 00objentry P_EX100_HTLF ShadowSize 0
 
+function Shadow.floors(shapes, left, ahead)
+	local n = 0
+	for _, s in pairs(shapes or {}) do
+		for _, p in ipairs(s.floor or {}) do -- (convex, either way round)
+			local more, less, k = false, false, #p
+			for i = 1, k, 2 do
+				local x, y, x2, y2 = p[i], p[i + 1], p[(i + 1) % k + 1], p[(i + 2) % k + 1]
+				local side = (x2 - x) * (ahead - y) - (y2 - y) * (left - x)
+				more, less = more or side > 0, less or side < 0
+			end
+			if not (more and less) then n = n + 1 break end
+		end
+	end
+	return math.max(1, n)
+end
 function Shadow.strength(h, dist, dark)
 	if h >= Shadow.HIGH or dist >= Shadow.FAR then return 0 end
 	return Shadow.STRONG * (dark or 1) * (1 - math.max(h, 0) / Shadow.HIGH) * math.min(1, (Shadow.FAR - dist) / Shadow.FADE)

@@ -55,6 +55,21 @@ check.run("a start stamped t=50.0 fires when the drawn time reaches 50.0, not be
 	check.eq(#d, 1); check.eq(d[1].handle, 1); check.eq(#P.due(q, 51), 0, "once")
 end)
 
+check.run("D-BOSS-651: the farewell's world is made anew: all from before it goes, what waits too; the cubes and what begins in it stay", function()
+	local el = {}; for k, v in pairs(EL) do el[k] = v end
+	el[P.ENDING] = { loop = false, total = 180, bound = false, bone = 0, flags = 0, off = { 0, 0, 0 }, scale = { 1, 1, 1 }, delay = 0 }
+	local q = P.new()
+	for _, r in ipairs({ rec("bind", 1, 50, { id = 1 }), rec("start_pos", 2, 59.9, { id = 2, x = 0, y = 0, z = 0 }), rec("start_pos", 65534, 59.95, { id = P.ENDING, x = 0, y = 0, z = 0 }), rec("start_pos", 3, 60, { id = 2, x = 0, y = 0, z = 0 }) }) do
+		for _, d in ipairs({ r }) do P.step(q, d, el) end
+	end
+	P.push(q, rec("bind", 4, 59.99, { id = 1 })); P.push(q, rec("start_pos", 65533, 63, { id = P.ENDING, x = 0, y = 0, z = 0 }))
+	local one = q.live[1]
+	check.eq(P.anew(q, 60), 2); check.eq(one.over, true, "its glass goes too"); check.eq(P.map(q, 1), nil)
+	check.eq(#q.live, 2); check.eq(q.live[1].handle, 65534); check.eq(q.live[2].handle, 3)
+	check.eq(#q.recs, 1); check.eq(q.recs[1].handle, 65533)
+	check.eq(P.anew(q, 60), 0, "again: nothing more")
+end)
+
 check.run("records come out in time order; the same time keeps the order they came in", function()
 	local q = P.new()
 	for _, r in ipairs({ { 3, 2 }, { 1, 1 }, { 2, 1 }, { 4, 3 } }) do P.push(q, rec("kill", r[1], r[2])) end
@@ -82,6 +97,23 @@ check.run("a loop never ends by time; loop_end plays the recorded tail, then it 
 	check.eq(which, "tail"); check.near(f, 70, 1e-6)
 	run(q, 1050 + 19 / 60); check.eq(#q.live, 1)
 	run(q, 1050 + 20 / 60); check.eq(#q.live, 0)
+end)
+
+check.run("a loop that is ended in the frame it starts in runs once from its begin: its own recording, its own length (D-BOSS-507)", function()
+	local function at(t_end)
+		local q = P.new(); q.born = { [1] = 27 }
+		P.push(q, rec("bind", 7, 50, { id = 1 })); P.push(q, rec("loop_end", 7, t_end))
+		run(q, t_end)
+		return q, P.map(q, 7)
+	end
+	local q, inst = at(50)
+	check.eq(inst.born, 27)
+	local which, f, a = P.picture(inst, 50 + 25 / 60, nil, 80, { at = 0, frames = 27 })
+	check.eq(which, "tail"); check.near(f, 25, 1e-6); check.eq(a, 1)
+	run(q, 50 + 26 / 60); check.eq(#q.live, 1)
+	run(q, 50 + 27 / 60); check.eq(#q.live, 0)
+	q, inst = at(51); check.eq(inst.born, nil, "it has run a second")
+	run(q, 51 + 20 / 60); check.eq(#q.live, 0)
 end)
 
 check.run("a loop without a recorded end fades over its tail; without a tail over its total", function()
@@ -138,6 +170,9 @@ check.run("a loop goes round in its second, steady round without a jump", functi
 	inst.row = { loop = true, total = 120, delay = 1, bound = true, flags = 0x281 }
 	local function rec_frame(age) local _, x = P.picture(inst, 50 + age / 60, nil, 240) return x end
 	check.near(rec_frame(239), 239, 1e-6); check.near(rec_frame(240), 120, 1e-6); check.near(rec_frame(359), 239, 1e-6); check.near(rec_frame(360), 120, 1e-6)
+	-- D-BOSS-520: its picture comes again after another time than its total
+	local function turned(age, turn) local _, x = P.picture(inst, 50 + age / 60, nil, 240, nil, turn) return x end
+	check.near(turned(239, 150), 239, 1e-6); check.near(turned(240, 150), 90, 1e-6); check.near(turned(389, 150), 239, 1e-6); check.near(turned(390, 150), 90, 1e-6)
 	inst.row = EL[1]
 	check.near(f(30, 25), 5, 1e-6, "a recording shorter than one round: all of it")
 	check.near(f(50, 50), 10, 1e-6, "shorter than two: its last 40")
@@ -380,6 +415,15 @@ check.run("set_rot turns its +z along the direction the script gave", function()
 			P.step(q, rec("set_rot", 7, 50, { x = math.atan2(-y, math.sqrt(x * x + z * z)), y = math.atan2(x, z), z = 0 }), EL)
 			at(inst, RING, { 0, 0, id == 2 and K or -K }, 1000 + z, 2000 - x, 10 - y, op .. " " .. x .. "," .. y .. "," .. z)
 		end
+	end
+end)
+
+check.run("set_color stays on it, also on one that follows; one it no longer has: nothing", function()
+	for _, how in ipairs({ "bind", "start" }) do
+		local q, inst = begin(how, 1)
+		check.eq(select(2, P.step(q, rec("set_color", 7, 50, { x = 1, y = 0.5, z = 0, w = 0.25 }), EL)), "set")
+		check.eq(table.concat(inst.color, " "), "1 0.5 0 0.25")
+		check.eq(P.step(q, rec("set_color", 99, 50, { x = 1, y = 1, z = 1, w = 1 }), EL), nil)
 	end
 end)
 

@@ -160,6 +160,20 @@ function M.push_pen(dx, dy, dz, rs, hs, margin)
 	return nx * f, ny * f
 end
 
+-- The same for one who came by `way` to where he is now (d away: x, y, z), `move` = what Sora goes in this step (KH, cm), in n frames: KH2 adds both frame by frame and solves the bodies' push
+-- after each (EXE). fa = Sora's share of a push. -> the whole pen | nil (they never touched)
+function M.push_way(way, d, move, n, rs, hs, margin, fa)
+	local mx, my = M.to_gmod(move)
+	n = math.max(n, math.ceil(math.sqrt(way.x * way.x + way.y * way.y) / (0.8 * rs))) -- (ours: his places and Sora's are not told in the same tick, so a frame can hold more than one's way)
+	local sx, sy, hit = 0, 0, false
+	for i = 1, n do
+		local k = i / n
+		local px, py = M.push_pen(d.x - way.x * (1 - k) - mx * k + sx * fa, d.y - way.y * (1 - k) - my * k + sy * fa, d.z - way.z * (1 - k), rs, hs, margin)
+		if px then sx, sy, hit = sx + px, sy + py, true end
+	end
+	if hit then return sx, sy end
+end
+
 -- EXE: A moves by -pen x fa, B by +pen x fb, from the weights (EXE: objentry +0x50, the
 -- "Weight" field, PUBLIC OpenKH; Sora P_EX100 = 100, DATA). An immovable actor (EXE: weight 0, among other
 -- flags not modelled here) takes none of it; both immovable: KH2 drops the push gathered so far (cancel = true).
