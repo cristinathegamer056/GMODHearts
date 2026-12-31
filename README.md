@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f2d7eb3a86cf3b2a2fb5ba67885ad3cfe9e3c1aa/frontpage/220-saix-claymore.jpg" alt="Sora swings around Saix on his huge claymore, Saix with burning purple hair above him, the command Magna Storm in the menu" width="100%"></p>
+<p align="center"><img src="branding/png/gmodhearts-logo-readme.png" alt="GMODHearts" width="800"></p>
 
 <h3 align="center">Play as Sora and Roxas from Kingdom Hearts II in Garry's Mod</h3>
 
@@ -12,10 +12,12 @@
 <a href="#troubleshooting">Help</a>
 </p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/30d94c9ee08deadea8a6e4f9a4a6ad9aabf02dc5/frontpage/200-sephiroth.jpg" alt="Sephiroth with his long sword and one wing in The Dark Depths, the ruined castle behind him, Roxas and Sora in front of him" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/f2d7eb3a86cf3b2a2fb5ba67885ad3cfe9e3c1aa/frontpage/220-saix-claymore.jpg" alt="Sora swings around Saix on his huge claymore, Saix with burning purple hair above him, the command Magna Storm in the menu" width="100%"></p>
 
 <p align="center"><b>New in 2.2.0:</b> four more Data fights, against Saix, Xaldin, Xigbar and Larxene. And Sora can wave, cheer and sit down now, and has
 Trinity Limit. <b>You already have GMODHearts? Get the new kit too, and run Setup again.</b></p>
+
+<p align="center"><img src="https://raw.githubusercontent.com/cristinathegamer056/GMODHearts/30d94c9ee08deadea8a6e4f9a4a6ad9aabf02dc5/frontpage/200-sephiroth.jpg" alt="Sephiroth with his long sword and one wing in The Dark Depths, the ruined castle behind him, Roxas and Sora in front of him" width="100%"></p>
 
 <p align="center"><b>Twilight Town.</b> Walk through the whole town at sunset, from the Sandlot to the Old Mansion and the Mysterious Tower, alone or
 with friends. It is a map of its own, built from your own Kingdom Hearts II.</p>
